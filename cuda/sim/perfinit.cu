@@ -50,6 +50,8 @@ void gpu_perfevl_init(const parms_t* parms, aper_t* aper){
 	for(int im=0; im<NGPU; im++){
 		gpu_set(im);
 		cudata->perf.locs=culoc_t(aper->locs);
+		if(aper->hpetal) cudata->perf.hpetal=cusp(aper->hpetal);
+		if(aper->hseg) cudata->perf.hseg=cusp(aper->hseg);
 		cp2gpu(cudata->perf.amp, aper->amp);
 		cp2gpu(cudata->perf.imcc, aper->imcc);
 		if(parms->evl.psfmean||parms->evl.psfhist){
@@ -198,5 +200,72 @@ void gpu_perfevl_init_sim(const parms_t* parms, aper_t* aper){
 				}
 			}
 		}
+	}
+}
+/**
+   Copy a matrix to the given member of cudata of every GPU.
+
+   @param[in] field The member of cudata_t.
+   @param[in] A The matrix. NULL to clear.
+*/
+static void mode2gpu(curmat cudata_t::*field, const dmat *A){
+	for(int im=0; im<NGPU; im++){
+		gpu_set(im);
+		if(A){
+			cp2gpu(cudata->*field, A);
+		}else{
+			(cudata->*field).deinit();
+		}
+	}
+}
+/**
+   Copy the random petal piston time series of the current seed to every GPU.
+   It is used by both perfevl and wfsgrad.
+
+   @param[in] petal_ts The time series (npetal*sim.end or npetal*1). NULL to clear.
+*/
+void gpu_petal_ts2gpu(const dmat* petal_ts){
+	mode2gpu(&cudata_t::petal_ts, petal_ts);
+}
+/**
+   Copy the random segment piston/tip/tilt time series of the current seed to
+   every GPU. It is used by both perfevl and wfsgrad.
+
+   @param[in] segment_ts The time series (nmod*sim.end or nmod*1). NULL to clear.
+*/
+void gpu_segment_ts2gpu(const dmat* segment_ts){
+	mode2gpu(&cudata_t::segment_ts, segment_ts);
+}
+/**
+   Copy the segment control command to every GPU. It is used by both perfevl
+   and wfsgrad. Must be called when they are not running.
+
+   @param[in] segment_cmd The command (nmod*1). NULL to clear.
+*/
+void gpu_segment_cmd2gpu(const dmat* segment_cmd){
+	mode2gpu(&cudata_t::segment_cmd, segment_cmd);
+}
+/**
+   Add the OPD of the simulated modes of time step isim, minus the control
+   command. Temporary views are used so that concurrent streams do not share
+   cusparse descriptors.
+
+   @param[in,out] opd The OPD to add to.
+   @param[in] hmode Mapping from the modes to OPD on the grid of opd.
+   @param[in] ts The time series of the modes (nmod*nsim). Only one column is used if nsim is 1.
+   @param[in] cmd The control command of the modes (nmod*1). Can be NULL.
+   @param[in] isim The time step.
+   @param[in] stream The stream.
+*/
+void gpu_mode_screen_add(curmat &opd, const cusp &hmode, const curmat &ts, const curmat *cmd, int isim, stream_t &stream){
+	if(ts){
+		const long nmod=ts.Nx();
+		const long icol=ts.Ny()==1?0:isim;
+		curmat mode(nmod, 1, (Real*)ts()+nmod*icol, 0);
+		cuspmul(opd, hmode, mode, 1, 'n', 1, stream);
+	}
+	if(cmd&&*cmd){
+		curmat cmd2(cmd->Nx(), 1, (Real*)(*cmd)(), 0);
+		cuspmul(opd, hmode, cmd2, 1, 'n', -1, stream);
 	}
 }

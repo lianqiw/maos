@@ -53,6 +53,9 @@ extern "C"{
 	void* gpu_perfevl_sync(thread_t* info);
 	void gpu_perfevl_save(sim_t* simu);
 	void gpu_perfevl_init_sim(const parms_t* parms, aper_t* aper);
+	void gpu_petal_ts2gpu(const dmat* petal_ts);
+	void gpu_segment_ts2gpu(const dmat* segment_ts);
+	void gpu_segment_cmd2gpu(const dmat* segment_cmd);
 	void gpu_moao_2gpu(sim_t* simu);
 
 #if defined(__cplusplus) && !USE_CPP

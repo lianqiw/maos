@@ -19,6 +19,88 @@
 #include "common.h"
 #include "save.h"
 #include "plot_utils.h"
+#if USE_CUDA
+#include "../cuda/gpu.h"
+#endif
+/**
+   Setup the mapping from the petal piston to OPD on the science (aper->locs)
+   and WFS (powfs[].loc) pupil grids for random petal piston (aper.petal_rms).
+   The modes are defined in the pupil plane, so the same mapping applies to all
+   directions.
+
+   @param[in] parms The parameter struct.
+   @param[in,out] aper The aperture struct. hpetal is set.
+   @param[in,out] powfs The powfs struct array. hpetal is set. May be NULL.
+*/
+void petal_screen_setup(const parms_t *parms, aper_t *aper, powfs_t *powfs){
+	if(parms->aper.petal_rms<=0) return;
+	info("Simulating %g nm RMS petal piston with %d petals and %g s correlation time.\n",
+		parms->aper.petal_rms*1e9, parms->aper.npetal, parms->aper.petal_tau);
+	aper->hpetal=petal_mkh_loc(aper->locs, parms->aper.npetal, parms->aper.petaltheta);
+	for(int ipowfs=0; powfs&&ipowfs<parms->npowfs; ipowfs++){
+		if(parms->powfs[ipowfs].nwfs&&powfs[ipowfs].loc){
+			powfs[ipowfs].hpetal=petal_mkh_loc(powfs[ipowfs].loc, parms->aper.npetal, parms->aper.petaltheta);
+		}
+	}
+	if(parms->save.setup){
+		writebin(aper->hpetal, "aper_hpetal");
+	}
+}
+/**
+   Generate the random petal piston time series for the current seed. Each
+   petal follows a first order autoregressive process with correlation time
+   aper.petal_tau (static if 0, in which case only one time step is stored).
+   The average petal piston is removed and the result has RMS of
+   aper.petal_rms on average.
+
+   @param[in,out] simu The simulation struct. petal_ts and petal_cmd are set.
+*/
+void petal_screen_seed(sim_t *simu){
+	const parms_t *parms=simu->parms;
+	const aper_t *aper=simu->aper;
+	dfree(simu->petal_ts);
+	dfree(simu->petal_cmd);
+	if(!aper->hpetal) return;
+	const long np=NY(aper->hpetal);
+	if(parms->recon.petal){
+		simu->petal_cmd=dnew(np, 1);
+	}
+	const real tau=parms->aper.petal_tau;
+	rand_t rstat;
+	seed_rand(&rstat, lrand(simu->misc_rand));
+	simu->petal_ts=dnew(np, tau>0?parms->sim.end:1);
+	mode_ar1(simu->petal_ts, 0, np, parms->aper.petal_rms, 1, tau>0?exp(-parms->sim.dt/tau):1, &rstat);
+	if(parms->save.extra){
+		writebin(simu->petal_ts, "extra/petal_ts_%d", simu->seed);
+	}
+}
+/**
+   Plot the simulated petal error, the petal control command, and the residual
+   on the science aperture when plot.run is set. The petal control
+   (recon.petal) is applied through the DM, so the command and residual are in
+   the petal mode space and do not include the DM fitting error. Only the
+   displayed pages are computed.
+
+   @param[in] simu The simulation struct.
+   @param[in] isim Time step index.
+*/
+void petal_screen_plot(sim_t *simu, int isim){
+	const parms_t *parms=simu->parms;
+	const aper_t *aper=simu->aper;
+	if(!parms->plot.run||!aper->hpetal) return;
+	dmat *err=drefcols(simu->petal_ts, NY(simu->petal_ts)==1?0:isim, 1);
+	plot_mode_opd(parms, aper, aper->hpetal, err, 1, NULL, 0, "Simulated Petal Error", "Petal Error");
+	if(simu->petal_cmd){
+		//petal_cmd is updated by petal_recon() which may run in parallel.
+		pthread_mutex_lock(&simu->dmadd_mutex);
+		dmat *cmd=ddup(simu->petal_cmd);
+		pthread_mutex_unlock(&simu->dmadd_mutex);
+		plot_mode_opd(parms, aper, aper->hpetal, NULL, 0, cmd, 1, "Petal Control Command", "Petal Command");
+		plot_mode_opd(parms, aper, aper->hpetal, err, 1, cmd, -1, "Petal Residual", "Petal Residual");
+		dfree(cmd);
+	}
+	dfree(err);
+}
 /**
    Setup petaling mode control when recon.petal is set: petal modes on the ground
    DM (recon->apetal) and petal reconstructors for the TTF and TT OIWFS.
@@ -30,7 +112,7 @@
 void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs){
 	if(!parms->recon.petal) return;
 	int idm=parms->idmground;
-	recon->apetal=petal_mkh_loc(P(recon->aloc,idm), 6, parms->aper.rot);
+	recon->apetal=petal_mkh_loc(P(recon->aloc,idm), parms->aper.npetal, parms->aper.petaltheta);
 	if(parms->save.setup){
 		writebin(recon->apetal, "apetal");
 	}
@@ -56,7 +138,7 @@ void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs
 		//enable it for TTF OIWFS sometimes results in a clocking gradient pattern.
 		int withtt=(parms->powfs[ipowfs].order==1||parms->recon.petaltt>1)?parms->recon.petaltt:0;
 		recon->petal[ir]=petal_setup(powfs[ipowfs].pts->loc, powfs[ipowfs].loc->dx, P(powfs[ipowfs].amp, 0),
-			pdtheta, parms->powfs[ipowfs].pixblur, parms->aper.rot, parms->recon.petalnpsf, withtt);
+			pdtheta, parms->powfs[ipowfs].pixblur, parms->aper.npetal, parms->aper.petaltheta, parms->recon.petalnpsf, withtt);
 		if(parms->save.setup){
 			petal_save(recon->petal[ir], "petal_%d", ir);
 		}
@@ -129,8 +211,14 @@ void petal_recon(sim_t *simu){
 		//post-processing petalling results
 		dmat *petal_out=P(simu->petal_m, irout);
 		dadds(petal_out, -dmean(petal_out));//remove piston
-		dshow(petal_out, "Step%6d (from %d): petal output:", isim, simu->petal_isim);
 		dscale(petal_out, rad2m);//convert to m
+		if(parms->plot.run){
+			dmat *petal_nm=ddup(petal_out);
+			dscale(petal_nm, 1e9);
+			plot_history(&simu->petal_hist, &simu->petal_hist_isim, petal_nm, isim, parms, NULL,
+				"Petal Estimate", "Petal Piston (nm)", "Petal");
+			dfree(petal_nm);
+		}
 		int idm=parms->idmground;
 		if(!simu->petal_dm){
 			simu->petal_dm=dcellnew(parms->ndm, 1);
@@ -157,6 +245,9 @@ void petal_recon(sim_t *simu){
 		//dmint is used by filter_cl() which may run in parallel. filter_cl() adds dmint_add to dmint.
 		pthread_mutex_lock(&simu->dmadd_mutex);
 		dcelladd(&simu->dmint_add, 1, simu->petal_dm, gain);
+		if(simu->petal_cmd&&PN(simu->petal_cmd)==PN(petal_out)){
+			dadd(&simu->petal_cmd, 1, petal_out, gain);
+		}
 		pthread_mutex_unlock(&simu->dmadd_mutex);
 	}
 	if(simu->petal_due && !simu->petal_running && isim+1<parms->sim.end){//launch a thread to do the task

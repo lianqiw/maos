@@ -618,6 +618,69 @@ struts may have different piston values, the so called island effect. The
 mitigation method is to limit the value gap around such actuators whose
 coupling is below .actthres2.
 
+\subsection sect-segment Segment and petal errors
+
+Random segment and petal errors can be added to the telescope pupil and
+controlled during the simulation. They are seeded from \c sim.seeds and, with
+\c save.extra=1, saved to \c extra/segment_ts_[seed].bin and \c
+extra/petal_ts_[seed].bin. The same screens are applied to the science
+evaluation and to the WFS, on CPU and GPU.
+
+The segment geometry is given by \c aper.segment, which is defined along with
+the pupil (e.g., \ref keck, the default, and \ref tmt or \ref elt): type (1 for
+hexagon), segment vertex to vertex diameter, gap, outer diameter, and optionally
+inner diameter, f/# and orientation. Random segment errors are enabled by a
+non-zero RMS:
+
+      aper.segment_rms=[100 50] #piston RMS in nm, tip/tilt RMS in nrad (each axis)
+      aper.segment_tau=0        #correlation time in s (AR(1) process). 0: static for each seed
+
+Segment piston (and tip/tilt) is controlled with
+
+      recon.segment=1           #1: piston, 2: piston and tip/tilt
+      recon.segmentdtrat=100    #number of steps to average the gradients for each update
+      recon.segmentstep=10      #simulation step to start segment control
+      recon.segmentgain=0.5     #integrator gain
+      recon.segmentprior=[100 50] #expected segment piston (nm) and tip/tilt (nrad) RMS
+
+It uses the pseudo open loop gradients of the high order Shack-Hartmann WFS,
+which are computed for these WFS even if the reconstructor does not use them
+(e.g., \c recon.alg=1). The segment modes and the turbulence seen by each WFS
+are estimated jointly, using the turbulence covariance and \c
+recon.segmentprior as priors, since a WFS cannot tell a segment step from smooth
+turbulence on the subaperture scale. Global piston, tip/tilt and focus are
+removed from the estimate. The result updates a separate segment actuator
+command; the DM is not used. It requires closed loop simulation and hexagonal
+segments.
+
+The petals are the pupil regions separated by the secondary mirror support
+struts. They are defined by \c aper.petal along with the pupil (\c [6 0] in
+\ref keck, \ref tmt and \ref elt):
+
+      aper.petal=[6 0]          #number of petals, orientation in degrees relative to aper.rotdeg
+
+Random differential petal piston is enabled by
+
+      aper.petal_rms=100        #RMS in nm
+      aper.petal_tau=0          #correlation time in s (AR(1) process). 0: static for each seed
+
+Petal piston is controlled with \c recon.petal=1, which uses phase retrieval on
+the PSFs of the low order WFS. These WFS must use physical optics (\c
+powfs.phystep not -1). Its timing is set by \c
+recon.petaldtrat and \c recon.petalstep, and \c recon.petaltt selects whether
+tip/tilt modes are included. If \c aper.petal does not set the number of
+petals, \c recon.petal uses 6. For example, to simulate and control both,
+
+      maos powfs.phystep=[0 0 0] aper.segment_rms=[100 0] recon.segment=1 aper.petal_rms=100 recon.petal=1
+
+With \c plot.run=1, the simulated error, the control command and the residual
+on the science aperture are plotted separately for petals and segments in the
+\c Pupil tab. The petal command and residual are in the petal mode space, as
+the petal correction is applied through the DM. The time
+history of the petal estimate (\c Petal) and of the RMS segment estimate and
+command (\c Segment) are plotted in the \c Res tab along with the wavefront
+error.
+
 \subsection sect-sodium Sodium range variation
 
 The sodium range variation is specified through the LLT configuration key \c

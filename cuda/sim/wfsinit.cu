@@ -190,6 +190,8 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 			if(parms->powfs[ipowfs].nwfs==0) continue;
 			loc_t* loc=powfs[ipowfs].loc;
 			cupowfs[ipowfs].loc=culoc_t(loc);
+			if(powfs[ipowfs].hpetal) cupowfs[ipowfs].hpetal=cusp(powfs[ipowfs].hpetal);
+			if(powfs[ipowfs].hseg) cupowfs[ipowfs].hseg=cusp(powfs[ipowfs].hseg);
 			if(parms->powfs[ipowfs].type==WFS_PY){//only for pywfs
 				cupowfs[ipowfs].saloc=culoc_t(powfs[ipowfs].saloc);
 			}

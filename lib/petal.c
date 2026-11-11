@@ -366,23 +366,27 @@ static void petal_setup_sa(petal_t *petal, const dmat *amp, real cx, real cy, in
    @param[in] amp The pupil plane amplitude map. Sorted by subapertures.
    @param[in] pdtheta Ratio of pixtheta/dtheta.
    @param[in] pixblur Pixel blur ratio.
+   @param[in] npetal Number of petals. Must be even for a single subaperture (opposing petals are paired).
    @param[in] theta The pupil clocking angle (CCW) in radian.
    @param[in] npsf Number of PSF pixels to use.
    @param[in] withtt Whether tip/tilt in included in the reconstruction.
    @return Newly allocated array of nsa petal_t; free with petal_free().
 */
-petal_t *petal_setup(const loc_t *saloc, real dx, const dmat *amp, real pdtheta, real pixblur, real theta, int npsf, int withtt){
+petal_t *petal_setup(const loc_t *saloc, real dx, const dmat *amp, real pdtheta, real pixblur, int npetal, real theta, int npsf, int withtt){
 	const long nsa=(saloc&&saloc->nloc>0)?saloc->nloc:1;
 	const long nloc=PN(amp)/nsa;
 	const long nx=round(sqrt(nloc));
 	const long ny=nloc/nx;
+	if(nsa==1&&npetal%2){
+		error("npetal=%d must be even for a single subaperture.\n", npetal);
+	}
 	petal_t *petal=mycalloc(nsa, petal_t);
 	for(int isa=0; isa<nsa; isa++){
 		real ox=nsa>1?saloc->locx[isa]/dx:-(nx/2-0.5);
 		real oy=nsa>1?saloc->locy[isa]/dx:-(ny/2-0.5);
 		//info("isa %d: ox=%g, oy=%g, dx=%g, dy=%g\n", isa, ox, oy, saloc->dx, saloc->dy);
 		dmat *ampi=nsa>1?dsub(amp, isa*nloc, nloc, 0, 1):dref(amp);
-		petal_setup_sa(&petal[isa], ampi, -ox, -oy, 6, pdtheta, pixblur, theta, npsf, nsa, withtt); 
+		petal_setup_sa(&petal[isa], ampi, -ox, -oy, npetal, pdtheta, pixblur, theta, npsf, nsa, withtt); 
 		dfree(ampi);
 		/*writebin(petal[isa].mod, "mode_%d", isa);
 		writebin(petal[isa].rmod, "rmode_%d", isa);
@@ -554,12 +558,13 @@ void petal_save(petal_t *petal, const char *format, ...){
    @param[in] amp The pupil plane amplitude map. Sorted by subapertures.
    @param[in] pdtheta Ratio of pixtheta/dtheta.
    @param[in] pixblur Pixel blur ratio.
+   @param[in] npetal Number of petals.
    @param[in] theta The pupil clocking angle (CCW) in radian.
    @param[in] nrep Number of gerchberg saxton iterations.
    @param[in] withtt Whether tip/tilt in included in the reconstruction.
 */
-void petal_solve_wfs(dcell **phi1, dmat **mphi1, const dcell *ints, const dmat *phi1b, const loc_t *saloc, const dmat *amp, real pdtheta, real pixblur, real theta, int nrep, int withtt){
-	petal_t *petal=petal_setup(saloc, 1, amp, pdtheta, pixblur, theta, 16, withtt);
+void petal_solve_wfs(dcell **phi1, dmat **mphi1, const dcell *ints, const dmat *phi1b, const loc_t *saloc, const dmat *amp, real pdtheta, real pixblur, int npetal, real theta, int nrep, int withtt){
+	petal_t *petal=petal_setup(saloc, 1, amp, pdtheta, pixblur, npetal, theta, 16, withtt);
 	if(petal) petal_solve(phi1, mphi1, petal, ints, phi1b, nrep);
 	if(petal) petal_free(petal);
 }

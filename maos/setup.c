@@ -22,6 +22,8 @@
 #include "sim.h"
 #include "twfs.h"
 #include "plot_utils.h"
+#include "petal_utils.h"
+#include "segment_utils.h"
 /**
   \file setup.c
   Sets up maos simulation.
@@ -111,6 +113,10 @@ void maos_setup(const parms_t* parms){
 #endif
 	global->aper=aper=setup_aper(parms);
 	print_mem("After setup_aper");
+	if(parms->sim.evlol){
+		petal_screen_setup(parms, aper, NULL);
+		segment_screen_setup(parms, aper, NULL);
+	}
 #if USE_CUDA
 	int has_pywfs=0;
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
@@ -122,6 +128,8 @@ void maos_setup(const parms_t* parms){
 	if(!parms->sim.evlol){
 		global->powfs=powfs=setup_powfs_init(parms, parms->aper.amp);
 		print_mem("After setup_powfs_init");
+		petal_screen_setup(parms, aper, powfs);
+		segment_screen_setup(parms, aper, powfs);
 		//Setup geometry and DM fitting parameters so we can flatten the DM in setup_surf.c
 		global->recon=recon=setup_recon_prep(parms, parms->aper.amp, powfs);
 		print_mem("After setup_recon_prep");

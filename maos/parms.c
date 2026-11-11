@@ -23,6 +23,7 @@
 #define CHECK_INDEX 1
 #include "parms.h"
 #include "mvm_client.h"
+#include "segment_utils.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
 #endif
@@ -208,6 +209,10 @@ void free_parms(parms_t *parms){
 
 	dfree(parms->aper.misreg);
 	dfree(parms->aper.misregu);
+	dfree(parms->aper.segment);
+	dfree(parms->aper.segment_rms);
+	dfree(parms->recon.segmentprior);
+	dfree(parms->aper.petal);
 	free_strarr(parms->distortion.tel2wfs,parms->nwfs);
 	free_strarr(parms->distortion.dm2wfs,parms->ndm*parms->nwfs);
 	free_strarr(parms->distortion.dm2sci,parms->ndm*parms->evl.nevl);
@@ -1409,7 +1414,42 @@ static void readcfg_aper(parms_t *parms){
 	} else if(parms->aper.din<0){
 		error("Aperture inner diameter(%g) shall be positive.\n",parms->aper.din);
 	}
-
+	READ_DMAT(aper.segment);
+	READ_DMAT(aper.segment_rms);
+	READ_DBL(aper.segment_tau);
+	if(PN(parms->aper.segment)>7){
+		error("aper.segment accepts at most 7 numbers, got %ld\n", PN(parms->aper.segment));
+	}
+	if(PN(parms->aper.segment_rms)>2){
+		error("aper.segment_rms accepts at most 2 numbers, got %ld\n", PN(parms->aper.segment_rms));
+	}
+	if((parms->aper.segment_rms&&dmin(parms->aper.segment_rms)<0)||parms->aper.segment_tau<0){
+		error("aper.segment_rms and aper.segment_tau must not be negative.\n");
+	}
+	if(PN(parms->aper.segment_rms)&&dmax(parms->aper.segment_rms)>0){
+		dscale(parms->aper.segment_rms, 1e-9);//nm to m and nrad to rad
+	}else{
+		dfree(parms->aper.segment_rms);//disabled
+	}
+	READ_DMAT(aper.petal);
+	READ_DBL_SCALE(aper.petal_rms, aper.petal_rms, 1e-9);
+	READ_DBL(aper.petal_tau);
+	const dmat *petal=parms->aper.petal;
+	const long np=PN(petal);
+	parms->aper.npetal=np>0?(int)P(petal, 0):0;
+	parms->aper.petaltheta=parms->aper.rot+(np>1?P(petal, 1)*M_PI/180.:0);
+	if(np>2){
+		error("aper.petal accepts at most 2 numbers, got %ld\n", np);
+	}
+	if(parms->aper.npetal<0||parms->aper.npetal==1){
+		error("aper.petal: number of petals (%d) must be 0 or at least 2.\n", parms->aper.npetal);
+	}
+	if(parms->aper.petal_rms<0||parms->aper.petal_tau<0){
+		error("aper.petal_rms and aper.petal_tau must not be negative.\n");
+	}
+	if(parms->aper.petal_rms>0&&!parms->aper.npetal){
+		error("aper.petal_rms is set but aper.petal does not define the number of petals.\n");
+	}
 }
 /**
    check and scale thetax and thetay to match fov in diameter. If thetax and
@@ -1816,6 +1856,11 @@ static void readcfg_recon(parms_t *parms){
 	READ_INT(recon.petalstep);
 	READ_INT(recon.petalnpsf);
 	READ_INT(recon.petaltt);
+	READ_INT(recon.segment);
+	READ_INT(recon.segmentdtrat);
+	READ_INT(recon.segmentstep);
+	READ_DBL(recon.segmentgain);
+	READ_DMAT(recon.segmentprior);
 }
 /**
    Read in simulation parameters
@@ -3201,6 +3246,42 @@ static void setup_parms_postproc_dm(parms_t *parms){
    @param[in,out] parms The parameter struct. Reconstruction parameters are adjusted.
 */
 static void setup_parms_postproc_recon(parms_t *parms){
+	if(parms->recon.petal){
+		if(!parms->aper.npetal){
+			parms->aper.npetal=6;
+			info("recon.petal: aper.petal does not define the number of petals; use 6.\n");
+		}
+		if(parms->aper.npetal%2){
+			error("recon.petal requires an even number of petals, got aper.petal=%d.\n", parms->aper.npetal);
+		}
+	}
+	if(parms->aper.segment_rms||parms->recon.segment){
+		if(PN(parms->aper.segment)<4||P(parms->aper.segment, 0)!=1){
+			error("aper.segment_rms and recon.segment require aper.segment to define hexagonal segments (type 1).\n");
+		}
+	}
+	if(parms->recon.segment){
+		if(parms->recon.segment<0||parms->recon.segment>2){
+			error("recon.segment=%d is invalid. Use 0, 1, or 2.\n", parms->recon.segment);
+		}
+		if(!parms->sim.closeloop){
+			error("recon.segment requires closed loop simulation.\n");
+		}
+		if(PN(parms->recon.segmentprior)<1||PN(parms->recon.segmentprior)>2||dmin(parms->recon.segmentprior)<=0){
+			error("recon.segmentprior needs 1 or 2 positive numbers.\n");
+		}
+		dscale(parms->recon.segmentprior, 1e-9);//nm to m and nrad to rad
+		if(parms->recon.segmentdtrat<1){
+			error("recon.segmentdtrat=%d must be at least 1.\n", parms->recon.segmentdtrat);
+		}
+		int nuse=0;
+		for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+			nuse+=segment_use_powfs(parms, ipowfs);
+		}
+		if(!nuse){
+			error("recon.segment requires a high order Shack-Hartmann WFS.\n");
+		}
+	}
 	{
 		//moved from postproc_wfs to ensure initialization
 		parms->sim.lpttm=fc2lp(parms->sim.fcttm, parms->sim.dt);//active at every time step. use dt
@@ -3355,6 +3436,12 @@ static void setup_parms_postproc_recon(parms_t *parms){
 			} else{
 				parms->powfs[ipowfs].psol=1;
 			}
+		}
+		if(parms->recon.segment&&parms->sim.closeloop&&segment_use_powfs(parms, ipowfs)){
+			parms->powfs[ipowfs].psol=1;//segment control uses pseudo open loop gradients
+		}
+		if(parms->powfs[ipowfs].psol){
+			parms->psol=1;
 		}
 	}
 

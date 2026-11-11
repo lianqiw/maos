@@ -20,6 +20,8 @@
 #include "ahst.h"
 #include "save.h"
 #include "plot_utils.h"
+#include "petal_utils.h"
+#include "segment_utils.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
 #endif
@@ -314,7 +316,7 @@ static void filter_cl(sim_t* simu){
 	} else{
 		dmerr=simu->dmerr;
 	}
-	//dmoff and dmint_add are updated by wfsgrad() which may run in parallel.
+	//dmoff and dmint_add are updated by wfsgrad() and segment_cmd_add by reconstruct(), which may run in parallel.
 	pthread_mutex_lock(&simu->dmadd_mutex);
 	if(dmerr && simu->dmoff){
 		dcelladd(&dmerr, 1, simu->dmoff, 1);
@@ -323,6 +325,7 @@ static void filter_cl(sim_t* simu){
 		servo_add(simu->dmint, simu->dmint_add, 1);
 		dcellfree(simu->dmint_add);
 	}
+	segment_cmd_update(simu);//segment_recon() output
 	pthread_mutex_unlock(&simu->dmadd_mutex);
 	//always run servo_filter even if dmerr is NULL.
 	servo_filter(simu->dmint, dmerr);
@@ -343,7 +346,7 @@ static void filter_cl(sim_t* simu){
 	//dmpsol should not contain DM NCPA vector, which may not be recovered by reconstruction.
 	//for modal reconstruction, it should be before the conversion.
 	//for MVST, it should also be before low order integrator output.
-	if(parms->recon.psol){
+	if(parms->psol){
 		dcellcp(&simu->dmpsol, simu->dmtmp);//dmpsol should be before extrapolation
 		if(parms->recon.psol&&recon->actstuck&&!parms->recon.modal&&parms->dbg.recon_stuck){
 			//zero stuck actuators so that gradpsol still contains gradients caused
@@ -416,7 +419,7 @@ static void postproc_dm(sim_t* simu){
 		if(feedback){
 			dcelladd(&simu->dmtmp2, 1, simu->dmcmd, -1); //find what is clipped
 			servo_add(simu->dmint, simu->dmtmp2, -1);//remove from integrator (anti wind up)
-			if(parms->recon.psol) dcelladd(&simu->dmpsol, 1, simu->dmtmp2, -1);//remove from dmpsol.
+			if(parms->psol) dcelladd(&simu->dmpsol, 1, simu->dmtmp2, -1);//remove from dmpsol.
 		}
 		if(recon->actstuck&&!parms->dbg.recon_stuck) clipdm_dead(simu, simu->dmcmd);
 	}
@@ -658,6 +661,8 @@ void filter_dm(sim_t* simu){
 		//dbg("dmreal_isim is set to %d\n", simu->dmreal_isim);
 	}
 	plot_dmreal(simu);
+	petal_screen_plot(simu, simu->reconisim>0?simu->reconisim:0);
+	segment_screen_plot(simu, simu->reconisim>0?simu->reconisim:0);
 	save_dmreal(simu);
 	//Record NGS mode correction time history
 	if(simu->corrNGSm&&P(simu->Mint_lo->mintc, 0)){

@@ -21,6 +21,7 @@
 #include "ahst.h"
 #include "recon_utils.h"
 #include "petal_utils.h"
+#include "segment_utils.h"
 #include "moao.h"
 #include "powfs.h"
 #include "twfs.h"
@@ -660,7 +661,7 @@ void setup_recon_psd(recon_t* recon, const parms_t* parms){
 
 /**
    Setup miscellaneous reconstruction data: ecnn (when sim.ecnn is set), PSD for
-   servo gain update, and petal mode reconstruction.
+   servo gain update, petal mode reconstruction, and segment control.
 
    @param[in,out] recon The reconstruction struct.
    @param[in] parms The parameter struct.
@@ -688,7 +689,9 @@ void setup_recon_misc(recon_t* recon, const parms_t* parms, loc_t* locs, const p
 	}
 	if(parms->recon.petal){
 		petal_setup_wrap(recon, parms, powfs);
-		
+	}
+	if(parms->recon.segment){
+		segment_setup_wrap(recon, parms);
 	}
 	toc2("setup_recon_misc");
 }
@@ -872,6 +875,10 @@ void free_recon(const parms_t* parms, recon_t* recon){
 	//cellfree(recon->RSF);
 	cellfree(recon->apetal);
 	petal_free_arr(recon->petal, 2);
+	cellfree(recon->GSseg);
+	chol_free(recon->RSseg);
+	dfree(recon->segglb);
+	dfree(recon->segglbr);
 	free(recon);
 }
 

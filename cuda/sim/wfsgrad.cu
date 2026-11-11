@@ -728,6 +728,12 @@ void *gpu_wfsgrad_queue(thread_t* info){
 				Real angle=simu->winddir?simu->winddir->p[0]:0;
 				curaddptt(phiout, loc, 0, tt*cosf(angle), tt*sinf(angle), stream);
 			}
+			if(cupowfs[ipowfs].hpetal){//random petal piston
+				gpu_mode_screen_add(phiout, cupowfs[ipowfs].hpetal, cudata->petal_ts, NULL, isim, stream);
+			}
+			if(cupowfs[ipowfs].hseg){//random segment errors minus segment control
+				gpu_mode_screen_add(phiout, cupowfs[ipowfs].hseg, cudata->segment_ts, &cudata->segment_cmd, isim, stream);
+			}
 			if(save_opd){
 				zfarr_push_scale(simu->save->wfsopdol[iwfs], isim, phiout, 1, stream);
 			}

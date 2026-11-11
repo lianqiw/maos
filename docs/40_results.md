@@ -322,7 +322,10 @@ element per WFS have empty elements for WFS that do not use the feature.
   loop PSD of the high order control computed from telemetry when
   `recon.psd` is set. `Respsdcl_lo_1.bin` and `Respsdol_lo_1.bin` are for the
   low order control in split tomography. `Resgain_1.bin` contains the
-  updated control gains.
+  updated control gains: the high order gain in the first cell and the low
+  order gains (one column per gain) in the second, one row per update. With
+  `plot.run=1`, the gain history is plotted in the `Loop Gain` page of the
+  `Res` tab.
 
 - `ResCG_1.bin`: The conjugate gradient residual time history of the
   tomography and DM fitting.

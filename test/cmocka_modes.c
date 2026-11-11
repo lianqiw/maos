@@ -555,7 +555,7 @@ static void modes_petal_solve(void **state){
 		dcell *ints=dcellnew(1, 1);
 		P(ints, 0)=mkpsf(amp, phi, npsf);
 		const int withtt=mc==0?1:0;
-		petal_t *petal=petal_setup(NULL, 1, amp, 0, 0, 0, npsf, withtt);
+		petal_t *petal=petal_setup(NULL, 1, amp, 0, 0, 6, 0, npsf, withtt);
 		assert_non_null(petal);
 		dcell *phi1=NULL;
 		dmat *mphi=NULL;
@@ -585,7 +585,7 @@ static void modes_petal_solve(void **state){
 			cfft2(wvf, 1);
 			dcell *ints2=dcellnew(1, 1);
 			creal2d(&P(ints2, 0), 0, wvf, 1./PN(wvf));
-			petal_t *p2=petal_setup(NULL, 1, amp, 1, 0.2, 0, npsf, withtt);
+			petal_t *p2=petal_setup(NULL, 1, amp, 1, 0.2, 6, 0, npsf, withtt);
 			dmat *mphi4=NULL;
 			petal_solve(NULL, &mphi4, p2, ints2, NULL, 50);
 			for(int i=0; i<npetal; i++){
@@ -595,10 +595,10 @@ static void modes_petal_solve(void **state){
 			petal_free(p2);
 			dcellfree(ints2); cfree(wvf); dfree(otf);
 			/*wrapper with the default number of PSF pixels (16)*/
-			petal_t *p3=petal_setup(NULL, 1, amp, 0, 0, 0, 16, 0);
+			petal_t *p3=petal_setup(NULL, 1, amp, 0, 0, 6, 0, 16, 0);
 			dmat *mphi3=NULL, *mphi5=NULL;
 			petal_solve(NULL, &mphi3, p3, ints, NULL, 0);
-			petal_solve_wfs(NULL, &mphi5, ints, NULL, NULL, amp, 0, 0, 0, 0, 0);
+			petal_solve_wfs(NULL, &mphi5, ints, NULL, NULL, amp, 0, 0, 6, 0, 0, 0);
 			assert_dmat_near(mphi5, mphi3, 1e-12);
 			/*the measured differential pistons have the right signs*/
 			for(int i=0; i<npetal; i++){
@@ -657,7 +657,7 @@ static void modes_petal_quadrant(void **state){
 		P(ints, isa)=mkpsf(a, ph, 2*ns);
 		dfree(a); dfree(ph);
 	}
-	petal_t *petal=petal_setup(saloc, 1, amp, 0, 0, 0, 2*ns, 1);
+	petal_t *petal=petal_setup(saloc, 1, amp, 0, 0, 6, 0, 2*ns, 1);
 	dmat *mphi=NULL;
 	dcell *phi1=NULL;
 	/*A tiny random initial phase avoids exactly zero fields (NaN in gerchberg_saxton, see report).*/
@@ -677,7 +677,7 @@ static void modes_petal_quadrant(void **state){
 	/*array of petal_t pointers*/
 	petal_t **parr=mycalloc(2, petal_t *);
 	parr[0]=petal;
-	parr[1]=petal_setup(NULL, 1, P(ints, 0), 0, 0, 0, ns, 0);
+	parr[1]=petal_setup(NULL, 1, P(ints, 0), 0, 0, 6, 0, ns, 0);
 	petal_free_arr(parr, 2);
 	dfree(mphi); dcellfree(phi1);
 	dcellfree(ints); dfree(amp); locfree(saloc);

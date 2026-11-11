@@ -41,6 +41,8 @@ struct cullt_t{
 typedef struct cupowfs_t{
 	cupts_t pts;       /**<location of lower left OPD point in each sa*/
 	culoc_t loc;       /**<location of OPD points. for reconstruction purpose only.*/
+	cusp hpetal;       /**<Mapping from petal piston to OPD on loc (powfs_t.hpetal)*/
+	cusp hseg;         /**<Mapping from segment piston/tip/tilt to OPD on loc (powfs_t.hseg)*/
 	culoc_t saloc;     /**<location of subaperture lower left corner*/
 	Array<culoc_t> msaloc;/**<Mishaped saloc, for pywfs.*/
 	NumCell<int, Gpu>embed;    /**<embed for field stop computation*/

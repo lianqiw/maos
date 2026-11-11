@@ -25,6 +25,7 @@
 #include "mvm_client.h"
 #include "ahst.h"
 #include "moao.h"
+#include "segment_utils.h"
 #include "save.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
@@ -325,6 +326,36 @@ static void plot_psd(const dmat *psdall, double dt, int dtrat,
 	free(style);
 }
 /**
+   Plot the time history of the high and low order loop gains, which are updated
+   by recon_servo_update(), when plot.run is set.
+
+   @param[in,out] simu The simulation struct. gain_hist is updated.
+*/
+static void plot_gain(sim_t *simu){
+	const parms_t *parms=simu->parms;
+	if(!parms->plot.run) return;
+	const long nlo=simu->Mint_lo?NY(simu->Mint_lo->ep):0;
+	dmat *gain=dnew(1+nlo, 1);
+	const char **legend=mycalloc(1+nlo, const char *);
+	char *names=mycalloc(16*(1+nlo), char);
+	P(gain, 0)=P(simu->dmint->ep, 0);
+	legend[0]="High Order";
+	for(long i=0; i<nlo; i++){
+		P(gain, 1+i)=P(simu->Mint_lo->ep, 0, i);
+		if(nlo==1){
+			legend[1+i]="Low Order";
+		}else{
+			snprintf(names+16*i, 16, "Low Order %ld", i);
+			legend[1+i]=names+16*i;
+		}
+	}
+	plot_history(&simu->gain_hist, &simu->gain_hist_isim, gain, simu->reconisim, parms, (const char *const *)legend,
+		"Loop Gain", "Integrator Gain", "Loop Gain");
+	free(names);
+	free(legend);
+	dfree(gain);
+}
+/**
    Servo gain optimization. When recon.psd is set, accumulate the DM error time
    history, compute its PSD and update the high and low order integrator gains.
 
@@ -371,9 +402,10 @@ void recon_servo_update(sim_t* simu){
 				const real g=parms->recon.psdservo_gain;
 				const real oldep=P(simu->dmint->ep, 0);
 				P(simu->dmint->ep,0)=oldep*(1-g)+P(P(coeff,0),0)*g;
-				info("Step %5d updated HO loop gain: %5.3f->%5.3f (%ld points)\n", 
+				dbg("Step %5d updated HO loop gain: %5.3f->%5.3f (%ld points)\n", 
 					simu->reconisim, oldep, P(simu->dmint->ep,0), NY(P(simu->dmerrts,0)));
 				if(simu->save->gain) P(P(simu->save->gain,0),(iacc/dtrat))=P(simu->dmint->ep,0);
+				plot_gain(simu);
 				
 				dcellfree(coeff);
 				dfree(psdol);
@@ -429,9 +461,9 @@ void recon_servo_update(sim_t* simu){
 						const real g=parms->recon.psdservo_gain;
 						const real oldep=P(simu->Mint_lo->ep, 0, icol);
 						P(simu->Mint_lo->ep,0,icol)=oldep*(1.-g)+P(P(coeff,0),0)*g;
-						info("Step %5d updated LO loop gain: %5.3f->%5.3f (%ld points)\n", simu->reconisim, oldep, P(simu->Mint_lo->ep,0,icol), NY(simu->Merrts));
-						if(icol==0 && simu->save->gain){
-							P(P(simu->save->gain,1+icol),(iacc/dtrat))=P(simu->Mint_lo->ep,0,icol);
+						dbg("Step %5d updated LO loop gain: %5.3f->%5.3f (%ld points)\n", simu->reconisim, oldep, P(simu->Mint_lo->ep,0,icol), NY(simu->Merrts));
+						if(simu->save->gain && icol<NY(P(simu->save->gain,1))){
+							P(P(simu->save->gain,1),(iacc/dtrat),icol)=P(simu->Mint_lo->ep,0,icol);
 						}
 						dfree(psdol);
 						dcellfree(coeff);
@@ -443,6 +475,9 @@ void recon_servo_update(sim_t* simu){
 			}
 			dfree(psdall);
 			dfree(ts);
+			if(parms->recon.split){
+				plot_gain(simu);
+			}
 		}
 	}
 }
@@ -488,6 +523,9 @@ void* reconstruct(sim_t* simu){
 		if(simu->gradlastcl){
 			if(parms->sim.closeloop){
 				calc_gradol(simu);
+			}
+			if(parms->recon.segment){
+				segment_recon(simu);
 			}
 			if(recon->cn2est){
 				cn2est_isim(simu->cn2res, recon, parms, parms->cn2.psol?simu->gradlastol:simu->gradlastcl, &simu->tomo_update);

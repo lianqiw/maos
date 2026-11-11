@@ -83,6 +83,9 @@ public:
 
     cumapcell dmreal;/**<DM: array of cumap_t */
     cumapcell dmproj;/**<DM: array of cumap_t */
+    curmat petal_ts;   /**<Random petal piston time series (npetal*sim.end or npetal*1), see aper_t.hpetal*/
+    curmat segment_ts; /**<Random segment piston/tip/tilt time series (nmod*sim.end or nmod*1), see aper_t.hseg*/
+    curmat segment_cmd;/**<Segment control command (nmod*1)*/
 	cumapcell opdr;  /**<Copied from curecon.opdr_map for evl.tomo */
     //int nps; /**<number of phase screens*/
     /*for perfevl */
@@ -132,6 +135,7 @@ extern cudata_t **cudata_all;
 extern cuglobal_t *cuglobal;
 void gpu_print_mem(const char *msg);
 long gpu_get_free_mem(void);
+void gpu_mode_screen_add(curmat &opd, const cusp &hmode, const curmat &ts, const curmat *cmd, int isim, stream_t &stream);
 /**
    Switch the current thread to the given GPU, update the cudata pointer, and
    release its reserved memory.

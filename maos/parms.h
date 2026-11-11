@@ -88,6 +88,14 @@ typedef struct aper_cfg_t{
     dmat *misreg;  /**<Calibrated misregistration of the telescope pupil. 2x1*/
     dmat *misregu; /**<Uncalibrated misregistration of the telescope pupil. */
     char *pupmask;/**<The pupil cold stop*/
+    dmat *segment; /**<Segment configuration */
+    dmat *segment_rms;/**<RMS of simulated random segment piston (m) and tip/tilt (rad). 0 disables it*/
+    real segment_tau;/**<Correlation time (s) of simulated segment errors. 0: static for each seed*/
+    dmat *petal;   /**<Petal configuration: number of petals and orientation (degree)*/
+    real petal_rms;/**<RMS (m) of simulated random petal piston. 0 disables it*/
+    real petal_tau;/**<Correlation time (s) of simulated petal piston. 0: static for each seed*/
+    int npetal;    /**<Number of petals (from aper.petal). 0 if not defined*/
+    real petaltheta;/**<Petal orientation (radian, CCW), including aper.rot*/
 }aper_cfg_t;
 /**
    contains input parameters for laser launch telescope
@@ -545,6 +553,11 @@ typedef struct recon_cfg_t{
 	int petalstep; 	 /**<simulation step to enable petal mode control*/
 	int petalnpsf;   /**<number of pixels (each dimension) used for petal reconstruction*/
 	int petaltt;    /**<whether include t/t modes in the reconstruction*/
+	int segment;     /**<1: enable segment piston control with high order WFS gradients. 2: also segment tip/tilt*/
+	int segmentdtrat;/**<how many time steps to average for segment control*/
+	int segmentstep; /**<simulation step to enable segment control*/
+	real segmentgain;/**<integrator gain of segment control*/
+	dmat *segmentprior;/**<RMS of segment piston (m) and tip/tilt (rad) assumed in the segment mode estimate*/
     char **distortion_dm2wfs; /**<Distortion from DM to each WFS model used in reconstruction. Affects GA*/
     char **distortion_dm2sci; /**<Distortion from DM to each science model used in reconstruction. Affects HA*/
     char **distortion_tel2wfs;/**<Distortion from Telescope to each WFS model used in reconstruction. Affects HXW*/
@@ -883,6 +896,7 @@ typedef struct parms_t{
     dmat *dirs;    /**<Directions of Beams for simulation*/
     dmat *dirrecon;  /**<Directions of beams only for reconstruction*/
     int dither;      /**<Some WFS is doing dithering*/
+    int psol;        /**<Some WFS computes pseudo open loop gradients (powfs[].psol)*/
     int ilgspowfs;   /**<Index of LGS WFS*/
     int nlgspowfs;   /**<Number of LGS POWFS*/
 	int ittfpowfs;   /**<Index of ttf lo powfs. -1 if none*/

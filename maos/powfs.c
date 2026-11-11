@@ -69,6 +69,8 @@ free_powfs_geom(powfs_t* powfs, int ipowfs){
 	ptsfree(powfs[ipowfs].pts);
 	locfree(powfs[ipowfs].saloc);
 	locfree(powfs[ipowfs].loc);
+	dspfree(powfs[ipowfs].hpetal);
+	dspfree(powfs[ipowfs].hseg);
 	cellfree(powfs[ipowfs].loc_tel);
 	cellfree(powfs[ipowfs].loc_dm);
 	if(powfs[ipowfs].fieldstop){

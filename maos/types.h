@@ -44,7 +44,8 @@ typedef struct aper_t{
     real fcp;            /**<piston correction in focus term.*/
     dcell *opdadd;       /**<All OPD surface for each evaluation direction, used for ray tracing*/
     dcell *opdbias;      /**<NCPA OPD surface for each NCPA direction, used for dm_ncpa calibration.*/
-    dsp *hpetal;         /**<Mapping from petal p/t/t to phase at aperture.*/
+    dsp *hpetal;         /**<Mapping from petal piston to OPD on locs (aper.petal_rms).*/
+    dsp *hseg;           /**<Mapping from segment piston, then tip, then tilt to OPD on locs (aper.segment_rms or recon.segment).*/
 }aper_t;
 
 /**
@@ -94,6 +95,8 @@ typedef struct powfs_t{
     real areascale;   /**<1./max(area noramlized by dsa*dsa)*/
     /*NCPA */
     dcell *opdadd;      /**<Actual OPD along the common and WFS path.*/
+    dsp *hpetal;        /**<Mapping from petal piston to OPD on loc. See aper_t.hpetal.*/
+    dsp *hseg;          /**<Mapping from segment piston/tip/tilt to OPD on loc. See aper_t.hseg.*/
     dcell *opdbias;     /**<Calibrated OPD to compute WFS gradient bias. Usually includes opdadd and NCPA offset (if ncpa.calib=1).*/
     dcell *gradoff;    /**<Offset to grads due to ncpa, sodium profile, etc. Copied to simu->gradoff for runtime update*/
     /*Physical optics */
@@ -356,6 +359,11 @@ typedef struct recon_t{
 	//for petal mode mitigation using phase retrieval
 	petal_t **petal;   /**<Petaling mode reconstruction tools.*/
 	dsp *apetal;       /**<Petal mode defined at the ground DM*/
+	//for segment control with pseudo open loop gradients
+	dspcell *GSseg;    /**<Segment p/t/t modes to gradients of each high order reconstruction WFS (NULL for others).*/
+	spchol *RSseg;     /**<Cholesky factor of the segment mode normal matrix.*/
+	dmat *segglb;      /**<Global piston, tip, tilt, and focus in segment mode space (3nseg*4).*/
+	dmat *segglbr;     /**<Projection to the global modes (4*3nseg). segglb*segglbr*m is the global component of m.*/
 
     //For common path dithering
     dcell *dither_m;   /**<The dither mode added to DM command (ndm*1)*/
@@ -514,6 +522,15 @@ typedef struct sim_t{
 
     /*Telescope windshake time series and direction.*/
     dmat *telws;      /**<Telescope wind shake time series, along ground layer wind direction*/
+    dmat *segment_ts;   /**<Random segment piston/tip/tilt time series (nmod*sim.end or nmod*1), see aper_t.hseg*/
+    dmat *segment_cmd;  /**<Segment actuator command (nmod*1) from segment control. The applied OPD is ts-cmd.*/
+    dmat *segment_cmd_add; /**<Pending addition to segment_cmd from segment_recon(). Applied by filter_cl(). Protected by dmadd_mutex.*/
+    dcell *segment_gacc; /**<Accumulated pseudo open loop gradients of each reconstruction WFS for segment control.*/
+    lmat *segment_nacc;  /**<Number of accumulated gradients of each reconstruction WFS.*/
+    dcell *segment_hist; /**<Time history of segment control estimate and command RMS for plotting.*/
+    int segment_hist_isim;/**<Last step recorded in segment_hist.*/
+    dcell *gain_hist;    /**<Time history of the high and low order loop gains updated by recon.psd, for plotting.*/
+    int gain_hist_isim;  /**<Last step recorded in gain_hist.*/
 
     /*WFS data for each time step. Each has a cell for each wfs*/
     dcell *wfsopd;     /**<WFS Ray tracing result*/
@@ -548,6 +565,10 @@ typedef struct sim_t{
 	/*petaling mode*/
 	dccell *petal_i0;   /**<WFS accumulated i0.*/
 	dcell *petal_m;   /**<Petal estimator output.*/
+	dcell *petal_hist; /**<Time history of petal estimator output for plotting.*/
+	int petal_hist_isim;/**<Last step recorded in petal_hist.*/
+	dmat *petal_ts;    /**<Random petal piston time series (npetal*sim.end or npetal*1), see aper_t.hpetal*/
+	dmat *petal_cmd;   /**<Accumulated petal control command in petal modes (m), for plotting. Protected by dmadd_mutex.*/
 	dcell *petal_dm;  /**<Petal DM offset. Used by petal_recon() only.*/
 	pthread_t petal_thread; /**<Background petal reconstruction thread.*/
 	int petal_running;/**<petal_thread is launched and not yet joined.*/

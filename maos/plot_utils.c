@@ -500,6 +500,64 @@ void plot_gradoff(sim_t *simu, int iwfs){
 	}
 }
 /**
+   Plot the OPD of the mode vector err*alpha+cmd*beta on the science aperture
+   in the Pupil tab if the page is displayed.
+
+   @param[in] parms The parameter struct.
+   @param[in] aper The aperture struct.
+   @param[in] hmode Mapping from the modes to OPD on aper->locs.
+   @param[in] err The simulated modes. Can be NULL.
+   @param[in] alpha Scaling of err.
+   @param[in] cmd The control command of the modes. Can be NULL.
+   @param[in] beta Scaling of cmd.
+   @param[in] title Title of the plot.
+   @param[in] fn Name of the page.
+*/
+void plot_mode_opd(const parms_t *parms, const aper_t *aper, const dsp *hmode, const dmat *err, real alpha,
+	const dmat *cmd, real beta, const char *title, const char *fn){
+	if(!hmode||(!err&&!cmd)||!draw_current("Pupil", fn)) return;
+	dmat *mode=NULL;
+	if(err) dadd(&mode, 0, err, alpha);
+	if(cmd) dadd(&mode, 1, cmd, beta);
+	dmat *opd=dnew(aper->locs->nloc, 1);
+	dspmm(&opd, hmode, mode, "nn", 1);
+	drawopdamp("Pupil", aper->locs, opd, aper->amp1, parms->plot.opdmax, title, "x (m)", "y (m)", "%s", fn);
+	dfree(opd);
+	dfree(mode);
+}
+/**
+   Record the values val in the time history hist at the steps after the
+   previous update up to isim, so that each value is held until the next update,
+   and plot the history versus time like the wavefront error when plot.run is
+   set. Used for estimators that update every few steps.
+
+   @param[in,out] hist The time history. One line per value, allocated with sim.end steps on first use.
+   @param[in,out] isim0 The step of the previous update, updated to isim.
+   @param[in] val The values to record.
+   @param[in] isim The current time step.
+   @param[in] parms The parameter struct.
+   @param[in] legend Legends of the lines. Can be NULL.
+   @param[in] title Title of the plot.
+   @param[in] ylabel Label of the y axis.
+   @param[in] fn Name of the tab.
+*/
+void plot_history(dcell **hist, int *isim0, const dmat *val, int isim, const parms_t *parms,
+	const char *const *legend, const char *title, const char *ylabel, const char *fn){
+	if(!parms->plot.run||!val||isim>=parms->sim.end) return;
+	if(!*hist){
+		*hist=dcellnew_same(PN(val), 1, parms->sim.end, 1);
+		*isim0=-1;
+	}
+	for(long i=0; i<PN(val)&&i<NX(*hist); i++){
+		for(int j=*isim0+1; j<=isim; j++){
+			P(P(*hist, i), j)=P(val, i);
+		}
+	}
+	*isim0=isim;
+	draw("Res", (plot_opts){.dc=*hist, .maxlen=isim+1, .dx=parms->sim.dt, .xylog="nn", .legend=legend, .always=1},
+		title, "Time (s)", ylabel, "%s", fn);
+}
+/**
    Plot PSFs of each wavelength for evaluation direction ievl.
 
    @param[in] _psf2s The PSF of each wavelength, as real intensity or complex field.

@@ -20,6 +20,7 @@
 #include "ahst.h"
 #include "sim_utils.h"
 #include "plot_utils.h"
+#include "segment_utils.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
 #endif
@@ -199,6 +200,8 @@ void* perfevl_ievl(thread_t* info){
 			real ptt[3]={0, tmp*cos(angle), tmp*sin(angle)};
 			loc_add_ptt(iopdevl, ptt, aper->locs);
 		}
+		mode_screen_add(iopdevl, aper->hpetal, simu->petal_ts, NULL, isim);
+		mode_screen_add(iopdevl, aper->hseg, simu->segment_ts, simu->segment_cmd, isim);
 		/*Add surfaces along science path. prepared in setup_surf.c */
 		if(aper->opdadd&&P(aper->opdadd,ievl)){
 			dadd(&iopdevl, 1, P(aper->opdadd,ievl), 1);

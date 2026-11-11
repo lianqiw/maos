@@ -164,6 +164,8 @@ aper_t* setup_aper(const parms_t* const parms){
 void free_aper(aper_t* aper){
 	/*parms->aper.amp is freed on setup_recon*/
 	locfree(aper->locs);
+	dspfree(aper->hpetal);
+	dspfree(aper->hseg);
 	cellfree(aper->locs_dm);
 	dfree(aper->amp);
 	dfree(aper->amp1);

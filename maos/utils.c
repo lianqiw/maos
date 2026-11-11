@@ -1002,3 +1002,53 @@ void addlow2dm(dcell** dmval, const parms_t *parms, const recon_t *recon, const 
 		dcellmm(dmval, recon->ngsmod->Modes, low_val, "nn", gain);
 	}
 }
+/**
+   Generate first order autoregressive time series for a block of modes.
+
+   @param[in,out] ts The time series (nmod*nsim). Rows i0 to i0+n-1 are set.
+   @param[in] i0 The first mode.
+   @param[in] n Number of modes in the block.
+   @param[in] rms RMS of each mode. The average over the block is removed if rmmean is set, after which the RMS is still rms.
+   @param[in] rmmean Whether to remove the average over the block at every step.
+   @param[in] rho Correlation coefficient between consecutive steps.
+   @param[in] rstat The random stream.
+*/
+void mode_ar1(dmat *ts, long i0, long n, real rms, int rmmean, real rho, rand_t *rstat){
+	if(rms<=0||n<=0) return;
+	const real sigma=rmmean?rms*sqrt((real)n/(n-1)):rms;
+	const real sigma2=sigma*sqrt(1-rho*rho);
+	dmat *raw=dnew(n, 1);
+	drandn(raw, sigma, rstat);
+	for(long isim=0; isim<NY(ts); isim++){
+		if(isim>0&&sigma2>0){
+			for(long ip=0; ip<n; ip++){
+				P(raw, ip)=rho*P(raw, ip)+sigma2*randn(rstat);
+			}
+		}
+		const real mean=rmmean?dsum(raw)/n:0;
+		for(long ip=0; ip<n; ip++){
+			P(ts, i0+ip, isim)=P(raw, ip)-mean;
+		}
+	}
+	dfree(raw);
+}
+/**
+   Add the OPD of the simulated modes of time step isim, minus the control command.
+
+   @param[in,out] opd The OPD to add to.
+   @param[in] hmode Mapping from the modes to OPD on the grid of opd. Nothing is done if NULL.
+   @param[in] ts The time series of the modes (nmod*nsim). Only one column is used if nsim is 1. Can be NULL.
+   @param[in] cmd The control command of the modes (nmod*1). Can be NULL.
+   @param[in] isim The time step.
+*/
+void mode_screen_add(dmat *opd, const dsp *hmode, const dmat *ts, const dmat *cmd, int isim){
+	if(!hmode) return;
+	if(ts){
+		dmat *mode=drefcols(ts, NY(ts)==1?0:isim, 1);
+		dspmm(&opd, hmode, mode, "nn", 1);
+		dfree(mode);
+	}
+	if(cmd){
+		dspmm(&opd, hmode, cmd, "nn", -1);
+	}
+}

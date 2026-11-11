@@ -21,6 +21,8 @@
 #include "sim_utils.h"
 #include "surf.h"
 #include "powfs.h"
+#include "petal_utils.h"
+#include "segment_utils.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
 #endif
@@ -1344,7 +1346,8 @@ static void init_simu_recon(sim_t* simu){
 			}
 		}
 		if(parms->save.extra){
-			save->gain=dcellnew_file(2,1,mstep,0,"Gain update", "%s/Resgain_%d.bin", fnextra, seed);
+			long nstep_lo[2]={1, simu->Mint_lo?NY(simu->Mint_lo->ep):1};//one column per low order gain
+			save->gain=dcellnew_file(2,1,mstep,nstep_lo,"Gain update", "%s/Resgain_%d.bin", fnextra, seed);
 		}
 	}
 	int nstep=parms->sim.end;
@@ -1510,6 +1513,8 @@ sim_t* sim_init(const parms_t* parms, powfs_t* powfs, aper_t* aper, recon_t* rec
 			if(parms->save.extra) writebin(simu->telws, "%s/telws_%d", fnextra, seed);
 		}
 	}
+	petal_screen_seed(simu);
+	segment_screen_seed(simu);
 
 	/* Select GPU or CPU for the tasks.*/
 #if USE_CUDA
@@ -1552,6 +1557,11 @@ sim_t* sim_init(const parms_t* parms, powfs_t* powfs, aper_t* aper, recon_t* rec
 			gpu_wfs_init_sim(parms, powfs);
 		}
 	}
+	if(parms->gpu.evl||parms->gpu.wfs){
+		gpu_petal_ts2gpu(simu->petal_ts);
+		gpu_segment_ts2gpu(simu->segment_ts);
+		gpu_segment_cmd2gpu(simu->segment_cmd);
+	}
 	if(parms->gpu.tomo||parms->gpu.fit){
 		gpu_recon_reset(parms);
 	}
@@ -1582,6 +1592,13 @@ void sim_free(sim_t* simu){
 	free(simu->telws_rand);
 	free(simu->misc_rand);
 	dfree(simu->telws);
+	dfree(simu->segment_ts);
+	dfree(simu->segment_cmd);
+	dfree(simu->segment_cmd_add);
+	cellfree(simu->segment_gacc);
+	lfree(simu->segment_nacc);
+	cellfree(simu->segment_hist);
+	cellfree(simu->gain_hist);
 	if(simu->atmcfg){
 		free(simu->atmcfg);
 	}
@@ -1727,6 +1744,9 @@ void sim_free(sim_t* simu){
 	}
 	cellfree(simu->petal_i0);
 	cellfree(simu->petal_m);
+	cellfree(simu->petal_hist);
+	dfree(simu->petal_ts);
+	dfree(simu->petal_cmd);
 	cellfree(simu->petal_dm);
 	cellfree(simu->dmint_add);
 	sim_save_t* save=simu->save;

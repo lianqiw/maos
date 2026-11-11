@@ -416,6 +416,12 @@ void* gpu_perfevl_queue(thread_t* info){
 			Real angle=simu->winddir?simu->winddir->p[0]:0;
 			curaddptt(iopdevl, cudata->perf.locs(), 0, tt*cosf(angle), tt*sinf(angle), stream);
 		}
+		if(cudata->perf.hpetal){//random petal piston
+			gpu_mode_screen_add(iopdevl, cudata->perf.hpetal, cudata->petal_ts, NULL, isim, stream);
+		}
+		if(cudata->perf.hseg){//random segment errors minus segment control
+			gpu_mode_screen_add(iopdevl, cudata->perf.hseg, cudata->segment_ts, &cudata->segment_cmd, isim, stream);
+		}
 		if(save_evlopd && simu->save->evlopdol){
 			zfarr_push_scale(simu->save->evlopdol[ievl], isim, iopdevl, 1, stream);
 		}

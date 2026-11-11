@@ -29,6 +29,8 @@ public:
 	Array<Array<culoc_t> > locs_dm;
 	curmat imcc;
 	curmat amp;
+	cusp hpetal;     /**<Mapping from petal piston to OPD on locs (aper_t.hpetal)*/
+	cusp hseg;       /**<Mapping from segment piston/tip/tilt to OPD on locs (aper_t.hseg)*/
 	Array<cuimat> embed;
 
 	curcell psfol;

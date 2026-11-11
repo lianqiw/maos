@@ -32,5 +32,9 @@ void plot_dm_lo(sim_t *simu, dcell *merr, const char *title, const char *type);
 void plot_dmreal(sim_t *simu);
 void plot_recon(sim_t *simu);
 void plot_gradoff(sim_t *simu, int iwfs);
+void plot_mode_opd(const parms_t *parms, const aper_t *aper, const dsp *hmode, const dmat *err, real alpha,
+	const dmat *cmd, real beta, const char *title, const char *fn);
+void plot_history(dcell **hist, int *isim0, const dmat *val, int isim, const parms_t *parms,
+	const char *const *legend, const char *title, const char *ylabel, const char *fn);
 void plot_psf(const_anycell psf2s, const char *psfname, int type, int ievl, dmat* wvl, int zlog, real psfmin);
 #endif

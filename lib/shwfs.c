@@ -94,9 +94,10 @@ pts_t* shwfs_pts(const loc_t* saloc, real dsa, real dx){
 	const int nxsa=2*(int)round(0.5*dsa/dx);
 	const real dx2=dsa/nxsa;/*adjust dx. */
 	const real dxoffset=dx2*0.5;//Always keep points inside subaperture for simulation.
-	if(fabs(dx-dx2)>EPS)
+	if(fabs(dx-dx2)>dx2*0.01){
 		info("Adjusting dx from %g to %g\n", dx, dx2);
-	if(fabs(dsa-nxsa*dx2)>EPS){
+	}
+	if(fabs(dsa-nxsa*dx2)>dx2*0.01){
 		warning("nx=%d,dsa=%f,dx=%f not agree\n", nxsa, dsa, dx2);
 	}
 	dbg("There are %dx%d points in each subaperture of %gm.\n", nxsa, nxsa, dsa);
