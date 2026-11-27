@@ -393,6 +393,11 @@ typedef struct evl_cfg_t{
     int psfisim;    /**<time step to start psfmean.*/
     lmat *psfsize;  /**<save this number of pixels of the center of the psf. 1
 			number for each wvl.*/
+    real psfcrop;   /**<crop the saved time averaged PSF to the smallest centered
+			square that contains this fraction of the theoretical total intensity. The
+			size is determined at the first save of each PSF and
+			wavelength. The ngsr PSF uses the same size as the CL PSF.
+			Disabled if 0 or 1.*/
     lmat *psfgridsize;/**<grid size for FFT to generate PSF. Becareful about FFT
 			speed and enough padding. Determines the sampling of the
 			generated PSF. 0 or negative for automatic. 1 number for

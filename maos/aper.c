@@ -136,16 +136,20 @@ aper_t* setup_aper(const parms_t* const parms){
 	if(parms->evl.psfmean||parms->evl.psfhist){
 		aper->locfft=locfft_init(aper->locs, aper->amp, parms->evl.wvl,
 			parms->evl.psfgridsize, 2, 0);
+		aper->psftot=dnew(parms->evl.nwvl, 1);
+		aper->psfcrop=lnew(parms->evl.nwvl, parms->evl.nevl);
+		aper->psfolcrop=lnew(parms->evl.nwvl, 1);
 		long nembed_old=0;
 		for(int iwvl=0; iwvl<parms->evl.nwvl; iwvl++){
 			long nembed=P(aper->locfft->nembed,iwvl);
+			P(aper->psftot, iwvl)=aper->sumamp2*nembed*nembed;
 			if(P(parms->evl.psfsize,iwvl)<1||P(parms->evl.psfsize,iwvl) > nembed){
 				P(parms->evl.psfsize,iwvl)=nembed;
 			}
 			if(nembed!=nembed_old){
 				nembed_old=nembed;
 				info2("iwvl %d: Science PSF is using grid size of %ld. The PSF will sum to %.15g\n",
-					iwvl, nembed, aper->sumamp2*nembed*nembed);
+					iwvl, nembed, P(aper->psftot, iwvl));
 			}
 		}
 	}
@@ -167,6 +171,9 @@ void free_aper(aper_t* aper){
 	dfree(aper->mcc);
 	dfree(aper->mod);
 	locfft_free(aper->locfft);
+	dfree(aper->psftot);
+	lfree(aper->psfcrop);
+	lfree(aper->psfolcrop);
 	dcellfree(aper->opdadd);
 	free(aper);
 }

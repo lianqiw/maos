@@ -29,6 +29,7 @@ void remove_lock(int *fdlock, char **fnlock, long *seeds, long nseed, long iseed
 arg_t* parse_args(int argc, const char *argv[]);
 void free_arg(arg_t** parg);
 char *evl_keywords(const parms_t *parms, const aper_t *aper, int ievl, int iwvl, int isim);
+void evl_psf_push(zfarr *ca, long i, const dmat *psf, real psfcrop, real psftot, long *pcrop);
 
 void maxapriori(real *g, const dmat *ints, const parms_t *parms, 
 		const powfs_t *powfs, int iwfs, long isa, int noisy,

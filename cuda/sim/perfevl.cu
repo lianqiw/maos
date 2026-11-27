@@ -698,22 +698,19 @@ void gpu_perfevl_save(sim_t* simu){
 		if(cudata->perf.psfol){
 			const real scaleol=(parms->evl.psfol==2)?(scale/parms->evl.npsf):(scale);
 			/*copy the PSF accumulated in all the GPUs to CPU.*/
-			X(cell)* temp=X(cellnew)(nwvl, 1);
-			X(cell)* temp2=X(cellnew)(nwvl, 1);
+			dcell* temp=NULL;
 			for(int im=0; im<NGPU; im++){
 				gpu_set(im);
-				cp2cpu(&temp2, cudata->perf.psfol, 0);
-				cudaStreamSynchronize(0);
-				X(celladd)(&temp, 1, temp2, scaleol);
+				add2cpu(&temp, 1, cudata->perf.psfol, scaleol, 0);
 			}
 			for(int iwvl=0; iwvl<nwvl; iwvl++){
 				if(!temp||!temp->p[iwvl]) continue;
+				free(temp->p[iwvl]->keywords);
 				temp->p[iwvl]->keywords=evl_keywords(simu->parms, simu->aper, -1, iwvl, isim);
-				zfarr_push(simu->save->evlpsfolmean, isim*nwvl+iwvl, temp->p[iwvl]);
-				//free(temp->p[iwvl]->keywords); temp->p[iwvl]->keywords=NULL;
+				evl_psf_push(simu->save->evlpsfolmean, isim*nwvl+iwvl, temp->p[iwvl],
+					parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfolcrop, iwvl));
 			}
-			X(cellfree)(temp);
-			X(cellfree)(temp2);
+			dcellfree(temp);
 		}
 		if(cuglobal->perf.psfcl){
 			for(int ievl=0; ievl<parms->evl.nevl; ievl++){
@@ -727,7 +724,11 @@ void gpu_perfevl_save(sim_t* simu){
 						pp.keywords=tmp;
 						free(tmp);
 					}
-					zfarr_push_scale(simu->save->evlpsfmean[ievl], isim*nwvl+iwvl, pp, scale, stream);
+					dmat* tmp=NULL;
+					add2cpu(&tmp, 0, pp, scale, stream);
+					evl_psf_push(simu->save->evlpsfmean[ievl], isim*nwvl+iwvl, tmp,
+						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl));
+					dfree(tmp);
 				}
 			}
 		}
@@ -743,7 +744,11 @@ void gpu_perfevl_save(sim_t* simu){
 						pp.keywords=tmp;
 						free(tmp);
 					}
-					zfarr_push_scale(simu->save->evlpsfmean_ngsr[ievl], isim*nwvl+iwvl, pp, scale, stream);
+					dmat* tmp=NULL;
+					add2cpu(&tmp, 0, pp, scale, stream);
+					evl_psf_push(simu->save->evlpsfmean_ngsr[ievl], isim*nwvl+iwvl, tmp,
+						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl));
+					dfree(tmp);
 				}
 			}
 		}

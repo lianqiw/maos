@@ -223,7 +223,6 @@ char* evl_keywords(const parms_t* parms, const aper_t* aper, int ievl, int iwvl,
 	char keywords[400];
 	long nembed=P(aper->locfft->nembed,iwvl);
 	real wvl=P(parms->evl.wvl,iwvl);
-	real sumamp2=aper->sumamp2;
 	snprintf(keywords, sizeof(keywords),
 		"theta=(%.15g, %.15g) / Field location (arcsec)\n"
 		"ZA=%g / Zenith Angle (degrees)\n"
@@ -238,8 +237,62 @@ char* evl_keywords(const parms_t* parms, const aper_t* aper, int ievl, int iwvl,
 		ievl<0?0:P(parms->evl.thetax,ievl)*RAD2AS, ievl<0?0:P(parms->evl.thetay,ievl)*RAD2AS,
 		parms->sim.za/M_PI*180, parms->atm.r0, P(parms->atm.L0,0),
 		wvl, parms->evl.dx, nembed, nembed, wvl/(nembed*parms->evl.dx)*RAD2AS,
-		sumamp2* nembed* nembed, parms->sim.dt* (isim-parms->evl.psfisim+1));
+		P(aper->psftot, iwvl), parms->sim.dt* (isim-parms->evl.psfisim+1));
 	return strdup(keywords);
+}
+/**
+   Save a time averaged PSF. If psfcrop is between 0 and 1, the PSF is cropped
+   to the smallest square, centered at (nx/2, nx/2), that contains this fraction
+   of the theoretical total intensity psftot, which includes the energy outside
+   of the PSF array. The size is determined at the first save and reused
+   afterwards so that the saved PSFs of the same file and wavelength have the
+   same size.
+
+   @param[in,out] ca File array to save to.
+   @param[in] i Index of the entry.
+   @param[in] psf The PSF with the center at (nx/2, nx/2).
+   @param[in] psfcrop Fraction of the total intensity to keep. Disabled if 0 or 1.
+   @param[in] psftot Theoretical total intensity of the PSF.
+   @param[in,out] pcrop Size of the cropped PSF. Determined if 0.
+*/
+void evl_psf_push(zfarr *ca, long i, const dmat *psf, real psfcrop, real psftot, long *pcrop){
+	const long nx=NX(psf);
+	if(!(psfcrop>0&&psfcrop<1)||!pcrop||nx<=1||NY(psf)!=nx){
+		zfarr_push(ca, i, psf);
+		return;
+	}
+	if(!*pcrop){
+		//The square of size 2*ir+2-odd covers ring ir and those inside.
+		const long cx=nx/2;
+		const long odd=nx&1;
+		dmat *ring=dnew((nx+1)/2, 1);
+		for(long iy=0; iy<nx; iy++){
+			const long ry=odd?labs(iy-cx):(iy>=cx?iy-cx:cx-iy-1);
+			for(long ix=0; ix<nx; ix++){
+				const long rx=odd?labs(ix-cx):(ix>=cx?ix-cx:cx-ix-1);
+				P(ring, MAX(rx, ry))+=P(psf, ix, iy);
+			}
+		}
+		const real thres=psfcrop*psftot;
+		real sum=0;
+		long ir=0;
+		for(; ir<NX(ring)-1; ir++){
+			sum+=P(ring, ir);
+			if(sum>=thres) break;
+		}
+		*pcrop=2*ir+2-odd;
+		dfree(ring);
+		dbg("PSF of size %ld is cropped to %ld for %g ensquared energy.\n", nx, *pcrop, psfcrop);
+	}
+	if(*pcrop<nx){
+		const long skip=(nx-*pcrop)/2;
+		dmat *tmp=dsub(psf, skip, *pcrop, skip, *pcrop);
+		if(psf->keywords) tmp->keywords=strdup(psf->keywords);
+		zfarr_push(ca, i, tmp);
+		dfree(tmp);
+	}else{
+		zfarr_push(ca, i, psf);
+	}
 }
 
 /**

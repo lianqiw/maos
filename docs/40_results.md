@@ -254,8 +254,14 @@ arcsec), total intensity, and exposure time. The PSF sampling is
 `evl.wvl/(nfft*evl.dx)`, where the FFT size `nfft` is set by
 `evl.psfgridsize` or, by default, is about twice the aperture diameter, giving
 a sampling of about `evl.wvl/(2*aper.d)`. The PSF size is `nfft` pixels unless
-trimmed to `evl.psfsize` pixels. The suffix `x0_y0` is the field location
-in arcsec (followed by the source height for sources not at infinity).
+trimmed to `evl.psfsize` pixels. The time averaged PSFs are further cropped to
+the smallest centered square that contains `evl.psfcrop` (default 0.95) of the
+total intensity in the `sum` keyword, which includes the energy outside of the
+PSF array. This size is determined when each PSF is first saved for each
+wavelength and kept for later saves. The NGS mode removed PSF uses the same size
+as the closed loop PSF of the same direction. Set `evl.psfcrop=0` to disable.
+The suffix `x0_y0` is the field location in arcsec (followed by the source
+height for sources not at infinity).
 
 - `evlpsfcl_1_x0_y0.fits`: The closed loop science PSF, cumulatively averaged
   since `evl.psfisim`. Every `evl.psfmean` steps, one PSF per wavelength is

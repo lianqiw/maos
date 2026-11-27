@@ -341,7 +341,7 @@ describes it.
 | `powfs` | `powfs_*.conf`, \ref powfs_common | per WFS type: `powfs.type` (0: SHWFS, 1: pyramid), `powfs.dsa`, `powfs.nwfs`, `powfs.hs`, `powfs.wvl`, `powfs.dtrat`, `powfs.siglev`, `powfs.bkgrnd`, `powfs.rne`, `powfs.noisy`, `powfs.phystep`, `powfs.phytype_recon`, `powfs.pixtheta`, `powfs.pixpsa`, `powfs.nearecon`, `powfs.neasim`, `powfs.fnllt` |
 | `wfs` | `powfs_*.conf` | per WFS: `wfs.thetax`, `wfs.thetay` (arcsec, concatenated for all WFS types), `wfs.siglev` |
 | `llt` | \ref llt_CL, \ref llt_SL | laser launch telescope and sodium layer: `llt.d`, `llt.ox`, `llt.oy`, `llt.fnprof`, `llt.fnrange` |
-| `evl` | \ref sim, `evl_*.conf` | `evl.thetax`, `evl.thetay`, `evl.wt`, `evl.fov`, `evl.wvl`, `evl.psfmean`, `evl.psfisim`, `evl.psfsize`, `evl.psfgridsize` |
+| `evl` | \ref sim, `evl_*.conf` | `evl.thetax`, `evl.thetay`, `evl.wt`, `evl.fov`, `evl.wvl`, `evl.psfmean`, `evl.psfisim`, `evl.psfsize`, `evl.psfcrop`, `evl.psfgridsize` |
 | `fit` | \ref recon, `fit_*.conf` | `fit.thetax`, `fit.thetay`, `fit.wt`, `fit.fov`, `fit.alg`, `fit.actslave` |
 | `recon`, `tomo`, `lsr` | \ref recon | `recon.alg` (0: MVR, 1: LSR), `recon.split` (1), `recon.glao`, `recon.mvm`, `recon.modal`, `recon.psd`, `tomo.alg`, `tomo.precond`, `tomo.maxit`, `lsr.alg`, `lsr.actslave` |
 | `ncpa` | \ref sim | `ncpa.surf`, `ncpa.calib` (1), `ncpa.thetax`, `ncpa.thetay` |
@@ -589,6 +589,7 @@ maos evl.psfmean=100            # also save the averaged PSF every 100 steps.
 maos evl.psfmean=1 evl.psfol=1  # also include open loop PSF
 maos evl.psfmean=1 evl.psfsize=[1024]     # only save center part 1024x1024 of the PSF
 maos evl.psfmean=1 evl.psfgridsize=[4096] # specify PSF FFT grid size to control the sampling.
+maos evl.psfmean=1 evl.psfcrop=0          # do not crop the PSF to 95% ensquared energy (the default).
 ```
 `evl.psfsize` and `evl.psfgridsize` take one value for all wavelengths or one
 value per wavelength in `evl.wvl`.

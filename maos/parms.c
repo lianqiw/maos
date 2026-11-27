@@ -1608,6 +1608,10 @@ static void readcfg_evl(parms_t *parms){
 	}
 	parms->evl.psfgridsize=readcfg_lmat(parms->evl.nwvl,1,"evl.psfgridsize");
 	parms->evl.psfsize=readcfg_lmat(parms->evl.nwvl,1,"evl.psfsize");
+	READ_DBL(evl.psfcrop);
+	if(parms->evl.psfcrop<0||parms->evl.psfcrop>1){
+		error("evl.psfcrop=%g is invalid. It should be between 0 and 1.\n", parms->evl.psfcrop);
+	}
 	int ievl;
 	real ramin=INFINITY;
 	for(ievl=0; ievl<parms->evl.nevl; ievl++){

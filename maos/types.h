@@ -38,6 +38,9 @@ typedef struct aper_t{
     real ipcc;           /**<piston term in imcc.*/
     real sumamp2;        /**<sum of amplitude squared*/
     locfft_t *locfft;     /**<For computing PSF with FFT*/
+    dmat *psftot;        /**<theoretical total intensity of the science PSF for each wavelength, including the part outside of the PSF array*/
+    lmat *psfcrop;       /**<size of the cropped time averaged CL and ngsr PSF (nwvl*nevl). Determined at the first save. See evl.psfcrop*/
+    lmat *psfolcrop;     /**<size of the cropped time averaged OL PSF (nwvl). Determined at the first save.*/
     real fcp;            /**<piston correction in focus term.*/
     dcell *opdadd;       /**<All OPD surface for each evaluation direction, used for ray tracing*/
     dcell *opdbias;      /**<NCPA OPD surface for each NCPA direction, used for dm_ncpa calibration.*/
