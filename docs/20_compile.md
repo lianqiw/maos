@@ -194,7 +194,7 @@ Options are passed to `configure`. The most useful ones are:
 | `--with-ccbin=CC` | `$CC` | Host compiler passed to `nvcc -ccbin`. |
 | `--enable-cuda-double` | off | Use double precision on the GPU. |
 | `--enable-nvcc` | off | Use `nvcc` for the CUDA code even when `CC` is clang. |
-| `--with-matlab[=DIR]` / `--without-matlab` | auto | MATLAB location for the mex interface, or disable it. See \ref compile-mex. |
+| `--with-matlab[=DIR]` / `--without-matlab` | auto | MATLAB location for the mex interface (`octave` to use Octave; Octave is also the fallback when MATLAB is not found), or disable it. See \ref compile-mex. |
 | `--disable-gtk-3`, `--disable-gtk-4`, `--enable-gtk-4` | GTK 3 | Select the GTK version. See \ref compile-gui. |
 | `--enable-cmocka` / `--disable-cmocka` | enabled | Unit tests with CMocka. |
 | `--disable-zstd` | enabled if found | Do not use zstd compression. |
@@ -302,9 +302,12 @@ maos -G2     #automatically choose 2 GPUs
 The mex routines are built automatically when MATLAB is found: either
 `matlab` is in `PATH`, or MATLAB is installed in `/Applications/MATLAB*.app`,
 `~/Applications/MATLAB*.app`, `/opt/MATLAB/*`, or `/usr/local/share/MATLAB/*`.
-Otherwise, pass the MATLAB folder:
+If MATLAB is not found, GNU Octave is used instead when `mkoctfile` is in
+`PATH` (or set `MKOCTFILE=/path/to/mkoctfile`); the routines are then built as
+Octave `.mex` files. Otherwise, pass the MATLAB folder:
 ```
 $src_dir/configure --with-matlab=$matlab_dir  #folder containing bin/mex
+$src_dir/configure --with-matlab=octave       #use octave even if MATLAB is found
 $src_dir/configure --without-matlab           #disable mex
 ```
 The mex interface is not available with single precision, or when the MATLAB

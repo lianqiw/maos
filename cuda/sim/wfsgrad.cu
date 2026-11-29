@@ -603,8 +603,13 @@ static void shwfs_grad(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>& cu
 		Real* scale2=0;
 		switch(parms->powfs[ipowfs].sigmatch){
 		case 0://No signal level match. Use sum(i0) as denominator. Linear.
-			scale1=1.f;
-			scale2=cuwfs[iwfs].i0sum();
+			if(cuwfs[iwfs].i0sum){
+				scale1=1.f;
+				scale2=cuwfs[iwfs].i0sum();
+			}else{//use the expected signal level as in CPU code.
+				scale1=parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat;
+				scale2=cupowfs[ipowfs].saa.R(wfsind)();
+			}
 			break;
 		case 1://Use instantaneous intensity of each sa
 			break;

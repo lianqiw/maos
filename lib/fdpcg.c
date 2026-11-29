@@ -79,8 +79,8 @@ fdpcg_saselect(long nx, long ny, real dx, loc_t* saloc, real* saa){
 	long offy=ny/2;
 	for(long isa=0; isa<saloc->nloc; isa++){
 		if(saa[isa]>0.9){
-			long ix=(saloc->locx[isa])*dx1+offx;/*subaperture lower left corner. */
-			long iy=(saloc->locy[isa])*dx1+offy;
+			long ix=lround((saloc->locx[isa])*dx1+offx);/*subaperture lower left corner. */
+			long iy=lround((saloc->locy[isa])*dx1+offy);
 			P(pxsel, ix, iy)=1./(real)(nx*ny);/*cancel FFT scaling.*/
 		}
 	}

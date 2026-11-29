@@ -555,6 +555,7 @@ repeat:
 		//info_time("%p: drawdata is being recycled or drawdaemon_draw lock failed. exit\n", drawdata);
 		pthread_exit(NULL); //do not use return
 	}
+	pthread_mutex_lock(&drawdata->datamutex);//listen_draw() does not modify the data while we are drawing.
 	pthread_mutex_lock(&drawdata->mutex);
 	//info_time("cairo_draw enter\n");
 	if(drawdata->frame_io!=drawdata->frame_draw){
@@ -594,6 +595,8 @@ repeat:
 		cr=cairo_create(drawdata->pixmap2);
 		need_lock=0;
 	}else{
+		pthread_mutex_unlock(&drawdata->mutex);
+		pthread_mutex_unlock(&drawdata->datamutex);
 		pthread_exit(NULL); //do not use return
 	}
 	//dbg_time("cairo_draw: started for %s, %s\n", drawdata->fig, drawdata->name);
@@ -1444,6 +1447,7 @@ repeat:
 		cairo_surface_write_to_png(drawdata->pixmap, filename);
 	}
 	pthread_mutex_unlock(&drawdata->mutex);
+	pthread_mutex_unlock(&drawdata->datamutex);
 	//dbg_time("cairo_draw: finished for %s, %s\n", drawdata->fig, drawdata->name);
 	if(iframe<drawdata->iframe){
 		//dbg_time("cairo_draw: finished iframe %d, %d is pending\n", iframe, drawdata->iframe);

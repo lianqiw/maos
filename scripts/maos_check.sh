@@ -81,9 +81,8 @@ function run_maos(){
 	aotype=$1
 	shift
 	s_start=`date +%s`
-    ../bin/maos sim.end=100 $* $args >$fnlog 2>$fnerr
 	a=
-    if [ $? -eq 0 ];then
+    if ../bin/maos sim.end=100 $* $args >$fnlog 2>$fnerr;then
 		a=`printf %.1f $(grep 'Mean:' $fnlog |tail -n1 |cut -d ' ' -f 2)`
 	else
 		echo Failed to run maos sim.end=100 $* $args 

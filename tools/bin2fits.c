@@ -79,11 +79,15 @@ int main(int argc, char* argv[]){
 		info("Copying from %s to %s\n", fn, fn2);
 		dcell* temp=dcellread("%s", fn);
 		if(keywords){
-			for(int i=0; i<temp->nx*temp->ny; i++){
-				P(temp,i)->keywords=strdup(keywords[i]);
+			for(long i=0; i<MIN(PN(temp), 25); i++){//only 25 keywords are prepared.
+				if(P(temp,i)){
+					free(P(temp,i)->keywords);
+					P(temp,i)->keywords=strdup(keywords[i]);
+				}
 			}
 		}
 		writebin(temp, "%s", fn2);
 		dcellfree(temp);
 	}
+	free_strarr(keywords, 25);
 }

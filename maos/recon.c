@@ -593,7 +593,7 @@ void* reconstruct(sim_t* simu){
 							const real dscale1=scale0-P(gs2, MIN(nd-1, id+1))/gs1;
 							if(print) info(" %4.2f", scale0);
 							for(int imod=jm; imod<jm2; imod++){
-								P(P(simu->dmrecon, idm), imod)*=(scale0-dscale1*(imod-jm)/(jm2-jm));
+								P(P(simu->dmerr, idm), imod)*=(scale0-dscale1*(imod-jm)/(jm2-jm));
 							}
 						}
 						if(print){

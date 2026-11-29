@@ -257,8 +257,8 @@ void cure_loc(dmat** phix, const dmat* grad0, const loc_t* saloc){
 		for(long ix=0; ix<nx; ix++){
 			long ii=P(saloc->map,(ix+npad),(iy+npad));
 			if(ii>0){
-				P(gx,ix,iy)=P(grad, ii-1, 0);
-				P(gy,ix,iy)=P(grad, ii-1+nsa, 0);
+				P(gx,ix,iy)=P(grad, ii-1);
+				P(gy,ix,iy)=P(grad, ii-1+nsa);
 			} else{
 				P(gx,ix,iy)=NAN;
 				P(gy,ix,iy)=NAN;

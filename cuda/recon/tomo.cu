@@ -219,7 +219,7 @@ void cutomo_grid::init_hx(const parms_t* parms, const recon_t* recon){
 */
 cutomo_grid::cutomo_grid(const parms_t* parms, const recon_t* recon, const curecon_geom* _grid)
 	:cusolve_cg(parms?parms->tomo.maxit:0, parms?parms->tomo.cgwarm:0),
-	grid(_grid), rhs_nttf(0), lhs_nttf(0), lhs_skip0(0), nwfs(0){
+	grid(_grid), rhs_nttf(0), lhs_nttf(0), nwfs(0){
 	if(!parms||!recon){
 		error("parms and recon must be set.\n");
 	}
@@ -299,17 +299,18 @@ cutomo_grid::cutomo_grid(const parms_t* parms, const recon_t* recon, const curec
 					error("PTTF for different WFS does not match: %d vs %ld\n", rhs_nttf, PTTF(iwfs, iwfs).Nx());
 				}
 				
-				if(parms->recon.split==1&&parms->tomo.splitlrt==1&&parms->powfs[ipowfs].frs){
-					GPDATA[iwfs].PFF=PFF(iwfs, iwfs)();
+				//Match setup_recon_tomo(): LHS uses PTTF if full, otherwise PFF.
+				//In split mode, the modes are not removed in the first wfs of each powfs.
+				const int skiplhs=parms->recon.split && iwfs==P(parms->powfs[ipowfs].wfsr, 0);
+				if(!parms->recon.split || parms->tomo.splitlrt==2){
+					lhs_nttf=rhs_nttf;
+					if(!skiplhs) GPDATA[iwfs].PLHS=GPDATA[iwfs].PTTF;
+				}else if(parms->tomo.splitlrt&&parms->powfs[ipowfs].frs){
 					if(!lhs_nttf) lhs_nttf=PFF(iwfs, iwfs).Nx();
 					else if(lhs_nttf!=PFF(iwfs, iwfs).Nx()){
 						error("PFF for different WFS does not match: %d vs %ld\n", lhs_nttf, PFF(iwfs, iwfs).Nx());
 					}
-				}else if(!parms->recon.split || parms->tomo.splitlrt==2){
-					lhs_nttf=rhs_nttf;
-				}
-				if(parms->recon.split && parms->tomo.splitlrt){
-					if(!lhs_skip0) lhs_skip0=1+iwfs;
+					if(!skiplhs) GPDATA[iwfs].PLHS=PFF(iwfs, iwfs)();
 				}
 			}
 			GPDATA[iwfs].neai=(const Real(*)[3])neai[iwfs]();
@@ -321,7 +322,7 @@ cutomo_grid::cutomo_grid(const parms_t* parms, const recon_t* recon, const curec
 			GPDATA[iwfs].oxp=recon->pmap->ox;
 			GPDATA[iwfs].oyp=recon->pmap->oy;
 		}
-		info("GPU tomography: lhs_skip0=%d, lhs_nttf=%d, rhs_nttf=%d\n", lhs_skip0, lhs_nttf, rhs_nttf);
+		info("GPU tomography: lhs_nttf=%d, rhs_nttf=%d\n", lhs_nttf, rhs_nttf);
 		gpdata.init(nwfs, 1);
 		DO(cudaMemcpy(gpdata(), GPDATA(), sizeof(gpu_gp_t)*nwfs, H2D));
 	}
@@ -428,11 +429,11 @@ __global__ void gpu_laplacian_do(lap_t* datai, Real* const* outall, const Real* 
    @param[in,out] ttfout Tip/tilt/focus coefficients, nttf per WFS, accumulated
    into. Must be zeroed by the caller.
    @param[in] wfsopd Per WFS OPD, or NULL.
-   @param[in] nttf Number of modes to project: 0 for none, 1 for focus only
-   (uses PFF), 2 or 3 for tip/tilt and optionally focus (uses PTTF).
-   @param[in] skip0 If positive, skip the mode projection for WFS skip0-1.
+   @param[in] nttf Number of modes to project: 0 for none, 1 for focus only,
+   2 or 3 for tip/tilt and optionally focus.
+   @param[in] lhs If set, use the left hand side modes (PLHS) instead of PTTF.
 */
-__global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, Real* ttfout, Real* const* wfsopd, int nttf, int skip0){
+__global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, Real* ttfout, Real* const* wfsopd, int nttf, int lhs){
 	__shared__ Real ggf[3][DIM_GP];
 	//__shared__ Real gy[DIM_GP];
 	//__shared__ Real gf[DIM_GP];
@@ -499,8 +500,8 @@ __global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, Real* ttfout
 	}
 	/* Global TT, Focus projection. Make sure  each thread handle the same
 	subaperture as previous gradient operation to avoid synchronization issue.*/
-	if(datai->PTTF&&nttf&&(!skip0 || iwfs+1!=skip0)){//npttf has number of modes
-		Real *PTTF=(nttf==1)?datai->PFF:datai->PTTF;
+	Real *PTTF=lhs?datai->PLHS:datai->PTTF;
+	if(PTTF&&nttf){//npttf has number of modes
 		for(int im=0; im<nttf; im++){
 			ggf[im][threadIdx.x]=0;
 		}
@@ -625,16 +626,15 @@ __global__ static void gpu_gpt_do(gpu_gp_t* data, Real* const* wfsopd, const Rea
 
 /**
    If _opdwfs is set, compute _grad=GP*_opdwfs. Also accumulate in ttf the
-   projection of the gradients onto the ptt2 tip/tilt/focus modes for removal,
-   skipping WFS skip0-1 (if skip0>0).
+   projection of the gradients onto the ptt2 tip/tilt/focus modes for removal.
 
    @param[in,out] _grad Gradients. Written if _opdwfs is set, otherwise read.
    @param[in] _opdwfs WFS OPD, or empty.
    @param[in] ptt2 Number of modes to project (see gpu_gp_do).
-   @param[in] skip0 If positive, skip mode projection for WFS skip0-1.
+   @param[in] lhs If set, use the left hand side modes (see gpu_gp_do).
    @param[in] stream CUDA stream.
 */
-void cutomo_grid::do_gp(curcell& _grad, const curcell& _opdwfs, int ptt2, int skip0, stream_t& stream){
+void cutomo_grid::do_gp(curcell& _grad, const curcell& _opdwfs, int ptt2, int lhs, stream_t& stream){
 	if(_opdwfs){//Sparse based is only needed when _opdwfs is set.
 		for(int iwfs=0; iwfs<nwfs; iwfs++){
 			if(GPp[iwfs]||!GP[iwfs]) continue;
@@ -644,7 +644,7 @@ void cutomo_grid::do_gp(curcell& _grad, const curcell& _opdwfs, int ptt2, int sk
 	}
 	cuzero(ttf, stream);
 	gpu_gp_do<<<dim3(24, 1, nwfs), dim3(DIM_GP, 1), 0, stream>>> //_opdwfs is initialized in the kernel.
-		(gpdata(), _grad.pm(), ttf(), _opdwfs?_opdwfs.pm():NULL, ptt2, skip0);
+		(gpdata(), _grad.pm(), ttf(), _opdwfs?_opdwfs.pm():NULL, ptt2, lhs);
 }
 /**
    Apply NEA^-1 to _grad after removing the ptt2 tip/tilt/focus modes in ttf,
@@ -792,7 +792,7 @@ void cutomo_grid::L(curcell& xout, Real beta, const curcell& xin, Real alpha, st
 	cuwrite(opdwfs, stream, "tomo_L_opdwfs_%d", count);
 #endif
 	//opdwfs to grad to ttf
-	do_gp(grad, opdwfs, lhs_nttf, lhs_skip0, stream);
+	do_gp(grad, opdwfs, lhs_nttf, 1, stream);
 #if SAVE_TOMO
 	cuwrite(grad, stream, "tomo_L_grad_%d", count);
 	cuwrite(ttf, stream, "tomo_L_ttf_%d", count);

@@ -554,6 +554,7 @@ void drawarea_deleted(gpointer data){
 	drawdata_t *drawdata=(drawdata_t*)data;
 	if(drawdata){
 		//dbg_time("%p: drawarea (%p) is deleted. delete drawdata\n", drawdata, drawdata->drawarea);
+		pthread_mutex_lock(&drawdata->datamutex);//wait for cairo_draw_thread() which uses the surfaces without mutex.
 		pthread_mutex_lock(&drawdata->mutex);
 
 		if(drawdata->image){
@@ -571,6 +572,7 @@ void drawarea_deleted(gpointer data){
 		//dbg_time("%p: pixmap deleted\n",drawdata);
 		__atomic_store_n(&drawdata->recycle, 2,__ATOMIC_SEQ_CST);
 		pthread_mutex_unlock(&drawdata->mutex);
+		pthread_mutex_unlock(&drawdata->datamutex);
 	}else{
 		info_time("drawdata is null\n");
 	}

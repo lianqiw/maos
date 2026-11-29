@@ -504,7 +504,9 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 							oldstore->data[nolddata-1]=oldstore->data[nolddata-2]=='['?0:' ';
 							strncat(oldstore->data, store->data+1, nnewdata-1);
 						}else if(append==-1){//remove
-							if(nolddata>=nnewdata && !strncmp(oldstore->data+(nolddata-nnewdata+1), store->data+1, nnewdata-1)){
+							//the removed values must start at a token boundary
+							if(nolddata>=nnewdata && !strncmp(oldstore->data+(nolddata-nnewdata+1), store->data+1, nnewdata-1)
+								&& strchr(" ,[", oldstore->data[nolddata-nnewdata])){
 								char *ptmp=oldstore->data+(nolddata-nnewdata+1);
 								while(ptmp>oldstore->data && ptmp[-1]==' ') ptmp--;
 								ptmp[0]=']';

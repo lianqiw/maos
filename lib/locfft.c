@@ -68,7 +68,7 @@ locfft_t* locfft_init(loc_t* loc, const dmat* amp, const dmat* wvl, const lmat* 
 			real dtheta=P(wvl, iwvl)/(loc->dx*nembed);//sampling of psf
 			real radius=fieldstop/(dtheta*2);
 			dbg("field stop is %g, dtheta is %g, radius is %g, nembed=%ld.\n", fieldstop, dtheta, radius, nembed);
-			dcircle(P(locfft->fieldmask, iwvl), nembed/2+1, nembed/2+1, 1, 1, radius, 1);
+			dcircle(P(locfft->fieldmask, iwvl), nembed/2, nembed/2, 1, 1, radius, 1);//centered at the zero frequency after fftshift
 			dfftshift(P(locfft->fieldmask, iwvl));
 		}
 	}

@@ -493,8 +493,8 @@ void lgs_wfs_sph_psd(const parms_t* parms, powfs_t* powfs, recon_t* recon, const
 	dmat* gradcg=dnew(nsa, 2);
 	int ncol=1000;
 	int dtrat=parms->powfs[ipowfs].llt->coldtrat;
-	dmat* rmodmf=dnew(NX(RR), ncol/dtrat);
-	dmat* rmodcg=dnew(NX(RR), ncol/dtrat);
+	dmat* rmodmf=dnew(NX(RR), (ncol+dtrat-1)/dtrat);
+	dmat* rmodcg=dnew(NX(RR), (ncol+dtrat-1)/dtrat);
 	real scale=1;
 	real pixthetax=parms->powfs[ipowfs].radpixtheta;
 	real pixthetay=parms->powfs[ipowfs].pixtheta;
@@ -503,7 +503,7 @@ void lgs_wfs_sph_psd(const parms_t* parms, powfs_t* powfs, recon_t* recon, const
 		P(PR(powfs[ipowfs].srot,wfsind,0)):NULL;
 	const real cogthres=parms->powfs[ipowfs].cogthres;
 	const real cogoff=parms->powfs[ipowfs].cogoff;
-	for(int icol=0; icol<1000; icol+=dtrat){
+	for(int icol=0; icol<ncol; icol+=dtrat){
 		setup_shwfs_etf(powfs, parms, ipowfs, 0, icol, 0, 0);
 		dcell *i0_new=0;
 

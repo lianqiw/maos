@@ -644,8 +644,9 @@ OMP_TASK_FOR(2)
 		}
 
 
-		nplocx1=(nplocx==nxmax?0:nplocx+1);
-		nplocy1=(nplocy==nymax?0:nplocy+1);
+		//Without wrap, a point beyond the last row or column uses the edge value instead of wrapping to the other side.
+		nplocx1=(nplocx==nxmax?(wrap?0:nplocx):nplocx+1);
+		nplocy1=(nplocy==nymax?(wrap?0:nplocy):nplocy+1);
 		const real m00=phiin[nplocx +nx*nplocy];
 		const real m10=phiin[nplocx1+nx*nplocy];
 		const real m01=phiin[nplocx +nx*nplocy1];

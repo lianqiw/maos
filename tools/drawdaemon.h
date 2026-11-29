@@ -107,6 +107,7 @@ struct drawdata_t{
 	cairo_surface_t* cacheplot;//cache the plot results so that we don't have to redraw during just panning.
 	cairo_surface_t* surface;//for saving to file
 	pthread_mutex_t mutex;
+	pthread_mutex_t datamutex;//protects the data between listen_draw() and cairo_draw_thread(). Lock before mutex.
 	pthread_t thread;
 	char tooltip[64];
 

@@ -666,7 +666,7 @@ long setup_star_read_wvf(star_s* star, int nstar, const parms_s* parms, int seed
 					/*dbg("Scaling WVF isa %d iwvl %d with %g\n", isa, iwvl, P(scale,isa,iwvl)); */
 						for(long istep=0; istep<stari->nstep; istep++){
 							if(pwvfout[istep]){
-								cscale(P(pwvfout[istep],isa,iwvl), P(scale, isa, iwvl));
+								cscale(P(pwvfout[istep],isa,iwvl), sqrt(P(scale, isa, iwvl)));//scale is for intensity
 							}
 						}/*istep */
 					}/*isa */

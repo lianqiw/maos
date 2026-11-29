@@ -399,7 +399,7 @@ void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim){
 	cucmat psf, wvf, psfstat, lotfc, lotfc2, lwvf;
 	curmat lltopd;
 	real wt1=0, wt2=0;
-	if(powfs[ipowfs].llt&&parms->powfs[ipowfs].trs){
+	if(powfs[ipowfs].llt){
 		int nlx=powfs[ipowfs].llt->pts->nxsa;
 		lltopd=cuwfs[iwfs].lltopd;
 		if(cuwfs[iwfs].lltncpa){

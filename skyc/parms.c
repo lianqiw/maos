@@ -237,6 +237,7 @@ parms_s* setup_parms(const arg_s* arg){
 		parms->skyc.wvlmean=sum/wtsum;
 		dnormalize_sumabs(parms->skyc.wvlwt, 1);
 	}
+	parms->skyc.ndtrat=(int)(parms->skyc.dtrats->nx*parms->skyc.dtrats->ny);
 	if(parms->skyc.maxdtrat<=0){
 		parms->skyc.maxdtrat=parms->skyc.ndtrat;
 	}
@@ -251,7 +252,6 @@ parms_s* setup_parms(const arg_s* arg){
 			parms->skyc.gsplit=1;
 		}
 	}
-	parms->skyc.ndtrat=(int)(parms->skyc.dtrats->nx*parms->skyc.dtrats->ny);
 	
 	if(parms->skyc.psd_ws){
 		if(parms->skyc.addws<0){

@@ -187,12 +187,14 @@ void twfs_recon(sim_t* simu){
 		}
 		if(parms->recon.twfs_offsetdm){
 			info_once("Step %5d: TWFS output to dmoff with gain %g every %d steps.\n", simu->wfsisim, simu->eptwfs, parms->powfs[itpowfs].dtrat);
+			pthread_mutex_lock(&simu->dmadd_mutex);//dmoff is used by filter_cl() which may run in parallel.
 			if(!simu->dmoff){
 				simu->dmoff=dcellnew(parms->ndm, 1);
 			}
 			for(int ilayer=0; ilayer<nlayer; ilayer++){
 				dmm(&P(simu->dmoff, ilayer), 1, P(recon->Rmod, ilayer), P(Rmod, ilayer), "nn", simu->eptwfs);
 			}
+			pthread_mutex_unlock(&simu->dmadd_mutex);
 			if(parms->plot.run){
 				plot_dm(parms, recon, simu->dmoff, 0, "DM Offset", "Offset");
 			}

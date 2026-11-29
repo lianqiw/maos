@@ -218,6 +218,7 @@ void drawdata_init(drawdata_t *drawdata){
 	drawdata->xylog[1]='n';
 	drawdata->cumulast=-1;/*mark as unknown. */
 	pthread_mutex_init(&drawdata->mutex, NULL);
+	pthread_mutex_init(&drawdata->datamutex, NULL);
 }
 /**
    Free content but keep for reuse.
@@ -227,6 +228,7 @@ void drawdata_init(drawdata_t *drawdata){
 static void drawdata_freecontent(drawdata_t *drawdata){
 	/*Only free the input received via fifo from draw.c */
 	if(!drawdata->fig) return;
+	pthread_mutex_lock(&drawdata->datamutex);//wait for cairo_draw_thread() to finish
 	FREE(drawdata->fig);
 	FREE(drawdata->name);
 	FREE(drawdata->title);
@@ -255,6 +257,7 @@ static void drawdata_freecontent(drawdata_t *drawdata){
 	}
 	FREE(drawdata->limit_data);
 	FREE(drawdata->limit_cumu);
+	pthread_mutex_unlock(&drawdata->datamutex);
 	//info_time("Free content: %p\n", drawdata);
 }
 
@@ -322,13 +325,14 @@ static drawdata_t *drawdata_get(char **fig, char **name, int reset){
 
    @param[in] legends Array of legends.
    @param[in] npts Number of legends.
+   @param[in] nmax Number of entries to allocate (nptsmax), so that it can be freed with free_strarr().
    @return Newly allocated array of newly allocated strings; the caller frees them. NULL if legends is empty.
 */
-static char** char_ellipsis(char *legends[], int npts){
+static char** char_ellipsis(char *legends[], int npts, int nmax){
 	if(!legends || npts<1 || !legends[0]){
 		return NULL;
 	}
-	char **legends2=mycalloc(npts, char *);
+	char **legends2=mycalloc(nmax, char *);
 	for(int ipts=0; ipts<npts; ipts++){
 		if(legends[ipts]){
 			legends2[ipts]=strdup(legends[ipts]);
@@ -577,12 +581,16 @@ void *listen_draw(void *user_data){
 					drawdata->style_pts=myrealloc(drawdata->style_pts, npts, int);
 					drawdata->ptsdim=(int(*)[2])realloc(drawdata->ptsdim, npts*2*sizeof(int));
 					drawdata->legend=myrealloc(drawdata->legend, npts, char *);
+					if(drawdata->legend_ellipsis){//keep it with nptsmax entries
+						drawdata->legend_ellipsis=myrealloc(drawdata->legend_ellipsis, npts, char *);
+					}
 					for(; drawdata->nptsmax<npts; drawdata->nptsmax++){
 						drawdata->pts[drawdata->nptsmax]=NULL;
 						drawdata->style_pts[drawdata->nptsmax]=0;
 						drawdata->ptsdim[drawdata->nptsmax][0]=0;
 						drawdata->ptsdim[drawdata->nptsmax][1]=0;
 						drawdata->legend[drawdata->nptsmax]=NULL;
+						if(drawdata->legend_ellipsis) drawdata->legend_ellipsis[drawdata->nptsmax]=NULL;
 					}
 				}
 				int nptsx, nptsy;
@@ -652,7 +660,12 @@ void *listen_draw(void *user_data){
 			case DRAW_NAME:
 				STREADSTR(name);
 				if(fig&&name){
+					if(drawdata){//previous page is not finished with DRAW_END
+						pthread_mutex_unlock(&drawdata->datamutex);
+					}
 					drawdata=drawdata_get(&fig, &name, 0);
+					//hold datamutex until DRAW_END so that cairo_draw_thread() does not use the data while it is being updated.
+					pthread_mutex_lock(&drawdata->datamutex);
 					npts=0;
 				} else{
 					warning_time("Invalid usage: fig should be provided before name.\n");
@@ -785,14 +798,12 @@ void *listen_draw(void *user_data){
 					if(drawdata->nstyle>1){
 						if(drawdata->nstyle!=drawdata->npts){
 							warning_time("nstyle must equal to npts\n");
-							drawdata->nstyle=0;/*disable it. */
-							free(drawdata->style);
+							drawdata->nstyle=0;/*disable it. keep the buffer which is tracked by nstylemax.*/
 						}
 					}
 					drawdata->update_limit=1; //data range may be changed. recompute.
-					if(drawdata->legend){
-						drawdata->legend_ellipsis=char_ellipsis(drawdata->legend, npts);
-					}
+					free_strarr(drawdata->legend_ellipsis, drawdata->nptsmax);
+					drawdata->legend_ellipsis=char_ellipsis(drawdata->legend, npts, drawdata->nptsmax);
 				}
 				if(drawdata->nx&&drawdata->ny){/*draw image */
 					if(!drawdata->limit_data){
@@ -824,6 +835,7 @@ void *listen_draw(void *user_data){
 				io_time1=myclockd();
 				drawdata->io_time=io_time1;
 				drawdata_prev=drawdata;//for computing time
+				pthread_mutex_unlock(&drawdata->datamutex);
 				g_idle_add((GSourceFunc)addpage, drawdata);//race condition: it may happen after drawdata was destroyed in the GUI.
 				//info("Queuing %p: %s, %s\n", drawdata, drawdata->fig, drawdata->name);
 				drawdata=NULL;
@@ -842,6 +854,10 @@ void *listen_draw(void *user_data){
 			cmd=-1;
 			nlen=0;
 		}/*while */
+		if(drawdata){//disconnected before DRAW_END
+			pthread_mutex_unlock(&drawdata->datamutex);
+			drawdata=NULL;
+		}
 	}
 	g_idle_add(update_fpslabel, GINT_TO_POINTER(0));//run once
 	dbg_time("Stop listening.\n");

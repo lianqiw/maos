@@ -196,7 +196,7 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 			pts_t* pts=powfs[ipowfs].pts;
 			if(pts) cupowfs[ipowfs].pts=cupts_t(pts);
 
-			if(powfs[ipowfs].llt&&parms->powfs[ipowfs].trs){
+			if(powfs[ipowfs].llt){
 				pts=powfs[ipowfs].llt->pts;
 				loc=powfs[ipowfs].llt->loc;
 				cupowfs[ipowfs].llt.pts=cupts_t(pts);
@@ -321,7 +321,7 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 			cuwfs[iwfs].isum=curmat(1, 1);
 		} else if(parms->powfs[ipowfs].usephy||parms->powfs[ipowfs].psfout||parms->powfs[ipowfs].pistatout){
 			/*If there is llt. */
-			if(powfs[ipowfs].llt&&parms->powfs[ipowfs].trs){
+			if(powfs[ipowfs].llt){
 				if(powfs[ipowfs].llt->ncpa){
 					if(powfs[ipowfs].llt->ncpa->nx>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
 						cp2gpu(cuwfs[iwfs].lltncpa,
@@ -458,7 +458,7 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 			if(parms->powfs[ipowfs].pistatout){
 				cuwfs[iwfs].psfstat=cucmat(notfx*notfy, msa);
 			}
-			if(powfs[ipowfs].llt&&parms->powfs[ipowfs].trs){
+			if(powfs[ipowfs].llt){
 				int nlx=powfs[ipowfs].llt->pts->nxsa;
 				int nlwvf=nlx*parms->powfs[ipowfs].embfac;
 				cuwfs[iwfs].lltopd=curmat(nlx, nlx);
@@ -527,8 +527,8 @@ void gpu_wfs_init_sim(const parms_t* parms, powfs_t* powfs){
 			if(!cuwfs[iwfs].pistatout){
 				const int notfx=powfs[ipowfs].notfx;/*necessary size to build detector image. */
 				const int notfy=powfs[ipowfs].notfy;
-				const int npsf=MAX(notfx, notfy);
-				cuwfs[iwfs].pistatout=curcell(nsa, parms->powfs[ipowfs].nwvl, npsf, npsf);
+				//wfsints accumulates notfx*notfy per subaperture, contiguously.
+				cuwfs[iwfs].pistatout=curcell(nsa, parms->powfs[ipowfs].nwvl, notfx, notfy);
 			} else{
 				cuzero(cuwfs[iwfs].pistatout);
 			}
@@ -588,7 +588,9 @@ void gpu_wfsgrad_seeding(const parms_t* parms, const powfs_t* powfs, rand_t* rst
 			cuwfs[iwfs].custatt=RAND_THREAD;
 			cuwfs[iwfs].custatb=(nsa+RAND_THREAD-1)/RAND_THREAD;
 		}
-		DO(cudaMalloc(&cuwfs[iwfs].custat, (cuwfs[iwfs].custatt*cuwfs[iwfs].custatb)*sizeof(curandState)));
+		if(!cuwfs[iwfs].custat){//reused for each seed
+			DO(cudaMalloc(&cuwfs[iwfs].custat, (cuwfs[iwfs].custatt*cuwfs[iwfs].custatb)*sizeof(curandState)));
+		}
 		setup_rand<<<cuwfs[iwfs].custatb, cuwfs[iwfs].custatt>>>(cuwfs[iwfs].custat, seed);
 	}
 	CUDA_SYNC_DEVICE;

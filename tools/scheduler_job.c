@@ -349,7 +349,7 @@ RUN_T* running_get_by_sock(int sock){
    @param[in] pid Job pid.
 */
 void running_kill(int pid){
-	RUN_T* irun=running_get_by_pid(pid);
+	RUN_T* irun=pid?running_get_by_pid(pid):NULL;//running_get_by_pid(0) matches any started job
 	if(irun){
 		if(irun->status.info!=S_QUEUED){
 			if(pid>0) kill(pid, SIGTERM);//a negative pid would signal a process group

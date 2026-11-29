@@ -574,8 +574,8 @@ void cn2est_est(cn2est_t* cn2est, int verbose){
 		if(wtsum>0){
 			r0=pow(wtsum, -3./5.);
 			P(cn2est->r0,iwfspair)=r0;
+			dscale(wt, 1./wtsum);
 		}
-		dscale(wt, 1./wtsum);
 		if(verbose){
 			info2("Pair%d: r0=%.4fm theta0=%.2f\" ", iwfspair, r0, calc_aniso(r0, (int)NX(wt), P(ht), P(wt))*RAD2AS);
 			if(cn2est->dmht&&NX(cn2est->dmht)==2){
@@ -589,7 +589,9 @@ void cn2est_est(cn2est_t* cn2est, int verbose){
 			info2("]\n");
 		}
 	}
-	cn2est->r0m=pow(wtsumsum/NX(cn2est->wt), -3./5.);
+	if(wtsumsum>0){
+		cn2est->r0m=pow(wtsumsum/NX(cn2est->wt), -3./5.);
+	}
 	dcellzero(cn2est->wtrecon);
 	dcellmm(&cn2est->wtrecon, cn2est->wtconvert, cn2est->wt, "nn", 1);
 	/*only 1 cell. norm to sum to 1. */
@@ -686,6 +688,7 @@ cn2est_t* cn2est_all(const dmat* wfspair, dmat* wfstheta, const loc_t* saloc,
 	}
 	struct cn2est_t* cn2est=cn2est_new(wfspair, wfstheta, saloc, saa, saat, hs, htrecon, keepht, l0);
 	dfree(wfstheta2);
+	if(!cn2est) return NULL;
 	cn2est_push(cn2est, grad);
 	cn2est_est(cn2est, 1);
 	return cn2est;

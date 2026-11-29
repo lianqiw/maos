@@ -213,7 +213,7 @@ void shwfs_sa_isolated(pts_t* pts, dmat* saa, real saat){
 						continue;
 					}
 					long jsa=loc_map_get(ptsloc->map, ix+jx, iy+jy);
-					if(jsa&&P(saa, jsa-1)>=saat){
+					if(jsa>0&&P(saa, jsa-1)>=saat){
 						if(abs(jx+jy)==1){//edge
 							nedge++;
 						} else{//corner

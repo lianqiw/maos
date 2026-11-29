@@ -95,7 +95,6 @@ lmat* comb_stars(lmat* nwfsmax, lmat *starvalid, int flag){
 	}
 	int nleft=nstar;
 	int nwfstot=0;
-	int ncomb=1;
 	int nwfs[npowfs];//actual nwfs for each powfs
 	for(int ipowfs=0; ipowfs<npowfs; ipowfs++){
 		if(nleft>=P(nwfsmax,ipowfs)){
@@ -104,15 +103,20 @@ lmat* comb_stars(lmat* nwfsmax, lmat *starvalid, int flag){
 			nwfs[ipowfs]=nleft;
 		}
 		nwfstot+=nwfs[ipowfs];
-		if(flag!=0){
-			ncomb*=comb_tot(nleft, nwfs[ipowfs]);
-		}
 		nleft-=nwfs[ipowfs];
 	}
-	if(flag==2){
-		ncomb/=comb_tot(nwfstot, nwfs[0]);
+retry:;
+	int ncomb=1;//number of combinations. recomputed when nwfs is reduced.
+	if(flag!=0){
+		nleft=nstar;
+		for(int ipowfs=0; ipowfs<npowfs; ipowfs++){
+			ncomb*=comb_tot(nleft, nwfs[ipowfs]);
+			nleft-=nwfs[ipowfs];
+		}
+		if(flag==2){
+			ncomb/=comb_tot(nwfstot, nwfs[0]);
+		}
 	}
-retry:
 	res=lnew(nwfstot, ncomb);
 	int *comb=comb_init(nwfstot);//select all stars
 	int count=0;

@@ -120,7 +120,7 @@ void cufit_grid::do_hxp(const curcell& xin, stream_t& stream){
 	cuzero(opdfit.M(), stream);
 	if(idealtomo){//DM fiting from turbulence directly (bypasses tomography)
 		for(int ifit=0; ifit<nfit; ifit++){
-			atm2loc(opdfit[ifit](), floc, INFINITY, 0,
+			atm2loc(opdfit[ifit](), floc, dir[ifit].hs, 0,
 				dir[ifit].thetax, dir[ifit].thetay,
 				0, 0, grid->dt, grid->reconisim, 1, stream);
 		}

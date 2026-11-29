@@ -1110,7 +1110,8 @@ const int default_color_table[]={0x0000FF,
 			   0xFF00FF,
 			   0x000000,
 			   0x666666,
-};
+			   0x996633,
+};//must have 11 entries to match default_color()
 /**
    Print the source and build information, launch time, host and PID, and the
    job monitor address.

@@ -154,7 +154,7 @@ static void* mvm_trans_igpu(thread_t* info){
 #endif
 			tk_TomoL+=toc3; tic;
 			/*Right hand side. output directly to mvmt*/
-			grad.replace(mvmt()+(iact-info->start)*ntotgrad, stream);
+			grad.replace(mvmt()+(size_t)(iact-info->start)*ntotgrad, stream);
 			curecon->RR->Rt(grad, 0, opdr, 1, stream);
 #if MVM_DEBUG == 1
 			cuwrite(grad, stream, "mvm_grad_%d", iact);
@@ -165,8 +165,8 @@ static void* mvm_trans_igpu(thread_t* info){
 			tk_TomoR+=toc3; tic;
 		}
 	}//for iact
-	int nn=ntotgrad*(info->end-info->start)*sizeof(Real);
-	Real* mvmtc=data->mvmt()+info->start*ntotgrad;
+	size_t nn=(size_t)ntotgrad*(info->end-info->start)*sizeof(Real);
+	Real* mvmtc=data->mvmt()+(size_t)info->start*ntotgrad;
 	cudaMemcpyAsync(mvmtc, mvmt(), nn, D2D, stream);
 	stream.sync();
 	tk_cp+=toc3;tic;

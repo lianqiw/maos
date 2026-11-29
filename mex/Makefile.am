@@ -19,19 +19,20 @@ bin_PROGRAMS=read write aolib maos
 #write$(EXEEXT):write.c io.c
 #	$(MEX) $(SRC_DIR)/mex/write.c $(SRC_DIR)/mex/io.c -lz
 
-read_SOURCES=read.c io.c
+read_SOURCES=read.c io.c soversion.c
 read_CFLAGS=$(MEXOPT)
-read_LDADD=-lmx -lmex -lz
+read_LDADD=$(MEXIO_LIBS) -lz
 
-write_SOURCES=write.c io.c
+write_SOURCES=write.c io.c soversion.c
 write_CFLAGS=$(MEXOPT)
-write_LDADD=-lmx -lmex -lz
+write_LDADD=$(MEXIO_LIBS) -lz
 
+maos_SOURCES=maos.c soversion.c
 maos_LDADD=../maos/libmaos.la 
 if USE_CUDA
 maos_LDADD+=$(LIBCUDA) #must be before LIBMEX, otherwise linking error in debug mode
 endif
-maos_LDADD+=-lmwcholmod $(LIBMEX) 
+maos_LDADD+=$(MEXCHOL_LIBS) $(LIBMEX) 
 endif
 
 BUILT_SOURCES=maos2mex.h aolib.c
@@ -43,6 +44,7 @@ maos2mex.h:../scripts/maos2mex.py ../sys/scheduler_client.h ../maos/parms.h ../m
 	@$(SRC_DIR)/scripts/maos2mex.py $(SRC_DIR) maos2mex.h
 aolib.c:../maos/parms.h ../maos/types.h ../scripts/lib2mex.py ../scripts/maos_parse.py aolib.h
 	@$(SRC_DIR)/scripts/lib2mex.py $(SRC_DIR) aolib.c
+aolib_SOURCES=soversion.c
 nodist_aolib_SOURCES=maos2mex.h aolib.c
 
 CLEANFILES=aolib.c maos2mex.h

@@ -353,7 +353,8 @@ static int do_job(int urgent){
 			}
 		}
 #endif	
-		if(__atomic_sub_fetch(&job->counter->group, 1, __ATOMIC_ACQUIRE)==4294967295){
+		//_ATOMIC_RELEASE makes the job results visible to thread_pool_wait() that loads with _ATOMIC_ACQUIRE.
+		if(__atomic_sub_fetch(&job->counter->group, 1, __ATOMIC_ACQ_REL)==4294967295){
 			warning("group %p is now -1.\n", job->counter);
 		}
 		jobs_push(&jobspool, jobind, jobind);//return job to the pool.	
@@ -473,7 +474,7 @@ static void *run_thread(void *data){
    @param[in] urgent Whether to only do urgent jobs while waiting.
 */
 void thread_pool_wait(tp_counter_t *counter, int urgent){
-	while(counter->group){
+	while(__atomic_load_n(&counter->group, __ATOMIC_ACQUIRE)){
 		//if urgent is true, only do urgent jobs.
 		do_job(urgent);
 		//do not use cond waiting. The wakeup is not gauranteed.

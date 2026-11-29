@@ -149,6 +149,7 @@ file_t *zfdopen(int fd);
 file_t *zfdopen_as(int fd, const char *mod, const char *suffix);
 const char *zfname(file_t *fp);
 int zfisfits(file_t *fp);
+int zfisasync(file_t *fp);
 void zfclose(file_t *fp);
 int zfwrite(const void* ptr, const size_t size, const size_t nmemb, file_t *fp);
 int zfread(void* ptr, const size_t size, const size_t nmemb, file_t* fp);

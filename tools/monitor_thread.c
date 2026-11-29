@@ -129,6 +129,44 @@ static proc_t* proc_get(int id, int pid){
 
 
 /**
+   Remove the GUI row of a job and free it. Called through g_idle_add() so that it
+   runs in the GUI thread after the refresh() calls queued earlier for this job,
+   which use the job entry.
+
+   @param[in] p The job entry. Freed.
+   @return 0 so that it runs only once.
+*/
+static gboolean proc_free_idle(proc_t* p){
+	remove_entry(p->row);
+	free(p->path);
+	free(p);
+	return 0;
+}
+/**
+   Free a string in the GUI thread. Called through g_idle_add().
+
+   @param[in] p The string. Freed.
+   @return 0 so that it runs only once.
+*/
+static gboolean free_idle(char* p){
+	free(p);
+	return 0;
+}
+/**
+   Free a job entry that is already removed from the list. In GUI mode, the GUI
+   thread may still use it, so it is freed in the GUI thread.
+
+   @param[in] p The job entry. Freed.
+*/
+static void proc_free(proc_t* p){
+	if(headless){
+		free(p->path);
+		free(p);
+	}else{
+		g_idle_add((GSourceFunc)proc_free_idle, p);
+	}
+}
+/**
    Remove all job entries of host id and schedule the removal of their GUI rows.
 
    @param[in] id Host index.
@@ -137,9 +175,7 @@ static void proc_remove_all(int id){
 	proc_t* iproc, * jproc=NULL;
 	for(iproc=pproc[id]; iproc; iproc=jproc){
 		jproc=iproc->next;
-		if(!headless) g_idle_add((GSourceFunc)remove_entry, iproc->row);//frees iproc
-		free(iproc->path);
-		free(iproc);
+		proc_free(iproc);
 	}
 	nproc[id]=0;
 	pproc[id]=NULL;
@@ -164,11 +200,9 @@ static void proc_remove(int id, int pid){
 			nproc[id]--;
 			
 			if(!headless) {
-				g_idle_add((GSourceFunc)remove_entry, iproc->row);
 				delayed_update_title(id);
 			}
-			free(iproc->path);
-			free(iproc);
+			proc_free(iproc);
 			break;
 		}
 	}
@@ -319,10 +353,17 @@ static void save_all_jobs(){
 		fp[0]=fopen(fn, "w");
 		snprintf(fn, PATH_MAX, "%s/maos_%s_%s.wait", HOME, host, tm);
 		fp[1]=fopen(fn, "w");
+		if(!fp[0]||!fp[1]){
+			warning_time("Unable to open %s for saving jobs\n", fn);
+			if(fp[0]) fclose(fp[0]);
+			if(fp[1]) fclose(fp[1]);
+			continue;
+		}
 
 		char* lastpath[2]={NULL,NULL};
 		for(proc_t* iproc=pproc[ihost]; iproc; iproc=iproc->next){
 			char* spath=iproc->path;
+			if(!spath) continue;//path not yet received
 			char* pos=NULL;
 			int id;
 			pos=strstr(spath, "/maos ");
@@ -446,7 +487,7 @@ static int respond(int sock){
 				proc_t *p2=proc_get(ihost, cmd[1]);
 				if(p2){//race condition happens, remove the newly created entry.
 					if(p2->path&&!iproc->path){
-						iproc->path=p2->path;
+						__atomic_store_n(&iproc->path, p2->path, __ATOMIC_RELEASE);
 						p2->path=NULL;
 					}
 					proc_remove(ihost, cmd[1]);
@@ -478,13 +519,22 @@ static int respond(int sock){
 		/*if(!iproc){
 		iproc=proc_add(ihost,pid);
 		}*/
-		if(streadstr(sock, &iproc->path)){
+		char* path=NULL;
+		if(streadstr(sock, &path)){
 			warning_time("respond: read path failed\n");
 			return -1;
 		}
 		char* tmp=NULL;
-		while((tmp=strchr(iproc->path, '\n'))){
+		while(path&&(tmp=strchr(path, '\n'))){
 			tmp[0]=' ';
+		}
+		char* old=__atomic_exchange_n(&iproc->path, path, __ATOMIC_ACQ_REL);
+		if(old){//the GUI thread may be using the old path. free it there.
+			if(headless){
+				free(old);
+			}else{
+				g_idle_add((GSourceFunc)free_idle, old);
+			}
 		}
 	}
 	break;

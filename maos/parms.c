@@ -574,10 +574,8 @@ static void readcfg_powfs(parms_t *parms){
 			READ_PYWFS(dbl, pupelong);
 			READ_PYWFS_MAT(d, psx);
 			READ_PYWFS_MAT(d, psy);
-			for(int i=0; i<npywfs; i++){
-				pycfg->flate*=MAS2RAD;
-				pycfg->flatv*=MAS2RAD;
-			}
+			pycfg->flate*=MAS2RAD;
+			pycfg->flatv*=MAS2RAD;
 			pycfg->modulpos=pycfg->modulate>0?(pycfg->modulpos/pycfg->nside*pycfg->nside):1;
 			pycfg->modulring=pycfg->modulate>0?MAX(1, pycfg->modulring):1;
 			pycfg->hs=powfsi->hs;
@@ -2480,10 +2478,11 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 				error("powfs%d: Physical optics mode is required for dithering or petaling control.\n", ipowfs);
 			}
 		}
-		if(powfsi->phystep>powfsi->step||parms->save.gradgeom){
-			powfsi->needGS0=1;
-		} else{
-			powfsi->needGS0=0;
+		powfsi->needGS0=powfsi->phystep>powfsi->step;
+		for(int jwfs=0; jwfs<powfsi->nwfs&&!powfsi->needGS0; jwfs++){
+			if(P(parms->save.gradgeom, P(powfsi->wfs, jwfs))){
+				powfsi->needGS0=1;
+			}
 		}
 
 		if(powfsi->qe&&powfsi->usephy){
@@ -2866,7 +2865,7 @@ static void setup_parms_postproc_atm(parms_t *parms){
 		P(parms->atmr.ht,0)=parms->dm[0].ht;
 		P(parms->atmr.wt,0)=1;
 		parms->atmr.nps=1;
-	}else if(parms->npowfs>0){
+	}else if(parms->npowfs>0&&parms->nhipowfs>0){
 		int ipsr2=0;
 		for(int ipsr=0; ipsr<parms->atmr.nps; ipsr++){
 			if(P(parms->atmr.ht,ipsr)>=parms->hipowfs_hsmax){
@@ -3401,6 +3400,8 @@ static void setup_parms_postproc_recon(parms_t *parms){
 			if(parms->nhipowfs>1){
 				if(parms->tomo.precond==PCG_FD){
 					warning("Disable FDPCG when there are multiple high order powfs.\n");
+					parms->tomo.precond=PCG_NONE;
+				}else if(parms->tomo.precond==-1){
 					parms->tomo.precond=PCG_NONE;
 				}
 			}else if(parms->tomo.precond==-1){

@@ -28,7 +28,7 @@
    When ncol==-1, initializes asynchronous writing of A. When ncol>0 and async
    is initialized, writes the first ncol columns (or elements for a row vector)
    asynchronously. Otherwise writes A normally to fp. Asynchronous writing is
-   not supported for fits files: initialization does nothing and the data is
+   not supported for fits or compressed files: initialization does nothing and the data is
    written synchronously when A is freed (see X(free_content)).
 
    @param[in] fp File to write to.
@@ -39,8 +39,8 @@ void X(writedata)(file_t* fp, const X(mat)* A, long ncol){
 	int ans=0;
 	if(ncol==-1){//initialize async data
 		if(A){
-			if(zfisfits(fp)){
-				//not supported. data is written when A is freed.
+			if(!zfisasync(fp)){
+				//not supported for fits or compressed files. data is written when A is freed.
 			}else if(!A->async){
 				if(A->make_keywords) A->make_keywords((cell*)A);
 				((X(mat)*)A)->async=async_init(fp, sizeof(T), M_T, A->keywords, P(A), A->nx, A->ny);
@@ -65,7 +65,7 @@ void X(writedata)(file_t* fp, const X(mat)* A, long ncol){
 			ans=async_write(A->async, nx*ncol*sizeof(T), 0);
 		}
 	}else if(A && ncol>0 && !fp){
-		//async writing is not initialized (fits file). data is written when A is freed.
+		//async writing is not initialized (fits or compressed file). data is written when A is freed.
 	}else if(fp){//normal writing
 		if(A && A->make_keywords) A->make_keywords((cell*)A);
 		ans=(int)writearr(fp, 0, sizeof(T), M_T, A?A->keywords:NULL, A?P(A):NULL, A?A->nx:0, A?A->ny:0);

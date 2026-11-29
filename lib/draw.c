@@ -724,22 +724,23 @@ int draw(const char* fig, const plot_opts opts, const char* title, const char* x
 				long ystep=(NY(p)+MAXNX-1)/MAXNX;
 				int nx2=(int)(NX(p)/xstep);
 				int ny2=(int)(NY(p)/ystep);
-				dtype *tmp=mymalloc(nx2*ny2, dtype);
+				dtype *tmp=mycalloc(nx2*ny2, dtype);
+				const uint32_t imgid=opts.image->id&0xFFFF;
 				for(int iy=0; iy<ny2; iy++){
 					dtype *pout=tmp+iy*nx2;
-					if((opts.image->id&M_REAL)==M_REAL){
+					if(imgid==M_REAL){
 						const dmat *pd=dmat_cast(opts.image);
 						const real *pin=P(pd)+iy*ystep*NX(pd);
 						for(int ix=0; ix<nx2; ix++){
 							pout[ix]=(dtype)pin[ix*xstep];
 						}
-					}else if((opts.image->id&M_FLT)==M_FLT){
+					}else if(imgid==M_FLT){
 						const smat *pd=smat_cast(opts.image);
 						const float *pin=P(pd)+iy*ystep*NX(pd);
 						for(int ix=0; ix<nx2; ix++){
 							pout[ix]=(dtype)pin[ix*xstep];
 						}
-					}else if((opts.image->id&M_COMP)==M_COMP){//convert complex numbers to real.
+					}else if(imgid==M_COMP){//convert complex numbers to real.
 #define COMP_TO_REAL(ctype)\
 switch(ctype){\
 	case 0:\
@@ -766,7 +767,7 @@ switch(ctype){\
 						const cmat *pc=cmat_cast(opts.image);
 						const comp *pin=P(pc)+iy*ystep*NX(pc);
 						COMP_TO_REAL(opts.ctype);
-					}else if((opts.image->id&M_ZMP)==M_ZMP){
+					}else if(imgid==M_ZMP){
 						const zmat *pc=zmat_cast(opts.image);
 						const fcomplex *pin=P(pc)+iy*ystep*NX(pc);
 						COMP_TO_REAL(opts.ctype);
@@ -1022,24 +1023,29 @@ static dmat* grad_prep(const dmat *gradin, const dmat *saa, long nsa, int trs){
 	if(saa){
 		for(long isa=0; isa<nsa; isa++){
 			if(P(saa, isa)<0.01){
-				P(grad, isa, 0)=NAN;
-				P(grad, isa, 1)=NAN;
+				for(long ig=0; ig<ng; ig++){
+					P(grad, isa, ig)=NAN;
+				}
 			}
 		}
 	}
 	if(trs&&ng==2){//remove tip/tilt
 		real gxm=0;
 		real gym=0;
+		long count=0;
 		for(long isa=0; isa<nsa; isa++){
 			if(!saa || P(saa, isa)>0.1){
 				gxm+=P(grad, isa, 0);
 				gym+=P(grad, isa, 1);
+				count++;
 			}
 		}
-		gxm/=-nsa;
-		gym/=-nsa;
+		if(count){
+			gxm/=-count;
+			gym/=-count;
+		}
 		for(long isa=0; isa<nsa; isa++){
-			if(!saa||P(saa, isa)>0.5){
+			if(!saa||P(saa, isa)>0.1){
 				P(grad, isa, 0)+=gxm;
 				P(grad, isa, 1)+=gym;
 			}

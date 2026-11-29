@@ -397,11 +397,8 @@ static real calcwtcenter(int ix, int iy, int jx, int jy,
 	return wt*dres*dres;
 }
 /**
-   compute the W0, W1 for bilinear influence function for a circular aperture of
-   radius cr, so that for OPD vector A defined on grid loc, the piston removed
-   wavefront error, calculated as A'*(W0-W1*W1')*A is equal to the wavefront
-   error for a continuous OPD that are interpolated bi-linearly using the OPD on
-   the grid.
+   Implements mkw_circular(). If norm is 0, the weights are not normalized
+   (unit weight per grid cell area) so that they can be combined.
 
    @param[in] loc The grid coordinate.
    @param[in] cx Center of circle, x (m).
@@ -409,8 +406,9 @@ static real calcwtcenter(int ix, int iy, int jx, int jy,
    @param[in] cr Circle radius (m).
    @param[out] W0 The sparse W0. Newly allocated.
    @param[out] W1 The dense W1. Newly allocated.
+   @param[in] norm Whether to normalize W1 to sum to 1.
 */
-void mkw_circular(loc_t* loc, real cx, real cy, real cr, dsp** W0, dmat** W1){
+static void mkw_circular_do(loc_t* loc, real cx, real cy, real cr, dsp** W0, dmat** W1, int norm){
 	long nloc=loc->nloc;
 	*W0=dspnew(nloc, nloc, 9*nloc);
 	loc_create_map(loc);
@@ -429,7 +427,7 @@ void mkw_circular(loc_t* loc, real cx, real cy, real cr, dsp** W0, dmat** W1){
 	real icy=(cy-oy)*idx;
 	/*radius of circle in unit of the map. */
 	real icr=cr*idx;
-	real sc=1./(M_PI*pow(icr, 2));
+	real sc=norm?1./(M_PI*pow(icr, 2)):1;
 	for(int iloc=0; iloc<nloc;iloc++){
 		real xx=loc->locx[iloc];
 		real yy=loc->locy[iloc];
@@ -472,7 +470,7 @@ void mkw_circular(loc_t* loc, real cx, real cy, real cr, dsp** W0, dmat** W1){
 	W0p[nloc]=count;
 	dspsetnzmax(*W0, count);
 	real sumW1=dsum(*W1);
-	if(fabs(sumW1-1)>1.e-12){
+	if(norm&&fabs(sumW1-1)>1.e-12){
 		sc=1./sumW1;
 		real* p=P(*W1);
 		for(int i=0; i<(*W1)->nx; i++){
@@ -484,6 +482,23 @@ void mkw_circular(loc_t* loc, real cx, real cy, real cr, dsp** W0, dmat** W1){
 		}
 	}
 	/*loc_free_map(loc);*/
+}
+/**
+   compute the W0, W1 for bilinear influence function for a circular aperture of
+   radius cr, so that for OPD vector A defined on grid loc, the piston removed
+   wavefront error, calculated as A'*(W0-W1*W1')*A is equal to the wavefront
+   error for a continuous OPD that are interpolated bi-linearly using the OPD on
+   the grid.
+
+   @param[in] loc The grid coordinate.
+   @param[in] cx Center of circle, x (m).
+   @param[in] cy Center of circle, y (m).
+   @param[in] cr Circle radius (m).
+   @param[out] W0 The sparse W0. Newly allocated.
+   @param[out] W1 The dense W1. Newly allocated.
+*/
+void mkw_circular(loc_t* loc, real cx, real cy, real cr, dsp** W0, dmat** W1){
+	mkw_circular_do(loc, cx, cy, cr, W0, W1, 1);
 }
 /**
    compute the  W0, W1 for bilinear influence function for a annular aperture of
@@ -505,20 +520,15 @@ void mkw_annular(loc_t* loc, real cx, real cy, real cri, real cro, dsp** W0, dma
 		dmat* W1o=NULL;
 		dsp* W0i=NULL;
 		dmat* W1i=NULL;
-		mkw_circular(loc, cx, cy, cri, &W0i, &W1i);/*inner */
-		mkw_circular(loc, cx, cy, cro, &W0o, &W1o);/*outer */
-
-		/*Calculate the factor applied in mkw_circular */
-		real idx=1./loc->dx;
-		real sco=1/(M_PI*pow(cro*idx, 2));
-		real sci=1/(M_PI*pow(cri*idx, 2));
+		/*unnormalized weights so that the inner part can be subtracted*/
+		mkw_circular_do(loc, cx, cy, cri, &W0i, &W1i, 0);/*inner */
+		mkw_circular_do(loc, cx, cy, cro, &W0o, &W1o, 0);/*outer */
 
 		*W1=W1o;
-		dadd(W1, 1./sco, W1i, -1/sci);/*cancel the factor applied in mkw_circular */
+		dadd(W1, 1, W1i, -1);
 		real sc=1./dsum(*W1);
 		dscale(*W1, sc);
-		/*cancel the factor applied in mkw_circular and apply the new factor */
-		*W0=dspadd2(W0o, sc/sco, W0i, -sc/sci);
+		*W0=dspadd2(W0o, sc, W0i, -sc);
 
 		dspfree(W0o);
 		dspfree(W0i);

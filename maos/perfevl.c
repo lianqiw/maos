@@ -61,7 +61,7 @@ static void perfevl_ideal_atm(sim_t* simu, dmat* iopdevl, int ievl, real alpha){
 
 	for(int idm=0; idm<parms->ndm; idm++){
 		loc_t* locs=aper->locs;
-		if(aper->locs_dm){
+		if(aper->locs_dm&&P(aper->locs_dm, ievl, idm)){
 			locs=P(aper->locs_dm, ievl, idm);
 		}
 		prop(ADDR((propdata_t){.mapin=P(simu->dmprojsq,idm), .locout=locs, .phiout=P(iopdevl),

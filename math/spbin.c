@@ -29,13 +29,13 @@
 */
 void X(spwritedata)(file_t* fp, const X(sp)* sp){
 	header_t header={M_SPT, 0, 0, NULL};
-	if(sp&&sp->nzmax){
+	if(sp&&sp->nzmax&&sp->nx&&sp->ny){//must match the condition in X(spreaddata)
 		header.nx=sp->nx;
 		header.ny=sp->ny;
 		header.str=sp->keywords;
 	}
 	write_header(&header, fp);
-	if(sp&&sp->nzmax){
+	if(sp&&sp->nzmax&&sp->nx&&sp->ny){//must match the condition in X(spreaddata)
 		X(spsort)((X(sp)*)sp);/*sort the matrix to have the right order */
 		uint64_t nzmax;
 		nzmax=sp->pp[sp->ny];/*don't use sp->nzmax, which maybe larger than actual */
@@ -118,6 +118,11 @@ X(sp)* X(spreaddata)(file_t* fp, header_t* header){
 			readvec(out->pp, M_SPINT, magic2, sizeof(spint), n+1, fp);
 			readvec(out->pi, M_SPINT, magic2, sizeof(spint), nzmax, fp);
 			readvec(out->px, M_T, magic1, sizeof(T), nzmax, fp);
+		}else{//the column pointers are still present
+			size_t nbyte=(magic2==M_INT64?sizeof(int64_t):sizeof(int32_t))*(n+1);
+			void *pp=malloc(nbyte);
+			zfread(pp, 1, nbyte, fp);
+			free(pp);
 		}
 	}
 	free(header->str); header->str=NULL;

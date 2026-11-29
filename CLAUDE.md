@@ -14,7 +14,7 @@ mkdir ../optim && cd ../optim && ../src/configure [--enable-debug|--enable-relea
 make -j8                             # executables land in <builddir>/bin (maos, skyc, drawdaemon, monitor, aolib.so, ...)
 ```
 
-Useful configure switches: `--enable-debug`, `--enable-release` (portable build, disables scheduler), `--disable-double` (single precision CPU+GPU), `--disable-scheduler`, `--enable-gcov`, `--with-matlab=DIR`, `--disable-gtk-3/4`. Missing deps (FFTW, BLAS/LAPACK, CHOLMOD, libwebsockets) are auto-downloaded by configure unless `--disable-download`.
+Useful configure switches: `--enable-debug`, `--enable-release` (portable build, disables scheduler), `--disable-double` (single precision CPU+GPU), `--disable-scheduler`, `--enable-gcov`, `--with-matlab=DIR` (falls back to Octave's `mkoctfile` when MATLAB is absent; `--with-matlab=octave` forces it), `--disable-gtk-3/4`. Missing deps (FFTW, BLAS/LAPACK, CHOLMOD, libwebsockets) are auto-downloaded by configure unless `--disable-download`.
 
 ## Tests
 

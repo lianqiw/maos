@@ -162,7 +162,7 @@ dmat* psd_vibid(const dmat* psdin){
 			if(P(y,i+1)>ylpf+dylpf*5&&f[i]>1){//beginning of peak
 				inpeak=1;
 				if(count>0&&f[i]<f[(int)P(res, 3, count-1)]+0.1){
-					//combine with last peak if within 1 Hz.
+					//combine with last peak if within 0.1 Hz.
 					count--;
 				} else{
 					P(res, 2, count)=i;

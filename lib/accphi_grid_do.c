@@ -145,7 +145,7 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 						GRID_ADD(irow, 1);
 					}
 					//Check if point in [wrapx, nxin) if wrap or  [wrapx, wrapx] if not wrap
-					if(irow<nxout&&do_edge){
+					if(irow<nxout&&do_edge&&(wrap||irow+nplocx==wrapx)){
 						GRID_ADD(irow, -wrapx);
 						irow++;
 					}
@@ -206,6 +206,7 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 				long nplocx2;
 			};
 			struct interp_cache_t *interp_cache=0;
+			long irowc=0;//end of the cached points
 			if(nyout>10&&nxout<2000){//cache SPLIT() results
 				//alloca is not good in mac due to stack limitation.
 				interp_cache=mycalloc(nxout, struct interp_cache_t);
@@ -235,6 +236,7 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 					rowdiv=irow+iceil((wrapx-dplocx)*dxout1);
 					if(rowdiv>nxout) rowdiv=nxout;
 				} while(wrap&&irow<nxout);
+				irowc=irow;
 			}
 //OMP_TASK_FOR(4) //enable task loop hurts timing per step by 20%
 			for(long icol=icols; icol<nyout; icol++){
@@ -280,14 +282,12 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 						nplocx0=interp_cache[irow].nplocx;
 						GRID_ADD(irow, (interp_cache[irow].nplocx2));//hotspot for NFIRAOS simulation
 					}
-					//Then handle points fall within [wrapx, wrapx+xover)
+					//Then handle points fall within [wrapx, wrapx+xover) and the wrapped points.
 					//xover is EPS if wrap==0, 1 if wrap==1.
-					if(wrap){
-						for(long irow=rowdiv; irow<nxout; irow++){//right on edge
-							dplocx0=interp_cache[irow].dplocx;
-							nplocx0=interp_cache[irow].nplocx;
-							GRID_ADD(irow, (interp_cache[irow].nplocx2));
-						}
+					for(long irow=MAX(rowdiv, irows); irow<irowc; irow++){//right on edge
+						dplocx0=interp_cache[irow].dplocx;
+						nplocx0=interp_cache[irow].nplocx;
+						GRID_ADD(irow, (interp_cache[irow].nplocx2));
 					}
 				} else{
 					long irow=irows;

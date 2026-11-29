@@ -262,13 +262,9 @@ static void psfcomp(cuccell psfs, const curmat& iopdevl, int nwvl, int ievl, int
 			embed_wvf_do<<<DIM(iopdevl.Nx(), 256), 0, stream>>>
 				(wvf(), iopdevl(), cudata->perf.amp, cudata->perf.embed[iwvl], nloc, cuglobal->perf.wvls[iwvl]);
 			CUFFT(cuglobal->perf.plan[iwvl+nwvl*ievl], wvf(), CUFFT_FORWARD);
-			if(cuglobal->perf.psfsize[iwvl]<cuglobal->perf.nembed[iwvl]){
-				corner2center_do<<<DIM2(psf.Nx(), psf.Ny(), 16), 0, stream>>>
-					(psf(), psf.Nx(), psf.Ny(), wvf(), wvf.Nx(), wvf.Ny());
-			} else{
-				fftshift_do<<<DIM2(psf.Nx(), psf.Ny(), 16), 0, stream>>>
-					(psf(), psf.Nx(), psf.Ny());
-			}
+			//also works when psfsize==nembed, where it is a fftshift copy.
+			corner2center_do<<<DIM2(psf.Nx(), psf.Ny(), 16), 0, stream>>>
+				(psf(), psf.Nx(), psf.Ny(), wvf(), wvf.Nx(), wvf.Ny());
 		}
 	}
 }

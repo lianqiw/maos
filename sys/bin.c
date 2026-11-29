@@ -577,6 +577,15 @@ int zfisfits(file_t* fp){
 	return (fp&&fp->isfits)?1:0;
 }
 /**
+   Return 1 when asynchronous writing (async_init()) is supported: not a fits or compressed file.
+
+   @param[in] fp File handle.
+   @return 1 if async writing is supported, 0 otherwise.
+*/
+int zfisasync(file_t* fp){
+	return (fp&&!fp->isfits&&!fp->iszip)?1:0;
+}
+/**
    Close the file.
 
    @param[in] fp File handle; freed. May be NULL.
@@ -607,6 +616,24 @@ void zfclose(file_t* fp){
 	//UNLOCK(lock);
 }
 /**
+   gzread() or gzwrite() in chunks as they take an unsigned int count and return an int.
+
+   @param[in] gp The gzip file.
+   @param[in,out] ptr Buffer to read into or write from.
+   @param[in] tot Number of bytes.
+   @param[in] write 1 to write, 0 to read.
+   @return Same as convert_ans(): 0 if success, -2 if partial, -1 if error.
+*/
+static int gzio_chunk(voidp gp, void* ptr, size_t tot, int write){
+	const size_t nmax=1<<30;
+	int ans=0;
+	for(size_t ic=0; ic<tot && !ans; ic+=nmax){
+		size_t nc=MIN(nmax, tot-ic);
+		ans=convert_ans(write?gzwrite(gp, (char*)ptr+ic, (unsigned)nc):gzread(gp, (char*)ptr+ic, (unsigned)nc), nc);
+	}
+	return ans;
+}
+/**
  * Wrap normal and compressed file write operation.
 
    @param[in] ptr Data to write.
@@ -623,7 +650,7 @@ static int zfwrite_do(const void* ptr, const size_t tot, file_t* fp){
 		warning("zfwrite_wrap: error encountered, cancelled.\n");
 		ans=fp->err?fp->err:-1;
 	} else if(fp->iszip==1){
-		ans=convert_ans(gzwrite(fp->gp, ptr, (unsigned)tot), tot);
+		ans=gzio_chunk(fp->gp, (void*)ptr, tot, 1);
 	} else if(fp->iszip==2){
 #if HAVE_LIBZSTD
 		ans=zstd_write(fp->zp, ptr, tot);
@@ -700,7 +727,7 @@ static int zfread_do(void* ptr, const size_t tot, file_t* fp){
 		warning("zfread_wrap: error encountered\n");
 		return -1;
 	} else if(fp->iszip==1){
-		ans=convert_ans(gzread(fp->gp, ptr, (unsigned)tot), tot);
+		ans=gzio_chunk(fp->gp, ptr, tot, 0);
 		if(ans<0){
 			int errnum=0;
 			const char* msg=gzerror(fp->gp, &errnum);
@@ -1017,7 +1044,7 @@ write_fits_header(file_t* fp, const char* str, uint32_t magic, int naxis, ...){
 		warning("Data type is not yet supported. magic=%x\n", magic);
 		return;
 	}
-	if(iscomplex){//insert 2 to beginning of dims
+	if(iscomplex&&!empty){//insert 2 to beginning of dims
 		for(int i=naxis; i>0; i--){
 			dims[i]=dims[i-1];
 		}
@@ -1151,7 +1178,7 @@ read_fits_header(header_t* header, file_t* fp){
 				CHECK_ERR(zfread_do(line, 80, fp), "Read line 5 failed"); line[80]='\0';
 				CHECK_ERR(sscanf(line+10, "%20lu", (unsigned long*)&header->ny)!=1, "Read ny failed");
 			} else{
-				header->ny=0;
+				header->ny=naxis==1?1:0;//1-D image is a column vector
 			}
 			start=3+naxis;
 		}
@@ -1248,6 +1275,7 @@ void write_header(const header_t* header, file_t* fp){
 		if(header->id!=MCC_ANY){
 			write_fits_header(fp, header->str?header->str:fp->gstr, header->id, 2, &header->nx, &header->ny);
 		}else if(header->str){
+			free(fp->gstr);
 			fp->gstr=strdup(header->str);//save global keyword to be used for each page
 		}
 	} else{
@@ -1647,13 +1675,13 @@ struct async_t{
    @param[in] p The data of the array. Must stay valid until async_free().
    @param[in] nx Number of rows.
    @param[in] ny Number of columns.
-   @return Newly allocated async_t; free it with async_free(). NULL on failure or for fits files, which are not supported.
+   @return Newly allocated async_t; free it with async_free(). NULL on failure or for fits or compressed files, which are not supported.
  * */
 async_t* async_init(file_t* fp, const size_t size, const uint32_t magic,
 			  const char* str, const void* p, const uint64_t nx, const uint64_t ny){
 	//dbg("%s: initializing async info\n", fp->fn);
 	if(!fp) return NULL;
-	if(fp->isfits){//fits requires byte swapping and padding which are not supported here. Caller falls back to synchronous writing.
+	if(!zfisasync(fp)){//fits requires byte swapping and padding and compressed files cannot seek or pwrite. Caller falls back to synchronous writing.
 		return NULL;
 	}
 #if 1 //use hole to reserve space for the current block.

@@ -311,7 +311,7 @@ void cellfree_do(anyarray A_){
 	switch(id&0xFFFF){
 	case MCC_ANY:{
 		cell* dc=A;
-		if(dc->fp && zfisfits(dc->fp)){//async writing is not supported for fits. write all data now.
+		if(dc->fp && !zfisasync(dc->fp)){//async writing is not supported for fits or compressed files. write all data now.
 			writedata(dc->fp, dc, 0);
 		}
 		for(int ix=0; ix<PN(dc); ix++){
@@ -368,8 +368,8 @@ void writedata(file_t* fp, const_anyarray A_, long ncol){
 	}
 	if(!A_.c || iscell(A_.c)){//empty data is treated as cell
 		const cell* A=A_.c;
-		if(ncol==-1 && fp && zfisfits(fp)){
-			//async writing is not supported for fits. data is written when A is freed (see cellfree_do).
+		if(ncol==-1 && fp && !zfisasync(fp)){
+			//async writing is not supported for fits or compressed files. data is written when A is freed (see cellfree_do).
 			return;
 		}
 		if(ncol<=0){//not async write.

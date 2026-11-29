@@ -198,7 +198,7 @@ static inline void clipdm_ia(const sim_t* simu, dcell* dmcmd){
 			loc_embed(P(simu->dmrealsq,idm), P(recon->aloc,idm), dm, 1, 0);
 			dmr=DMAT(P(simu->dmrealsq,idm));
 		} else{
-			dmr=dm;
+			dmr=dref_reshape(dm, nx, P(recon->any,idm));
 		}
 		lcell* actstuck=recon->actstuck;
 		//offset point by 1 because map is 1 based index.
@@ -240,6 +240,8 @@ static inline void clipdm_ia(const sim_t* simu, dcell* dmcmd){
 		}
 		if(!parms->fit.square){//copy data back
 			loc_extract(dm, P(recon->aloc,idm), P(simu->dmrealsq,idm));
+		}else{
+			dfree(dmr);
 		}
 		if(parms->dm[idm].strokescale){//convert back to opd
 			dmat* dm2=dinterp1(P(parms->dm[idm].strokescale,1), 0, dm, NAN);
@@ -312,10 +314,17 @@ static void filter_cl(sim_t* simu){
 	} else{
 		dmerr=simu->dmerr;
 	}
-	//always run servo_filter even if dmerr is NULL.
+	//dmoff and dmint_add are updated by wfsgrad() which may run in parallel.
+	pthread_mutex_lock(&simu->dmadd_mutex);
 	if(dmerr && simu->dmoff){
 		dcelladd(&dmerr, 1, simu->dmoff, 1);
 	}
+	if(simu->dmint_add){//petal_recon() output
+		servo_add(simu->dmint, simu->dmint_add, 1);
+		dcellfree(simu->dmint_add);
+	}
+	pthread_mutex_unlock(&simu->dmadd_mutex);
+	//always run servo_filter even if dmerr is NULL.
 	servo_filter(simu->dmint, dmerr);
 
 	if(simu->Mint_lo && simu->Merr_lo){

@@ -360,7 +360,7 @@ int scheduler_connect_self(int block){
 /**persistent socket for maos to scheduler connection*/
 static int psock=-1;
 #endif
-#define CATCH_ERR(A) if(A){psock=-1;}
+#define CATCH_ERR(A) if(psock>=0 && (A)){close(psock); psock=-1;}
 /**
    Report the job path (command line) to the scheduler via a persistent
    connection. The path is saved so that it can be resent with path=NULL after
@@ -460,7 +460,8 @@ void scheduler_finish(int status){
 	}
 	cmd[1]=getpid();
 	CATCH_ERR(stwriteintarr(psock, cmd, 2));
-	close(psock);psock=-1;
+	if(psock>=0) close(psock);
+	psock=-1;
 #endif	
 }
 #if !MAOS_DISABLE_SCHEDULER
@@ -477,9 +478,9 @@ static void* scheduler_connect_thread(void *data){
 	psock=scheduler_connect_self(1);
 	if(psock!=-1){
 		scheduler_report_path(NULL);
-		cthread=0;
 	}
 	dbg_time("finished with psock=%d.\n", psock);
+	cthread=0;//allow retry by scheduler_report()
 	return NULL;
 }
 #endif
@@ -500,7 +501,9 @@ void scheduler_report(status_t* status){
 		CATCH_ERR(stwriteintarr(psock, cmd, 2));
 		CATCH_ERR(stwrite(psock, status, sizeof(status_t)));
 	}else if(!cthread){//launch a thread to connect
-		pthread_create(&cthread, NULL, scheduler_connect_thread, NULL);
+		if(!pthread_create(&cthread, NULL, scheduler_connect_thread, NULL)){
+			pthread_detach(cthread);
+		}
 	}
 #endif
 }

@@ -309,7 +309,7 @@ static void servo_time_domain(void **state){
 
 	//SHO output converges to the integrator value
 	dfree(out);
-	st=servo_new_sho(merr, NULL, 0.5, dt, ep, 2000, 0.7);
+	st=servo_new_sho(merr, NULL, 0.5, dt, 1, ep, 2000, 0.7);
 	assert_non_null(st->sho);
 	for(int i=0; i<300; i++){
 		servo_filter(st, i<5?merr:NULL);
@@ -321,7 +321,7 @@ static void servo_time_domain(void **state){
 	assert_float_equal(P(out, 1), -2.7, 2e-3);
 	servo_free(st);
 	//no SHO for infinite frequency
-	st=servo_new_sho(merr, NULL, 0, dt, ep, INFINITY, 0.7);
+	st=servo_new_sho(merr, NULL, 0, dt, 1, ep, INFINITY, 0.7);
 	assert_null(st->sho);
 	servo_free(st);
 	servo_free(NULL);
@@ -368,6 +368,12 @@ static void servo_typeII(void **state){
 			}
 		}
 	}
+	servo_free(st);
+	//servo_new_sho() converts type II gain with the loop update period dt*dtrat and keeps dt for the SHO
+	st=servo_new_sho(merr, NULL, 0, dt, 4, ep, 2000, 0.7);
+	assert_float_equal(P(st->ep, 1), exp(-4*dt/(a*T)), TOL);
+	assert_float_equal(P(st->ep, 2), exp(-4*dt/T), TOL);
+	assert_float_equal(st->dt, dt, 0);
 	servo_free(st);
 	//Per mode type II gain: 3xnmod
 	dmat *ep3=dnew(3, 3);

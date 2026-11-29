@@ -49,7 +49,7 @@ typedef struct servo_t{
     /*Servo parameters.*/
     dmat *ap;
     dmat *ep;
-    real dt;
+    real dt;   /**<simulation time step for the SHO, or loop update period without SHO*/
 	sho_t *sho;/*if the corrector is a simple harmonic oscillator*/
 }servo_t;
 //servo optimization related routines
@@ -64,7 +64,7 @@ real servo_residual(real *noise_amp, const dmat *psdin, real dt, long dtrat, rea
 
 servo_t *servo_new(anyarray merr, const dmat *ap, real al, real dt, const dmat *ep);
 servo_t *servo_new_scalar(anyarray merr, real ap, real al, real dt, real ep);
-servo_t *servo_new_sho(anyarray merr, const dmat *ap, real al, real dt, const dmat *ep, real f0, real zeta);
+servo_t *servo_new_sho(anyarray merr, const dmat *ap, real al, real dt, int dtrat, const dmat *ep, real f0, real zeta);
 int servo_filter(servo_t *st, const anyarray merr);
 void servo_add(servo_t *st, const anyarray madj, real alpha);
 void servo_output(const servo_t *st, panyarray out);

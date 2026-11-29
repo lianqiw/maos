@@ -235,6 +235,10 @@ static void writedata(file_t* fp, const mxArray* arr, const mxArray* header){
 		} else
 #endif
 			zfwrite(mxGetData(arr), mxIsComplex(arr)?byte/2:byte, mxIsComplex(arr)?ntot*2:ntot, fp);//real and imaginary parts are byte swapped separately for fits.
+		if(fp->isfits&&byte==1&&ntot%2880){//zfwrite does not pad single byte data
+			char pad[2880]={0};
+			zfwrite(pad, 1, 2880-ntot%2880, fp);
+		}
 	}
 	free(str);
 }

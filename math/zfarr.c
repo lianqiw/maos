@@ -25,6 +25,7 @@ struct zfarr{
 	long cur;       /**<Current element*/
 	long tot;       /**<Total number of elements*/
 	uint32_t id;
+	char *keywords; /**<Keywords to rewrite the header with when tot is not known*/
 };
 
 /**
@@ -47,6 +48,7 @@ zfarr* zfarr_init2(long nx, long ny, const char *keywords, const char* format, .
 	if(!zfisfits(ca->fp)){
 		ca->tot=nx*ny;
 	}
+	if(!ca->tot && keywords) ca->keywords=strdup(keywords);//header is rewritten with the same size in zfarr_close
 	header_t header={MCC_ANY, (uint64_t)nx, (uint64_t)ny, (char*)keywords};
 	write_header(&header, ca->fp);
 	return ca;
@@ -124,12 +126,15 @@ void zfarr_close(zfarr* ca){
 		} else if(ca->cur<ca->tot){//under fill
 			zfarr_push(ca, ca->tot-1, NULL);
 		}
-	}else if(!zfisfits(ca->fp)){//total is not specified for bin file
+	}else if(zfisasync(ca->fp)){//total is not specified for uncompressed bin file
 		zfrewind(ca->fp);
-		header_t header={MCC_ANY, (uint64_t)ca->cur, (uint64_t)1, NULL};
+		header_t header={MCC_ANY, (uint64_t)ca->cur, (uint64_t)1, ca->keywords};
 		write_header(&header, ca->fp);
+	}else if(!zfisfits(ca->fp)){//compressed file cannot be rewound for writing
+		warning("zfarr %s: cannot update the number of elements in a compressed file.\n", zfname(ca->fp));
 	}
 	zfclose(ca->fp);
+	free(ca->keywords);
 	free(ca);
 }
 /**

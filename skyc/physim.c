@@ -600,7 +600,6 @@ void skysim_save(const sim_s* simu, const aster_s* aster, const real* ipres, int
 	real bkgrnd=aster[selaster].wfs[0].bkgrnd;
 
 	if(parms->maos.npowfs==1){
-		fprintf(fp, "powfs.nwfs=[6 1]\n");
 		fprintf(fp, "powfs.piinfile=[\"\" \"pistat\" ]\n");
 		fprintf(fp, "powfs.neareconfile=[\"\" \"nea_tot\"]\n");
 		fprintf(fp, "powfs.phyusenea=[0 1]\n");

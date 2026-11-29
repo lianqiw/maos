@@ -708,22 +708,21 @@ static void setup_aster_servo(sim_s* simu, aster_s* aster, const parms_s* parms)
 			if(parms->maos.indfocus==n-1 && P(aster->mdirect, n-1)){//focus is by the slow loop and is already blind to the fast loop
 				n--;
 			}
-			real gsum=0;
-			//real gmax=0;
-			//real gmin=1;
-			real gct=0;
-			for(int i=0; i<n; i++){
-				if(P(aster->mdirect, i)){
-					gsum+=P(P(aster->gain, icase_slow), i);
-					//gmax=MAX(gmax, P(P(aster->gain, icase_slow), i));
-					//gmin=MIN(gmin, P(P(aster->gain, icase_slow), i));
-					gct+=1;
-				}
-			}
-			if(gct>0){
-				gsum/=gct;
+			dmat *pgain=P(aster->gain, icase_slow);//ng*nmod
+			for(long ig=0; ig<NX(pgain); ig++){
+				real gsum=0;
+				real gct=0;
 				for(int i=0; i<n; i++){
-					P(P(aster->gain, icase_slow), i)=gsum;
+					if(P(aster->mdirect, i)){
+						gsum+=P(pgain, ig, i);
+						gct+=1;
+					}
+				}
+				if(gct>0){
+					gsum/=gct;
+					for(int i=0; i<n; i++){
+						P(pgain, ig, i)=gsum;
+					}
 				}
 			}
 			if(parms->skyc.dbg){

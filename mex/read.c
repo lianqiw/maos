@@ -197,6 +197,11 @@ static mxArray* readdata(file_t* fp, mxArray** header, int start, int howmany){
 			}
 			if(fp->eof) return NULL;
 			out=mxCreateSparse(nx, ny, nzmax, mxFLAG);
+			if(nx!=0&&ny!=0&&nzmax==0){//the column pointers are still present (see math/spbin.c)
+				void* Jc=malloc(ibyte*(ny+1));
+				zfread(Jc, ibyte, ny+1, fp);
+				free(Jc);
+			}
 			if(nx!=0&&ny!=0&&nzmax!=0){
 				if(sizeof(mwIndex)==ibyte){/*Match*/
 					zfread(mxGetJc(out), ibyte, ny+1, fp);
@@ -240,6 +245,28 @@ static mxArray* readdata(file_t* fp, mxArray** header, int start, int howmany){
 		} else{
 			out=mxCreateNumericArray(header2.ndim, header2.dims, id, mxFLAG);
 		}
+		if(issp&&id==mxSINGLE_CLASS){//matlab sparse is always double. convert from single.
+			long nval=mxFLAG==mxCOMPLEX?ntot*2:ntot;
+			float* tmp=(float*)malloc(nval*sizeof(float));
+			zfread(tmp, sizeof(float), nval, fp);
+#if !MX_HAS_INTERLEAVED_COMPLEX
+			if(mxFLAG==mxCOMPLEX){
+				double* Pr=mxGetPr(out);
+				double* Pi=mxGetPi(out);
+				for(long i=0; i<ntot; i++){
+					Pr[i]=tmp[2*i];
+					Pi[i]=tmp[2*i+1];
+				}
+			} else
+#endif
+			{
+				double* Pd=(double*)mxGetData(out);
+				for(long i=0; i<nval; i++){
+					Pd[i]=tmp[i];
+				}
+			}
+			free(tmp);
+		} else
 #if !MX_HAS_INTERLEAVED_COMPLEX
 	//convert from interleaved complex to separate complex.
 		if(mxFLAG==mxCOMPLEX){
@@ -270,7 +297,10 @@ static mxArray* readdata(file_t* fp, mxArray** header, int start, int howmany){
 		} else
 #endif
 			zfread(mxGetData(out), mxFLAG==mxCOMPLEX?byte/2:byte, mxFLAG==mxCOMPLEX?ntot*2:ntot, fp);//real and imaginary parts are byte swapped separately for fits.
-
+		if(fp->isfits&&byte==1&&ntot%2880){//zfread does not skip padding of single byte data
+			char pad[2880];
+			zfread(pad, 1, 2880-ntot%2880, fp);
+		}
 	} else{
 		fprintf(stderr, "magic=%x\n", magic);
 		warning("Unrecognized file. Please recompile the mex routines in the newest code\n");

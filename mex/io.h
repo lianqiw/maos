@@ -22,11 +22,14 @@
 #if __GNUC__ && defined(__STDC_UTF_16__) && !defined(__cplusplus)
 typedef int16_t char16_t;
 #endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <limits.h>
 #include <string.h>
 #include <mex.h>
 #include <stdint.h>
 #include <errno.h>
-#ifndef MWSIZE_MAX
+#if !defined(MWSIZE_MAX) && !defined(HAVE_OCTAVE) //Octave defines mwIndex
 //#if !defined(MX_API_VER) || MX_API_VER < 0x07030000 //MATLAB2016 dropped this def.
 typedef unsigned int mwIndex;
 #endif

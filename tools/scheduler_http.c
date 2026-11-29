@@ -895,6 +895,21 @@ int http_handler(struct pollfd *pfd, int flag){
 			"</html>");
 			return ctx->send(ctx, header, strlen(header));
 		}
+	}else{//no valid password. refuse access as the web interface can control jobs.
+		warning_time("%s/.aos/htpasswd is missing or shorter than 3 characters. Refuse http access.\n", HOME);
+		mysnprintf(header, sizeof(header),
+		"HTTP/1.1 403 Forbidden\r\n"
+		"Content-Type: text/html; charset=UTF-8\r\n"
+		"Content-Length: 79\r\n"
+		"Connection: close\r\n"
+		"\r\n"
+		"<html>\n"
+		"<head><title>403 Forbidden</title></head>\n"
+		"<body>Forbidden</body>\n"
+		"</html>");
+		ctx->send(ctx, header, strlen(header));
+		http_context_remove(ctx);
+		return -1;
 	}
     if (strstr(buf, "Upgrade: websocket")) {//handle upgrade
         http_upgrade_websocket(ctx, buf);

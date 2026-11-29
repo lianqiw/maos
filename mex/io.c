@@ -421,6 +421,7 @@ void zfwrite(const void* ptr, const size_t size, const size_t nmemb, file_t* fp)
    @return 0 on success, -1 on failure or end of file.
 */
 static inline int zfread_do(void* ptr, const size_t size, const size_t nmemb, file_t* fp){
+	if(!size||!nmemb) return 0;//gzread returns 0 for an empty read, which is not an error
 	if(fp->isgzip){
 		return gzread((gzFile)fp->p, ptr, size*nmemb)>0?0:-1;
 	} else{
@@ -905,11 +906,12 @@ void write_header(const header_t* header, file_t* fp){
 			write_bin_header(header->str, fp);
 		}
 		write_bin_magic(header->magic, fp);
-		if(header->ndim>2){
-			warning("Third dimension and more will not be saved.\n");
-		}
-		if(header->dims){
-			zfwrite(header->dims, sizeof(uint64_t), 2, fp);
+		if(header->dims&&header->ndim>0){
+			uint64_t temp[2]={(uint64_t)header->dims[0], 1};
+			for(uint64_t idim=1; idim<header->ndim; idim++){
+				temp[1]*=header->dims[idim];//bin format is 2d. merge higher dimensions to keep data consistent.
+			}
+			zfwrite(temp, sizeof(uint64_t), 2, fp);
 		} else{
 			uint64_t temp[2]={0,0};
 			zfwrite(temp, sizeof(uint64_t), 2, fp);

@@ -1,5 +1,5 @@
 AC_DEFUN([MY_CHECK_MEX], [AS_IF([test $enable_single = 1], [with_matlab=no],[
-	#Compile mex routines if MATLAB is detected and single is not enabled
+	#Compile mex routines if MATLAB (or else octave) is detected and single is not enabled
 	MEXDIR_AUTO=
 	if which matlab >/dev/null 2>&1;then
 		MEX="$(which matlab)"
@@ -18,9 +18,22 @@ AC_DEFUN([MY_CHECK_MEX], [AS_IF([test $enable_single = 1], [with_matlab=no],[
 			fi
 		done
 	fi
-	AC_ARG_WITH(matlab, AS_HELP_STRING([--with-matlab[=DIR]],[Enable compiling mex routines for matlab]), [MEXDIR=${withval}], [MEXDIR=${MEXDIR_AUTO}])
+	AC_ARG_WITH(matlab, AS_HELP_STRING([--with-matlab[=DIR]],[Enable compiling mex routines for matlab. Falls back to octave (mkoctfile) if matlab is not found. Use --with-matlab=octave to force octave.]), [MEXDIR=${withval}], [MEXDIR=${MEXDIR_AUTO}])
+	AC_ARG_VAR([MKOCTFILE], [Octave mkoctfile used when matlab is not found])
+	if test -z "$MEXDIR" -o "$MEXDIR" = "octave" ;then #fall back to octave
+		if test -z "$MKOCTFILE" ;then
+			MKOCTFILE=mkoctfile
+		fi
+		if which "$MKOCTFILE" >/dev/null 2>&1 ;then
+			MEXDIR=octave
+		elif test "$MEXDIR" = "octave" ;then
+			AC_MSG_ERROR([mkoctfile not found. Set MKOCTFILE or reconfigure with --without-matlab])
+		fi
+	fi
 	if test -z "$MEXDIR" -o "$MEXDIR" = "no" ;then
 		with_matlab=no
+	elif test "$MEXDIR" = "octave" ;then
+		with_matlab=octave
 	else
 		with_matlab=yes
 	fi
@@ -31,7 +44,61 @@ AC_DEFUN([MY_CHECK_MEX], [AS_IF([test $enable_single = 1], [with_matlab=no],[
 		fi
 	fi
 
-	if test "$with_matlab" != "no" ;then
+	if test "$with_matlab" = "octave" ;then
+		OCT_INCFLAGS="$($MKOCTFILE -p INCFLAGS)"
+		OCT_LIBDIR="$($MKOCTFILE -p OCTLIBDIR)"
+		if ls "$OCT_LIBDIR"/liboctmex.* >/dev/null 2>&1 ;then #octave>=7 puts the mex API in liboctmex
+			OCT_LIBS="-loctmex"
+		else
+			OCT_LIBS="$($MKOCTFILE -p OCTAVE_LIBS)"
+		fi
+		save_CPPFLAGS="$CPPFLAGS"
+		CPPFLAGS="$CPPFLAGS $OCT_INCFLAGS"
+		AC_CHECK_HEADER([mex.h], [mex_lib="yes"], [mex_lib="no"])
+		CPPFLAGS="$save_CPPFLAGS"
+		if test x$mex_lib = xyes ;then
+			MEXEXT=mex
+			MEXOPT="$OPTS -fPIC -fexceptions $OCT_INCFLAGS -DMATLAB_MEX_FILE $OPENMP_CFLAGS"
+			#Read __octave_mex_soversion__ from a mex file built by mkoctfile.
+			AC_MSG_CHECKING([octave mex soversion])
+			mkdir -p conftest_mex
+			printf '#include <mex.h>\nvoid mexFunction(int nlhs, mxArray **plhs, int nrhs, const mxArray **prhs){(void)nlhs;(void)plhs;(void)nrhs;(void)prhs;}\n' > conftest_mex/x.c
+			OCT_SOVERSION=
+			if (cd conftest_mex && $MKOCTFILE --mex x.c) >/dev/null 2>&1 ;then
+				save_LIBS="$LIBS"
+				LIBS="$LIBS -ldl"
+				AC_RUN_IFELSE([AC_LANG_PROGRAM([[#include <dlfcn.h>
+#include <stdio.h>]], [[void *h=dlopen("./conftest_mex/x.mex", RTLD_LAZY);
+const int *v=h?(const int*)dlsym(h, "__octave_mex_soversion__"):NULL;
+FILE *fp=v?fopen("conftest_mex/soversion", "w"):NULL;
+if(!fp) return 1;
+fprintf(fp, "%d", *v);
+fclose(fp);]])], [OCT_SOVERSION="$(cat conftest_mex/soversion)"], [:], [:])
+				LIBS="$save_LIBS"
+			fi
+			rm -rf conftest_mex
+			if test -n "$OCT_SOVERSION" ;then
+				AC_MSG_RESULT([$OCT_SOVERSION])
+				MEXOPT+=" -DOCTAVE_MEX_SOVERSION=$OCT_SOVERSION"
+			else
+				AC_MSG_RESULT([none])
+			fi
+			#Octave provides its own blas/lapack, but the static maos libraries need cholmod, fftw and lapack.
+			LIBMEX="$CHOL_LIBS $FFTW_LIBS $LAPACK $OCT_LIBS"
+			LDMEX="-L${OCT_LIBDIR} -Wl,-rpath,${OCT_LIBDIR} -no-fast-install -static -Xcompiler -shared -Wl,-Bsymbolic"
+			MEXIO_LIBS="$OCT_LIBS"
+			MEXCHOL_LIBS=""
+		else
+			with_matlab="no"
+			AC_MSG_NOTICE([octave mex.h not found. Disable mex])
+		fi
+		AC_SUBST(MEXEXT)
+		AC_SUBST(LIBMEX)
+		AC_SUBST(LDMEX)
+		AC_SUBST(MEXOPT)
+		AC_SUBST(MEXIO_LIBS)
+		AC_SUBST(MEXCHOL_LIBS)
+	elif test "$with_matlab" != "no" ;then
 		if test ${MEXDIR:0:1} = '~' ;then
 			MEXDIR=$HOME${MEXDIR:1}
 		fi
@@ -99,6 +166,8 @@ AC_DEFUN([MY_CHECK_MEX], [AS_IF([test $enable_single = 1], [with_matlab=no],[
 			#2021-05-24: Linking with mwfftw3 crashes matlab. (mwfftw3 contains thread support)
 			LIBMEX="$CHOL_LIBS -lmwlapack -lmwblas -lmx -lmex -lmat -lut -lstdc++ $LDEXE $FFTW_LIBS"
 			LDMEX+="-no-fast-install -static -Xcompiler -shared"
+			MEXIO_LIBS="-lmx -lmex"
+			MEXCHOL_LIBS="-lmwcholmod"
 		else
 			with_matlab="no"
 			AC_MSG_NOTICE([mex library test failed. Disable mex])
@@ -107,6 +176,8 @@ AC_DEFUN([MY_CHECK_MEX], [AS_IF([test $enable_single = 1], [with_matlab=no],[
 		AC_SUBST(LIBMEX)
 		AC_SUBST(LDMEX)
 		AC_SUBST(MEXOPT)
+		AC_SUBST(MEXIO_LIBS)
+		AC_SUBST(MEXCHOL_LIBS)
 	fi
 	])
 	AM_CONDITIONAL(USE_MEX, [test "$with_matlab" != "no"])

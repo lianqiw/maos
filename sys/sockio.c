@@ -403,6 +403,7 @@ int udp_recv(udp_t* info, char** pbuf, size_t *len){
 	struct msghdr* msg=mycalloc(npacket, struct msghdr);
 	struct iovec* iovec=mycalloc(npacket*2, struct iovec);
 	char* header=(char*)calloc(npacket, header_size);
+	char* received=(char*)calloc(npacket, 1);//mark received packets. The frame counter in the header may be 0.
 	char* buf2=*pbuf;
 	char* header2=header;
 	for(size_t ip=0; ip<npacket; ip++){
@@ -440,11 +441,11 @@ retry:
 			dbg("Drop invalid package %d of %d with counter %d.\n", ipacket2, npacket2, counter2);
 			recv(info->sock, meta, sizeof(meta), 0);
 		}else{
-			int counter3=((int*)msg[ipacket2].msg_iov[0].iov_base)[0];//whether already written
 			if(recvmsg(info->sock, msg+ipacket2, 0)!=-1){
-				if(counter3){
+				if(received[ipacket2]){
 					nduplicate++;
 				}else{//new packet
+					received[ipacket2]=1;
 					nvalid++;
 					if(ipacket2<lastind){
 						nreorder++;
@@ -468,8 +469,7 @@ retry:
 		
 		int i1=-1;
 		for(size_t ip=0; ip<npacket; ip++){
-			int counter3=((int*)msg[ip].msg_iov[0].iov_base)[0];
-			if(!counter3){
+			if(!received[ip]){
 				nresent++;
 				if(i1==-1){//mark start of missing date
 					i1=(int)ip;
@@ -497,6 +497,7 @@ retry:
 	dbg("%d resent requestes sent\n", nresent2);
 	free(msg);
 	free(header);
+	free(received);
 	free(iovec);
 	toc("udp_recv");
 	return counter;

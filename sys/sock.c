@@ -543,7 +543,7 @@ void listen_port(listen_opt_t opt){
 	double lasttime=0;
 	double quit_time=0;
 	//quit_listen is set by listen_signal_handler to 1 when need to quit
-	while(quit_listen<2&&nlisten){
+	while(quit_listen<3&&nlisten){
 		//int new_connection=0;
 		if(quit_listen==1){
 			/*
@@ -569,16 +569,20 @@ void listen_port(listen_opt_t opt){
 			//We ask the client to actively close the connection to avoid the TCP port reuse issue.
 			for(int ifd=0; ifd<npfd; ifd++){
 				if(pfd[ifd].fd!=-1){
-					pfd_handler[ifd].handler(&pfd[ifd], -1);
+					if(!pfd_handler[ifd].handler||pfd_handler[ifd].handler==pending_handler){//type not yet detected
+						listen_port_del(pfd[ifd].fd, 1, "quit_listen==1");
+					}else{
+						pfd_handler[ifd].handler(&pfd[ifd], -1);
+					}
 				}
 			}
 			opt.timeout_sec=0.1;//decrease timeout
 			quit_listen=2;
-			if(myclockd()>quit_time+5){//wait for a few seconds before force terminate.
-				dbg_time("(%d) force terminate while %d clients remaining.\n", sock, nlisten);
-				quit_listen=3;//force quit.
-			}
 			//don't break. Listen for connection close events.
+		}else if(quit_listen==2 && myclockd()>quit_time+5){//wait for a few seconds before force terminate.
+			dbg_time("(%d) force terminate while %d clients remaining.\n", sock, nlisten);
+			quit_listen=3;//force quit.
+			break;
 		}
 		int navail=poll(pfd, npfd, opt.timeout_sec*1e3);
 		if(navail<0){//select failed

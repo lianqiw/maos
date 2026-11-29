@@ -1755,6 +1755,7 @@ static void free_powfs_shwfs(powfs_t* powfs, int ipowfs){
 		cellfree(powfs[ipowfs].intstat->i0);
 		dfree(intstat->i0sum);
 		dfree(intstat->i0sumsum);
+		dcellfree(intstat->cogmask);
 		free(intstat);
 		powfs[ipowfs].intstat=NULL;
 	}
@@ -1785,6 +1786,8 @@ static void free_powfs_shwfs(powfs_t* powfs, int ipowfs){
 	dcellfree(powfs[ipowfs].opdadd);
 	dcellfree(powfs[ipowfs].opdbias);
 	dcellfree(powfs[ipowfs].gradoff);
+	dcellfree(powfs[ipowfs].bkgrnd);
+	dcellfree(powfs[ipowfs].bkgrndc);
 	dfree(powfs[ipowfs].dtheta);
 }
 /**

@@ -47,7 +47,7 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 	loc_t* saloc=powfs[hipowfs].saloc;
 	const long nps=recon->npsr;
 	long pos=parms->tomo.pos;
-	const real* os=P(parms->atmr.os);
+	const real* os=P(recon->os);
 	if(pos!=os[0]){
 		dbg("ploc over sampling does not equal to ground layer over sampling.\n");
 	}
@@ -56,7 +56,7 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 	const long nxp=nx[0]/os[0]*parms->tomo.pos;
 	const long nyp=ny[0]/os[0]*parms->tomo.pos;
 	const real dxp=recon->ploc->dx;
-	const real* ht=P(parms->atmr.ht);
+	const real* ht=P(recon->ht);
 	long nxtot=0;
 	for(long ips=0; ips<nps; ips++){
 		nxtot+=nx[ips]*ny[ips];

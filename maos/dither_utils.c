@@ -734,7 +734,9 @@ void dither_post(sim_t* simu){
 					}
 					//adjust WFS measurement dither dithersig by gain adjustment. used for dither t/t removal from gradients.
 					pd->a2me*=(mgnew/mgold);//Adjust for updated gain
-					dcellscale(powfs[ipowfs].sanea, pow(mgnew/mgold, 2));
+					if(powfs[ipowfs].sanea&&jwfs<PN(powfs[ipowfs].sanea)){//sanea is per wfs or shared (by the first wfs)
+						dscale(P(powfs[ipowfs].sanea, jwfs), pow(mgnew/mgold, 2));
+					}
 					if(parms->save.dither){
 						writebin(P(simu->gradscale, iwfs), "extra/gradscale_wfs%d_%d", iwfs, isim);
 						if(P(simu->gradscale2, iwfs)){

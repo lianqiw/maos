@@ -47,6 +47,7 @@ static char* create_fnatm(genatm_t* data){
 	key=hashlittle(&data->ny, sizeof(long), key);
 	key=hashlittle(&data->nlayer, sizeof(long), key);
 	key=hashlittle(&data->ninit, sizeof(long), key);
+	key=hashlittle(&data->slope, sizeof(real), key);
 	if(data->r0logpsds){
 		key=hashlittle(P(data->r0logpsds), sizeof(real)*NX(data->r0logpsds), key);
 	}

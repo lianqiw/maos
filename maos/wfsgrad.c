@@ -82,7 +82,7 @@ void wfs_ideal_atm(sim_t* simu, dmat* opd, int iwfs, real alpha){
 	} else{
 		//project tubulence onto DM grid (global ideal)
 		for(int idm=0; idm<parms->ndm; idm++){
-			loc_t* loc=powfs[ipowfs].loc_dm?P(powfs[ipowfs].loc_dm, wfsind, idm):(powfs[ipowfs].loc_tel?P(powfs[ipowfs].loc_tel, wfsind):powfs[ipowfs].loc);
+			loc_t* loc=(powfs[ipowfs].loc_dm&&P(powfs[ipowfs].loc_dm, wfsind, idm))?P(powfs[ipowfs].loc_dm, wfsind, idm):(powfs[ipowfs].loc_tel?P(powfs[ipowfs].loc_tel, wfsind):powfs[ipowfs].loc);
 			const real ht=parms->dm[idm].ht;
 			if(ht>hs) continue;
 			prop(ADDR((propdata_t){.mapin=P(simu->dmprojsq, idm), .locout=loc, .phiout=P(opd), .alpha=alpha, 

@@ -280,7 +280,7 @@ void sim_update_sodium(sim_t* simu){
 		const int iwfs0=(int)P(parms->powfs[ipowfs].wfs, 0);
 		real deltah1=0, deltah2=0;
 		int icol=0, icol2=0;
-		if(na_update){
+		if(na_update||zoom_update){//current sodium profile column is needed in either case
 			const int colsim=parms->powfs[ipowfs].llt->colsim;
 			if(parms->powfs[ipowfs].llt->coldtrat>0){
 				icol=colsim+isim/parms->powfs[ipowfs].llt->coldtrat;
@@ -289,6 +289,11 @@ void sim_update_sodium(sim_t* simu){
 				icol=colsim;
 				icol2=colsim;
 			}
+		}
+		if(na_update&&!zoom_update&&parms->sim.mffocus&&parms->powfs[ipowfs].zoomdtrat>0&&parms->powfs[ipowfs].zoomshare){
+			//keep the current trombone position
+			real finterp=(real)((isim)%parms->powfs[ipowfs].zoomdtrat)/(real)parms->powfs[ipowfs].zoomdtrat;
+			deltah1=deltah2=((1.-finterp)*P(simu->zoomprev, iwfs0)+finterp*P(simu->zoomint, iwfs0))*f2ht;
 		}
 		if(zoom_update){
 			if(parms->powfs[ipowfs].zoomshare){
@@ -747,7 +752,7 @@ static void init_simu_evl(sim_t* simu){
 					data->phiin=P(P(simu->dmreal, idm));
 				}
 			}
-			if(aper->locs_dm){
+			if(aper->locs_dm&&P(aper->locs_dm, ind)){
 				data->locout=P(aper->locs_dm, ind);
 				tot=data->locout->nloc;
 			} else{
@@ -868,7 +873,7 @@ static void init_simu_wfs(sim_t* simu){
 			if(parms->powfs[ipowfs].llt||parms->powfs[ipowfs].dither==1){
 				for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 					int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-					simu->fsmint[iwfs]=servo_new_scalar(P(simu->fsmreal, iwfs), parms->powfs[ipowfs].apfsm, parms->powfs[ipowfs].alfsm, parms->sim.dt, parms->powfs[ipowfs].epfsm);
+					simu->fsmint[iwfs]=servo_new_scalar(P(simu->fsmreal, iwfs), parms->powfs[ipowfs].apfsm, parms->powfs[ipowfs].alfsm, parms->sim.dt*parms->powfs[ipowfs].dtrat, parms->powfs[ipowfs].epfsm);
 					simu->fsmsho[iwfs]=sho_new(parms->powfs[ipowfs].f0fsm, parms->powfs[ipowfs].zetafsm);
 				}
 			}
@@ -1053,7 +1058,7 @@ static void init_simu_wfs(sim_t* simu){
 			data->phiout=(real*)1;/*replace later in simulation */
 			long tot;
 			if(powfs[ipowfs].loc_dm || powfs[ipowfs].loc_tel){/*distortion or rotation. */
-				data->locout=powfs[ipowfs].loc_dm?P(powfs[ipowfs].loc_dm, wfsind, idm):(powfs[ipowfs].loc_tel?P(powfs[ipowfs].loc_tel, wfsind):powfs[ipowfs].loc);
+				data->locout=(powfs[ipowfs].loc_dm&&P(powfs[ipowfs].loc_dm, wfsind, idm))?P(powfs[ipowfs].loc_dm, wfsind, idm):(powfs[ipowfs].loc_tel?P(powfs[ipowfs].loc_tel, wfsind):powfs[ipowfs].loc);
 				tot=data->locout->nloc;
 			} else if(parms->powfs[ipowfs].type==WFS_PY||powfs[ipowfs].saloc->nloc<NTHREAD){
 				data->locout=powfs[ipowfs].loc;
@@ -1282,7 +1287,7 @@ static void init_simu_recon(sim_t* simu){
 	simu->wfspsol=dccellnew(parms->npowfs, 1);
 	if(parms->sim.closeloop){
 		simu->dmint=servo_new_sho(NULL, parms->sim.aphi, parms->sim.alhi,
-			parms->sim.dt, parms->sim.ephi, parms->sim.f0dm, parms->sim.zetadm);
+			parms->sim.dt, parms->sim.dtrat_hi, parms->sim.ephi, parms->sim.f0dm, parms->sim.zetadm);
 		if(parms->ncpa.preload==2&&recon->dm_ncpa){//set the integrator
 			info_once("Preload integrator with NCPA\n");
 			dcelladd(&P(simu->dmint->mint, 0), 1, recon->dm_ncpa, 1);
@@ -1293,7 +1298,7 @@ static void init_simu_recon(sim_t* simu){
 		simu->Mtmp_lo=dcellnew_same(1,1,recon->ngsmod->nmod,1);
 		if(parms->sim.closeloop){
 			simu->Mint_lo=servo_new(NULL,
-				parms->sim.aplo, parms->sim.allo, parms->sim.dt, parms->sim.eplo);
+				parms->sim.aplo, parms->sim.allo, parms->sim.dt*MAX(1, parms->sim.dtrat_lo), parms->sim.eplo);
 		}
 	}
 	{/* History */
@@ -1459,6 +1464,7 @@ sim_t* sim_init(const parms_t* parms, powfs_t* powfs, aper_t* aper, recon_t* rec
 	pthread_cond_init(&simu->dmreal_condr, 0);
 	pthread_cond_init(&simu->dmreal_condw, 0);
 	pthread_mutex_init(&simu->dmreal_mutex, 0);
+	pthread_mutex_init(&simu->dmadd_mutex, 0);
 	simu->dmreal_isim=-1;
 
 	pthread_cond_init(&simu->wfsgrad_condr, 0);
@@ -1565,6 +1571,10 @@ void sim_free(sim_t* simu){
 	const parms_t* parms=simu->parms;
 	const int nevl=parms->evl.nevl;
 	const int nwfs=parms->nwfs;
+	if(simu->petal_running){//simulation is interrupted while petal reconstruction is running.
+		pthread_join(simu->petal_thread, NULL);
+		simu->petal_running=0;
+	}
 	free(simu->init_rand);
 	free(simu->atm_rand);
 	free(simu->atmwd_rand);
@@ -1717,6 +1727,8 @@ void sim_free(sim_t* simu){
 	}
 	cellfree(simu->petal_i0);
 	cellfree(simu->petal_m);
+	cellfree(simu->petal_dm);
+	cellfree(simu->dmint_add);
 	sim_save_t* save=simu->save;
 	zfarr_close_n(save->evlpsfhist, nevl);
 	zfarr_close_n(save->evlpsfhist_ngsr, nevl);
@@ -1761,6 +1773,8 @@ void sim_free(sim_t* simu){
 				cellfree(simu->dither[iwfs]->ggm);
 				cellfree(simu->dither[iwfs]->gg0);
 				cellfree(simu->dither[iwfs]->mr);
+				dfree(simu->dither[iwfs]->a2mv);
+				dfree(simu->dither[iwfs]->a2mev);
 
 				free(simu->dither[iwfs]);
 			}

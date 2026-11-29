@@ -792,6 +792,10 @@ void X(para3)(R* grad, const X(mat)* corr){
 			}
 		}
 	}
+	if(!jx||!jy){//no positive peak (e.g., no flux) or corr is smaller than 3x3
+		grad[0]=0; grad[1]=0;
+		return;
+	}
 	//Calculate 1d sum of 3 row/columns.
 	R vx[3], vy[3];
 	for(long iy=0; iy<3; iy++){
@@ -1027,7 +1031,7 @@ void X(cwpow)(X(mat)* A, R power){
 	if(!A) return;
 	OMP_SIMD()
 	for(long i=0; i<A->nx*A->ny; i++){
-		P(A, i)=pow(P(A, i), power);
+		P(A, i)=POW(P(A, i), power);
 	}
 }
 
@@ -1041,7 +1045,7 @@ void X(cwexp)(X(mat)* A, R alpha){
 	if(!A) return;
 	OMP_SIMD()
 	for(long i=0; i<A->nx*A->ny; i++){
-		P(A, i)=exp(P(A, i)*alpha);
+		P(A, i)=EXP(P(A, i)*alpha);
 	}
 }
 
@@ -1057,7 +1061,7 @@ void X(cwpow_thres)(X(mat)* restrict A, R power, R thres){
 	//OMP_SIMD()
 	for(long i=0; i<A->nx*A->ny; i++){
 		if(ABS(P(A, i))>thres){
-			P(A, i)=pow(P(A, i), power);
+			P(A, i)=POW(P(A, i), power);
 		} else{
 			P(A, i)=0;
 		}
@@ -1079,7 +1083,7 @@ void X(polyval)(X(mat)* A, XR(mat)* p){
 		T tmp=0;
 		OMP_SIMD_R(reduction(+:tmp))
 		for(long ip=0; ip<np; ip++){
-			tmp+=P(p, ip)*(T)pow(P(A, i), np-ip-1);
+			tmp+=P(p, ip)*(T)POW(P(A, i), (R)(np-ip-1));
 		}
 		P(A, i)=tmp;
 	}
@@ -1700,7 +1704,7 @@ void X(cwlog10)(X(mat)* A){
 	R ratio=1./log(10);
 	OMP_SIMD()
 	for(long i=0; i<A->nx*A->ny; i++){
-		P(A, i)=log(P(A, i))*ratio;
+		P(A, i)=LOG(P(A, i))*ratio;
 	}
 }
 /**
@@ -1711,7 +1715,7 @@ void X(cwlog10)(X(mat)* A){
 void X(cwlog)(X(mat)* A){
 	OMP_SIMD()
 	for(long i=0; i<A->nx*A->ny; i++){
-		P(A, i)=log(P(A, i));
+		P(A, i)=LOG(P(A, i));
 	}
 }
 

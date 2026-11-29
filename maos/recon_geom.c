@@ -1135,7 +1135,7 @@ void setup_recon_dither_dm(recon_t* recon, const powfs_t* powfs, const parms_t* 
 				const real ht=parms->dm[idm].ht;
 				const real dispx=ht*parms->wfs[iwfs].thetax;
 				const real dispy=ht*parms->wfs[iwfs].thetay;
-				const int nmod=(int)(parms->recon.modal?P(recon->anmod, idm):P(recon->aloc,0)->nloc);
+				const int nmod=(int)(parms->recon.modal?P(recon->anmod, idm):P(recon->aloc, idm)->nloc);
 				const int dither_nd=parms->powfs[ipowfs].dither_mmd?MAX(1, DITHER_ND):1;
 				const int dither_md=parms->powfs[ipowfs].dither_mmd?((nmod+dither_nd-1)/dither_nd):1; //number of modes per bin
 				recon->dither_md=dither_md;

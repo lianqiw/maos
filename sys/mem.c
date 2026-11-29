@@ -83,7 +83,7 @@ static size_t memalloc=0, memfree=0;
 #if METHOD == 1 //Use hash table
 typedef struct{
 	void *p;
-	unsigned int size;
+	size_t size;
 	int nfunc;
 	union{
 		char funtrace[funtrace_len];//new way of recording initial call location (not yet used)
@@ -158,7 +158,7 @@ static void memkey_add(void *p, size_t size){
 			void *dummy=NULL;
 			//try to occupy slot using CAS
 			if(atomic_compare_exchange_n(&memkey_all[ind].p, &dummy, p)){//success
-				memkey_all[ind].size=(unsigned int)size;
+				memkey_all[ind].size=size;
 				if(funtrace[0]){
 					memcpy(memkey_all[ind].funtrace, funtrace, funtrace_len);
 				} else{
@@ -235,7 +235,7 @@ static void print_mem_debug(){
 			if(memkey_all[i].p){
 				if(counter<50){
 					counter++;
-					info3("%p %9dB", memkey_all[i].p, memkey_all[i].size);
+					info3("%p %9zuB", memkey_all[i].p, memkey_all[i].size);
 					if(memkey_all[i].nfunc){
 						int offset=memkey_all[i].nfunc>8?1:0;
 						if(ans||(ans=print_backtrace_symbol(memkey_all[i].func, memkey_all[i].nfunc-offset))){

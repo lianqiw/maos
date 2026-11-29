@@ -659,7 +659,7 @@ static void servo_init(servo_t* st, const anyarray merr_){
    Update servo parameters
 
    @param[in,out] st Servo struct. st->ep is replaced.
-   @param[in] ep Servo gain. For type II (3 rows: g, a, T), it is converted to [g, exp(-dt/(aT)), exp(-dt/T)].
+   @param[in] ep Servo gain. For type II (3 rows: g, a, T), it is converted to [g, exp(-dt/(aT)), exp(-dt/T)] with dt the loop update period.
 */
 static void servo_convert_ep(servo_t* st, const dmat* ep){
 	if(!ep){
@@ -689,7 +689,7 @@ static void servo_convert_ep(servo_t* st, const dmat* ep){
    @param[in] merr Template measurement error used to allocate memory. May be empty.
    @param[in] ap Coefficients of the modified integrator. NULL means a pure integrator.
    @param[in] al Additional latency in units of dt.
-   @param[in] dt Simulation time step (s), not the loop update time.
+   @param[in] dt Loop update period (s), used to convert type II gain.
    @param[in] ep Servo gain. May be NULL if gain is applied externally.
    @return Newly allocated servo_t. Free with servo_free().
 */
@@ -705,7 +705,7 @@ servo_t* servo_new(anyarray merr, const dmat* ap, real al, real dt, const dmat* 
 		dresize(st->ap, 2, 1);//2 element to ensure we keep integrator history.
 	}
 	st->mint=cellnew(NX(st->ap), 1);
-	st->dt=dt;//this is simulation time step. not loop update time.
+	st->dt=dt;//loop update period. servo_new_sho() replaces it by the simulation time step for the SHO.
 	st->alint=(int)floor(al);
 	st->alfrac=al-floor(al);
 	st->merrhist=cellnew(st->alint+1, 1);
@@ -719,7 +719,7 @@ servo_t* servo_new(anyarray merr, const dmat* ap, real al, real dt, const dmat* 
    @param[in] merr Template measurement error used to allocate memory. May be empty.
    @param[in] ap Coefficient of the modified integrator.
    @param[in] al Additional latency in units of dt.
-   @param[in] dt Simulation time step (s).
+   @param[in] dt Loop update period (s).
    @param[in] ep Servo gain. 0 means gain is applied externally.
    @return Newly allocated servo_t. Free with servo_free().
 */
@@ -736,14 +736,16 @@ servo_t *servo_new_scalar(anyarray merr, real ap, real al, real dt, real ep){
    @param[in] merr Template measurement error used to allocate memory. May be empty.
    @param[in] ap Coefficients of the modified integrator. NULL means a pure integrator.
    @param[in] al Additional latency in units of dt.
-   @param[in] dt Simulation time step (s).
+   @param[in] dt Simulation time step (s), used to advance the SHO each step.
+   @param[in] dtrat Loop update period in units of dt, used to convert type II gain.
    @param[in] ep Servo gain.
    @param[in] f0 SHO resonance frequency (Hz). SHO is not used if not positive or infinite.
    @param[in] zeta SHO damping ratio.
    @return Newly allocated servo_t. Free with servo_free().
 */
-servo_t *servo_new_sho(anyarray merr, const dmat *ap, real al, real dt, const dmat *ep, real f0, real zeta){
-	servo_t *st=servo_new(merr, ap, al, dt, ep);
+servo_t *servo_new_sho(anyarray merr, const dmat *ap, real al, real dt, int dtrat, const dmat *ep, real f0, real zeta){
+	servo_t *st=servo_new(merr, ap, al, dt*MAX(1, dtrat), ep);
+	st->dt=dt;
 	if(f0>0 && !isinf(f0)){
 		st->sho=sho_new(f0, zeta);
 	}

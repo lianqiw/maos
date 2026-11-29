@@ -116,7 +116,7 @@ X(mat) *X(new_do)(long nx, long ny, T *p, mem_t *mem){
 }
 /**
    Calls X(new) with a filename to be saved to. The data is written to the file
-   asynchronously, or when it is freed for fits files.
+   asynchronously, or when it is freed for fits or compressed files.
 
    @param[in] nx Number of rows.
    @param[in] ny Number of columns.
@@ -156,7 +156,7 @@ void X(free_content)(X(mat)* A){
 	if(check_mat(A)){
 		//only need to initiate write when fp is set.
 		//if(A->fp) X(writedata)(A->fp, A, A->ny);//don't do this. 
-		if(A->fp && !A->async && zfisfits(A->fp)){//async writing is not supported for fits. write all data now.
+		if(A->fp && !A->async && !zfisasync(A->fp)){//async writing is not supported for fits or compressed files. write all data now.
 			X(writedata)(A->fp, A, 0);
 		}
 		if(A->async){//make sure entire data is written.
@@ -802,11 +802,11 @@ void X(maxmin)(const X(mat)*A, R*max, R*min){
    find the maximum value
 
    @param[in] A The matrix.
-   @return The maximum value; 0 if A is invalid.
+   @return The maximum value; 0 if A is invalid or empty.
 */
 R X(max)(const X(mat)* A){
 	if(!check_mat(A)) return 0;
-	R max, min;
+	R max=0, min=0;//returned if A is empty
 	X(vecmaxmin)(P(A), PN(A), &max, &min);
 	return max;
 }
@@ -815,11 +815,11 @@ R X(max)(const X(mat)* A){
    find the minimum value
 
    @param[in] A The matrix.
-   @return The minimum value; 0 if A is invalid.
+   @return The minimum value; 0 if A is invalid or empty.
 */
 R X(min)(const X(mat)* A){
 	if(!check_mat(A)) return 0;
-	R max, min;
+	R max=0, min=0;//returned if A is empty
 	X(vecmaxmin)(P(A), PN(A), &max, &min);
 	return min;
 }
@@ -1085,7 +1085,15 @@ X(cell)* X(cellnew3)(long nx, long ny, long* nnx, long* nny){
    @return Newly allocated zero cell; the caller frees it.
 */
 X(cell)* X(cellnew_same)(long nx, long ny, long mx, long my){
-	return X(cellnew3)(nx, ny, (long*)-mx, (long*)-my);
+	if(my){
+		return X(cellnew3)(nx, ny, (long*)-mx, (long*)-my);
+	}else{//nny=NULL means 1 column in X(cellnew3)
+		X(cell)* out=X(cellnew)(nx, ny);
+		for(long i=0; i<nx*ny; i++){
+			P(out, i)=X(new)(mx, 0);
+		}
+		return out;
+	}
 }
 /**
    Calls cellnew3 with a filename to be saved to.

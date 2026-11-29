@@ -113,6 +113,9 @@
 #define CARG(A) 0
 #define ABS fabs
 #define FABS fabs
+#define POW pow
+#define EXP exp
+#define LOG log
 #define RANDU(A) randu(A)
 #define RANDN(A) randn(A)
 #define PRINT(A) info(" %10.3g",A);
@@ -132,6 +135,9 @@
 #define CARG carg
 #define ABS cabs
 #define FABS fabs
+#define POW cpow
+#define EXP cexp
+#define LOG clog
 /*The real part is drawn first. Function arguments have no defined evaluation order.*/
 #define RANDU(A) ({double rand_re_=randu(A); COMPLEX(rand_re_,randu(A));})
 #define RANDN(A) ({double rand_re_=randn(A); COMPLEX(rand_re_,randn(A));})
@@ -159,6 +165,9 @@
 #define CARG(A) 0
 #define ABS fabsf
 #define FABS fabsf
+#define POW pow
+#define EXP exp
+#define LOG log
 #define RANDU(A) (float)randu(A)
 #define RANDN(A) (float)randn(A)
 #define PRINT(A) info("%10.3e",A);
@@ -178,6 +187,9 @@
 #define CARG cargf
 #define ABS cabsf
 #define FABS fabsf
+#define POW cpowf
+#define EXP cexpf
+#define LOG clogf
 #define RANDU(A) ({float rand_re_=(float)randu(A); COMPLEX(rand_re_,(float)randu(A));})
 #define RANDN(A) ({float rand_re_=(float)randn(A); COMPLEX(rand_re_,(float)randn(A));})
 #define PRINT(A) info("(%10.3e %10.3eI)",REAL(A),IMAG(A));

@@ -495,6 +495,7 @@ setup_recon_focus(recon_t* recon, const parms_t* parms){
 			}
 			dinvspd_inplace(GMGngs);
 			/*A focus reconstructor from all NGS measurements.*/
+			dcellfree(recon->RFngsg);
 			recon->RFngsg=dcellnew(1, parms->nwfs);
 
 			for(int iwfs=0; iwfs<parms->nwfs; iwfs++){
@@ -586,7 +587,7 @@ void setup_recon_control(recon_t* recon, const parms_t* parms, const powfs_t* po
 		}
 	}
 
-	if(parms->recon.alg==RECON_MVR||parms->sim.dmproj){
+	if((parms->recon.alg==RECON_MVR||parms->sim.dmproj)&&!recon->fit){//fit does not depend on noise. keep it when updating.
 		setup_recon_fit(recon, parms);
 	}
 	if(parms->recon.split){/*split tomography */

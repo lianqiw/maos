@@ -548,6 +548,13 @@ typedef struct sim_t{
 	/*petaling mode*/
 	dccell *petal_i0;   /**<WFS accumulated i0.*/
 	dcell *petal_m;   /**<Petal estimator output.*/
+	dcell *petal_dm;  /**<Petal DM offset. Used by petal_recon() only.*/
+	pthread_t petal_thread; /**<Background petal reconstruction thread.*/
+	int petal_running;/**<petal_thread is launched and not yet joined.*/
+	int petal_done;   /**<Set by petal_thread when finished. Accessed atomically.*/
+	int petal_due;    /**<Bit mask of petal_i0 rows that are due for reconstruction.*/
+	int petal_isim;   /**<Step at which petal_thread is launched.*/
+	dcell *dmint_add; /**<Pending addition to dmint from petal_recon(). Applied by filter_cl(). Protected by dmadd_mutex.*/
     /*Tomography*/
     dcell *opdr;       /**<reconstructed OPD defined on xloc in tomography output.*/
     dcell *gngsmvst;   /**<opdr to NGS gradient.*/
@@ -728,6 +735,7 @@ typedef struct sim_t{
     pthread_cond_t wfsgrad_condr;
     pthread_cond_t wfsgrad_condw;
     pthread_mutex_t wfsgrad_mutex;
+    pthread_mutex_t dmadd_mutex;//protects dmoff and dmint_add, which are updated by wfsgrad (twfs_recon, petal_recon) and used by filter_cl().
 
 }sim_t;
 #define CHECK_SAVE(start,end,now,every) ((now)>=(start) && (((every)>1 && ((now)+1-(start))%(every)==0) || (now)+1==(end)))

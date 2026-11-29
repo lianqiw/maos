@@ -74,8 +74,8 @@ aotype2py={
     'pts_t':('loc',0x6402),
     'dsp':('cell',0x6401),
     'csp':('cell',0x6400),
-    'ssp':('cell',0x6407),
-    'zsp':('cell',0x6406),
+    'ssp':('cell',0x6430),#M_SSP64
+    'zsp':('cell',0x6432),#M_ZSP64
     'char':('c_char',0),
     'double':('c_double',0),
     'float':('c_float',0),
@@ -269,8 +269,8 @@ for funname in funcs: #loop over functions
         basename=argname.split('[')[0]
         if basename in ['loc','input','in','out','str','string','len','format','type','min','max']:
             argname=basename+'_'+argname[len(basename):]
-        if argtype=='number': #literal numbers
-            argin+=argname+','
+        if argtype=='number': #literal numbers or strings
+            argin+=('c_char_p(b'+argname+')' if argname.startswith('"') else argname)+','
             leading=0
         else: #variables
             py2c, prep_type, prep_in, prep_out, pyarg_out=handle_type(argtype, argname, leading)
@@ -301,7 +301,7 @@ for funname in funcs: #loop over functions
     #C definition as documentation
     fundef+='\n    """'+funtype+' '+funname2+'('
     for arg in funargs:
-        fundef+=arg[0]+' '+arg[1]+', '
+        fundef+=(arg[1] if arg[0]=='number' else arg[0]+' '+arg[1])+', '
     if len(funargs)>0:
         fundef=fundef[:-2]
     fundef+=');"""'

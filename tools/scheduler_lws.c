@@ -265,6 +265,7 @@ int start_lws(short port){
 	struct lws_context_creation_info info;
 	memset(&info, 0, sizeof info);
 	info.port=port;
+	info.iface="127.0.0.1";//no authentication is implemented. only allow local access.
 	info.protocols=protocols;
 	/*this is critical. otherwise UTF-8 error in client.*/
 	info.gid=-1;

@@ -14,7 +14,8 @@ MAOS headers:
   whose body contains another '{' (e.g. an anonymous union), so structs that
   follow it in the same file are not seen.
 - Every function argument has the form "type name" (after removing const and
-  joining '*' to the type), or is a literal number or "...".
+  joining '*' to the type), or is a literal number, a string literal without
+  spaces, or "...".
 - mex/aolib.h may use "mexname=cname(args);" to export the C function cname
   under a different name.
 
@@ -153,7 +154,7 @@ def parse_func(srcdir, files):
     () as the comma separated arguments. Anything with nested parentheses
     (function pointers, macros with arguments) is skipped, as is anything
     with fewer than two words before '(' or with an argument that is a
-    single word other than a number or "..." (this includes "(void)" and
+    single word other than a number, a string literal or "..." (this includes "(void)" and
     "()", so functions without arguments are never returned).
 
     'const' is removed everywhere, including inside identifiers, and
@@ -164,8 +165,8 @@ def parse_func(srcdir, files):
 
     Returns:
         A dict mapping the exported name to [return type, args, C name].
-        args is a list of [type, name] pairs; a literal number argument is
-        stored as ['number', value]. In mex/aolib.h a declaration
+        args is a list of [type, name] pairs; a literal number or string
+        argument is stored as ['number', value]. In mex/aolib.h a declaration
         "type mexname=cname(args);" gives the exported name mexname and the
         C name cname; otherwise both are the same. A later declaration with
         the same exported name replaces an earlier one.
@@ -222,6 +223,8 @@ def parse_func(srcdir, files):
                 if len(argpair)==1:
                     if argpair[0]=='...':
                         pass #skip this parameter
+                    elif argpair[0].startswith('"'): #string literal, e.g. "%s" for a format argument
+                        funarg.append(['number', argpair[0]])
                     else:
                         try:
                             junk=float(argpair[0])
