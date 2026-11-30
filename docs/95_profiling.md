@@ -54,10 +54,19 @@ compile with gcov instrumentation. Then:
 - \c make \c doc runs the unit tests from a clean coverage state, and
   \c test/unittest_coverage.sh summarizes the line coverage of \c sys,
   \c math, and \c lib using \c gcov. The summary is included in the unit test
-  page of the manual (\ref page96_unittest).
+  page of the manual (\ref page96_unittest). If \c lcov and \c genhtml are
+  installed, \c scripts/gcov.sh also generates the line by line HTML report
+  of these folders, which is copied to \c coverage/ of the HTML manual and
+  linked from the unit test page.
 - To measure the coverage of a \c maos run instead, run \c maos and then
   \c scripts/gcov.sh at the root of the build directory, which uses \c lcov
-  and \c genhtml to write the report to \c out/index.html.
+  and \c genhtml to write the report to \c out/index.html. In general,
+
+      scripts/gcov.sh [BUILDDIR [OUTDIR [SRCDIR ...]]]
+
+  writes the report of the build in \c BUILDDIR (default: the current
+  folder) to \c OUTDIR (default: \c out), limited to the source folders
+  \c SRCDIR (absolute paths) if given.
 
 \section debug-profiling Profiling
 
@@ -79,3 +88,7 @@ For example, with OProfile:
 
     perf record -g ./maos [options]
     perf report
+
+or draw the call graph with \c gprof2dot.py (requires \c graphviz):
+
+    perf script | c++filt | scripts/gprof2dot.py -f perf | dot -Tpng -o output.png

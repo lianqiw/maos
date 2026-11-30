@@ -709,7 +709,7 @@ setup_shwfs_prep_phy(powfs_t* powfs, const parms_t* parms, int ipowfs){
 	/*to avoid aliasing, fft warping. usually 2. */
 		const real embfac=parms->powfs[ipowfs].embfac;
 		real safov=MAX(pixpsax*pixthetax, pixpsay*pixthetay);
-		real wvlmin=P(parms->powfs[ipowfs].wvl, 0);
+		real wvlmin=dmin(parms->powfs[ipowfs].wvl);//shortest wavelength has the finest PSF sampling
 		real dtheta=wvlmin/(dsa*embfac);/*PSF sampling. */
 
 		/*size required to form detector image. */
@@ -1431,7 +1431,7 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 					for(int iwvl=0; iwvl<PN(wvl); iwvl++){
 						//PSF sampling is set by the OTF grid (see genseotf), not the size of the PSF, which is padded to notfx.
 						const real dpsf=P(wvl, iwvl)/(pts->nxsa*pts->dx*parms->powfs[ipowfs].embfac)*RAD2AS;
-						for(int illt=0; illt<NX(lotf); illt++){
+						for(int illt=0; illt<NX(intstat->sepsf); illt++){//also without LLT
 							dcell *psfs=P(intstat->sepsf, illt, iwvl);
 							for(int isa=0; isa<PN(psfs); isa++){
 								if(P(powfs[ipowfs].saamin, isa)>0.95){

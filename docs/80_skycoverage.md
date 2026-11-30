@@ -22,7 +22,7 @@ configuration as follows:
 - An output folder (`-o`) is required.
 
 `config/maos/skyc_10.conf` (or `skyc_20.conf`) adds `sim.skysim=1`,
-`sim.end=5000`, and a grid of NGS WFS spaced by 10" (or 20") that covers the
+`sim.end=5000`, and a grid of NGS WFS spaced by 10 (or 20) arcsec that covers the
 patrol field, for a configuration with one LGS powfs (6 WFS) followed by two
 NGS powfs (e.g., the TTF and TT OIWFS of NFIRAOS). The following example runs
 the presimulation for NFIRAOS at three turbulence percentiles and several

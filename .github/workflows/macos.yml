@@ -1,18 +1,24 @@
 name: CI in macos
 
+#Pushes to master and dev, pull requests, and manual runs (Actions tab, Run workflow).
+#Other branches are checked through a pull request so that they are not checked twice.
 on:
   push:
-    branches-ignore:
-    - gh-pages
+    branches:
+    - master
+    - dev
   pull_request:
     branches-ignore:
     - gh-pages
+  workflow_dispatch:
 
 jobs:
-  build:
+  cpp: #compile the C code as C++ with clang++. Linux jobs cover the C mode.
     if: github.repository == 'lianqiw/maos'
     runs-on: macos-latest
-
+    concurrency: #a newer push to the same branch cancels this job
+      group: ${{ github.workflow }}-cpp-${{ github.ref }}
+      cancel-in-progress: true
     steps:
     - name: setup environment #install all external libraryes to avoid distcheck failure
       run: brew install autoconf automake libtool make fftw suite-sparse cmocka libomp gtk4 libwebsockets
@@ -27,14 +33,14 @@ jobs:
     - name: configure and make
       run: |
         mkdir build && cd build
-        ../maos/configure --enable-release --disable-binary --prefix=$(pwd)/../external
+        ../maos/configure CC=clang++ --disable-binary --prefix=$(pwd)/../external
         make -j
     - name: make check
       run: cd build && make check
     - uses: actions/upload-artifact@v7
       if: always()
       with:
-        name: maos-macos
+        name: maos-macos-cpp
         retention-days: 30
         path: |
           */config.*

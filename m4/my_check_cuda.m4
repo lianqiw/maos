@@ -59,51 +59,55 @@ AC_DEFUN([MY_CHECK_CUDA],[
 			AC_MSG_NOTICE([nvcc not found])
 			with_cuda="no"
 		else
-			cudaver="$($NVCC -V |grep release |cut -d ',' -f 2 |cut -d ' ' -f 3)"
-			cudaver="${cudaver/.}"
+			cudaver="$($NVCC -V |grep release |cut -d ',' -f 2 |cut -d ' ' -f 3)" #e.g., 12.8 or 13.10
 			echo CUDA toolkit version is $cudaver
-			if test "$cudaver" -lt 70 ;then
+			cudamajor="${cudaver%%.*}"
+			cudaminor="${cudaver#*.}"
+			cudaminor="${cudaminor%%.*}"
+			#Same format as CUDA_VERSION of cuda.h (e.g., 12080 for 12.8) for comparison.
+			cudanum=$((cudamajor*1000+cudaminor*10))
+			if test "$cudanum" -lt 7000 ;then
 				#CUDA 4.0 supports compute_20
 				#CUDA 7.0 supports C++11.
 				AC_MSG_ERROR([Require at least CUDA toolkit 7.0])
 			fi
-			if test "$cudaver" -lt 65 ;then
+			if test "$cudanum" -lt 6050 ;then
 				cuarchmin=10 #minimum arch version supported.
-			elif test "$cudaver" -lt 70 ;then
+			elif test "$cudanum" -lt 7000 ;then
 				cuarchmin=11
-			elif test "$cudaver" -lt 90 ;then
+			elif test "$cudanum" -lt 9000 ;then
 				cuarchmin=20
-			elif test "$cudaver" -lt 110 ;then
+			elif test "$cudanum" -lt 11000 ;then
 				cuarchmin=30
-			elif test "$cudaver" -lt 120 ;then
+			elif test "$cudanum" -lt 12000 ;then
 				cuarchmin=35
-			elif test "$cudaver" -lt 130 ;then
+			elif test "$cudanum" -lt 13000 ;then
 				cuarchmin=50
-			else
+			else #CUDA 13 removed Maxwell, Pascal, and Volta (compute capability below 7.5)
 				cuarchmin=75
 			fi
-			if test "$cudaver" -lt 32 ;then
+			if test "$cudanum" -lt 3020 ;then
 				cuarchmax=20 #maximum arch version supported.
-			elif test "$cudaver" -lt 50 ;then
+			elif test "$cudanum" -lt 5000 ;then
 				cuarchmax=21
-			elif test "$cudaver" -lt 65 ;then
+			elif test "$cudanum" -lt 6050 ;then
 				cuarchmax=35
-			elif test "$cudaver" -lt 80 ;then
+			elif test "$cudanum" -lt 8000 ;then
 				cuarchmax=50
-			elif test "$cudaver" -lt 90 ;then
+			elif test "$cudanum" -lt 9000 ;then
 				cuarchmax=60
-			elif test "$cudaver" -lt 100 ;then
+			elif test "$cudanum" -lt 10000 ;then
 				cuarchmax=70
-			elif test "$cudaver" -lt 110 ;then
+			elif test "$cudanum" -lt 11000 ;then
 				cuarchmax=75
-			elif test "$cudaver" -lt 118 ;then
+			elif test "$cudanum" -lt 11080 ;then
 				cuarchmax=80
-			elif test "$cudaver" -lt 128 ;then
+			elif test "$cudanum" -lt 12080 ;then
 				cuarchmax=90
-			elif test "$cudaver" -lt 131 ;then
-				cuarchmax=120
-			else
-				cuarchmax=120
+			elif test "$cudanum" -lt 12090 ;then
+				cuarchmax=120 #CUDA 12.8 added Blackwell (10.0, 12.0)
+			else #CUDA 12.9 and 13.x support up to 12.1 (DGX Spark)
+				cuarchmax=121
 			fi
 			devarch=`nvidia-smi  --query-gpu=compute_cap --format=csv,noheader,nounits`
 			if test "$?" -ne 0 ;then
@@ -233,7 +237,12 @@ AC_DEFUN([MY_CHECK_CUDA],[
 		cudaver=
 	fi
 	AC_DEFINE_UNQUOTED(CUDA_DOUBLE, [$cuda_double], [Use double precision mode in CUDA])
-	AC_DEFINE_UNQUOTED(USE_CUDA, [${cudaver:-0}], [CUDA version])
+	if test -n "$cudaver" ;then
+		AC_DEFINE_UNQUOTED(USE_CUDA, [1], [CUDA is enabled])
+		AC_DEFINE_UNQUOTED(CUDA_TOOLKIT, ["$cudaver"], [CUDA toolkit version for display. Use CUDA_VERSION of cuda.h for comparison.])
+	else
+		AC_DEFINE_UNQUOTED(USE_CUDA, [0], [CUDA is enabled])
+	fi
 	AC_DEFINE_UNQUOTED(CUDA_ARCH, [${cuarch}0], [CUDA Architecture])
 	AM_CONDITIONAL(CUDA_DOUBLE, [test "$cuda_double" = "1" ])
 	AM_CONDITIONAL(USE_CUDA, [test "$with_cuda" != "no"])

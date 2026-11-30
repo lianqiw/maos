@@ -1,67 +1,159 @@
 name: CI in Linux
-#Also updates documentation with branch gh-pages
+#Also updates documentation with branch gh-pages (from master or dev only)
+#Pushes to master and dev, pull requests, and manual runs (Actions tab, Run workflow).
+#Other branches are checked through a pull request so that they are not checked twice.
 on:
   push:
-    branches-ignore:
-    - gh-pages
+    branches:
+    - master
+    - dev
   pull_request:
     branches-ignore:
     - gh-pages
-  
+  workflow_dispatch:
+
+#The jobs run in parallel. Common steps are shared with YAML anchors.
 jobs:
-  build:
+  cuda-tag: #find the newest nvidia/cuda devel image (there is no latest tag) to catch errors with new CUDA releases early.
     if: github.repository == 'lianqiw/maos'
     runs-on: ubuntu-latest
-
+    outputs:
+      image: ${{ steps.tag.outputs.image }}
     steps:
-    - name: setup environment #install all external libraryes to avoid distcheck failure
-      run: sudo apt-get install -y libfftw3-dev libsuitesparse-dev libcmocka-dev libopenblas-openmp-dev graphviz doxygen texlive-latex-base
-      continue-on-error: true
-    - name: install CUDA toolkit #Ubuntu bundled CUDA. GitHub hosted runners have no GPU. maos falls back to CPU.
+    - id: tag
+      shell: python
       run: |
-        sudo apt-get update
-        sudo apt-get install -y nvidia-cuda-toolkit gcc-12 g++-12 #CUDA 12.0 supports gcc up to 12
+        import json, os, re, urllib.request
+        #Newest X.Y.Z-devel-ubuntuNN.NN tag of nvidia/cuda (no cudnn/tensorrt variants).
+        fallback='13.5.0-devel-ubuntu24.04'
+        pat=re.compile(r'(\d+)\.(\d+)\.(\d+)-devel-ubuntu(\d+)\.(\d+)')
+        url='https://hub.docker.com/v2/repositories/nvidia/cuda/tags?page_size=100&name=-devel-ubuntu&ordering=last_updated'
+        best=None
+        try:
+            for page in range(5): #recent tags are in the first pages
+                with urllib.request.urlopen(url, timeout=30) as resp:
+                    data=json.load(resp)
+                for res in data.get('results', []):
+                    m=pat.fullmatch(res['name'])
+                    if m:
+                        key=tuple(int(x) for x in m.groups())
+                        if best is None or key>best[0]:
+                            best=(key, res['name'])
+                url=data.get('next')
+                if not url:
+                    break
+        except Exception as err:
+            print(f'Unable to query Docker Hub: {err}')
+        tag=best[1] if best else fallback
+        print(f'Using nvidia/cuda:{tag}')
+        with open(os.environ.get('GITHUB_OUTPUT', os.devnull), 'a') as fp:
+            fp.write(f'image=nvidia/cuda:{tag}\n')
+
+  cuda: #release build with CUDA in the official NVIDIA CUDA image and maos result check.
+    #Unit tests are run in the docs (gcc) and ubsan (clang) jobs. Without a GPU, the CUDA tests do not run.
+    if: github.repository == 'lianqiw/maos'
+    needs: cuda-tag
+    runs-on: ubuntu-latest
+    container: ${{ needs.cuda-tag.outputs.image }} #GitHub hosted runners have no GPU. maos falls back to CPU.
+    concurrency: #a newer push to the same branch cancels this job
+      group: ${{ github.workflow }}-cuda-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+    - name: setup environment #the image has CUDA and gcc only. It runs as root without sudo.
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends git ca-certificates curl bzip2 bc python3-minimal autoconf automake libtool make pkg-config \
+          zlib1g-dev libfftw3-dev libsuitesparse-dev libcmocka-dev libopenblas-openmp-dev
         nvcc --version
-    - name: checkout
+    - &checkout
+      name: checkout
       uses: actions/checkout@v6
       with:
         path: maos
-    - name: autogen
+    - &autogen
+      name: autogen
       run: |
         cd maos && ./autogen.sh
     - name: configure and make
       run: |
         mkdir build && cd build
-        ../maos/configure --enable-release --enable-werror --enable-doxygen --with-cuda=/usr --with-ccbin=gcc-12 --prefix=$(pwd)/../external
+        ../maos/configure --enable-release --enable-werror --with-cuda=/usr/local/cuda --prefix=$(pwd)/../external
         grep -q "define USE_CUDA [1-9]" config.h || { echo "CUDA is not enabled"; exit 1; }
         make -j8
-        make check
-    - name: make doc
-      run: cd build && make doc
-    - name: checkout gh-pages 
-      #if: github.ref == 'refs/heads/master'
+    - name: maos result check
+      run: cd build/bin && ../../maos/scripts/maos_check.sh 5
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: maos-linux-cuda
+        retention-days: 30
+        path: |
+          */config.*
+          build/bin/maos_check_*.*
+
+  docs: #gcov (debug) build so that the unit test page includes the coverage report.
+    if: github.repository == 'lianqiw/maos'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write #push to gh-pages
+    #Publishing runs are serialized and never cancelled so that they do not race to push gh-pages.
+    #Other runs are cancelled by a newer push to the same branch.
+    concurrency:
+      group: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')) && 'gh-pages' || format('{0}-docs-{1}', github.workflow, github.ref) }}
+      cancel-in-progress: ${{ !(github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')) }}
+    steps:
+    - &setup
+      name: setup environment #install all external libraryes to avoid distcheck failure
+      run: sudo apt-get install -y libfftw3-dev libsuitesparse-dev libcmocka-dev libopenblas-openmp-dev graphviz doxygen texlive-latex-base lcov
+      continue-on-error: true
+    - *checkout
+    - *autogen
+    - name: make doc with code coverage
+      run: |
+        mkdir gcov && cd gcov
+        ../maos/configure --enable-gcov --enable-doxygen --without-cuda --prefix=$(pwd)/../external
+        make -j8
+        make doc
+        test -f doxygen-doc/html/coverage/index.html || { echo "coverage report is not generated"; exit 1; }
+    - name: checkout gh-pages
+      if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')
       uses: actions/checkout@v6
       with:
         ref: gh-pages
         path: doc
     - name: update doc and commit
-      #if: github.ref == 'refs/heads/master'
-      run: | 
+      if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')
+      run: |
         cd doc
         rm -rf *
-        cp -a ../build/doxygen-doc/html/* .
+        cp -a ../gcov/doxygen-doc/html/* .
         find . -name \*.map -delete -o -name \*.md5 -delete
         git config user.name Lianqi Wang
         git config user.email lianqiw@gmail.com
         git add .
         git commit -m "Automatically updated" && git push || echo "no need to update doc"
-    - name: clang make
-      run: |
-        mkdir clang && cd clang
-        ../maos/configure --enable-release --enable-werror --prefix=$(pwd)/../external CC=clang --without-cuda
-        make -j8
-        make check
-    - name: clang with undefined behavior sanitizer #not a release build, so that the scheduler is built and tested
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: maos-linux-docs
+        retention-days: 30
+        path: |
+          */config.*
+          gcov/test/*.log
+
+  ubsan: #clang with undefined behavior sanitizer. Not a release build, so that the scheduler is built and tested.
+    if: github.repository == 'lianqiw/maos'
+    runs-on: ubuntu-latest
+    concurrency: #a newer push to the same branch cancels this job
+      group: ${{ github.workflow }}-ubsan-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+    - *setup
+    - *checkout
+    - *autogen
+    - name: clang with undefined behavior sanitizer
       run: |
         mkdir ubsan && cd ubsan
         ../maos/configure --enable-werror --prefix=$(pwd)/../external CC=clang --without-cuda \
@@ -69,15 +161,11 @@ jobs:
         make -j8
         make check
         make -C test check-scheduler
-    - name: maos result check
-      run: cd build/bin && ../../maos/scripts/maos_check.sh 5
     - uses: actions/upload-artifact@v7
       if: always()
       with:
-        name: maos-linux
+        name: maos-linux-ubsan
         retention-days: 30
         path: |
           */config.*
-          build/test/*.log
           ubsan/test/*.log
-          build/bin/maos_check_*.*

@@ -313,7 +313,7 @@ For example, the default configuration \ref mcao_lgs includes \ref mcao_base and
 \ref wfs_lgs_ttf_tt. \ref mcao_base includes \ref sim, \ref dm_dual for a dual DM
 system, \ref atm_mk13n50p for the Maunakea 13N median seeing turbulence profile,
 \ref fov_sq34 for the science FoV (\ref evl_sq34, Simpson weighting on 3x3
-points in the square 34x34" FoV) and the DM fitting FoV (\ref fit_sq34, the same
+points in the square 34x34 arcsec FoV) and the DM fitting FoV (\ref fit_sq34, the same
 points), \ref recon, and \ref dbg. \ref wfs_lgs_ttf_tt defines six LGS WFS, one
 tip/tilt/focus NGS WFS, and two tip/tilt NGS WFS.
 
@@ -592,7 +592,8 @@ maos evl.psfmean=1 evl.psfgridsize=[4096] # specify PSF FFT grid size to control
 maos evl.psfmean=1 evl.psfcrop=0          # do not crop the PSF to 95% ensquared energy (the default).
 ```
 `evl.psfsize` and `evl.psfgridsize` take one value for all wavelengths or one
-value per wavelength in `evl.wvl`.
+value per wavelength in `evl.wvl`. Odd values are increased by 1, as the PSF is
+centered at pixel `n/2`.
 
 \subsection sect-act Actuator Slaving
 

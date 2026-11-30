@@ -133,13 +133,27 @@ Because numpy uses row major order, an array of size `nx*ny` in MAOS is
 returned with shape `(ny, nx)`. A cell array is returned as a numpy object
 array with the same convention (a cell with `ny=1` becomes a 1-d array). The
 header of each array is available in its `header` attribute. A FITS file with
-several images is returned as an array of the images.
+several images is returned as an object array of the images, each with its own
+header.
 
 Alternatively, the C routines in `aolib.so` (built in the `bin` folder of
 the build folder) can be called from Python. Set the environment variable
 `MAOS_AOLIB` to the path of `aolib.so` and import `scripts/libaos.py`. It
 provides `read` and `write` that use the C implementation (with zstd
-support) as well as many routines from `lib`.
+support) as well as many routines from `lib`. The header is kept in the
+`header` attribute, and each `key=value` entry of it is also an attribute
+(e.g., `psf.DP`). Headers are passed back to C, e.g., by `write`.
+
+The PSFs saved by MAOS can be processed with:
+- `scripts/maos_psfmean.py`: `average_psf()` reads the PSFs of one file or
+  averages them over several files (seeds). PSFs cropped to different sizes by
+  `evl.psfcrop` are padded to the largest one. Run as a script, it writes the
+  PSFs averaged over all seeds in a folder (`evlpsfcl_mean_x0_y0.fits` and
+  `evlpsfol_mean.fits`).
+- `scripts/maos_psfsize.py`: the FWHM and ensquared energy width of the PSFs
+  of a simulation folder, numerically or from a Moffat fit.
+- `scripts/moffat_utils.py`: Moffat models, fitting, and their FWHM and
+  ensquared energy.
 
 \subsection sect-idl IDL
 

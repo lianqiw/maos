@@ -309,7 +309,6 @@ void gensei(dcell** pi0, dcell** pgx, dcell** pgy, cccell** pfotf,
 
 	const long pixpsax=dtf[0].pixpsax;
 	const long pixpsay=dtf[0].pixpsay;
-	const real dtheta=dtf[0].dtheta;
 	if(pi0){
 		if(!*pi0 || NX(*pi0)!=nsa||NY(*pi0)!=ni0){
 			dcellfree(*pi0);
@@ -394,8 +393,8 @@ OMP_FOR(NTHREAD)
 				real pgrad[2]={0,0};
 
 				if(goff){//convert goff in radian to sepsf pixel unit.
-					pgrad[0]=-P(PR(goff, ii0, 0), isa)/dtheta;
-					pgrad[1]=-P(PR(goff, ii0, 0), isa+nsa)/dtheta;
+					pgrad[0]=-P(PR(goff, ii0, 0), isa)/dtf[iwvl].dtheta;//PSF sampling of this wavelength
+					pgrad[1]=-P(PR(goff, ii0, 0), isa+nsa)/dtf[iwvl].dtheta;
 				} else if(shift2center){
 					/*Forst psf to be centered. */
 					real pmax=dmax(sepsfi);

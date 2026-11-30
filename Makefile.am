@@ -13,16 +13,27 @@ include $(top_srcdir)/aminclude.am
 #all-local:$(srcdir)/math/dtmp.c
 #For documentation only. | enforces ordering in parallel build
 .NOTPARALLEL:doc
-doc:| tmp clear-doc unittest-doc doxygen-run clear-tmp
+doc:| tmp clear-doc unittest-doc doxygen-run coverage-doc clear-tmp
 #Run the unit tests and generate the unit test status and coverage report
 #docs/unittest_status.md in the build folder. It replaces the placeholder
-#docs/96_unittest.md of the source folder in the documentation.
+#docs/96_unittest.md of the source folder in the documentation. With gcov, the
+#detailed line coverage report of sys, math, and lib is generated in
+#docs/coverage by scripts/gcov.sh (requires lcov) and linked from the report.
 unittest-doc:
 if GCOV
 	@for dir in sys math lib test; do find $$dir -name "*.gcda" -exec rm -f {} \; ;done
 endif
 	-@$(MAKE) $(AM_MAKEFLAGS) check
+if GCOV
+	-@$(SHELL) $(srcdir)/scripts/gcov.sh $(abs_top_builddir) $(abs_top_builddir)/docs/coverage \
+		$(abs_top_srcdir)/sys $(abs_top_srcdir)/math $(abs_top_srcdir)/lib
+endif
 	@$(SHELL) $(srcdir)/test/unittest_report.sh $(abs_top_srcdir) $(abs_top_builddir) --coverage
+#Copy the coverage report to the html output, which doxygen-run recreates.
+#The lcov data and command line (with local paths) are not published.
+coverage-doc:
+	@if [ -f docs/coverage/index.html ];then rm -rf $(DX_DOCDIR)/html/coverage && cp -R docs/coverage $(DX_DOCDIR)/html/coverage \
+		&& rm -f $(DX_DOCDIR)/html/coverage/coverage.info $(DX_DOCDIR)/html/coverage/cmd_line ;fi
 DX_ENV+=UNITTEST_DOC='$(abs_top_builddir)/docs/unittest_status.md' UNITTEST_EXCLUDE='$(abs_top_srcdir)/docs/96_unittest.md'
 #The following tmp files are used to by pass two doxygen limitations
 #1. files included in c files are only expanded for dependencies, not original definitions
@@ -38,7 +49,7 @@ clear-tmp:
 	@cd $(srcdir)/math && rm dtmp.c ctmp.c stmp.c ztmp.c ltmp.c
 
 clear-doc:
-	@rm -rf doxygen-doc docs/unittest_status.md
+	@rm -rf doxygen-doc docs/unittest_status.md docs/coverage
 
 EXTRA_DIST = doxygen.cfg docs scripts config 
 BUILT_SOURCES=bin/Makefile

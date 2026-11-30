@@ -234,10 +234,11 @@ void* wfsints(thread_t* thread_data){
 		/* now big loop over subapertures */
 		for(long isa=isa_start; isa<isa_end; isa++){
 			if(multi_nominal){
+				//PR: there may be a single column (e.g., pixoffx without radpix), as in gensei.
 				if(!hasllt){
-					nominal=P(powfs[ipowfs].dtf[iwvl].nominal,isa,illt);
+					nominal=PR(powfs[ipowfs].dtf[iwvl].nominal,isa,illt);
 				}
-				si=P(powfs[ipowfs].dtf[iwvl].si,isa,illt);
+				si=PR(powfs[ipowfs].dtf[iwvl].si,isa,illt);
 			}
 			long ioffset=isa*saoffset;
 			/*embed amp/opd to complex wvf with a embedding factor of 2. */

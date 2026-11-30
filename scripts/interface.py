@@ -130,8 +130,7 @@ def simplify(arr, do_stack=1, do_squeeze=0):
                 if do_squeeze:
                     arr2=np.squeeze(arr2)
                 arr=arr2 #only replace arr when stacking succeeded
-            except (ValueError, TypeError) as err: #shapes differ or some elements are empty: keep object array
-                #print('stack failed', err)
+            except (ValueError, TypeError): #shapes differ or some elements are empty: keep object array
                 pass
     return arr
 

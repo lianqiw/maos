@@ -1142,7 +1142,7 @@ void print_version(void){
 #else
 #define GPU_FP "F32"
 #endif
-	info2(" with CUDA(v%d," GPU_FP ")\n", USE_CUDA);
+	info2(" with CUDA(v" CUDA_TOOLKIT "," GPU_FP ")\n");
 #else
 	info2(" w/o CUDA\n");
 #endif

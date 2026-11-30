@@ -532,7 +532,7 @@ void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim){
 				CUFFT2(cuwfs[iwfs].plan_psf, psf, cuwfs[iwfs].psfout, CUFFT_INVERSE);
 				sa_cpcenter_do<<<ksa, dim3(16, 16), 0, stream>>>
 					(wvfout[isa+nsa*iwvl], wvf_nx, wvf_ny,
-						cuwfs[iwfs].psfout, notfx, notfy, norm_psf/(notfx*notfy));
+						cuwfs[iwfs].psfout, notfx, notfy, norm_psf/((Real)nwvf*nwvf));//not notfx*notfy: the PSF is padded from nwvf. Same as CPU.
 			}
 			/* abs2 part to real, peak in corner */
 			sa_abs2real_do<<<ksa, dim3(16, 16), 0, stream>>>(psf, notfx, notfy, 1);

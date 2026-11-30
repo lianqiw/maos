@@ -29,13 +29,13 @@ The following lists AO system and instrument parameters and the respective AO pe
 ## NFIRAOS
 - 30 meter TMT aperture
 - 2 Deformable Mirrors (DMs) of order 60x60 conjugated to 0 and 11.8 km
-- 6 Laser Guide Stars (LGS) wavefront sensor (WFS) on 35" radius pentagon and on axis
+- 6 Laser Guide Stars (LGS) wavefront sensor (WFS) on 35 arcsec radius pentagon and on axis
 - 1 Pyramid WFS 
 - 2 arcminute diameter field of view (fov)
 - Up to 800 Hz update rate
 
 ## IRIS Imager
-- 34"x34" square fov
+- 34x34 arcsec square fov
 - 3 on instrument wavefront sensor (OIWFS), selectable between tip/tilt and 2x2 subaperture mode
 - 4 on detector guide window (ODGW)
 
@@ -44,7 +44,7 @@ MAOS simulations obtained estimation of the fundamental terms. Implementation er
 
 ### Wavefront error
 
-The following figures show the RMS WFE averaged over 34"x34" field of view or on axis.
+The following figures show the RMS WFE averaged over 34x34 arcsec field of view or on axis.
 
 |Wavefront error||
 |:-------------------:|:-------------------:|
@@ -53,7 +53,7 @@ The following figures show the RMS WFE averaged over 34"x34" field of view or on
 
 ### J band Strehl Ratio
 
-The following figures show the J band Strehl Ratio averaged over 34"x34" field of view or on axis.
+The following figures show the J band Strehl Ratio averaged over 34x34 arcsec field of view or on axis.
 
 |J band Strehl ||
 |:-------------------:|:-------------------:|
@@ -61,7 +61,7 @@ The following figures show the J band Strehl Ratio averaged over 34"x34" field o
 
 ### H band Strehl Ratio
 
-The following figures show the H band Strehl Ratio averaged over 34"x34" field of view or on axis.
+The following figures show the H band Strehl Ratio averaged over 34x34 arcsec field of view or on axis.
 
 |H band Strehl||
 |:-------------------:|:-------------------:|
@@ -69,7 +69,7 @@ The following figures show the H band Strehl Ratio averaged over 34"x34" field o
 
 ### K band Strehl Ratio
 
-The following figures show the K band Strehl Ratio averaged over 34"x34" field of view or on axis.
+The following figures show the K band Strehl Ratio averaged over 34x34 arcsec field of view or on axis.
 
 |K band Strehl||
 |:-------------------:|:-------------------:|
@@ -96,7 +96,7 @@ NFIRAOS+ is upgraded NFIRAOS with 0.25m actuator spacing. The following figure s
 - sampling frequency: 800 Hz.
 - end to end LGS throughput from atmosphere to detector:0.2577.
 - zero magnitude flux: \f$ 8.7942\times 10^9 photon/m^2/s \f$.
-- instrument: IRIS with 34"x34" FoV.
+- instrument: IRIS with 34x34 arcsec FoV.
 - the rest are the same as NFIRAOS.
 
 |Wavefront error of NFIRAOS+ vs NFIRAOS|

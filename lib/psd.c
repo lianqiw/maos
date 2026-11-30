@@ -534,11 +534,11 @@ dmat* psd_select(const dmat* psd, int im, int nm, int keepdc, real scale){
 	return psd2;
 }
 /**
-   from a 2-d screen, compute 1-d PSD by radially averaging the 2-D psd assuming isotropy.
+   from a 2-d screen, compute the azimuthal average of the 2-D PSD, like psd2d().
 
    @param[in] screen The square 2-d screen.
    @param[in] dx The spatial sampling (m).
-   @return Newly allocated two column array of spatial frequency (1/m) and PSD; the caller frees it.
+   @return Newly allocated two column array of spatial frequency (1/m) and 2-D PSD (m^2*m^2); the caller frees it.
 */
 dmat *psd2d_aniso(const dmat *screen, real dx){
 	if(!screen || NX(screen)!=NY(screen)){
@@ -563,7 +563,7 @@ dmat *psd2d_aniso(const dmat *screen, real dx){
 	dfree(psd);
 	dresize(psd1d, NX(psd1d), 2);
 	real df=1./(NX(screen)*dx);
-	real df1=1./df;
+	real df1=1./(df*df);//variance per frequency cell to 2-D PSD density
 	for(long i=0; i<npsd; i++){
 		P(psd1d, i,1)=P(psd1d,i,0)*df1;
 		P(psd1d, i,0)=df*i;
@@ -639,7 +639,8 @@ dmat *psd2d(dmat **extra, const_anyarray screens_, real dx){
 	dfree(y);
 	real ss=(-P(coeff,0)-1)*0.5;
 	//beta(a,b)=gamma(a)gamma(b)/gamma(a+b)
-	real bt=1./(tgamma(0.5)*tgamma(ss)/tgamma(0.5+ss));//correction factor
+	//The integral of the 2-D PSD along one axis is the two-sided 1-D PSD, half of the one-sided psd1d.
+	real bt=0.5/(tgamma(0.5)*tgamma(ss)/tgamma(0.5+ss));//correction factor
 	//dbg("PSD scaled by %g\n", bt);
 	for(long i=0; i<NX(psd2); i++){
 		P(psd2, i, 1)*=bt;

@@ -32,9 +32,9 @@ void test_psd2d(void **state){
 	info("size is %ld rms is %g, psdint is %g, psdint 2 is %g, recon r0=%g, slope=%g\n",
 		NX(screen), rms1, inte1, inte2, P(extra, 0), P(extra, 1));
 	assert_float_equal(rms1, 169.648, 1e-3);
-	assert_float_equal(inte1, 56.4647, 1e-3);
-	assert_float_equal(inte2, 216.578, 1e-3);
-	assert_float_equal(P(extra,0), 0.128266, 1e-3);
+	assert_float_equal(inte1, 79.8531, 1e-3);
+	assert_float_equal(inte2, 153.144, 1e-3);
+	assert_float_equal(P(extra,0), 0.194427, 1e-3);//r0 of the screen is 0.186
 	assert_float_equal(P(extra, 1), -3.68282, 1e-3);
 	dfree(extra);
 	dfree(screen);

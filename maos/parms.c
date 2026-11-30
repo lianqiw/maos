@@ -1646,6 +1646,17 @@ static void readcfg_evl(parms_t *parms){
 	}
 	parms->evl.psfgridsize=readcfg_lmat(parms->evl.nwvl,1,"evl.psfgridsize");
 	parms->evl.psfsize=readcfg_lmat(parms->evl.nwvl,1,"evl.psfsize");
+	for(int iwvl=0; iwvl<parms->evl.nwvl; iwvl++){
+		//The PSF is centered at n/2 and the FFT routines (e.g., cpcorner2center) handle even sizes only.
+		if(P(parms->evl.psfgridsize, iwvl)>0&&(P(parms->evl.psfgridsize, iwvl)&1)){
+			warning("evl.psfgridsize[%d]=%ld is odd. Increased by 1.\n", iwvl, P(parms->evl.psfgridsize, iwvl));
+			P(parms->evl.psfgridsize, iwvl)++;
+		}
+		if(P(parms->evl.psfsize, iwvl)>1&&(P(parms->evl.psfsize, iwvl)&1)){//1 means Strehl only
+			warning("evl.psfsize[%d]=%ld is odd. Increased by 1.\n", iwvl, P(parms->evl.psfsize, iwvl));
+			P(parms->evl.psfsize, iwvl)++;
+		}
+	}
 	READ_DBL(evl.psfcrop);
 	if(parms->evl.psfcrop<0||parms->evl.psfcrop>1){
 		error("evl.psfcrop=%g is invalid. It should be between 0 and 1.\n", parms->evl.psfcrop);

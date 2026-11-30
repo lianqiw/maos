@@ -85,17 +85,22 @@ to \c maos_check_*.* files.
 
 \section devel-ci Continuous Integration
 
-The GitHub workflows in \c .github/workflows run on every push and pull
-request:
+The GitHub workflows in \c .github/workflows run on pushes to \c master and
+\c dev, on pull requests (check other branches through a pull request), and
+on demand. Their jobs run in parallel on separate runners, and a newer push to
+the same branch cancels them (except publishing the manual):
 
-- \c linux.yml: builds with gcc (\c --enable-release with CUDA, without a
-  GPU so that the simulation runs on the CPU), runs \c make \c check and
-  \c make \c doc, publishes the documentation to the \c gh-pages branch,
-  builds with clang and runs \c make \c check, and runs
-  \c scripts/maos_check.sh \c 5.
-- \c macos.yml: builds on macOS with \c --enable-release and runs
-  \c make \c check.
-- \c macos-cpp.yml: builds on macOS with \c CC=clang++ and runs
+- \c linux.yml, job \c cuda: builds with gcc, \c --enable-release, and CUDA
+  in the newest \c nvidia/cuda development image (found by the \c cuda-tag
+  job), and runs \c scripts/maos_check.sh \c 5 on the CPU, as the runners
+  have no GPU.
+- \c linux.yml, job \c docs: builds with \c --enable-gcov and runs
+  \c make \c doc, which runs the unit tests and includes the code coverage
+  report. Pushes to \c master and \c dev publish the manual to the
+  \c gh-pages branch.
+- \c linux.yml, job \c ubsan: builds with clang and the undefined behavior
+  sanitizer, and runs \c make \c check and the scheduler tests.
+- \c macos.yml, job \c cpp: builds on macOS with \c CC=clang++ and runs
   \c make \c check. The code must therefore also compile as C++.
 
 \section devel-workflow Contribution Checklist

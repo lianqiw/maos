@@ -142,6 +142,10 @@ static uint32_t pywfs_ints_hash(const pywfs_t *pywfs, real pupelong){
 	const int iparam[]={pycfg->nside, pycfg->modulpos, pycfg->modulring, pycfg->modulpos_i};
 	key=hashlittle(rparam, sizeof(rparam), key);
 	key=hashlittle(iparam, sizeof(iparam), key);
+	if(pycfg->modulring>1){//invalidate results cached before the fix of multi-ring modulation weighting
+		const int ver=2;
+		key=hashlittle(&ver, sizeof(ver), key);
+	}
 	return key;
 }
 /**
@@ -534,6 +538,11 @@ void pywfs_ints(dmat **ints, const pywfs_t *pywfs, const dmat *opd, real siglev)
 	const int pos_n=pycfg->modulpos;
 	const int pos_nr=pycfg->modulring;
 	const real pos_r=pycfg->modulate;
+	//Total number of points in a full modulation cycle. Each point has the same weight.
+	int pos_ntot=0;
+	for(int ir=0; ir<pos_nr; ir++){
+		pos_ntot+=pos_n*(ir+1)/pos_nr;
+	}
 	const long notf=NX(pywfs->nominal);
 	const long notf2=notf/2;
 	cmat *otf=cnew(notf, notf);
@@ -571,7 +580,7 @@ void pywfs_ints(dmat **ints, const pywfs_t *pywfs, const dmat *opd, real siglev)
 					}
 				}
 				cfft2(otf, 1);
-				cabs22d(&pupraw, 1., otf, P(wvlwts, iwvl)/(notf*notf*pos_ni*pos_nr));
+				cabs22d(&pupraw, 1., otf, P(wvlwts, iwvl)/(notf*notf*pos_ntot));
 			}//for iwvl
 		}//for ipos
 	}//for ir

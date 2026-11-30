@@ -272,6 +272,11 @@ void pywfs_ints(curmat& ints, curmat& phiout, cuwfs_t& cuwfs, Real siglev){
 	const Real pos_r=pycfg->modulate;
 	const int pos_n=pycfg->modulpos;
 	const int pos_nr=pycfg->modulring;
+	//Total number of points in a full modulation cycle. Each point has the same weight (see pywfs_ints).
+	int pos_ntot=0;
+	for(int ir=0; ir<pos_nr; ir++){
+		pos_ntot+=pos_n*(ir+1)/pos_nr;
+	}
 	cucmat& otf=cuwfs.pyotf;
 	ctoc_init(20);
 	for(int iwvl=0; iwvl<nwvl; iwvl++){
@@ -298,7 +303,7 @@ void pywfs_ints(curmat& ints, curmat& phiout, cuwfs_t& cuwfs, Real siglev){
 			real pos_ri=pos_r*(ir+1)/pos_nr;
 			//Scale number of points by ring size to have even surface brightness
 			int pos_ni=pos_n*(ir+1)/pos_nr;
-			const Real alpha=pywfs->cfg->wvlwts->p[iwvl]/(ncomp*ncomp*pos_ni*pos_nr);
+			const Real alpha=pywfs->cfg->wvlwts->p[iwvl]/(ncomp*ncomp*pos_ntot);
 			for(int ipos=0; ipos<pos_ni; ipos++){
 				const Real theta=2*M_PI*ipos/pos_ni;
 				const Real posx=cos(theta)*pos_ri;

@@ -21,7 +21,7 @@ Useful configure switches: `--enable-debug`, `--enable-release` (portable build,
 - Unit tests (`test/cmocka_*.c`, CMocka; include `test/unittest.h`): `make check` in the build dir. Tests must not read or write temporary files; generate inputs in memory. Each run updates the status report `docs/unittest_status.md` in the build dir; `make doc` reruns the tests and puts it (with gcov line coverage of `sys`/`math`/`lib` when configured with `--enable-gcov`) in the manual in place of the placeholder `docs/96_unittest.md`.
 - Single test: `make -C test check TESTS=cmocka_mat` (from the build dir), or run `test/cmocka_mat` directly.
 - End-to-end regression: from `<builddir>/bin`, run `../../src/scripts/maos_check.sh 5` (D=5 m; also `10`, `30`). It runs many configurations and compares wavefront error against hard-coded `REF_GPU`/`REF_CPU` arrays in the script; update those arrays when a change intentionally alters results. Add `-g-1` to force CPU.
-- CI (`.github/workflows/`) builds with gcc and clang (`--enable-release`), runs `make check`, `maos_check.sh 5`, and a macOS build with `CC=clang++` — code must also compile as C++.
+- CI (`.github/workflows/`) runs on pushes to `master`/`dev` and on pull requests: `linux.yml` has parallel jobs `cuda` (release build in the newest `nvidia/cuda` image, `maos_check.sh 5` on CPU), `docs` (`--enable-gcov` build, `make doc` with the unit tests and coverage report, published to gh-pages from `master`/`dev`), and `ubsan` (clang with undefined behavior sanitizer, `make check`, scheduler tests); `macos.yml` builds with `CC=clang++` and runs `make check` — code must also compile as C++.
 
 ## Running
 

@@ -270,7 +270,7 @@ is in `PATH` or in `/usr/local/cuda/bin`. For other locations, pass the CUDA
 folder (the one that contains `bin/nvcc`):
 ```
 $src_dir/configure --with-cuda=$cuda_dir
-$src_dir/configure --with-cuda=/usr --with-ccbin=gcc-12  #as in CI: Ubuntu's CUDA 12.0 supports gcc up to 12
+$src_dir/configure --with-cuda=/usr --with-ccbin=gcc-12  #e.g., Ubuntu's CUDA 12.0 supports gcc up to 12
 $src_dir/configure --without-cuda   #disable CUDA
 ```
 
@@ -281,8 +281,12 @@ Notes:
   capability reported by `nvidia-smi`, limited to the newest one supported by
   the toolkit. When `nvidia-smi` is not available (e.g., on a build machine
   without GPU), the oldest architecture supported by the toolkit is used
-  (compute capability 5.0 for CUDA 12, 7.5 for CUDA 13). `configure` stops if
+  (compute capability 5.0 for CUDA 12, 7.5 for CUDA 13). The newest is 12.0
+  for CUDA 12.8 and 12.1 for CUDA 12.9 and 13. `configure` stops if
   the GPU is older than what the toolkit supports.
+- `USE_CUDA` in `config.h` is 1 when CUDA is enabled, and `CUDA_TOOLKIT` is
+  the toolkit version (e.g., `"13.3"`) for display. Code that depends on the
+  toolkit version should compare `CUDA_VERSION` of `cuda.h`.
 - When `CC` is clang, clang compiles the CUDA code instead of `nvcc`. Use
   `--enable-nvcc` to use `nvcc` anyway. With `nvcc`, the host compiler is
   `$CC`, or the one given by `--with-ccbin`. Use the latter when `CC` is newer
@@ -333,7 +337,8 @@ make -C test check TESTS=cmocka_mat      #a single test
 ```
 The results are summarized in `docs/unittest_status.md` of the build folder
 (see \ref page96_unittest). With `--enable-gcov`, `make check` also generates a
-line coverage report in `test/coverage` if `lcov` is installed.
+line coverage report in `test/coverage` if `lcov` is installed, and `make doc`
+includes the line coverage report of `sys`, `math`, and `lib` in the manual.
 
 The end-to-end regression test runs a set of short simulations and compares
 the wavefront errors against reference values:
@@ -348,15 +353,20 @@ unit tests and builds this manual into `doxygen-doc/html` of the build folder.
 
 # Continuous integration {#compile-ci}
 
-The GitHub workflows in `.github/workflows` build MAOS on every push:
+The GitHub workflows in `.github/workflows` build MAOS on pushes to `master`
+and `dev`, on pull requests, and on demand (Run workflow in the Actions tab).
+The jobs run in parallel, and a newer push to the same branch cancels them:
 
-- Linux (Ubuntu): GCC with `--enable-release` and CUDA (Ubuntu's toolkit with
-  `--with-ccbin=gcc-12`), then `make check`, `make doc`, and
-  `maos_check.sh 5` (on CPU, as the runners have no GPU). Then Clang with
-  `--enable-release --without-cuda` and `make check`.
-- macOS: Apple Clang with `--enable-release --disable-binary`, then
-  `make check`.
-- macOS in C++ mode: `CC=clang++ --disable-binary`, then `make check`.
+- Linux, `cuda`: GCC with `--enable-release` and CUDA in the newest official
+  `nvidia/cuda` development image (to catch errors with new CUDA releases
+  early), then `maos_check.sh 5` (on CPU, as the runners have no GPU).
+- Linux, `docs`: GCC with `--enable-gcov`, then `make doc`, which runs the unit
+  tests and includes the coverage report. The manual is published to the
+  `gh-pages` branch from `master` and `dev`.
+- Linux, `ubsan`: Clang with the undefined behavior sanitizer, then
+  `make check` and the scheduler tests.
+- macOS, `cpp`: `CC=clang++ --disable-binary` (the C code compiled as C++),
+  then `make check`.
 
 # Troubleshooting {#compile-trouble}
 

@@ -43,7 +43,7 @@ if GCOV
 endif
 
 if GCOV
-check-local:
+check-local: check-TESTS #collect coverage after the tests, also with parallel make
 	@if command -v lcov >/dev/null && command -v genhtml >/dev/null ;then \
 		mkdir -p coverage && \
 		lcov --compat-libtool --directory .. --capture --output-file coverage/app.info && \

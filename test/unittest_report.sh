@@ -18,8 +18,7 @@ cfg(){
 compiler=$(cfg COMPILER)
 if [ "$(cfg USE_CPP)" = 1 ];then lang="C++" ;else lang="C" ;fi
 if [ "$(cfg CPU_SINGLE)" = 1 ];then prec="single" ;else prec="double" ;fi
-cuda=$(cfg USE_CUDA)
-if [ -n "$cuda" ] && [ "$cuda" != 0 ];then cuda="CUDA $cuda" ;else cuda="no CUDA" ;fi
+if [ "$(cfg USE_CUDA)" = 1 ];then cuda="CUDA $(cfg CUDA_TOOLKIT)" ;else cuda="no CUDA" ;fi
 rev=$(git -C "$top_srcdir" describe --always --dirty 2>/dev/null || echo unknown)
 
 cd "$top_builddir/test" || exit 1
@@ -65,6 +64,10 @@ nskip=$(printf '%s\n' "$results" | grep -c '|SKIP$')
 		echo '\section unittest_coverage Code Coverage'
 		echo
 		$SHELL "$top_srcdir/test/unittest_coverage.sh" "$top_srcdir" "$top_builddir"
+		if [ -f "$top_builddir/docs/coverage/index.html" ];then
+			echo
+			echo 'The line by line coverage of each file is in the <a href="coverage/index.html">detailed coverage report</a> (\c scripts/gcov.sh, using \c lcov).'
+		fi
 	fi
 	if [ "$nprog" != 0 ];then
 		echo

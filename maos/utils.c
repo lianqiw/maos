@@ -236,7 +236,7 @@ char* evl_keywords(const parms_t* parms, const aper_t* aper, int ievl, int iwvl,
 		"dt=%g / Total exposure (seconds)\n",
 		ievl<0?0:P(parms->evl.thetax,ievl)*RAD2AS, ievl<0?0:P(parms->evl.thetay,ievl)*RAD2AS,
 		parms->sim.za/M_PI*180, parms->atm.r0, P(parms->atm.L0,0),
-		wvl, parms->evl.dx, nembed, nembed, wvl/(nembed*parms->evl.dx)*RAD2AS,
+		wvl, aper->locs->dx, nembed, nembed, wvl/(nembed*aper->locs->dx)*RAD2AS,//locs->dx may differ from evl.dx with load.locs
 		P(aper->psftot, iwvl), parms->sim.dt* (isim-parms->evl.psfisim+1));
 	return strdup(keywords);
 }

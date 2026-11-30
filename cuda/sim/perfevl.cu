@@ -455,7 +455,7 @@ void* gpu_perfevl_queue(thread_t* info){
 				if(parms->plot.run){
 					int count=parms->gpu.psf?(simu->perfisim+1-parms->evl.psfisim):1;
 					if(parms->evl.psfol==2){
-						count*=lsum(parms->evl.psf);
+						count*=parms->evl.npsf;//number of directions accumulated, as for saving. evl.psf is a bitmask.
 					}
 
 					for(int iwvl=0; iwvl<nwvl; iwvl++){
