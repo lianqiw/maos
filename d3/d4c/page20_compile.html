@@ -278,12 +278,13 @@ External libraries</h1>
 <h1 class="doxsection"><a class="anchor" id="compile-gpu"></a>
 GPU acceleration</h1>
 <p>Install the Nvidia driver and the CUDA toolkit, and check with <span class="tt">nvidia-smi</span> that all GPUs are listed. <span class="tt">configure</span> enables CUDA automatically when <span class="tt">nvcc</span> is in <span class="tt">PATH</span> or in <span class="tt">/usr/local/cuda/bin</span>. For other locations, pass the CUDA folder (the one that contains <span class="tt">bin/nvcc</span>): </p><div class="fragment"><div class="line">$src_dir/configure --with-cuda=$cuda_dir</div>
-<div class="line">$src_dir/configure --with-cuda=/usr --with-ccbin=gcc-12  #as in CI: Ubuntu&#39;s CUDA 12.0 supports gcc up to 12</div>
+<div class="line">$src_dir/configure --with-cuda=/usr --with-ccbin=gcc-12  #e.g., Ubuntu&#39;s CUDA 12.0 supports gcc up to 12</div>
 <div class="line">$src_dir/configure --without-cuda   #disable CUDA</div>
 </div><!-- fragment --><p>Notes:</p>
 <ul>
 <li>CUDA toolkit 7.0 or later is required.</li>
-<li>The code is compiled for a single GPU architecture: the lowest compute capability reported by <span class="tt">nvidia-smi</span>, limited to the newest one supported by the toolkit. When <span class="tt">nvidia-smi</span> is not available (e.g., on a build machine without GPU), the oldest architecture supported by the toolkit is used (compute capability 5.0 for CUDA 12, 7.5 for CUDA 13). <span class="tt">configure</span> stops if the GPU is older than what the toolkit supports.</li>
+<li>The code is compiled for a single GPU architecture: the lowest compute capability reported by <span class="tt">nvidia-smi</span>, limited to the newest one supported by the toolkit. When <span class="tt">nvidia-smi</span> is not available (e.g., on a build machine without GPU), the oldest architecture supported by the toolkit is used (compute capability 5.0 for CUDA 12, 7.5 for CUDA 13). The newest is 12.0 for CUDA 12.8 and 12.1 for CUDA 12.9 and 13. <span class="tt">configure</span> stops if the GPU is older than what the toolkit supports.</li>
+<li><span class="tt">USE_CUDA</span> in <span class="tt">config.h</span> is 1 when CUDA is enabled, and <span class="tt">CUDA_TOOLKIT</span> is the toolkit version (e.g., <span class="tt">"13.3"</span>) for display. Code that depends on the toolkit version should compare <span class="tt">CUDA_VERSION</span> of <span class="tt">cuda.h</span>.</li>
 <li>When <span class="tt">CC</span> is clang, clang compiles the CUDA code instead of <span class="tt">nvcc</span>. Use <span class="tt">--enable-nvcc</span> to use <span class="tt">nvcc</span> anyway. With <span class="tt">nvcc</span>, the host compiler is <span class="tt">$CC</span>, or the one given by <span class="tt">--with-ccbin</span>. Use the latter when <span class="tt">CC</span> is newer than what <span class="tt">nvcc</span> supports.</li>
 <li>The GPU code uses single precision unless <span class="tt">--enable-cuda-double</span> is given.</li>
 </ul>
@@ -306,18 +307,19 @@ MATLAB mex interface</h1>
 Unit tests and documentation</h1>
 <p>When CMocka is available (it is downloaded if needed), the unit tests in <span class="tt">test/cmocka_*.c</span> are built and run with </p><div class="fragment"><div class="line">make check                               #all unit tests</div>
 <div class="line">make -C test check TESTS=cmocka_mat      #a single test</div>
-</div><!-- fragment --><p> The results are summarized in <span class="tt">docs/unittest_status.md</span> of the build folder (see <a class="el" href="../../d9/d6e/page96_unittest.html">Unit Test Status</a>). With <span class="tt">--enable-gcov</span>, <span class="tt">make check</span> also generates a line coverage report in <span class="tt">test/coverage</span> if <span class="tt">lcov</span> is installed.</p>
+</div><!-- fragment --><p> The results are summarized in <span class="tt">docs/unittest_status.md</span> of the build folder (see <a class="el" href="../../d9/d6e/page96_unittest.html">Unit Test Status</a>). With <span class="tt">--enable-gcov</span>, <span class="tt">make check</span> also generates a line coverage report in <span class="tt">test/coverage</span> if <span class="tt">lcov</span> is installed, and <span class="tt">make doc</span> includes the line coverage report of <span class="tt">sys</span>, <span class="tt">math</span>, and <span class="tt">lib</span> in the manual.</p>
 <p>The end-to-end regression test runs a set of short simulations and compares the wavefront errors against reference values: </p><div class="fragment"><div class="line">cd bin</div>
 <div class="line">$src_dir/scripts/maos_check.sh 5     #5 m telescope. Also 10 or 30.</div>
 <div class="line">$src_dir/scripts/maos_check.sh 5 -g-1 #force CPU</div>
 </div><!-- fragment --><p>When doxygen is found (or <span class="tt">--enable-doxygen</span> is used), <span class="tt">make doc</span> runs the unit tests and builds this manual into <span class="tt">doxygen-doc/html</span> of the build folder.</p>
 <h1 class="doxsection"><a class="anchor" id="compile-ci"></a>
 Continuous integration</h1>
-<p>The GitHub workflows in <span class="tt">.github/workflows</span> build MAOS on every push:</p>
+<p>The GitHub workflows in <span class="tt">.github/workflows</span> build MAOS on pushes to <span class="tt">master</span> and <span class="tt">dev</span>, on pull requests, and on demand (Run workflow in the Actions tab). The jobs run in parallel, and a newer push to the same branch cancels them:</p>
 <ul>
-<li>Linux (Ubuntu): GCC with <span class="tt">--enable-release</span> and CUDA (Ubuntu's toolkit with <span class="tt">--with-ccbin=gcc-12</span>), then <span class="tt">make check</span>, <span class="tt">make doc</span>, and <span class="tt">maos_check.sh 5</span> (on CPU, as the runners have no GPU). Then Clang with <span class="tt">--enable-release --without-cuda</span> and <span class="tt">make check</span>.</li>
-<li>macOS: Apple Clang with <span class="tt">--enable-release --disable-binary</span>, then <span class="tt">make check</span>.</li>
-<li>macOS in C++ mode: <span class="tt">CC=clang++ --disable-binary</span>, then <span class="tt">make check</span>.</li>
+<li>Linux, <span class="tt">cuda</span>: GCC with <span class="tt">--enable-release</span> and CUDA in the newest official <span class="tt">nvidia/cuda</span> development image (to catch errors with new CUDA releases early), then <span class="tt">maos_check.sh 5</span> (on CPU, as the runners have no GPU).</li>
+<li>Linux, <span class="tt">docs</span>: GCC with <span class="tt">--enable-gcov</span>, then <span class="tt">make doc</span>, which runs the unit tests and includes the coverage report. The manual is published to the <span class="tt">gh-pages</span> branch from <span class="tt">master</span> and <span class="tt">dev</span>.</li>
+<li>Linux, <span class="tt">ubsan</span>: Clang with the undefined behavior sanitizer, then <span class="tt">make check</span> and the scheduler tests.</li>
+<li>macOS, <span class="tt">cpp</span>: <span class="tt">CC=clang++ --disable-binary</span> (the C code compiled as C++), then <span class="tt">make check</span>.</li>
 </ul>
 <h1 class="doxsection"><a class="anchor" id="compile-trouble"></a>
 Troubleshooting</h1>

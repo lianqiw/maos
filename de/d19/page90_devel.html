@@ -137,11 +137,12 @@ End-to-end Regression</h1>
 </div><!-- fragment --><p>The first argument is the telescope diameter: 30 uses <code>tmt.conf</code>, 10 uses <code>keck.conf</code>, and other values set <code>aper.d</code>. The remaining arguments are passed to <code>maos</code>. A configuration fails if the result differs from the reference by more than about 10%; the script exits with the number of failures. The reference values are the <code>REF_GPU</code> and <code>REF_CPU</code> arrays in the script, one pair per diameter. When a change intentionally alters the results, update these arrays: each run appends a line with the new <code>REF_GPU=</code>(...) or <code>REF_CPU=</code>(...) array to <code>maos_check.ref</code> in the current directory, which can be copied into the script. The results and logs are saved to <code>maos_check_*</code>.* files.</p>
 <h1 class="doxsection"><a class="anchor" id="devel-ci"></a>
 Continuous Integration</h1>
-<p>The GitHub workflows in <code></code>.github/workflows run on every push and pull request:</p>
+<p>The GitHub workflows in <code></code>.github/workflows run on pushes to <code>master</code> and <code>dev</code>, on pull requests (check other branches through a pull request), and on demand. Their jobs run in parallel on separate runners, and a newer push to the same branch cancels them (except publishing the manual):</p>
 <ul>
-<li><code>linux.yml:</code> builds with gcc (<code>--enable-release</code> with CUDA, without a GPU so that the simulation runs on the CPU), runs <code>make</code> <code>check</code> and <code>make</code> <code>doc</code>, publishes the documentation to the <code>gh-pages</code> branch, builds with clang and runs <code>make</code> <code>check</code>, and runs <code>scripts/maos_check.sh</code> <code>5</code>.</li>
-<li><code>macos.yml:</code> builds on macOS with <code>--enable-release</code> and runs <code>make</code> <code>check</code>.</li>
-<li><code>macos-cpp.yml</code>: builds on macOS with <code>CC=clang++</code> and runs <code>make</code> <code>check</code>. The code must therefore also compile as C++.</li>
+<li><code>linux.yml</code>, job <code>cuda:</code> builds with gcc, <code>--enable-release</code>, and CUDA in the newest <code>nvidia/cuda</code> development image (found by the <code>cuda-tag</code> job), and runs <code>scripts/maos_check.sh</code> <code>5</code> on the CPU, as the runners have no GPU.</li>
+<li><code>linux.yml</code>, job <code>docs:</code> builds with <code>--enable-gcov</code> and runs <code>make</code> <code>doc</code>, which runs the unit tests and includes the code coverage report. Pushes to <code>master</code> and <code>dev</code> publish the manual to the <code>gh-pages</code> branch.</li>
+<li><code>linux.yml</code>, job <code>ubsan:</code> builds with clang and the undefined behavior sanitizer, and runs <code>make</code> <code>check</code> and the scheduler tests.</li>
+<li><code>macos.yml</code>, job <code>cpp:</code> builds on macOS with <code>CC=clang++</code> and runs <code>make</code> <code>check</code>. The code must therefore also compile as C++.</li>
 </ul>
 <h1 class="doxsection"><a class="anchor" id="devel-workflow"></a>
 Contribution Checklist</h1>

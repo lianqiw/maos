@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td class="headerValue">2026-11-30 23:42:48</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">95.6&nbsp;%</td>
@@ -333,13 +333,13 @@
 <span id="L271"><span class="lineNum">     271</span>              : </span>
 <span id="L272"><span class="lineNum">     272</span>              :    @return Monotonic time in seconds, relative to the first call.</span>
 <span id="L273"><span class="lineNum">     273</span>              : */</span>
-<span id="L274"><span class="lineNum">     274</span> <span class="tlaGNC">       10001 : double myclockd(void){</span></span>
+<span id="L274"><span class="lineNum">     274</span> <span class="tlaGNC">        6612 : double myclockd(void){</span></span>
 <span id="L275"><span class="lineNum">     275</span>              :         static time_t t0=0;//to avoid precision error when cast to float</span>
 <span id="L276"><span class="lineNum">     276</span>              : #if defined(_POSIX_TIMERS) &amp;&amp; _POSIX_TIMERS &gt; 0</span>
 <span id="L277"><span class="lineNum">     277</span>              :         struct timespec tk;</span>
-<span id="L278"><span class="lineNum">     278</span> <span class="tlaGNC">       10001 :         clock_gettime(CLOCK_MONOTONIC, &amp;tk);</span></span>
-<span id="L279"><span class="lineNum">     279</span> <span class="tlaGNC">       10001 :         if(!t0) t0=tk.tv_sec;</span></span>
-<span id="L280"><span class="lineNum">     280</span> <span class="tlaGNC">       10001 :         return (double)(tk.tv_sec-t0)+(double)tk.tv_nsec*1e-9;</span></span>
+<span id="L278"><span class="lineNum">     278</span> <span class="tlaGNC">        6612 :         clock_gettime(CLOCK_MONOTONIC, &amp;tk);</span></span>
+<span id="L279"><span class="lineNum">     279</span> <span class="tlaGNC">        6612 :         if(!t0) t0=tk.tv_sec;</span></span>
+<span id="L280"><span class="lineNum">     280</span> <span class="tlaGNC">        6612 :         return (double)(tk.tv_sec-t0)+(double)tk.tv_nsec*1e-9;</span></span>
 <span id="L281"><span class="lineNum">     281</span>              : #else</span>
 <span id="L282"><span class="lineNum">     282</span>              :         struct timeval tk;</span>
 <span id="L283"><span class="lineNum">     283</span>              :         gettimeofday(&amp;tk, NULL);</span>
@@ -633,17 +633,17 @@
 <span id="L571"><span class="lineNum">     571</span>              :    @param[in] format printf-style format, followed by its arguments.</span>
 <span id="L572"><span class="lineNum">     572</span>              :    @return Return value of vsnprintf().</span>
 <span id="L573"><span class="lineNum">     573</span>              : */</span>
-<span id="L574"><span class="lineNum">     574</span> <span class="tlaGNC">        3879 : int mysnprintf(char* restrict str, size_t size, const char *restrict format, ...){</span></span>
+<span id="L574"><span class="lineNum">     574</span> <span class="tlaGNC">        3857 : int mysnprintf(char* restrict str, size_t size, const char *restrict format, ...){</span></span>
 <span id="L575"><span class="lineNum">     575</span>              :         va_list ap;</span>
-<span id="L576"><span class="lineNum">     576</span> <span class="tlaGNC">        3879 :         va_start(ap, format);</span></span>
-<span id="L577"><span class="lineNum">     577</span> <span class="tlaGNC">        3879 :         int n=vsnprintf(str, size, format, ap);</span></span>
-<span id="L578"><span class="lineNum">     578</span> <span class="tlaGNC">        3879 :         va_end(ap);     </span></span>
-<span id="L579"><span class="lineNum">     579</span> <span class="tlaGNC">        3879 :         if(n&lt;0){</span></span>
+<span id="L576"><span class="lineNum">     576</span> <span class="tlaGNC">        3857 :         va_start(ap, format);</span></span>
+<span id="L577"><span class="lineNum">     577</span> <span class="tlaGNC">        3857 :         int n=vsnprintf(str, size, format, ap);</span></span>
+<span id="L578"><span class="lineNum">     578</span> <span class="tlaGNC">        3857 :         va_end(ap);     </span></span>
+<span id="L579"><span class="lineNum">     579</span> <span class="tlaGNC">        3857 :         if(n&lt;0){</span></span>
 <span id="L580"><span class="lineNum">     580</span> <span class="tlaUNC">           0 :                 warning(&quot;snprintf failed with error %d\n&quot;, n);</span></span>
-<span id="L581"><span class="lineNum">     581</span> <span class="tlaGNC">        3879 :         }else if(n&gt;=(ssize_t)size){</span></span>
+<span id="L581"><span class="lineNum">     581</span> <span class="tlaGNC">        3857 :         }else if(n&gt;=(ssize_t)size){</span></span>
 <span id="L582"><span class="lineNum">     582</span> <span class="tlaGNC">           1 :                 warning(&quot;snprintf is truncated: %s (need %d, got %zu)\n&quot;, str, n, size);</span></span>
 <span id="L583"><span class="lineNum">     583</span>              :         }</span>
-<span id="L584"><span class="lineNum">     584</span> <span class="tlaGNC">        3879 :         return n;</span></span>
+<span id="L584"><span class="lineNum">     584</span> <span class="tlaGNC">        3857 :         return n;</span></span>
 <span id="L585"><span class="lineNum">     585</span>              : } </span>
 <span id="L586"><span class="lineNum">     586</span>              : </span>
 <span id="L587"><span class="lineNum">     587</span>              : /**</span>
@@ -666,13 +666,13 @@
 <span id="L604"><span class="lineNum">     604</span>              :         struct stat buf;</span>
 <span id="L605"><span class="lineNum">     605</span>              :         char fnfull[PATH_MAX];</span>
 <span id="L606"><span class="lineNum">     606</span> <span class="tlaGNC">          75 :         long sec2=myclocki()-sec;</span></span>
-<span id="L607"><span class="lineNum">     607</span> <span class="tlaGNC">         460 :         while((dp=readdir(dir))){</span></span>
-<span id="L608"><span class="lineNum">     608</span> <span class="tlaGNC">         385 :                 if(dp-&gt;d_name[0]=='.') continue;</span></span>
-<span id="L609"><span class="lineNum">     609</span> <span class="tlaGNC">         235 :                 snprintf(fnfull, PATH_MAX, &quot;%s/%s&quot;, fndir, dp-&gt;d_name);</span></span>
-<span id="L610"><span class="lineNum">     610</span> <span class="tlaGNC">         235 :                 if(!stat(fnfull, &amp;buf)){</span></span>
-<span id="L611"><span class="lineNum">     611</span> <span class="tlaGNC">         235 :                         if(S_ISDIR(buf.st_mode)){</span></span>
-<span id="L612"><span class="lineNum">     612</span> <span class="tlaGNC">          18 :                                 if(level!=0) remove_file_older(fnfull, level-1, sec);</span></span>
-<span id="L613"><span class="lineNum">     613</span> <span class="tlaGNC">         217 :                         } else if(S_ISREG(buf.st_mode)&amp;&amp;(buf.st_atime&lt;=sec2||sec==0)){</span></span>
+<span id="L607"><span class="lineNum">     607</span> <span class="tlaGNC">         458 :         while((dp=readdir(dir))){</span></span>
+<span id="L608"><span class="lineNum">     608</span> <span class="tlaGNC">         383 :                 if(dp-&gt;d_name[0]=='.') continue;</span></span>
+<span id="L609"><span class="lineNum">     609</span> <span class="tlaGNC">         233 :                 snprintf(fnfull, PATH_MAX, &quot;%s/%s&quot;, fndir, dp-&gt;d_name);</span></span>
+<span id="L610"><span class="lineNum">     610</span> <span class="tlaGNC">         233 :                 if(!stat(fnfull, &amp;buf)){</span></span>
+<span id="L611"><span class="lineNum">     611</span> <span class="tlaGNC">         233 :                         if(S_ISDIR(buf.st_mode)){</span></span>
+<span id="L612"><span class="lineNum">     612</span> <span class="tlaGNC">          17 :                                 if(level!=0) remove_file_older(fnfull, level-1, sec);</span></span>
+<span id="L613"><span class="lineNum">     613</span> <span class="tlaGNC">         216 :                         } else if(S_ISREG(buf.st_mode)&amp;&amp;(buf.st_atime&lt;=sec2||sec==0)){</span></span>
 <span id="L614"><span class="lineNum">     614</span> <span class="tlaUNC">           0 :                                 if(check_suffix(fnfull, &quot;.bin&quot;)||check_suffix(fnfull, &quot;.lock&quot;)){</span></span>
 <span id="L615"><span class="lineNum">     615</span> <span class="tlaUNC">           0 :                                         remove(fnfull);</span></span>
 <span id="L616"><span class="lineNum">     616</span>              :                                         //info(&quot;Remove %s. %ld days old\n&quot;, fnfull, (long)(myclocki()-buf.st_mtime)/3600/24);</span>

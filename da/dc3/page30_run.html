@@ -486,7 +486,7 @@ Point Spread Function</h2>
 <div class="line">maos evl.psfmean=1 evl.psfsize=[1024]     # only save center part 1024x1024 of the PSF</div>
 <div class="line">maos evl.psfmean=1 evl.psfgridsize=[4096] # specify PSF FFT grid size to control the sampling.</div>
 <div class="line">maos evl.psfmean=1 evl.psfcrop=0          # do not crop the PSF to 95% ensquared energy (the default).</div>
-</div><!-- fragment --><p> <span class="tt">evl.psfsize</span> and <span class="tt">evl.psfgridsize</span> take one value for all wavelengths or one value per wavelength in <span class="tt">evl.wvl</span>.</p>
+</div><!-- fragment --><p> <span class="tt">evl.psfsize</span> and <span class="tt">evl.psfgridsize</span> take one value for all wavelengths or one value per wavelength in <span class="tt">evl.wvl</span>. Odd values are increased by 1, as the PSF is centered at pixel <span class="tt">n/2</span>.</p>
 <h2 class="doxsection"><a class="anchor" id="sect-act"></a>
 Actuator Slaving</h2>
 <p>Due to pupil obscuration, there may be actuators that are not sensed by the WFS and therefore cannot be accurately reconstructed. The actuator coupling coefficient, computed using DM fitting ray tracing (HA in minimum variance reconstruction) or gradient interaction matrix (GA in least squares reconstruction), is used to determine how accurately an actuator is sensed/controlled. Activated by </p><pre class="fragment">  lsr.actslave=1 #or 2, for lsr (default 1)
