@@ -122,6 +122,11 @@ $(function(){initNavTree('d8/d1c/recon.html','../../',''); });
 <div class="line">recon.petalstep = 10 # simulation step to enable petal mode control.</div>
 <div class="line">recon.petalnpsf = 16 #number of pixels (each dimension) used for petal reconstruction</div>
 <div class="line">recon.petaltt   = 1 #whether include t/t modes in the reconstruction. 1: TT OIWFS only. 2: both TTF and TT (not good).</div>
+<div class="line">recon.segment   = 0 #1: enable segment piston control (with aper.segment) using pseudo open loop gradients of the high order Shack-Hartmann WFS. 2: also control segment tip/tilt.</div>
+<div class="line">recon.segmentdtrat= 100 #how many time steps to average the gradients for segment control. Needs to be long enough to average out turbulence.</div>
+<div class="line">recon.segmentstep = 10 #simulation step to enable segment control.</div>
+<div class="line">recon.segmentgain = 0.5 #integrator gain of segment control.</div>
+<div class="line">recon.segmentprior= [100 50] #RMS of segment piston (nm) and tip/tilt (nrad) assumed when estimating segment modes from WFS gradients with a turbulence prior. Smaller values reduce noise injected into poorly sensed segment modes.</div>
 <div class="line">#The following ahst_* options are only used in ad hoc split control </div>
 <div class="line">tomo.ahst_wt    = 1 #weighting method to remove ngs modes from lgs reconstruction output DM error signal. Negligible performance difference with NGS control, but option 1 behaves badly without NGS.</div>
 <div class="line">                    #1: use NGS gradient reconstruction weighting (bad if there is no NGS control output)</div>

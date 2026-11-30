@@ -1,0 +1,463 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - lib/shwfs.c</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory lib">lib</a> - shwfs.c<span style="font-size: 80%;"> (source / <a href="shwfs.c.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryHi">99.4&nbsp;%</td>
+            <td class="headerCovTableEntry">162</td>
+            <td class="headerCovTableEntry">161</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
+            <td class="headerCovTableEntry">12</td>
+            <td class="headerCovTableEntry">12</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              : </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : #include &quot;shwfs.h&quot;</span>
+<span id="L19"><span class="lineNum">      19</span>              : #include &quot;mkg.h&quot;</span>
+<span id="L20"><span class="lineNum">      20</span>              : #include &quot;libmisc.h&quot;</span>
+<span id="L21"><span class="lineNum">      21</span>              : </span>
+<span id="L22"><span class="lineNum">      22</span>              : /**</span>
+<span id="L23"><span class="lineNum">      23</span>              :    Create the lower left corner of the subapertures of a Shack-Hartmann WFS on a</span>
+<span id="L24"><span class="lineNum">      24</span>              :    square grid centered on the aperture. A subaperture is kept if it overlaps</span>
+<span id="L25"><span class="lineNum">      25</span>              :    with the annular aperture enlarged by the misregistration. Subapertures with</span>
+<span id="L26"><span class="lineNum">      26</span>              :    insufficient illumination are removed later with shwfs_sa_isolated() and the</span>
+<span id="L27"><span class="lineNum">      27</span>              :    area threshold.</span>
+<span id="L28"><span class="lineNum">      28</span>              : </span>
+<span id="L29"><span class="lineNum">      29</span>              :    @param[in] order Number of subapertures across the aperture.</span>
+<span id="L30"><span class="lineNum">      30</span>              :    @param[in] dsa Subaperture size in meter.</span>
+<span id="L31"><span class="lineNum">      31</span>              :    @param[in] din Inner diameter of the aperture (central obscuration) in meter.</span>
+<span id="L32"><span class="lineNum">      32</span>              :    @param[in] misreg Maximum misregistration of the WFS (lenslet array) in meter.</span>
+<span id="L33"><span class="lineNum">      33</span>              :    @param[in] misreg_aper Misregistration of the telescope aperture in meter.</span>
+<span id="L34"><span class="lineNum">      34</span>              :    @return The subaperture grid with spacing dsa. Newly allocated; the caller frees it.</span>
+<span id="L35"><span class="lineNum">      35</span>              : */</span>
+<span id="L36"><span class="lineNum">      36</span> <span class="tlaGNC">           9 : loc_t* shwfs_saloc(int order, real dsa, real din, real misreg, real misreg_aper){</span></span>
+<span id="L37"><span class="lineNum">      37</span>              :         /*Offset of the coordinate of the center most subaperture from the center. */</span>
+<span id="L38"><span class="lineNum">      38</span> <span class="tlaGNC">           9 :         real offsetx=((order&amp;1)?-0.5:0);</span></span>
+<span id="L39"><span class="lineNum">      39</span> <span class="tlaGNC">           9 :         real offsety=((order&amp;1)?-0.5:0);</span></span>
+<span id="L40"><span class="lineNum">      40</span>              :         //make sure orderpad has the same evenness as order. orderpad is larger than order to handle misregistration.</span>
+<span id="L41"><span class="lineNum">      41</span> <span class="tlaGNC">           9 :         const int orderpad=order+(order&gt;2?(1+misreg/dsa)*2:0);//2*MAX(fabs(offsetx), fabs(offsety)); //to avoid missing subapertures when there is saoffx/saoffy</span></span>
+<span id="L42"><span class="lineNum">      42</span> <span class="tlaGNC">           9 :         dbg(&quot;saloc: offsetx=%g, offsety=%g, order=%d, orderpad=%d\n&quot;, offsetx, offsety, order, orderpad);</span></span>
+<span id="L43"><span class="lineNum">      43</span>              :         /*Keep a subaperture if it overlaps with the annular aperture, enlarged</span>
+<span id="L44"><span class="lineNum">      44</span>              :           by WFS and aperture misregistration (in unit of dsa). Subapertures</span>
+<span id="L45"><span class="lineNum">      45</span>              :           with insufficient illumination are removed later by saat.*/</span>
+<span id="L46"><span class="lineNum">      46</span> <span class="tlaGNC">           9 :         const real rmargin=(misreg+misreg_aper)/dsa;</span></span>
+<span id="L47"><span class="lineNum">      47</span>              :         /*r2max: Maximum distance^2 from the center to keep a subaperture */</span>
+<span id="L48"><span class="lineNum">      48</span> <span class="tlaGNC">           9 :         const real r2max=pow(order*0.5+rmargin, 2);</span></span>
+<span id="L49"><span class="lineNum">      49</span>              :         /*r2min: subapertures entirely within this distance^2 are obscured. */</span>
+<span id="L50"><span class="lineNum">      50</span> <span class="tlaGNC">           9 :         const real rin=din/dsa/2-rmargin;</span></span>
+<span id="L51"><span class="lineNum">      51</span> <span class="tlaGNC">           9 :         const real r2min=(dsa&lt;din&amp;&amp;rin&gt;0)?pow(rin, 2):-1;</span></span>
+<span id="L52"><span class="lineNum">      52</span>              :         /*the lower left *grid* coordinate of the subaperture */</span>
+<span id="L53"><span class="lineNum">      53</span> <span class="tlaGNC">           9 :         loc_t* saloc=locnew(orderpad*orderpad, dsa, dsa);</span></span>
+<span id="L54"><span class="lineNum">      54</span> <span class="tlaGNC">           9 :         int count=0;</span></span>
+<span id="L55"><span class="lineNum">      55</span>              :         /*Collect all the subapertures that are within the allowed radius*/</span>
+<span id="L56"><span class="lineNum">      56</span> <span class="tlaGNC">          47 :         for(int j=-orderpad/2; j&lt;=(orderpad-1)/2; j++){</span></span>
+<span id="L57"><span class="lineNum">      57</span> <span class="tlaGNC">         244 :                 for(int i=-orderpad/2; i&lt;=(orderpad-1)/2; i++){</span></span>
+<span id="L58"><span class="lineNum">      58</span>              :                         //Normalized coordinate in uniq of sa size</span>
+<span id="L59"><span class="lineNum">      59</span> <span class="tlaGNC">         206 :                         real xc=((real)i+offsetx);</span></span>
+<span id="L60"><span class="lineNum">      60</span> <span class="tlaGNC">         206 :                         real yc=((real)j+offsety);</span></span>
+<span id="L61"><span class="lineNum">      61</span>              :                         //Minimum distance^2 from the center to the subaperture</span>
+<span id="L62"><span class="lineNum">      62</span> <span class="tlaGNC">         206 :                         const real dxmin=xc&gt;0?xc:(xc+1&lt;0?-(xc+1):0);</span></span>
+<span id="L63"><span class="lineNum">      63</span> <span class="tlaGNC">         206 :                         const real dymin=yc&gt;0?yc:(yc+1&lt;0?-(yc+1):0);</span></span>
+<span id="L64"><span class="lineNum">      64</span> <span class="tlaGNC">         206 :                         const real rmin2=dxmin*dxmin+dymin*dymin;</span></span>
+<span id="L65"><span class="lineNum">      65</span>              :                         //Maximum distance^2 from the center to the subaperture (farthest corner)</span>
+<span id="L66"><span class="lineNum">      66</span> <span class="tlaGNC">         206 :                         const real dxmax=MAX(fabs(xc), fabs(xc+1));</span></span>
+<span id="L67"><span class="lineNum">      67</span> <span class="tlaGNC">         206 :                         const real dymax=MAX(fabs(yc), fabs(yc+1));</span></span>
+<span id="L68"><span class="lineNum">      68</span> <span class="tlaGNC">         206 :                         const real rmax2=dxmax*dxmax+dymax*dymax;</span></span>
+<span id="L69"><span class="lineNum">      69</span>              :                         //Keep it if it is partially inside the outer edge and not entirely inside the inner obscuration.</span>
+<span id="L70"><span class="lineNum">      70</span> <span class="tlaGNC">         206 :                         if(rmin2&lt;r2max &amp;&amp; rmax2&gt;r2min){</span></span>
+<span id="L71"><span class="lineNum">      71</span> <span class="tlaGNC">         105 :                                 saloc-&gt;locx[count]=xc*dsa;</span></span>
+<span id="L72"><span class="lineNum">      72</span> <span class="tlaGNC">         105 :                                 saloc-&gt;locy[count]=yc*dsa;</span></span>
+<span id="L73"><span class="lineNum">      73</span> <span class="tlaGNC">         105 :                                 count++;</span></span>
+<span id="L74"><span class="lineNum">      74</span>              :                         }</span>
+<span id="L75"><span class="lineNum">      75</span>              :                 }</span>
+<span id="L76"><span class="lineNum">      76</span>              :         }</span>
+<span id="L77"><span class="lineNum">      77</span> <span class="tlaGNC">           9 :         locresize(saloc, count);//also moves locy. Do not set nloc directly.</span></span>
+<span id="L78"><span class="lineNum">      78</span> <span class="tlaGNC">           9 :         return saloc;</span></span>
+<span id="L79"><span class="lineNum">      79</span>              : }</span>
+<span id="L80"><span class="lineNum">      80</span>              : /**</span>
+<span id="L81"><span class="lineNum">      81</span>              :    Create the points in each subaperture. The number of points along each side</span>
+<span id="L82"><span class="lineNum">      82</span>              :    of a subaperture is made even (for FFT) and the sampling is adjusted so that</span>
+<span id="L83"><span class="lineNum">      83</span>              :    it divides dsa. The points are offset by half of the sampling from the lower</span>
+<span id="L84"><span class="lineNum">      84</span>              :    left corner so that they are inside the subaperture.</span>
+<span id="L85"><span class="lineNum">      85</span>              : </span>
+<span id="L86"><span class="lineNum">      86</span>              :    @param[in] saloc Lower left corner of each subaperture.</span>
+<span id="L87"><span class="lineNum">      87</span>              :    @param[in] dsa Subaperture size in meter.</span>
+<span id="L88"><span class="lineNum">      88</span>              :    @param[in] dx Requested sampling of the points in meter.</span>
+<span id="L89"><span class="lineNum">      89</span>              :    @return The points. Its nxsa and dx are the number of points along each side and the adjusted sampling. Newly allocated; the caller frees it.</span>
+<span id="L90"><span class="lineNum">      90</span>              : */</span>
+<span id="L91"><span class="lineNum">      91</span> <span class="tlaGNC">           5 : pts_t* shwfs_pts(const loc_t* saloc, real dsa, real dx){</span></span>
+<span id="L92"><span class="lineNum">      92</span>              :         /*Number of OPD pixels in 1 direction in each</span>
+<span id="L93"><span class="lineNum">      93</span>              :           subaperture. Make it even to do fft.*/</span>
+<span id="L94"><span class="lineNum">      94</span> <span class="tlaGNC">           5 :         const int nxsa=2*(int)round(0.5*dsa/dx);</span></span>
+<span id="L95"><span class="lineNum">      95</span> <span class="tlaGNC">           5 :         const real dx2=dsa/nxsa;/*adjust dx. */</span></span>
+<span id="L96"><span class="lineNum">      96</span> <span class="tlaGNC">           5 :         const real dxoffset=dx2*0.5;//Always keep points inside subaperture for simulation.</span></span>
+<span id="L97"><span class="lineNum">      97</span> <span class="tlaGNC">           5 :         if(fabs(dx-dx2)&gt;dx2*0.01){</span></span>
+<span id="L98"><span class="lineNum">      98</span> <span class="tlaGNC">           1 :                 info(&quot;Adjusting dx from %g to %g\n&quot;, dx, dx2);</span></span>
+<span id="L99"><span class="lineNum">      99</span>              :         }</span>
+<span id="L100"><span class="lineNum">     100</span> <span class="tlaGNC">           5 :         if(fabs(dsa-nxsa*dx2)&gt;dx2*0.01){</span></span>
+<span id="L101"><span class="lineNum">     101</span> <span class="tlaUNC">           0 :                 warning(&quot;nx=%d,dsa=%f,dx=%f not agree\n&quot;, nxsa, dsa, dx2);</span></span>
+<span id="L102"><span class="lineNum">     102</span>              :         }</span>
+<span id="L103"><span class="lineNum">     103</span> <span class="tlaGNC">           5 :         dbg(&quot;There are %dx%d points in each subaperture of %gm.\n&quot;, nxsa, nxsa, dsa);</span></span>
+<span id="L104"><span class="lineNum">     104</span> <span class="tlaGNC">           5 :         pts_t* pts=ptsnew(saloc-&gt;nloc, dsa, dsa, nxsa, nxsa, dx2, dx2);</span></span>
+<span id="L105"><span class="lineNum">     105</span> <span class="tlaGNC">          49 :         for(int isa=0; isa&lt;saloc-&gt;nloc; isa++){</span></span>
+<span id="L106"><span class="lineNum">     106</span> <span class="tlaGNC">          44 :                 pts-&gt;origx[isa]=saloc-&gt;locx[isa]+dxoffset;</span></span>
+<span id="L107"><span class="lineNum">     107</span> <span class="tlaGNC">          44 :                 pts-&gt;origy[isa]=saloc-&gt;locy[isa]+dxoffset;</span></span>
+<span id="L108"><span class="lineNum">     108</span>              :         }</span>
+<span id="L109"><span class="lineNum">     109</span> <span class="tlaGNC">           5 :         return pts;</span></span>
+<span id="L110"><span class="lineNum">     110</span>              : }</span>
+<span id="L111"><span class="lineNum">     111</span>              : /**</span>
+<span id="L112"><span class="lineNum">     112</span>              :    Create the amplitude map of a subaperture that simulates the lenslet fill</span>
+<span id="L113"><span class="lineNum">     113</span>              :    factor: the points along the edge are turned off, and the outermost points</span>
+<span id="L114"><span class="lineNum">     114</span>              :    that are kept are partially transmitting, so that the sum is</span>
+<span id="L115"><span class="lineNum">     115</span>              :    nxsa*nxsa*safill2d.</span>
+<span id="L116"><span class="lineNum">     116</span>              : </span>
+<span id="L117"><span class="lineNum">     117</span>              :    @param[in] nxsa Number of points along each side of the subaperture.</span>
+<span id="L118"><span class="lineNum">     118</span>              :    @param[in] safill2d Fill factor of the lenslet in 2-d, between 0 and 1.</span>
+<span id="L119"><span class="lineNum">     119</span>              :    @return nxsa*nxsa amplitude map. Newly allocated; the caller frees it.</span>
+<span id="L120"><span class="lineNum">     120</span>              : */</span>
+<span id="L121"><span class="lineNum">     121</span> <span class="tlaGNC">           3 : dmat* shwfs_safill(int nxsa, real safill2d){</span></span>
+<span id="L122"><span class="lineNum">     122</span> <span class="tlaGNC">           3 :         int nedge=1;</span></span>
+<span id="L123"><span class="lineNum">     123</span> <span class="tlaGNC">           5 :         while((nxsa-2*nedge)*(nxsa-2*nedge)&gt;nxsa*nxsa*safill2d){</span></span>
+<span id="L124"><span class="lineNum">     124</span> <span class="tlaGNC">           2 :                 nedge++;</span></span>
+<span id="L125"><span class="lineNum">     125</span>              :         }</span>
+<span id="L126"><span class="lineNum">     126</span> <span class="tlaGNC">           3 :         dmat* ampi=dnew(nxsa, nxsa);</span></span>
+<span id="L127"><span class="lineNum">     127</span> <span class="tlaGNC">           3 :         real alpha=(nxsa*nxsa*safill2d-(nxsa-2*nedge)*(nxsa-2*nedge))</span></span>
+<span id="L128"><span class="lineNum">     128</span> <span class="tlaGNC">           3 :                 /((nxsa-2*(nedge-1))*(nxsa-2*(nedge-1))-(nxsa-2*nedge)*(nxsa-2*nedge));</span></span>
+<span id="L129"><span class="lineNum">     129</span> <span class="tlaGNC">          47 :         for(int iy=nedge-1; iy&lt;nxsa-nedge+1; iy++){</span></span>
+<span id="L130"><span class="lineNum">     130</span> <span class="tlaGNC">         700 :                 for(int ix=nedge-1; ix&lt;nxsa-nedge+1; ix++){</span></span>
+<span id="L131"><span class="lineNum">     131</span> <span class="tlaGNC">         656 :                         P(ampi, ix, iy)=1;</span></span>
+<span id="L132"><span class="lineNum">     132</span> <span class="tlaGNC">         656 :                         if(ix==nedge-1||ix==nxsa-nedge||iy==nedge-1||iy==nxsa-nedge){</span></span>
+<span id="L133"><span class="lineNum">     133</span> <span class="tlaGNC">         164 :                                 P(ampi, ix, iy)=alpha;</span></span>
+<span id="L134"><span class="lineNum">     134</span>              :                         }</span>
+<span id="L135"><span class="lineNum">     135</span>              :                 }</span>
+<span id="L136"><span class="lineNum">     136</span>              :         }</span>
+<span id="L137"><span class="lineNum">     137</span> <span class="tlaGNC">           3 :         return ampi;</span></span>
+<span id="L138"><span class="lineNum">     138</span>              : }</span>
+<span id="L139"><span class="lineNum">     139</span>              : /**</span>
+<span id="L140"><span class="lineNum">     140</span>              :    Convert amplitude map of subapertures to normalized subaperture area.</span>
+<span id="L141"><span class="lineNum">     141</span>              : </span>
+<span id="L142"><span class="lineNum">     142</span>              :    @param[in] amp Amplitude map of all subapertures, ordered by subaperture.</span>
+<span id="L143"><span class="lineNum">     143</span>              :    @param[in] npsa Number of points per subaperture.</span>
+<span id="L144"><span class="lineNum">     144</span>              :    @return Subaperture area normalized by the full subaperture area. Newly allocated; the caller frees it.</span>
+<span id="L145"><span class="lineNum">     145</span>              : */</span>
+<span id="L146"><span class="lineNum">     146</span> <span class="tlaGNC">           2 : dmat* shwfs_saa(const dmat* amp, long npsa){</span></span>
+<span id="L147"><span class="lineNum">     147</span> <span class="tlaGNC">           2 :         real areanormfactor=1./(real)npsa;</span></span>
+<span id="L148"><span class="lineNum">     148</span> <span class="tlaGNC">           2 :         long nsa=NX(amp)/npsa;</span></span>
+<span id="L149"><span class="lineNum">     149</span> <span class="tlaGNC">           2 :         dmat* saa=dnew(nsa, 1);</span></span>
+<span id="L150"><span class="lineNum">     150</span> <span class="tlaGNC">          20 :         for(int isa=0; isa&lt;nsa; isa++){</span></span>
+<span id="L151"><span class="lineNum">     151</span> <span class="tlaGNC">          18 :                 const real* ampi=P(amp)+isa*npsa;</span></span>
+<span id="L152"><span class="lineNum">     152</span> <span class="tlaGNC">          18 :                 real area=0;</span></span>
+<span id="L153"><span class="lineNum">     153</span> <span class="tlaGNC">        1050 :                 for(int iamp=0; iamp&lt;npsa; iamp++){</span></span>
+<span id="L154"><span class="lineNum">     154</span> <span class="tlaGNC">        1032 :                         area+=ampi[iamp]*ampi[iamp];</span></span>
+<span id="L155"><span class="lineNum">     155</span>              :                 }</span>
+<span id="L156"><span class="lineNum">     156</span> <span class="tlaGNC">          18 :                 P(saa, isa)=area*areanormfactor;</span></span>
+<span id="L157"><span class="lineNum">     157</span>              :         }</span>
+<span id="L158"><span class="lineNum">     158</span> <span class="tlaGNC">           2 :         return saa;</span></span>
+<span id="L159"><span class="lineNum">     159</span>              : }</span>
+<span id="L160"><span class="lineNum">     160</span>              : /**</span>
+<span id="L161"><span class="lineNum">     161</span>              :    Compute saa[isa]=max(P(P(saa, iwfs), isa)) over iwfs.</span>
+<span id="L162"><span class="lineNum">     162</span>              : </span>
+<span id="L163"><span class="lineNum">     163</span>              :    @param[in] saa Subaperture area (or any value) of each WFS.</span>
+<span id="L164"><span class="lineNum">     164</span>              :    @param[in] alpha 1 to compute the maximum. -1 to compute the minimum.</span>
+<span id="L165"><span class="lineNum">     165</span>              :    @return The element wise maximum (or minimum). Newly allocated (or a reference to saa[0] if saa has a single element); the caller frees it. NULL if saa is NULL.</span>
+<span id="L166"><span class="lineNum">     166</span>              : */</span>
+<span id="L167"><span class="lineNum">     167</span> <span class="tlaGNC">           4 : dmat* shwfs_saa_max(dcell* saa, real alpha){</span></span>
+<span id="L168"><span class="lineNum">     168</span> <span class="tlaGNC">           4 :         if(!saa) return NULL;</span></span>
+<span id="L169"><span class="lineNum">     169</span> <span class="tlaGNC">           3 :         if(PN(saa)==1) return dref(P(saa,0));</span></span>
+<span id="L170"><span class="lineNum">     170</span> <span class="tlaGNC">           2 :         long nsa=P(saa, 0)-&gt;nx;</span></span>
+<span id="L171"><span class="lineNum">     171</span> <span class="tlaGNC">           2 :         dmat *saamax=dnew(nsa, 1);dset(saamax, -INFINITY);</span></span>
+<span id="L172"><span class="lineNum">     172</span> <span class="tlaGNC">           6 :         for(long iwfs=0; iwfs&lt;NX(saa); iwfs++){</span></span>
+<span id="L173"><span class="lineNum">     173</span> <span class="tlaGNC">          12 :                 for(long isa=0; isa&lt;nsa; isa++){</span></span>
+<span id="L174"><span class="lineNum">     174</span> <span class="tlaGNC">           8 :                         if(P(saamax, isa)&lt;P(P(saa, iwfs), isa)*alpha){</span></span>
+<span id="L175"><span class="lineNum">     175</span> <span class="tlaGNC">           6 :                                 P(saamax, isa)=P(P(saa, iwfs), isa)*alpha;</span></span>
+<span id="L176"><span class="lineNum">     176</span>              :                         }</span>
+<span id="L177"><span class="lineNum">     177</span>              :                 }</span>
+<span id="L178"><span class="lineNum">     178</span>              :         }</span>
+<span id="L179"><span class="lineNum">     179</span> <span class="tlaGNC">           2 :         dscale(saamax, 1./alpha);</span></span>
+<span id="L180"><span class="lineNum">     180</span> <span class="tlaGNC">           2 :         return saamax;</span></span>
+<span id="L181"><span class="lineNum">     181</span>              : }</span>
+<span id="L182"><span class="lineNum">     182</span>              : /**</span>
+<span id="L183"><span class="lineNum">     183</span>              :    Turn off isolated subapertures: a subaperture with area above the threshold</span>
+<span id="L184"><span class="lineNum">     184</span>              :    is turned off (its area set to 0) if at most two of its eight neighbors are</span>
+<span id="L185"><span class="lineNum">     185</span>              :    above the threshold. Repeated until nothing changes. Nothing is done if there</span>
+<span id="L186"><span class="lineNum">     186</span>              :    are 4 or fewer subapertures.</span>
+<span id="L187"><span class="lineNum">     187</span>              : </span>
+<span id="L188"><span class="lineNum">     188</span>              :    @param[in] pts The subapertures. Its map is created and freed.</span>
+<span id="L189"><span class="lineNum">     189</span>              :    @param[in,out] saa Normalized area of each subaperture.</span>
+<span id="L190"><span class="lineNum">     190</span>              :    @param[in] saat Threshold of the normalized area.</span>
+<span id="L191"><span class="lineNum">     191</span>              : */</span>
+<span id="L192"><span class="lineNum">     192</span> <span class="tlaGNC">           5 : void shwfs_sa_isolated(pts_t* pts, dmat* saa, real saat){</span></span>
+<span id="L193"><span class="lineNum">     193</span> <span class="tlaGNC">           5 :         if(pts-&gt;nsa&lt;=4) return;</span></span>
+<span id="L194"><span class="lineNum">     194</span> <span class="tlaGNC">           4 :         loc_t* ptsloc=LOC(pts);</span></span>
+<span id="L195"><span class="lineNum">     195</span> <span class="tlaGNC">           4 :         loc_create_map(ptsloc);</span></span>
+<span id="L196"><span class="lineNum">     196</span> <span class="tlaGNC">           4 :         real dx1=1./ptsloc-&gt;dx;</span></span>
+<span id="L197"><span class="lineNum">     197</span> <span class="tlaGNC">           4 :         real dy1=1./ptsloc-&gt;dy;</span></span>
+<span id="L198"><span class="lineNum">     198</span> <span class="tlaGNC">           4 :         int changed=0;</span></span>
+<span id="L199"><span class="lineNum">     199</span> <span class="tlaGNC">           4 :         const real thresarea2=0.1;//secondary threshold to enable being surrounded subaperturs.</span></span>
+<span id="L200"><span class="lineNum">     200</span>              :         do{//validata subapertures that have enough neighbors. Disable isolated subapertures</span>
+<span id="L201"><span class="lineNum">     201</span> <span class="tlaGNC">           6 :                 changed=0;</span></span>
+<span id="L202"><span class="lineNum">     202</span> <span class="tlaGNC">         102 :                 for(long isa=0; isa&lt;ptsloc-&gt;nloc; isa++){</span></span>
+<span id="L203"><span class="lineNum">     203</span> <span class="tlaGNC">          96 :                         long ix=round((ptsloc-&gt;locx[isa]-ptsloc-&gt;map-&gt;ox)*dx1);</span></span>
+<span id="L204"><span class="lineNum">     204</span> <span class="tlaGNC">          96 :                         long iy=round((ptsloc-&gt;locy[isa]-ptsloc-&gt;map-&gt;oy)*dy1);</span></span>
+<span id="L205"><span class="lineNum">     205</span> <span class="tlaGNC">          96 :                         int nedge=0;</span></span>
+<span id="L206"><span class="lineNum">     206</span> <span class="tlaGNC">          96 :                         int ncorner=0;</span></span>
+<span id="L207"><span class="lineNum">     207</span> <span class="tlaGNC">          96 :                         int nself=0;</span></span>
+<span id="L208"><span class="lineNum">     208</span> <span class="tlaGNC">          96 :                         if(P(saa, isa)&gt;=saat){</span></span>
+<span id="L209"><span class="lineNum">     209</span> <span class="tlaGNC">          23 :                                 nself=1;</span></span>
+<span id="L210"><span class="lineNum">     210</span>              :                         }</span>
+<span id="L211"><span class="lineNum">     211</span> <span class="tlaGNC">         384 :                         for(int jx=-1; jx&lt;2; jx++){</span></span>
+<span id="L212"><span class="lineNum">     212</span> <span class="tlaGNC">        1152 :                                 for(int jy=-1; jy&lt;2; jy++){</span></span>
+<span id="L213"><span class="lineNum">     213</span> <span class="tlaGNC">         864 :                                         if(jx==0&amp;&amp;jy==0){</span></span>
+<span id="L214"><span class="lineNum">     214</span> <span class="tlaGNC">          96 :                                                 continue;</span></span>
+<span id="L215"><span class="lineNum">     215</span>              :                                         }</span>
+<span id="L216"><span class="lineNum">     216</span> <span class="tlaGNC">         768 :                                         long jsa=loc_map_get(ptsloc-&gt;map, ix+jx, iy+jy);</span></span>
+<span id="L217"><span class="lineNum">     217</span> <span class="tlaGNC">         768 :                                         if(jsa&gt;0&amp;&amp;P(saa, jsa-1)&gt;=saat){</span></span>
+<span id="L218"><span class="lineNum">     218</span> <span class="tlaGNC">         128 :                                                 if(abs(jx+jy)==1){//edge</span></span>
+<span id="L219"><span class="lineNum">     219</span> <span class="tlaGNC">          70 :                                                         nedge++;</span></span>
+<span id="L220"><span class="lineNum">     220</span>              :                                                 } else{//corner</span>
+<span id="L221"><span class="lineNum">     221</span> <span class="tlaGNC">          58 :                                                         ncorner++;</span></span>
+<span id="L222"><span class="lineNum">     222</span>              :                                                 }</span>
+<span id="L223"><span class="lineNum">     223</span>              :                                         }</span>
+<span id="L224"><span class="lineNum">     224</span>              :                                 }</span>
+<span id="L225"><span class="lineNum">     225</span>              :                         }</span>
+<span id="L226"><span class="lineNum">     226</span> <span class="tlaGNC">          96 :                         if(nself){//disable isolated valid subaperture</span></span>
+<span id="L227"><span class="lineNum">     227</span> <span class="tlaGNC">          23 :                                 if(ncorner+nedge&lt;=2){</span></span>
+<span id="L228"><span class="lineNum">     228</span> <span class="tlaGNC">           3 :                                         P(saa, isa)=0;</span></span>
+<span id="L229"><span class="lineNum">     229</span> <span class="tlaGNC">           3 :                                         changed++;</span></span>
+<span id="L230"><span class="lineNum">     230</span>              :                                 }</span>
+<span id="L231"><span class="lineNum">     231</span>              :                         } else if(0){//enable isolated in-valid subaperture</span>
+<span id="L232"><span class="lineNum">     232</span>              :                                 if(nedge+ncorner&gt;=6&amp;&amp;P(saa, isa)&gt;=thresarea2){</span>
+<span id="L233"><span class="lineNum">     233</span>              :                                         P(saa, isa)=1;</span>
+<span id="L234"><span class="lineNum">     234</span>              :                                         changed++;</span>
+<span id="L235"><span class="lineNum">     235</span>              :                                 }</span>
+<span id="L236"><span class="lineNum">     236</span>              :                         }</span>
+<span id="L237"><span class="lineNum">     237</span>              :                 }</span>
+<span id="L238"><span class="lineNum">     238</span> <span class="tlaGNC">           6 :         } while(changed);</span></span>
+<span id="L239"><span class="lineNum">     239</span> <span class="tlaGNC">           4 :         loc_free_map(ptsloc);</span></span>
+<span id="L240"><span class="lineNum">     240</span>              : }</span>
+<span id="L241"><span class="lineNum">     241</span>              : /**</span>
+<span id="L242"><span class="lineNum">     242</span>              :    Create the geometric gradient operator (average gradient over each</span>
+<span id="L243"><span class="lineNum">     243</span>              :    subaperture) from OPD on loc to the gradients of the subapertures for each WFS.</span>
+<span id="L244"><span class="lineNum">     244</span>              : </span>
+<span id="L245"><span class="lineNum">     245</span>              :    @param[in] loc The points of all subapertures (pts2loc()).</span>
+<span id="L246"><span class="lineNum">     246</span>              :    @param[in] amp The amplitude on loc for each WFS.</span>
+<span id="L247"><span class="lineNum">     247</span>              :    @param[in] saloc Lower left corner of each subaperture.</span>
+<span id="L248"><span class="lineNum">     248</span>              :    @param[in] saa Normalized subaperture area for each WFS.</span>
+<span id="L249"><span class="lineNum">     249</span>              :    @param[in] saat Subapertures with saa below saat have no gradient.</span>
+<span id="L250"><span class="lineNum">     250</span>              :    @return The operator for each WFS, which gives x gradients of all subapertures followed by y. Newly allocated; the caller frees it.</span>
+<span id="L251"><span class="lineNum">     251</span>              : */</span>
+<span id="L252"><span class="lineNum">     252</span> <span class="tlaGNC">           1 : dspcell* shwfs_mkg(loc_t* loc, dcell* amp, loc_t* saloc, dcell* saa, real saat){</span></span>
+<span id="L253"><span class="lineNum">     253</span> <span class="tlaGNC">           1 :         dspcell* GS0=dspcellnew(NX(amp), 1);</span></span>
+<span id="L254"><span class="lineNum">     254</span> <span class="tlaGNC">           1 : OMP_FOR(NX(amp))</span></span>
+<span id="L255"><span class="lineNum">     255</span>              :         for(int jwfs=0; jwfs&lt;(int)NX(amp); jwfs++){</span>
+<span id="L256"><span class="lineNum">     256</span>              :                 P(GS0, jwfs)=mkg(loc, loc, P(amp, jwfs), saloc, PR(saa, jwfs), saat, 1, 0, 0, 1);</span>
+<span id="L257"><span class="lineNum">     257</span>              :         }</span>
+<span id="L258"><span class="lineNum">     258</span> <span class="tlaGNC">           1 :         return GS0;</span></span>
+<span id="L259"><span class="lineNum">     259</span>              : }</span>
+<span id="L260"><span class="lineNum">     260</span>              : /**</span>
+<span id="L261"><span class="lineNum">     261</span>              :    Create the inverse of the piston, tip, and tilt mode covariance of each</span>
+<span id="L262"><span class="lineNum">     262</span>              :    subaperture for each WFS, used by shwfs_grad_geom() to compute the zernike tilt</span>
+<span id="L263"><span class="lineNum">     263</span>              :    (best fit tip/tilt) gradients.</span>
+<span id="L264"><span class="lineNum">     264</span>              : </span>
+<span id="L265"><span class="lineNum">     265</span>              :    @param[in] pts The subapertures.</span>
+<span id="L266"><span class="lineNum">     266</span>              :    @param[in] amp The amplitude of the points in pts for each WFS.</span>
+<span id="L267"><span class="lineNum">     267</span>              :    @return The 3x3 inverse covariance of each subaperture for each WFS. Newly allocated; the caller frees it.</span>
+<span id="L268"><span class="lineNum">     268</span>              : */</span>
+<span id="L269"><span class="lineNum">     269</span> <span class="tlaGNC">           1 : dccell* shwfs_saimcc(const pts_t* pts, const dcell* amp){</span></span>
+<span id="L270"><span class="lineNum">     270</span> <span class="tlaGNC">           1 :         dccell* saimcc=(dccell*)cellnew(PN(amp), 1);</span></span>
+<span id="L271"><span class="lineNum">     271</span> <span class="tlaGNC">           2 :         for(int imcc=0; imcc&lt;PN(amp); imcc++){</span></span>
+<span id="L272"><span class="lineNum">     272</span> <span class="tlaGNC">           1 :                 dcell* mcc=pts_mcc_ptt(pts, P(P(amp, imcc)));</span></span>
+<span id="L273"><span class="lineNum">     273</span> <span class="tlaGNC">           1 :                 P(saimcc, imcc)=dcellinvspd_each(mcc);</span></span>
+<span id="L274"><span class="lineNum">     274</span> <span class="tlaGNC">           1 :                 dcellfree(mcc);</span></span>
+<span id="L275"><span class="lineNum">     275</span>              :         }</span>
+<span id="L276"><span class="lineNum">     276</span> <span class="tlaGNC">           1 :         return saimcc;</span></span>
+<span id="L277"><span class="lineNum">     277</span>              : }</span>
+<span id="L278"><span class="lineNum">     278</span>              : /**</span>
+<span id="L279"><span class="lineNum">     279</span>              :    Compute the geometric gradients of a Shack-Hartmann WFS from the OPD and add</span>
+<span id="L280"><span class="lineNum">     280</span>              :    them to grad: the zernike tilt (best fit) if imcc is set, otherwise the</span>
+<span id="L281"><span class="lineNum">     281</span>              :    average gradient with GS0.</span>
+<span id="L282"><span class="lineNum">     282</span>              : </span>
+<span id="L283"><span class="lineNum">     283</span>              :    @param[in,out] grad Gradients, x of all subapertures followed by y. Allocated if NULL.</span>
+<span id="L284"><span class="lineNum">     284</span>              :    @param[in] pts The subapertures.</span>
+<span id="L285"><span class="lineNum">     285</span>              :    @param[in] opd OPD on the points of pts (pts2loc()).</span>
+<span id="L286"><span class="lineNum">     286</span>              :    @param[in] amp Amplitude on the points of pts. Used with imcc.</span>
+<span id="L287"><span class="lineNum">     287</span>              :    @param[in] GS0 Average gradient operator from shwfs_mkg(). Used if imcc is NULL.</span>
+<span id="L288"><span class="lineNum">     288</span>              :    @param[in] imcc Inverse mode covariance of each subaperture from shwfs_saimcc(), or NULL.</span>
+<span id="L289"><span class="lineNum">     289</span>              : */</span>
+<span id="L290"><span class="lineNum">     290</span> <span class="tlaGNC">           4 : void shwfs_grad_geom(dmat** grad, const pts_t* pts, const dmat* opd, const dmat* amp, const dsp* GS0, const dcell* imcc){</span></span>
+<span id="L291"><span class="lineNum">     291</span> <span class="tlaGNC">           4 :         if(imcc){</span></span>
+<span id="L292"><span class="lineNum">     292</span> <span class="tlaGNC">           2 :                 pts_ztilt(grad, pts, imcc, P(amp), P(opd));</span></span>
+<span id="L293"><span class="lineNum">     293</span>              :         } else{</span>
+<span id="L294"><span class="lineNum">     294</span> <span class="tlaGNC">           2 :                 dspmm(grad, GS0, opd, &quot;nn&quot;, 1);</span></span>
+<span id="L295"><span class="lineNum">     295</span>              :         }</span>
+<span id="L296"><span class="lineNum">     296</span> <span class="tlaGNC">           4 : }</span></span>
+<span id="L297"><span class="lineNum">     297</span>              : /**</span>
+<span id="L298"><span class="lineNum">     298</span>              :    Create the mask (weighting) for the CoG of each subaperture image: the</span>
+<span id="L299"><span class="lineNum">     299</span>              :    image normalized by thres and clipped at 1.</span>
+<span id="L300"><span class="lineNum">     300</span>              : </span>
+<span id="L301"><span class="lineNum">     301</span>              :    @param[in] i0 Subaperture images (nsa x nwfs).</span>
+<span id="L302"><span class="lineNum">     302</span>              :    @param[in] thres The image value above which the weight is 1.</span>
+<span id="L303"><span class="lineNum">     303</span>              :    @return The mask with the same dimensions as i0. Newly allocated; the caller frees it.</span>
+<span id="L304"><span class="lineNum">     304</span>              : */</span>
+<span id="L305"><span class="lineNum">     305</span> <span class="tlaGNC">           1 : dcell* shwfs_cog_mask(const dcell* i0, real thres){</span></span>
+<span id="L306"><span class="lineNum">     306</span> <span class="tlaGNC">           1 :         dcell* cogmask=dcellnew_same(NX(i0), NY(i0), NX(i0, 0), NY(i0,0));</span></span>
+<span id="L307"><span class="lineNum">     307</span> <span class="tlaGNC">           2 :         for(int icol=0; icol&lt;NY(i0); icol++){</span></span>
+<span id="L308"><span class="lineNum">     308</span> <span class="tlaGNC">           3 :                 for(int isa=0; isa&lt;NX(i0); isa++){</span></span>
+<span id="L309"><span class="lineNum">     309</span> <span class="tlaGNC">           2 :                         const dmat *i0i=P(i0, isa, icol);</span></span>
+<span id="L310"><span class="lineNum">     310</span> <span class="tlaGNC">           2 :                         dmat *cogmaski=P(cogmask, isa, icol);</span></span>
+<span id="L311"><span class="lineNum">     311</span> <span class="tlaGNC">         130 :                         for(int i=0; i&lt;PN(i0i); i++){</span></span>
+<span id="L312"><span class="lineNum">     312</span> <span class="tlaGNC">         128 :                                 real ratio=P(i0i, i)/thres;</span></span>
+<span id="L313"><span class="lineNum">     313</span> <span class="tlaGNC">         128 :                                 if(ratio&gt;1.) ratio=1.;</span></span>
+<span id="L314"><span class="lineNum">     314</span> <span class="tlaGNC">         128 :                                 P(cogmaski, i)=ratio;</span></span>
+<span id="L315"><span class="lineNum">     315</span>              :                         }</span>
+<span id="L316"><span class="lineNum">     316</span>              :                 }</span>
+<span id="L317"><span class="lineNum">     317</span>              :         }</span>
+<span id="L318"><span class="lineNum">     318</span> <span class="tlaGNC">           1 :         return cogmask;</span></span>
+<span id="L319"><span class="lineNum">     319</span>              : }</span>
+<span id="L320"><span class="lineNum">     320</span>              : /**</span>
+<span id="L321"><span class="lineNum">     321</span>              :    Compute the noise equivalent angle (NEA) of the CoG of each subaperture of</span>
+<span id="L322"><span class="lineNum">     322</span>              :    a WFS with a Monte Carlo simulation of the noise with cog_nea().</span>
+<span id="L323"><span class="lineNum">     323</span>              : </span>
+<span id="L324"><span class="lineNum">     324</span>              :    @param[in] i0 Subaperture images of the WFS (nsa).</span>
+<span id="L325"><span class="lineNum">     325</span>              :    @param[in] cogmask Mask for the CoG of each subaperture (nsa). May be NULL.</span>
+<span id="L326"><span class="lineNum">     326</span>              :    @param[in] bkgrnd2 Background image of each subaperture (nsa). May be NULL.</span>
+<span id="L327"><span class="lineNum">     327</span>              :    @param[in] bkgrnd2c Background image removed by calibration of each subaperture (nsa). May be NULL.</span>
+<span id="L328"><span class="lineNum">     328</span>              :    @param[in] srot Angle to rotate the NEA of each subaperture (for radial pixels). May be NULL.</span>
+<span id="L329"><span class="lineNum">     329</span>              :    @param[in] nsa Number of subapertures.</span>
+<span id="L330"><span class="lineNum">     330</span>              :    @param[in] cogthres Threshold of the CoG (see dcog()).</span>
+<span id="L331"><span class="lineNum">     331</span>              :    @param[in] cogoff Offset subtracted in the CoG (see dcog()).</span>
+<span id="L332"><span class="lineNum">     332</span>              :    @param[in] ntry Number of Monte Carlo trials.</span>
+<span id="L333"><span class="lineNum">     333</span>              :    @param[in,out] rstat Random number generator.</span>
+<span id="L334"><span class="lineNum">     334</span>              :    @param[in] bkgrnd Background level per pixel.</span>
+<span id="L335"><span class="lineNum">     335</span>              :    @param[in] bkgrndc Background level per pixel removed by calibration.</span>
+<span id="L336"><span class="lineNum">     336</span>              :    @param[in] rne Read out noise.</span>
+<span id="L337"><span class="lineNum">     337</span>              :    @param[in] pixthetax Pixel size along x (or radial) in radian.</span>
+<span id="L338"><span class="lineNum">     338</span>              :    @param[in] pixthetay Pixel size along y (or azimuthal) in radian.</span>
+<span id="L339"><span class="lineNum">     339</span>              :    @return nsa x 3 matrix with the xx, yy, and xy NEA (radian^2) of each subaperture. Newly allocated; the caller frees it.</span>
+<span id="L340"><span class="lineNum">     340</span>              : */</span>
+<span id="L341"><span class="lineNum">     341</span> <span class="tlaGNC">           2 : dmat* shwfs_cog_nea(dmat** i0, dmat** cogmask, dmat** bkgrnd2, dmat** bkgrnd2c, const real* srot, long nsa,</span></span>
+<span id="L342"><span class="lineNum">     342</span>              :         real cogthres, real cogoff, int ntry, rand_t* rstat, real bkgrnd, real bkgrndc, real rne, real pixthetax, real pixthetay){</span>
+<span id="L343"><span class="lineNum">     343</span> <span class="tlaGNC">           2 :         dmat* psanea=dnew(nsa, 3);</span></span>
+<span id="L344"><span class="lineNum">     344</span> <span class="tlaGNC">           2 :         dmat* nea=dnew(2, 2);</span></span>
+<span id="L345"><span class="lineNum">     345</span> <span class="tlaGNC">           6 :         for(long isa=0; isa&lt;nsa; isa++){</span></span>
+<span id="L346"><span class="lineNum">     346</span> <span class="tlaGNC">           4 :                 dmat* bkgrnd2i=bkgrnd2?bkgrnd2[isa]:NULL;</span></span>
+<span id="L347"><span class="lineNum">     347</span> <span class="tlaGNC">           4 :                 dmat* bkgrnd2ic=bkgrnd2c?bkgrnd2c[isa]:NULL;</span></span>
+<span id="L348"><span class="lineNum">     348</span> <span class="tlaGNC">           4 :                 dzero(nea);</span></span>
+<span id="L349"><span class="lineNum">     349</span> <span class="tlaGNC">           4 :                 cog_nea(P(nea), i0[isa], cogmask?cogmask[isa]:NULL, cogthres, cogoff, ntry, rstat, bkgrnd, bkgrndc, bkgrnd2i, bkgrnd2ic, rne);</span></span>
+<span id="L350"><span class="lineNum">     350</span> <span class="tlaGNC">           4 :                 P(nea, 0)=P(nea, 0)*pixthetax*pixthetax;</span></span>
+<span id="L351"><span class="lineNum">     351</span> <span class="tlaGNC">           4 :                 P(nea, 3)=P(nea, 3)*pixthetay*pixthetay;</span></span>
+<span id="L352"><span class="lineNum">     352</span> <span class="tlaGNC">           4 :                 P(nea, 1)=P(nea, 1)*pixthetax*pixthetay;</span></span>
+<span id="L353"><span class="lineNum">     353</span> <span class="tlaGNC">           4 :                 P(nea, 2)=P(nea, 1);</span></span>
+<span id="L354"><span class="lineNum">     354</span>              : </span>
+<span id="L355"><span class="lineNum">     355</span> <span class="tlaGNC">           4 :                 if(srot){</span></span>
+<span id="L356"><span class="lineNum">     356</span> <span class="tlaGNC">           2 :                         dmat* nea2=0;</span></span>
+<span id="L357"><span class="lineNum">     357</span> <span class="tlaGNC">           2 :                         drotvecnn(&amp;nea2, nea, srot[isa]);</span></span>
+<span id="L358"><span class="lineNum">     358</span> <span class="tlaGNC">           2 :                         dfree(nea); nea=nea2; nea2=0;</span></span>
+<span id="L359"><span class="lineNum">     359</span>              :                 }</span>
+<span id="L360"><span class="lineNum">     360</span> <span class="tlaGNC">           4 :                 P(psanea, isa, 0)=P(nea, 0);//xx</span></span>
+<span id="L361"><span class="lineNum">     361</span> <span class="tlaGNC">           4 :                 P(psanea, isa, 1)=P(nea, 3);//yy</span></span>
+<span id="L362"><span class="lineNum">     362</span> <span class="tlaGNC">           4 :                 P(psanea, isa, 2)=P(nea, 1);//xy</span></span>
+<span id="L363"><span class="lineNum">     363</span>              :         }</span>
+<span id="L364"><span class="lineNum">     364</span> <span class="tlaGNC">           2 :         dfree(nea);</span></span>
+<span id="L365"><span class="lineNum">     365</span> <span class="tlaGNC">           2 :         return psanea;</span></span>
+<span id="L366"><span class="lineNum">     366</span>              : }</span>
+<span id="L367"><span class="lineNum">     367</span>              : /**</span>
+<span id="L368"><span class="lineNum">     368</span>              :    Add the CoG of the subaperture images of a WFS to its gradient offset, so</span>
+<span id="L369"><span class="lineNum">     369</span>              :    that the CoG of these images gives zero gradient.</span>
+<span id="L370"><span class="lineNum">     370</span>              : </span>
+<span id="L371"><span class="lineNum">     371</span>              :    @param[in,out] gradoff Gradient offset, x of all subapertures followed by y.</span>
+<span id="L372"><span class="lineNum">     372</span>              :    @param[in] i0 Subaperture images of the WFS (nsa).</span>
+<span id="L373"><span class="lineNum">     373</span>              :    @param[in] cogmask Mask for the CoG of each subaperture (nsa). May be NULL.</span>
+<span id="L374"><span class="lineNum">     374</span>              :    @param[in] nsa Number of subapertures.</span>
+<span id="L375"><span class="lineNum">     375</span>              :    @param[in] cogthres Threshold of the CoG (see dcog()).</span>
+<span id="L376"><span class="lineNum">     376</span>              :    @param[in] cogoff Offset subtracted in the CoG (see dcog()).</span>
+<span id="L377"><span class="lineNum">     377</span>              :    @param[in] pixthetax Pixel size along x in radian.</span>
+<span id="L378"><span class="lineNum">     378</span>              :    @param[in] pixthetay Pixel size along y in radian.</span>
+<span id="L379"><span class="lineNum">     379</span>              : */</span>
+<span id="L380"><span class="lineNum">     380</span> <span class="tlaGNC">           2 : void shwfs_cog_gradoff(dmat* gradoff, dmat** i0, dmat** cogmask, long nsa, real cogthres, real cogoff, real pixthetax, real pixthetay){</span></span>
+<span id="L381"><span class="lineNum">     381</span> <span class="tlaGNC">           6 :         for(long isa=0; isa&lt;nsa; isa++){</span></span>
+<span id="L382"><span class="lineNum">     382</span>              :                 real grad[2];</span>
+<span id="L383"><span class="lineNum">     383</span> <span class="tlaGNC">           4 :                 dcog(grad, i0[isa], 0, 0, cogthres, cogoff, 0, cogmask?cogmask[isa]:NULL);</span></span>
+<span id="L384"><span class="lineNum">     384</span> <span class="tlaGNC">           4 :                 P(gradoff, isa)+=grad[0]*pixthetax;</span></span>
+<span id="L385"><span class="lineNum">     385</span> <span class="tlaGNC">           4 :                 P(gradoff, isa+nsa)+=grad[1]*pixthetay;</span></span>
+<span id="L386"><span class="lineNum">     386</span>              :         }</span>
+<span id="L387"><span class="lineNum">     387</span> <span class="tlaGNC">           2 : }</span></span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

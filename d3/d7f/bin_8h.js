@@ -13,6 +13,7 @@ var bin_8h =
     [ "zfdopen_as", "d3/d7f/bin_8h.html#ac1e9216577962dfa0f9e330e1f2968a0", null ],
     [ "zfname", "d3/d7f/bin_8h.html#aa8967ca7ae67be2fb41b5497a5cd4ce0", null ],
     [ "zfisfits", "d3/d7f/bin_8h.html#a01b67a362199a6b984e5759f7d84c168", null ],
+    [ "zfisasync", "d3/d7f/bin_8h.html#ad758aa3b8efc4a42674834dc91dadad3", null ],
     [ "zfclose", "d3/d7f/bin_8h.html#a4ed840d37c980314e41e565e7dd617d3", null ],
     [ "zfwrite", "d3/d7f/bin_8h.html#ace6a770f21f23800c9f497498495d1d5", null ],
     [ "zfread", "d3/d7f/bin_8h.html#ac266a2663e090233d93f35fc2453a753", null ],

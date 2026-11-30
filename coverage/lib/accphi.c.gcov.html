@@ -1,0 +1,1200 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - lib/accphi.c</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory lib">lib</a> - accphi.c<span style="font-size: 80%;"> (source / <a href="accphi.c.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryLo">58.0&nbsp;%</td>
+            <td class="headerCovTableEntry">355</td>
+            <td class="headerCovTableEntry">206</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryLo">68.4&nbsp;%</td>
+            <td class="headerCovTableEntry">19</td>
+            <td class="headerCovTableEntry">13</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : #ifdef __clang__</span>
+<span id="L19"><span class="lineNum">      19</span>              : #pragma clang diagnostic ignored &quot;-Wunused-variable&quot;</span>
+<span id="L20"><span class="lineNum">      20</span>              : #elif defined __GNUC__</span>
+<span id="L21"><span class="lineNum">      21</span>              : #pragma GCC diagnostic ignored &quot;-Wunused-variable&quot;</span>
+<span id="L22"><span class="lineNum">      22</span>              : #endif</span>
+<span id="L23"><span class="lineNum">      23</span>              : </span>
+<span id="L24"><span class="lineNum">      24</span>              : #include &quot;accphi.h&quot;</span>
+<span id="L25"><span class="lineNum">      25</span>              : #undef  EPS</span>
+<span id="L26"><span class="lineNum">      26</span>              : #define EPS 1.e-12 /**&lt;A threashold*/</span>
+<span id="L27"><span class="lineNum">      27</span>              : </span>
+<span id="L28"><span class="lineNum">      28</span>              : #define ARGIN_GRID                                              \</span>
+<span id="L29"><span class="lineNum">      29</span>              :     const map_t *mapin, /**&lt;[in] OPD grid*/\</span>
+<span id="L30"><span class="lineNum">      30</span>              :         const real *phiin  /**&lt;[in] OPD defind on the grid. may be null, in which case mapin-&gt;p will be used*/</span>
+<span id="L31"><span class="lineNum">      31</span>              : #define ARGIN_GRID2 mapin, phiin</span>
+<span id="L32"><span class="lineNum">      32</span>              : </span>
+<span id="L33"><span class="lineNum">      33</span>              : #define ARGIN_NONGRID                                                   \</span>
+<span id="L34"><span class="lineNum">      34</span>              :     const loc_t *locin,     /**&lt;[in] Coordinate of iregular source grid*/    \</span>
+<span id="L35"><span class="lineNum">      35</span>              :     const real *phiin/**&lt;[in] Input OPD defined in locin*/</span>
+<span id="L36"><span class="lineNum">      36</span>              : #define ARGIN_NONGRID2 locin, phiin</span>
+<span id="L37"><span class="lineNum">      37</span>              : #define ARGOUT_LOC                                                      \</span>
+<span id="L38"><span class="lineNum">      38</span>              :     const loc_t *locout, /**&lt;[in] Coordinate of irregular output grid*/      \</span>
+<span id="L39"><span class="lineNum">      39</span>              :     real* phiout      /**&lt;[in,out] Output OPD defined in locout*/</span>
+<span id="L40"><span class="lineNum">      40</span>              : #define ARGOUT_LOC2 locout, phiout</span>
+<span id="L41"><span class="lineNum">      41</span>              : #define ARGOUT_PTS                                                      \</span>
+<span id="L42"><span class="lineNum">      42</span>              :     const pts_t *pts,   /**&lt;[in] coordinate of destination grid*/    \</span>
+<span id="L43"><span class="lineNum">      43</span>              :     real *phiout     /**&lt;[in,out] OPD defined on locout*/</span>
+<span id="L44"><span class="lineNum">      44</span>              : #define ARGOUT_PTS2 pts, phiout</span>
+<span id="L45"><span class="lineNum">      45</span>              : #define ARGOUT_MAP                                                      \</span>
+<span id="L46"><span class="lineNum">      46</span>              :     map_t *mapout,    /**&lt;[in,out] Output OPD grid*/\</span>
+<span id="L47"><span class="lineNum">      47</span>              :         real *phiout      /**&lt;[in,out] Output OPD on the grid. may be null, in which case mapout-&gt;p will be used*/</span>
+<span id="L48"><span class="lineNum">      48</span>              : #define ARGOUT_MAP2 mapout, phiout</span>
+<span id="L49"><span class="lineNum">      49</span>              : #define ARGOUT_STAT                                                     \</span>
+<span id="L50"><span class="lineNum">      50</span>              :     const locstat_t *ostat,/**&lt;[in] statics of columns in a loc_t*/  \</span>
+<span id="L51"><span class="lineNum">      51</span>              :     real *phiout /**&lt;[in, out] Output OPD defined on ostat*/</span>
+<span id="L52"><span class="lineNum">      52</span>              : #define ARGOUT_STAT2 ostat, phiout</span>
+<span id="L53"><span class="lineNum">      53</span>              : #define ARG_PROP                                                        \</span>
+<span id="L54"><span class="lineNum">      54</span>              :     const real alpha,     /**&lt;[in] scaling of OPD*/                  \</span>
+<span id="L55"><span class="lineNum">      55</span>              :     real displacex, /**&lt;[in] displacement of the ray */              \</span>
+<span id="L56"><span class="lineNum">      56</span>              :     real displacey, /**&lt;[in] displacement of the ray */              \</span>
+<span id="L57"><span class="lineNum">      57</span>              :     const real scale     /**&lt;[in] scaling of the beam diameter (cone)*/</span>
+<span id="L58"><span class="lineNum">      58</span>              : #define ARG_PROP2 alpha, displacex, displacey, scale</span>
+<span id="L59"><span class="lineNum">      59</span>              : </span>
+<span id="L60"><span class="lineNum">      60</span>              : #define ARG_INDEX                               \</span>
+<span id="L61"><span class="lineNum">      61</span>              :     long start, /**&lt;[in] start index*/           \</span>
+<span id="L62"><span class="lineNum">      62</span>              :     long end /**&lt;[ind] end index*/</span>
+<span id="L63"><span class="lineNum">      63</span>              : </span>
+<span id="L64"><span class="lineNum">      64</span>              : #define ARG_PROP_WRAP                           \</span>
+<span id="L65"><span class="lineNum">      65</span>              :     ARG_PROP,                                   \</span>
+<span id="L66"><span class="lineNum">      66</span>              :     int wrap, /**&lt;[in] warp around */           \</span>
+<span id="L67"><span class="lineNum">      67</span>              :     ARG_INDEX</span>
+<span id="L68"><span class="lineNum">      68</span>              : </span>
+<span id="L69"><span class="lineNum">      69</span>              : #define ARG_PROP_NOWRAP                         \</span>
+<span id="L70"><span class="lineNum">      70</span>              :     ARG_PROP,                                   \</span>
+<span id="L71"><span class="lineNum">      71</span>              :     ARG_INDEX</span>
+<span id="L72"><span class="lineNum">      72</span>              : </span>
+<span id="L73"><span class="lineNum">      73</span>              : #define ARG_PROP_CUBIC                                          \</span>
+<span id="L74"><span class="lineNum">      74</span>              :     ARG_PROP,                                                           \</span>
+<span id="L75"><span class="lineNum">      75</span>              :     real cubic_iac, /**&lt;[in] inter-actuator coupling coeffcient*/       \</span>
+<span id="L76"><span class="lineNum">      76</span>              :     ARG_INDEX</span>
+<span id="L77"><span class="lineNum">      77</span>              : </span>
+<span id="L78"><span class="lineNum">      78</span>              : void prop_grid     (ARGIN_GRID, ARGOUT_LOC, ARG_PROP_WRAP);</span>
+<span id="L79"><span class="lineNum">      79</span>              : void prop_grid_map (ARGIN_GRID, ARGOUT_MAP, ARG_PROP_WRAP);</span>
+<span id="L80"><span class="lineNum">      80</span>              : void prop_grid_pts (ARGIN_GRID, ARGOUT_PTS, ARG_PROP_WRAP);</span>
+<span id="L81"><span class="lineNum">      81</span>              : void prop_grid_stat(ARGIN_GRID, ARGOUT_STAT,ARG_PROP_WRAP);</span>
+<span id="L82"><span class="lineNum">      82</span>              : </span>
+<span id="L83"><span class="lineNum">      83</span>              : void prop_nongrid    (ARGIN_NONGRID, ARGOUT_LOC, ARG_PROP_NOWRAP);</span>
+<span id="L84"><span class="lineNum">      84</span>              : void prop_nongrid_map(ARGIN_NONGRID, ARGOUT_MAP, ARG_PROP_NOWRAP);</span>
+<span id="L85"><span class="lineNum">      85</span>              : void prop_nongrid_pts(ARGIN_NONGRID, ARGOUT_PTS, ARG_PROP_NOWRAP);</span>
+<span id="L86"><span class="lineNum">      86</span>              : void prop_nongrid_rot(ARGIN_NONGRID, ARGOUT_LOC, ARG_PROP_NOWRAP, real theta/**&lt;Angle of rotation*/);</span>
+<span id="L87"><span class="lineNum">      87</span>              : /*</span>
+<span id="L88"><span class="lineNum">      88</span>              :   A few cubic spline propagations.</span>
+<span id="L89"><span class="lineNum">      89</span>              : */</span>
+<span id="L90"><span class="lineNum">      90</span>              : void prop_grid_cubic     (ARGIN_GRID, ARGOUT_LOC, ARG_PROP_CUBIC);</span>
+<span id="L91"><span class="lineNum">      91</span>              : void prop_grid_map_cubic (ARGIN_GRID, ARGOUT_MAP, ARG_PROP_CUBIC);</span>
+<span id="L92"><span class="lineNum">      92</span>              : void prop_grid_pts_cubic (ARGIN_GRID, ARGOUT_PTS, ARG_PROP_CUBIC);</span>
+<span id="L93"><span class="lineNum">      93</span>              : void prop_grid_stat_cubic(ARGIN_GRID, ARGOUT_STAT,ARG_PROP_CUBIC);</span>
+<span id="L94"><span class="lineNum">      94</span>              : </span>
+<span id="L95"><span class="lineNum">      95</span>              : void prop_nongrid_cubic    (ARGIN_NONGRID, ARGOUT_LOC, ARG_PROP_CUBIC);</span>
+<span id="L96"><span class="lineNum">      96</span>              : void prop_nongrid_pts_cubic(ARGIN_NONGRID, ARGOUT_PTS, ARG_PROP_CUBIC);</span>
+<span id="L97"><span class="lineNum">      97</span>              : void prop_nongrid_map_cubic(ARGIN_NONGRID, ARGOUT_MAP, ARG_PROP_CUBIC);</span>
+<span id="L98"><span class="lineNum">      98</span>              : </span>
+<span id="L99"><span class="lineNum">      99</span>              : /**</span>
+<span id="L100"><span class="lineNum">     100</span>              :    Do the reverse propagation of prop_grid_map. If prop_grid_map does y+=H*x;</span>
+<span id="L101"><span class="lineNum">     101</span>              :    This just does x+=H'*y; */</span>
+<span id="L102"><span class="lineNum">     102</span>              : void prop_grid_map_transpose(map_t *mapin, /**&lt;[out] OPD defind on a square grid*/</span>
+<span id="L103"><span class="lineNum">     103</span>              :                                                         real* phiin,</span>
+<span id="L104"><span class="lineNum">     104</span>              :                                                         const map_t *mapout, /**&lt;[in] OPD defined in a square grid*/</span>
+<span id="L105"><span class="lineNum">     105</span>              :                                                         const real* phiout,</span>
+<span id="L106"><span class="lineNum">     106</span>              :                                                         ARG_PROP_WRAP);</span>
+<span id="L107"><span class="lineNum">     107</span>              : /**</span>
+<span id="L108"><span class="lineNum">     108</span>              :    Do the reverse propagation of prop_grid_stat. If prop_grid_stat does y+=H*x;</span>
+<span id="L109"><span class="lineNum">     109</span>              :    This just does x+=H'*y; */</span>
+<span id="L110"><span class="lineNum">     110</span>              : void prop_grid_stat_transpose(map_t *mapin, /**&lt;[out] OPD defind on a square grid*/</span>
+<span id="L111"><span class="lineNum">     111</span>              :                                                         real* phiin,</span>
+<span id="L112"><span class="lineNum">     112</span>              :                                                         const locstat_t *ostat,/**&lt;[in] statics of columns in a loc_t*/</span>
+<span id="L113"><span class="lineNum">     113</span>              :                                                         const real *phiout, /**&lt;[in] Output OPD defined in locout*/</span>
+<span id="L114"><span class="lineNum">     114</span>              :                                                         ARG_PROP_WRAP);</span>
+<span id="L115"><span class="lineNum">     115</span>              : /*</span>
+<span id="L116"><span class="lineNum">     116</span>              :   the following routine is used to do down sampling by doing binning ray tracing.</span>
+<span id="L117"><span class="lineNum">     117</span>              :   locout is coarse sampling, locint is fine sampling.</span>
+<span id="L118"><span class="lineNum">     118</span>              :   phiin-&gt;phiout.</span>
+<span id="L119"><span class="lineNum">     119</span>              : */</span>
+<span id="L120"><span class="lineNum">     120</span>              : void prop_nongrid_bin(ARGIN_NONGRID, ARGOUT_LOC, ARG_PROP);</span>
+<span id="L121"><span class="lineNum">     121</span>              : </span>
+<span id="L122"><span class="lineNum">     122</span>              : /**</span>
+<span id="L123"><span class="lineNum">     123</span>              :    Identify the index of this ray tracing (the combination of input and output types).</span>
+<span id="L124"><span class="lineNum">     124</span>              : </span>
+<span id="L125"><span class="lineNum">     125</span>              :    @param[in,out] propdata Ray tracing parameters. ostat is filled from locout-&gt;stat if available.</span>
+<span id="L126"><span class="lineNum">     126</span>              :    @return Index of the ray tracing case (1-17), or 0 if propdata is NULL or no case matches.</span>
+<span id="L127"><span class="lineNum">     127</span>              : */</span>
+<span id="L128"><span class="lineNum">     128</span> <span class="tlaGNC">          92 : static int prop_index(propdata_t* propdata){</span></span>
+<span id="L129"><span class="lineNum">     129</span> <span class="tlaGNC">          92 :         if(!propdata) return 0;</span></span>
+<span id="L130"><span class="lineNum">     130</span> <span class="tlaGNC">          92 :         int index=0;</span></span>
+<span id="L131"><span class="lineNum">     131</span> <span class="tlaGNC">          92 :         if(propdata-&gt;mapin){</span></span>
+<span id="L132"><span class="lineNum">     132</span> <span class="tlaGNC">          75 :                 if(propdata-&gt;mapin-&gt;iac){</span></span>
+<span id="L133"><span class="lineNum">     133</span> <span class="tlaGNC">          10 :                         if(propdata-&gt;mapout){</span></span>
+<span id="L134"><span class="lineNum">     134</span> <span class="tlaGNC">           2 :                                 if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L135"><span class="lineNum">     135</span> <span class="tlaGNC">           2 :                                 index=10;</span></span>
+<span id="L136"><span class="lineNum">     136</span>              :                         }</span>
+<span id="L137"><span class="lineNum">     137</span> <span class="tlaGNC">          10 :                         if(propdata-&gt;phiout){</span></span>
+<span id="L138"><span class="lineNum">     138</span> <span class="tlaGNC">           8 :                                 if(propdata-&gt;ptsout){</span></span>
+<span id="L139"><span class="lineNum">     139</span> <span class="tlaGNC">           2 :                                         if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L140"><span class="lineNum">     140</span> <span class="tlaGNC">           2 :                                         index=11;</span></span>
+<span id="L141"><span class="lineNum">     141</span>              :                                 }</span>
+<span id="L142"><span class="lineNum">     142</span> <span class="tlaGNC">           8 :                                 if(!propdata-&gt;ostat &amp;&amp; propdata-&gt;locout &amp;&amp; propdata-&gt;locout-&gt;stat){</span></span>
+<span id="L143"><span class="lineNum">     143</span> <span class="tlaGNC">           1 :                                         propdata-&gt;ostat=propdata-&gt;locout-&gt;stat;</span></span>
+<span id="L144"><span class="lineNum">     144</span>              :                                 }</span>
+<span id="L145"><span class="lineNum">     145</span> <span class="tlaGNC">           8 :                                 if(propdata-&gt;ostat){</span></span>
+<span id="L146"><span class="lineNum">     146</span> <span class="tlaGNC">           3 :                                         if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L147"><span class="lineNum">     147</span> <span class="tlaGNC">           3 :                                         index=14;</span></span>
+<span id="L148"><span class="lineNum">     148</span> <span class="tlaGNC">           5 :                                 }else if(propdata-&gt;locout){</span></span>
+<span id="L149"><span class="lineNum">     149</span> <span class="tlaGNC">           3 :                                         if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L150"><span class="lineNum">     150</span> <span class="tlaGNC">           3 :                                         index=12;</span></span>
+<span id="L151"><span class="lineNum">     151</span>              :                                 }</span>
+<span id="L152"><span class="lineNum">     152</span>              :                         }</span>
+<span id="L153"><span class="lineNum">     153</span>              :                 } else{</span>
+<span id="L154"><span class="lineNum">     154</span> <span class="tlaGNC">          65 :                         if(propdata-&gt;mapout){</span></span>
+<span id="L155"><span class="lineNum">     155</span> <span class="tlaGNC">          13 :                                 if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L156"><span class="lineNum">     156</span> <span class="tlaGNC">          13 :                                 index=13;</span></span>
+<span id="L157"><span class="lineNum">     157</span>              :                         }</span>
+<span id="L158"><span class="lineNum">     158</span> <span class="tlaGNC">          65 :                         if(propdata-&gt;phiout){</span></span>
+<span id="L159"><span class="lineNum">     159</span> <span class="tlaGNC">          52 :                                 if(propdata-&gt;ptsout){</span></span>
+<span id="L160"><span class="lineNum">     160</span> <span class="tlaGNC">          14 :                                         if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L161"><span class="lineNum">     161</span> <span class="tlaGNC">          14 :                                         index=1;</span></span>
+<span id="L162"><span class="lineNum">     162</span>              :                                 }</span>
+<span id="L163"><span class="lineNum">     163</span> <span class="tlaGNC">          52 :                                 if(propdata-&gt;locout){</span></span>
+<span id="L164"><span class="lineNum">     164</span> <span class="tlaGNC">          22 :                                         if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L165"><span class="lineNum">     165</span> <span class="tlaGNC">          22 :                                         index=2;</span></span>
+<span id="L166"><span class="lineNum">     166</span>              :                                 }</span>
+<span id="L167"><span class="lineNum">     167</span> <span class="tlaGNC">          52 :                                 if(propdata-&gt;ostat){</span></span>
+<span id="L168"><span class="lineNum">     168</span> <span class="tlaGNC">          16 :                                         if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L169"><span class="lineNum">     169</span> <span class="tlaGNC">          16 :                                         index=3;</span></span>
+<span id="L170"><span class="lineNum">     170</span>              :                                 }</span>
+<span id="L171"><span class="lineNum">     171</span>              :                         }</span>
+<span id="L172"><span class="lineNum">     172</span>              :                 }</span>
+<span id="L173"><span class="lineNum">     173</span>              :         }</span>
+<span id="L174"><span class="lineNum">     174</span> <span class="tlaGNC">          92 :         if(propdata-&gt;locin){</span></span>
+<span id="L175"><span class="lineNum">     175</span> <span class="tlaGNC">          17 :                 if(propdata-&gt;locin-&gt;iac){</span></span>
+<span id="L176"><span class="lineNum">     176</span> <span class="tlaGNC">           3 :                         if(propdata-&gt;locout){</span></span>
+<span id="L177"><span class="lineNum">     177</span> <span class="tlaGNC">           3 :                                 if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L178"><span class="lineNum">     178</span> <span class="tlaGNC">           3 :                                 index=4;</span></span>
+<span id="L179"><span class="lineNum">     179</span>              :                         }</span>
+<span id="L180"><span class="lineNum">     180</span> <span class="tlaGNC">           3 :                         if(propdata-&gt;mapout){</span></span>
+<span id="L181"><span class="lineNum">     181</span> <span class="tlaUNC">           0 :                                 if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L182"><span class="lineNum">     182</span> <span class="tlaUNC">           0 :                                 index=5;</span></span>
+<span id="L183"><span class="lineNum">     183</span>              :                         }</span>
+<span id="L184"><span class="lineNum">     184</span> <span class="tlaGNC">           3 :                         if(propdata-&gt;ptsout){</span></span>
+<span id="L185"><span class="lineNum">     185</span> <span class="tlaUNC">           0 :                                 if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L186"><span class="lineNum">     186</span> <span class="tlaUNC">           0 :                                 index=6;</span></span>
+<span id="L187"><span class="lineNum">     187</span>              :                         }</span>
+<span id="L188"><span class="lineNum">     188</span>              :                 } else{</span>
+<span id="L189"><span class="lineNum">     189</span> <span class="tlaGNC">          14 :                         if(propdata-&gt;locout){</span></span>
+<span id="L190"><span class="lineNum">     190</span> <span class="tlaGNC">          14 :                                 if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L191"><span class="lineNum">     191</span> <span class="tlaGNC">          14 :                                 index=7;</span></span>
+<span id="L192"><span class="lineNum">     192</span>              :                         }</span>
+<span id="L193"><span class="lineNum">     193</span> <span class="tlaGNC">          14 :                         if(propdata-&gt;mapout){</span></span>
+<span id="L194"><span class="lineNum">     194</span> <span class="tlaUNC">           0 :                                 if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L195"><span class="lineNum">     195</span> <span class="tlaUNC">           0 :                                 index=8;</span></span>
+<span id="L196"><span class="lineNum">     196</span>              :                         }</span>
+<span id="L197"><span class="lineNum">     197</span> <span class="tlaGNC">          14 :                         if(propdata-&gt;ptsout){</span></span>
+<span id="L198"><span class="lineNum">     198</span> <span class="tlaUNC">           0 :                                 if(index) error(&quot;Invalid\n&quot;);</span></span>
+<span id="L199"><span class="lineNum">     199</span> <span class="tlaUNC">           0 :                                 index=9;</span></span>
+<span id="L200"><span class="lineNum">     200</span>              :                         }</span>
+<span id="L201"><span class="lineNum">     201</span>              :                 }</span>
+<span id="L202"><span class="lineNum">     202</span>              :         }</span>
+<span id="L203"><span class="lineNum">     203</span> <span class="tlaGNC">          92 :         if(propdata-&gt;rot){</span></span>
+<span id="L204"><span class="lineNum">     204</span> <span class="tlaGNC">           1 :                 if(index==7){</span></span>
+<span id="L205"><span class="lineNum">     205</span> <span class="tlaGNC">           1 :                         index=15;</span></span>
+<span id="L206"><span class="lineNum">     206</span>              :                 }else{</span>
+<span id="L207"><span class="lineNum">     207</span> <span class="tlaUNC">           0 :                         error(&quot;Invalid\n&quot;);</span></span>
+<span id="L208"><span class="lineNum">     208</span>              :                 }</span>
+<span id="L209"><span class="lineNum">     209</span>              :         }</span>
+<span id="L210"><span class="lineNum">     210</span> <span class="tlaGNC">          92 :         if(propdata-&gt;transpose){</span></span>
+<span id="L211"><span class="lineNum">     211</span> <span class="tlaGNC">           2 :                 if(index==13){</span></span>
+<span id="L212"><span class="lineNum">     212</span> <span class="tlaGNC">           1 :                         index=16;</span></span>
+<span id="L213"><span class="lineNum">     213</span> <span class="tlaGNC">           1 :                 }else if(index==3){</span></span>
+<span id="L214"><span class="lineNum">     214</span> <span class="tlaGNC">           1 :                         index=17;</span></span>
+<span id="L215"><span class="lineNum">     215</span>              :                 }else{</span>
+<span id="L216"><span class="lineNum">     216</span> <span class="tlaUNC">           0 :                         error(&quot;Invalid\n&quot;);</span></span>
+<span id="L217"><span class="lineNum">     217</span>              :                 }</span>
+<span id="L218"><span class="lineNum">     218</span>              :         }</span>
+<span id="L219"><span class="lineNum">     219</span> <span class="tlaGNC">          92 :         return index;</span></span>
+<span id="L220"><span class="lineNum">     220</span>              : }</span>
+<span id="L221"><span class="lineNum">     221</span>              : /**</span>
+<span id="L222"><span class="lineNum">     222</span>              :    Compute the ray tracing geometry from propdata: the displacement</span>
+<span id="L223"><span class="lineNum">     223</span>              :    (displacex, displacey) at the input layer, the amplitude scaling alpha (including</span>
+<span id="L224"><span class="lineNum">     224</span>              :    angle of incidence), and the cone effect scaling factor scale. Fills defaults of</span>
+<span id="L225"><span class="lineNum">     225</span>              :    propdata-&gt;alpha (1) and propdata-&gt;hs (infinity).</span>
+<span id="L226"><span class="lineNum">     226</span>              : </span>
+<span id="L227"><span class="lineNum">     227</span>              :    @param[out] displacex Displacement along x at the input layer (m).</span>
+<span id="L228"><span class="lineNum">     228</span>              :    @param[out] displacey Displacement along y at the input layer (m).</span>
+<span id="L229"><span class="lineNum">     229</span>              :    @param[out] alpha Amplitude scaling including angle of incidence.</span>
+<span id="L230"><span class="lineNum">     230</span>              :    @param[out] scale Cone effect scaling factor.</span>
+<span id="L231"><span class="lineNum">     231</span>              :    @param[in,out] propdata Ray tracing parameters; defaults of alpha and hs are filled in.</span>
+<span id="L232"><span class="lineNum">     232</span>              :    @return 1 if valid, 0 if the layer is above the guide star.</span>
+<span id="L233"><span class="lineNum">     233</span>              : */</span>
+<span id="L234"><span class="lineNum">     234</span> <span class="tlaGNC">         219 : int prop_prep(real* displacex, real* displacey,  real *alpha, real* scale, propdata_t* propdata){</span></span>
+<span id="L235"><span class="lineNum">     235</span> <span class="tlaGNC">         219 :         if(!propdata-&gt;alpha) propdata-&gt;alpha=1;//default to 1</span></span>
+<span id="L236"><span class="lineNum">     236</span> <span class="tlaGNC">         219 :         if(propdata-&gt;hs&lt;=0) propdata-&gt;hs=INFINITY;//default to NGS</span></span>
+<span id="L237"><span class="lineNum">     237</span> <span class="tlaGNC">         219 :         const real ht=propdata-&gt;mapin?propdata-&gt;mapin-&gt;ht:propdata-&gt;locin-&gt;ht;</span></span>
+<span id="L238"><span class="lineNum">     238</span> <span class="tlaGNC">         219 :         const real hc=propdata-&gt;mapout?propdata-&gt;mapout-&gt;ht:(propdata-&gt;locout?propdata-&gt;locout-&gt;ht:0);</span></span>
+<span id="L239"><span class="lineNum">     239</span> <span class="tlaGNC">         219 :         if(hc&gt;propdata-&gt;hs || ht&gt;propdata-&gt;hs){</span></span>
+<span id="L240"><span class="lineNum">     240</span> <span class="tlaGNC">           3 :                 warning(&quot;Layer is above guide star\n&quot;);</span></span>
+<span id="L241"><span class="lineNum">     241</span> <span class="tlaGNC">           3 :                 return 0;</span></span>
+<span id="L242"><span class="lineNum">     242</span>              :         }</span>
+<span id="L243"><span class="lineNum">     243</span> <span class="tlaGNC">         216 :         const real theta=RSS(propdata-&gt;thetax, propdata-&gt;thetay);</span></span>
+<span id="L244"><span class="lineNum">     244</span> <span class="tlaGNC">         216 :         const real dratio=propdata-&gt;mapin?propdata-&gt;mapin-&gt;dratio:propdata-&gt;locin-&gt;dratio;</span></span>
+<span id="L245"><span class="lineNum">     245</span> <span class="tlaGNC">         216 :         const real aoi=propdata-&gt;mapin?propdata-&gt;mapin-&gt;aoi:propdata-&gt;locin-&gt;aoi;</span></span>
+<span id="L246"><span class="lineNum">     246</span> <span class="tlaGNC">         216 :         *alpha=propdata-&gt;alpha*cos(theta*dratio+aoi);//angle of incidence effect</span></span>
+<span id="L247"><span class="lineNum">     247</span> <span class="tlaGNC">         216 :         *scale=propdata-&gt;hs?(1.-(ht-hc)/(propdata-&gt;hs-hc)):1.;</span></span>
+<span id="L248"><span class="lineNum">     248</span> <span class="tlaGNC">         216 :         *displacex=ht*propdata-&gt;thetax+*scale*propdata-&gt;misregx+propdata-&gt;shiftx;</span></span>
+<span id="L249"><span class="lineNum">     249</span> <span class="tlaGNC">         216 :         *displacey=ht*propdata-&gt;thetay+*scale*propdata-&gt;misregy+propdata-&gt;shifty;</span></span>
+<span id="L250"><span class="lineNum">     250</span>              :         /*if(aoi){</span>
+<span id="L251"><span class="lineNum">     251</span>              :                 info_once(&quot;aoi=%g, theta=%g, dratio=%g, alpha=%g %g\n&quot;, aoi, theta, dratio, propdata-&gt;alpha, *alpha);</span>
+<span id="L252"><span class="lineNum">     252</span>              :         } */</span>
+<span id="L253"><span class="lineNum">     253</span> <span class="tlaGNC">         216 :         return 1;</span></span>
+<span id="L254"><span class="lineNum">     254</span>              : }</span>
+<span id="L255"><span class="lineNum">     255</span>              : /**</span>
+<span id="L256"><span class="lineNum">     256</span>              :    A wrapper prop routine that handles all the different cases by calling the</span>
+<span id="L257"><span class="lineNum">     257</span>              :    different routines. Handles threading.</span>
+<span id="L258"><span class="lineNum">     258</span>              : </span>
+<span id="L259"><span class="lineNum">     259</span>              :    @param[in,out] propdata Ray tracing parameters; the output OPD is accumulated into. alpha defaults to 1.</span>
+<span id="L260"><span class="lineNum">     260</span>              :    @param[in] start First output index (point, subaperture, or row) to process.</span>
+<span id="L261"><span class="lineNum">     261</span>              :    @param[in] end One past the last output index to process. 0 means all.</span>
+<span id="L262"><span class="lineNum">     262</span>              : */</span>
+<span id="L263"><span class="lineNum">     263</span> <span class="tlaGNC">          92 : void prop_range(propdata_t* propdata, long start, long end){</span></span>
+<span id="L264"><span class="lineNum">     264</span> <span class="tlaGNC">          93 :         if(!propdata) return;</span></span>
+<span id="L265"><span class="lineNum">     265</span> <span class="tlaGNC">          92 :         if(!propdata-&gt;alpha) propdata-&gt;alpha=1;//0 does not make sense. default to 1.</span></span>
+<span id="L266"><span class="lineNum">     266</span> <span class="tlaGNC">          92 :         int index=prop_index(propdata);</span></span>
+<span id="L267"><span class="lineNum">     267</span> <span class="tlaGNC">          92 :         if(index==0){</span></span>
+<span id="L268"><span class="lineNum">     268</span> <span class="tlaUNC">           0 :                 error(&quot;Invalid input\n&quot;);</span></span>
+<span id="L269"><span class="lineNum">     269</span> <span class="tlaUNC">           0 :                 return;</span></span>
+<span id="L270"><span class="lineNum">     270</span>              :         }</span>
+<span id="L271"><span class="lineNum">     271</span>              :         real displacex, displacey, alpha, scale;</span>
+<span id="L272"><span class="lineNum">     272</span> <span class="tlaGNC">          92 :         if(!prop_prep(&amp;displacex, &amp;displacey, &amp;alpha, &amp;scale, propdata)){</span></span>
+<span id="L273"><span class="lineNum">     273</span> <span class="tlaGNC">           1 :                 dbg(&quot;Layer is above guide star\n&quot;);</span></span>
+<span id="L274"><span class="lineNum">     274</span> <span class="tlaGNC">           1 :                 return;</span></span>
+<span id="L275"><span class="lineNum">     275</span>              :         }</span>
+<span id="L276"><span class="lineNum">     276</span> <span class="tlaGNC">          91 :         if(propdata-&gt;bin){</span></span>
+<span id="L277"><span class="lineNum">     277</span> <span class="tlaUNC">           0 :                 switch(index){</span></span>
+<span id="L278"><span class="lineNum">     278</span> <span class="tlaUNC">           0 :                 case 7:</span></span>
+<span id="L279"><span class="lineNum">     279</span> <span class="tlaUNC">           0 :                         if(start!=0 || (end!=0 &amp;&amp; end!=propdata-&gt;locout-&gt;nloc)){</span></span>
+<span id="L280"><span class="lineNum">     280</span> <span class="tlaUNC">           0 :                                 error(&quot;Binning only support full range.\n&quot;);</span></span>
+<span id="L281"><span class="lineNum">     281</span>              :                         }else{</span>
+<span id="L282"><span class="lineNum">     282</span> <span class="tlaUNC">           0 :                                 prop_nongrid_bin(propdata-&gt;locin, propdata-&gt;phiin,</span></span>
+<span id="L283"><span class="lineNum">     283</span>              :                                 propdata-&gt;locout, propdata-&gt;phiout,</span>
+<span id="L284"><span class="lineNum">     284</span>              :                                 alpha, displacex, displacey, scale);</span>
+<span id="L285"><span class="lineNum">     285</span>              :                         }</span>
+<span id="L286"><span class="lineNum">     286</span> <span class="tlaUNC">           0 :                         break;</span></span>
+<span id="L287"><span class="lineNum">     287</span> <span class="tlaUNC">           0 :                 default:</span></span>
+<span id="L288"><span class="lineNum">     288</span> <span class="tlaUNC">           0 :                         error(&quot;Binning is only implemented for nongrid.\n&quot;);</span></span>
+<span id="L289"><span class="lineNum">     289</span>              :                 }</span>
+<span id="L290"><span class="lineNum">     290</span> <span class="tlaGNC">          91 :         }else switch(index){</span></span>
+<span id="L291"><span class="lineNum">     291</span> <span class="tlaGNC">          14 :         case 1:</span></span>
+<span id="L292"><span class="lineNum">     292</span> <span class="tlaGNC">          14 :                 prop_grid_pts(propdata-&gt;mapin, propdata-&gt;phiin?propdata-&gt;phiin:P(propdata-&gt;mapin), propdata-&gt;ptsout, propdata-&gt;phiout,</span></span>
+<span id="L293"><span class="lineNum">     293</span>              :                         alpha, displacex, displacey,</span>
+<span id="L294"><span class="lineNum">     294</span>              :                         scale, propdata-&gt;wrap,</span>
+<span id="L295"><span class="lineNum">     295</span>              :                         start, end);</span>
+<span id="L296"><span class="lineNum">     296</span> <span class="tlaGNC">          14 :                 break;</span></span>
+<span id="L297"><span class="lineNum">     297</span> <span class="tlaGNC">          21 :         case 2:</span></span>
+<span id="L298"><span class="lineNum">     298</span> <span class="tlaGNC">          21 :                 prop_grid(propdata-&gt;mapin, propdata-&gt;phiin?propdata-&gt;phiin:P(propdata-&gt;mapin),propdata-&gt;locout, propdata-&gt;phiout,</span></span>
+<span id="L299"><span class="lineNum">     299</span>              :                         alpha, displacex, displacey,</span>
+<span id="L300"><span class="lineNum">     300</span>              :                         scale, propdata-&gt;wrap,</span>
+<span id="L301"><span class="lineNum">     301</span>              :                         start, end);</span>
+<span id="L302"><span class="lineNum">     302</span> <span class="tlaGNC">          21 :                 break;</span></span>
+<span id="L303"><span class="lineNum">     303</span> <span class="tlaGNC">          15 :         case 3:</span></span>
+<span id="L304"><span class="lineNum">     304</span> <span class="tlaGNC">          15 :                 prop_grid_stat(propdata-&gt;mapin, propdata-&gt;phiin?propdata-&gt;phiin:P(propdata-&gt;mapin),propdata-&gt;ostat, propdata-&gt;phiout,</span></span>
+<span id="L305"><span class="lineNum">     305</span>              :                         alpha, displacex, displacey,</span>
+<span id="L306"><span class="lineNum">     306</span>              :                         scale, propdata-&gt;wrap,</span>
+<span id="L307"><span class="lineNum">     307</span>              :                         start, end);</span>
+<span id="L308"><span class="lineNum">     308</span> <span class="tlaGNC">          15 :                 break;</span></span>
+<span id="L309"><span class="lineNum">     309</span> <span class="tlaGNC">           3 :         case 4:</span></span>
+<span id="L310"><span class="lineNum">     310</span> <span class="tlaGNC">           3 :                 prop_nongrid_cubic(propdata-&gt;locin, propdata-&gt;phiin,</span></span>
+<span id="L311"><span class="lineNum">     311</span>              :                         propdata-&gt;locout, propdata-&gt;phiout,</span>
+<span id="L312"><span class="lineNum">     312</span>              :                         alpha, displacex, displacey,</span>
+<span id="L313"><span class="lineNum">     313</span> <span class="tlaGNC">           3 :                         scale, propdata-&gt;locin-&gt;iac,</span></span>
+<span id="L314"><span class="lineNum">     314</span>              :                         start, end);</span>
+<span id="L315"><span class="lineNum">     315</span> <span class="tlaGNC">           3 :                 break;</span></span>
+<span id="L316"><span class="lineNum">     316</span> <span class="tlaUNC">           0 :         case 5:</span></span>
+<span id="L317"><span class="lineNum">     317</span> <span class="tlaUNC">           0 :                 prop_nongrid_map_cubic(propdata-&gt;locin, propdata-&gt;phiin,</span></span>
+<span id="L318"><span class="lineNum">     318</span> <span class="tlaUNC">           0 :                         propdata-&gt;mapout, propdata-&gt;phiout?propdata-&gt;phiout:P(propdata-&gt;mapout),</span></span>
+<span id="L319"><span class="lineNum">     319</span>              :                         alpha, displacex, displacey,</span>
+<span id="L320"><span class="lineNum">     320</span> <span class="tlaUNC">           0 :                         scale, propdata-&gt;locin-&gt;iac,</span></span>
+<span id="L321"><span class="lineNum">     321</span>              :                         start, end);</span>
+<span id="L322"><span class="lineNum">     322</span> <span class="tlaUNC">           0 :                 break;</span></span>
+<span id="L323"><span class="lineNum">     323</span> <span class="tlaUNC">           0 :         case 6:</span></span>
+<span id="L324"><span class="lineNum">     324</span> <span class="tlaUNC">           0 :                 prop_nongrid_pts_cubic(propdata-&gt;locin, propdata-&gt;phiin,</span></span>
+<span id="L325"><span class="lineNum">     325</span>              :                         propdata-&gt;ptsout, propdata-&gt;phiout,</span>
+<span id="L326"><span class="lineNum">     326</span>              :                         alpha, displacex, displacey,</span>
+<span id="L327"><span class="lineNum">     327</span> <span class="tlaUNC">           0 :                         scale, propdata-&gt;locin-&gt;iac,</span></span>
+<span id="L328"><span class="lineNum">     328</span>              :                         start, end);</span>
+<span id="L329"><span class="lineNum">     329</span> <span class="tlaUNC">           0 :                 break;</span></span>
+<span id="L330"><span class="lineNum">     330</span> <span class="tlaGNC">          13 :         case 7:</span></span>
+<span id="L331"><span class="lineNum">     331</span> <span class="tlaGNC">          13 :                 prop_nongrid(propdata-&gt;locin, propdata-&gt;phiin,</span></span>
+<span id="L332"><span class="lineNum">     332</span>              :                         propdata-&gt;locout, propdata-&gt;phiout,</span>
+<span id="L333"><span class="lineNum">     333</span>              :                         alpha, displacex, displacey,</span>
+<span id="L334"><span class="lineNum">     334</span>              :                         scale,</span>
+<span id="L335"><span class="lineNum">     335</span>              :                         start, end);</span>
+<span id="L336"><span class="lineNum">     336</span> <span class="tlaGNC">          13 :                 break;</span></span>
+<span id="L337"><span class="lineNum">     337</span> <span class="tlaUNC">           0 :         case 8:</span></span>
+<span id="L338"><span class="lineNum">     338</span> <span class="tlaUNC">           0 :                 prop_nongrid_map(propdata-&gt;locin, propdata-&gt;phiin,</span></span>
+<span id="L339"><span class="lineNum">     339</span> <span class="tlaUNC">           0 :                         propdata-&gt;mapout, propdata-&gt;phiout?propdata-&gt;phiout:P(propdata-&gt;mapout),</span></span>
+<span id="L340"><span class="lineNum">     340</span>              :                         alpha, displacex, displacey,</span>
+<span id="L341"><span class="lineNum">     341</span>              :                         scale,</span>
+<span id="L342"><span class="lineNum">     342</span>              :                         start, end);</span>
+<span id="L343"><span class="lineNum">     343</span> <span class="tlaUNC">           0 :                 break;</span></span>
+<span id="L344"><span class="lineNum">     344</span> <span class="tlaUNC">           0 :         case 9:</span></span>
+<span id="L345"><span class="lineNum">     345</span> <span class="tlaUNC">           0 :                 prop_nongrid_pts(propdata-&gt;locin, propdata-&gt;phiin,</span></span>
+<span id="L346"><span class="lineNum">     346</span>              :                         propdata-&gt;ptsout, propdata-&gt;phiout,</span>
+<span id="L347"><span class="lineNum">     347</span>              :                         alpha, displacex, displacey,</span>
+<span id="L348"><span class="lineNum">     348</span>              :                         scale,</span>
+<span id="L349"><span class="lineNum">     349</span>              :                         start, end);</span>
+<span id="L350"><span class="lineNum">     350</span> <span class="tlaUNC">           0 :                 break;</span></span>
+<span id="L351"><span class="lineNum">     351</span> <span class="tlaGNC">           2 :         case 10:</span></span>
+<span id="L352"><span class="lineNum">     352</span> <span class="tlaGNC">           2 :                 prop_grid_map_cubic(propdata-&gt;mapin, propdata-&gt;phiin?propdata-&gt;phiin:P(propdata-&gt;mapin),propdata-&gt;mapout, propdata-&gt;phiout?propdata-&gt;phiout:P(propdata-&gt;mapout),</span></span>
+<span id="L353"><span class="lineNum">     353</span>              :                         alpha, displacex, displacey,</span>
+<span id="L354"><span class="lineNum">     354</span> <span class="tlaGNC">           2 :                         scale, propdata-&gt;mapin-&gt;iac,</span></span>
+<span id="L355"><span class="lineNum">     355</span>              :                         start, end);</span>
+<span id="L356"><span class="lineNum">     356</span> <span class="tlaGNC">           2 :                 break;</span></span>
+<span id="L357"><span class="lineNum">     357</span> <span class="tlaGNC">           2 :         case 11:</span></span>
+<span id="L358"><span class="lineNum">     358</span> <span class="tlaGNC">           2 :                 prop_grid_pts_cubic(propdata-&gt;mapin, propdata-&gt;phiin?propdata-&gt;phiin:P(propdata-&gt;mapin),propdata-&gt;ptsout, propdata-&gt;phiout,</span></span>
+<span id="L359"><span class="lineNum">     359</span>              :                         alpha, displacex, displacey,</span>
+<span id="L360"><span class="lineNum">     360</span> <span class="tlaGNC">           2 :                         scale, propdata-&gt;mapin-&gt;iac,</span></span>
+<span id="L361"><span class="lineNum">     361</span>              :                         start, end);</span>
+<span id="L362"><span class="lineNum">     362</span> <span class="tlaGNC">           2 :                 break;</span></span>
+<span id="L363"><span class="lineNum">     363</span> <span class="tlaGNC">           3 :         case 12:</span></span>
+<span id="L364"><span class="lineNum">     364</span> <span class="tlaGNC">           3 :                 prop_grid_cubic(propdata-&gt;mapin, propdata-&gt;phiin?propdata-&gt;phiin:P(propdata-&gt;mapin),propdata-&gt;locout, propdata-&gt;phiout,</span></span>
+<span id="L365"><span class="lineNum">     365</span>              :                         alpha, displacex, displacey,</span>
+<span id="L366"><span class="lineNum">     366</span> <span class="tlaGNC">           3 :                         scale, propdata-&gt;mapin-&gt;iac,</span></span>
+<span id="L367"><span class="lineNum">     367</span>              :                         start, end);</span>
+<span id="L368"><span class="lineNum">     368</span> <span class="tlaGNC">           3 :                 break;</span></span>
+<span id="L369"><span class="lineNum">     369</span> <span class="tlaGNC">          12 :         case 13:</span></span>
+<span id="L370"><span class="lineNum">     370</span> <span class="tlaGNC">          12 :                 prop_grid_map(propdata-&gt;mapin, propdata-&gt;phiin?propdata-&gt;phiin:P(propdata-&gt;mapin),propdata-&gt;mapout, propdata-&gt;phiout?propdata-&gt;phiout:P(propdata-&gt;mapout),</span></span>
+<span id="L371"><span class="lineNum">     371</span>              :                         alpha, displacex, displacey,</span>
+<span id="L372"><span class="lineNum">     372</span>              :                         scale, propdata-&gt;wrap, </span>
+<span id="L373"><span class="lineNum">     373</span>              :                         start, end);</span>
+<span id="L374"><span class="lineNum">     374</span> <span class="tlaGNC">          12 :                 break;</span></span>
+<span id="L375"><span class="lineNum">     375</span> <span class="tlaGNC">           3 :         case 14:</span></span>
+<span id="L376"><span class="lineNum">     376</span> <span class="tlaGNC">           3 :                 prop_grid_stat_cubic(propdata-&gt;mapin, propdata-&gt;phiin?propdata-&gt;phiin:P(propdata-&gt;mapin),propdata-&gt;ostat, propdata-&gt;phiout,</span></span>
+<span id="L377"><span class="lineNum">     377</span>              :                         alpha, displacex, displacey,</span>
+<span id="L378"><span class="lineNum">     378</span> <span class="tlaGNC">           3 :                         scale, propdata-&gt;mapin-&gt;iac,</span></span>
+<span id="L379"><span class="lineNum">     379</span>              :                         start, end);</span>
+<span id="L380"><span class="lineNum">     380</span> <span class="tlaGNC">           3 :                 break;</span></span>
+<span id="L381"><span class="lineNum">     381</span> <span class="tlaGNC">           1 :         case 15:</span></span>
+<span id="L382"><span class="lineNum">     382</span> <span class="tlaGNC">           1 :                 prop_nongrid_rot(propdata-&gt;locin, propdata-&gt;phiin,</span></span>
+<span id="L383"><span class="lineNum">     383</span>              :                         propdata-&gt;locout, propdata-&gt;phiout,</span>
+<span id="L384"><span class="lineNum">     384</span>              :                         alpha, displacex, displacey,</span>
+<span id="L385"><span class="lineNum">     385</span>              :                         scale,</span>
+<span id="L386"><span class="lineNum">     386</span>              :                         start, end, propdata-&gt;rot);</span>
+<span id="L387"><span class="lineNum">     387</span> <span class="tlaGNC">           1 :                 break;</span></span>
+<span id="L388"><span class="lineNum">     388</span> <span class="tlaGNC">           1 :         case 16:</span></span>
+<span id="L389"><span class="lineNum">     389</span> <span class="tlaGNC">           1 :                 prop_grid_map_transpose((map_t*)propdata-&gt;mapin, (real*)(propdata-&gt;phiin?propdata-&gt;phiin:P(propdata-&gt;mapin)),</span></span>
+<span id="L390"><span class="lineNum">     390</span> <span class="tlaGNC">           1 :                         (const map_t*)propdata-&gt;mapout, (const real*)(propdata-&gt;phiout?propdata-&gt;phiout:P(propdata-&gt;mapout)),</span></span>
+<span id="L391"><span class="lineNum">     391</span>              :                         alpha, displacex, displacey,</span>
+<span id="L392"><span class="lineNum">     392</span>              :                         scale, propdata-&gt;wrap, </span>
+<span id="L393"><span class="lineNum">     393</span>              :                         start, end);</span>
+<span id="L394"><span class="lineNum">     394</span> <span class="tlaGNC">           1 :                 break;</span></span>
+<span id="L395"><span class="lineNum">     395</span> <span class="tlaGNC">           1 :         case 17:</span></span>
+<span id="L396"><span class="lineNum">     396</span> <span class="tlaGNC">           1 :                 prop_grid_stat_transpose((map_t*)propdata-&gt;mapin, (real*)(propdata-&gt;phiin?propdata-&gt;phiin:P(propdata-&gt;mapin)),</span></span>
+<span id="L397"><span class="lineNum">     397</span> <span class="tlaGNC">           1 :                         propdata-&gt;ostat, (const real*)propdata-&gt;phiout,</span></span>
+<span id="L398"><span class="lineNum">     398</span>              :                         alpha, displacex, displacey,</span>
+<span id="L399"><span class="lineNum">     399</span>              :                         scale, propdata-&gt;wrap,</span>
+<span id="L400"><span class="lineNum">     400</span>              :                         start, end);</span>
+<span id="L401"><span class="lineNum">     401</span> <span class="tlaGNC">           1 :                 break;</span></span>
+<span id="L402"><span class="lineNum">     402</span> <span class="tlaUNC">           0 :         default:</span></span>
+<span id="L403"><span class="lineNum">     403</span> <span class="tlaUNC">           0 :                 error(&quot;Invalid\n&quot;);</span></span>
+<span id="L404"><span class="lineNum">     404</span>              :         }</span>
+<span id="L405"><span class="lineNum">     405</span>              : }</span>
+<span id="L406"><span class="lineNum">     406</span>              : /**</span>
+<span id="L407"><span class="lineNum">     407</span>              :    Ray tracing as specified by propdata for the full output range. See prop_range().</span>
+<span id="L408"><span class="lineNum">     408</span>              : </span>
+<span id="L409"><span class="lineNum">     409</span>              :    @param[in,out] propdata Ray tracing parameters; the output OPD is accumulated into.</span>
+<span id="L410"><span class="lineNum">     410</span>              : */</span>
+<span id="L411"><span class="lineNum">     411</span> <span class="tlaGNC">          92 : void prop(propdata_t* propdata){</span></span>
+<span id="L412"><span class="lineNum">     412</span> <span class="tlaGNC">          92 :         prop_range(propdata, 0, 0);</span></span>
+<span id="L413"><span class="lineNum">     413</span> <span class="tlaGNC">          92 : }</span></span>
+<span id="L414"><span class="lineNum">     414</span>              : /**</span>
+<span id="L415"><span class="lineNum">     415</span>              :    A unified wrapper of prop_range() for use with thread_t.</span>
+<span id="L416"><span class="lineNum">     416</span>              : </span>
+<span id="L417"><span class="lineNum">     417</span>              :    @param[in] data Thread data with data-&gt;data pointing to propdata_t and the range in start, end.</span>
+<span id="L418"><span class="lineNum">     418</span>              :    @return NULL.</span>
+<span id="L419"><span class="lineNum">     419</span>              : */</span>
+<span id="L420"><span class="lineNum">     420</span> <span class="tlaUNC">           0 : void* prop_thread(thread_t* data){</span></span>
+<span id="L421"><span class="lineNum">     421</span> <span class="tlaUNC">           0 :         if(!data) return NULL;</span></span>
+<span id="L422"><span class="lineNum">     422</span> <span class="tlaUNC">           0 :         prop_range((propdata_t*)data-&gt;data, data-&gt;start, data-&gt;end);</span></span>
+<span id="L423"><span class="lineNum">     423</span> <span class="tlaUNC">           0 :         return NULL;</span></span>
+<span id="L424"><span class="lineNum">     424</span>              : }</span>
+<span id="L425"><span class="lineNum">     425</span>              : #define PREPIN_NONGRID(nskip)                           \</span>
+<span id="L426"><span class="lineNum">     426</span>              :     /*padding to avoid test boundary*/           \</span>
+<span id="L427"><span class="lineNum">     427</span>              :     if(!locin-&gt;map) loc_create_map_npad(locin, nskip,0,0);   \</span>
+<span id="L428"><span class="lineNum">     428</span>              :     const real dx_in1 = 1./locin-&gt;dx;                                \</span>
+<span id="L429"><span class="lineNum">     429</span>              :     const real dx_in2 = scale*dx_in1;                           \</span>
+<span id="L430"><span class="lineNum">     430</span>              :     const real dy_in1 = 1./locin-&gt;dy;                                \</span>
+<span id="L431"><span class="lineNum">     431</span>              :     const real dy_in2 = scale*dy_in1;                           \</span>
+<span id="L432"><span class="lineNum">     432</span>              :     displacex = (displacex-locin-&gt;map-&gt;ox)*dx_in1;        \</span>
+<span id="L433"><span class="lineNum">     433</span>              :     displacey = (displacey-locin-&gt;map-&gt;oy)*dy_in1;        \</span>
+<span id="L434"><span class="lineNum">     434</span>              :     map_t*  map=locin-&gt;map;                                  \</span>
+<span id="L435"><span class="lineNum">     435</span>              :     const long nxmin=MAX(nskip,locin-&gt;npad); \</span>
+<span id="L436"><span class="lineNum">     436</span>              :     const long nymin=nxmin;                                     \</span>
+<span id="L437"><span class="lineNum">     437</span>              :     const long nxmax=locin-&gt;map-&gt;nx-nxmin-1;      \</span>
+<span id="L438"><span class="lineNum">     438</span>              :     const long nymax=locin-&gt;map-&gt;ny-nymin-1;      \</span>
+<span id="L439"><span class="lineNum">     439</span>              :     /*-1 because we count from 1 in the map*/\</span>
+<span id="L440"><span class="lineNum">     440</span>              :     const real *phiin0=phiin-1;                         \</span>
+<span id="L441"><span class="lineNum">     441</span>              :     long missing=0;                             </span>
+<span id="L442"><span class="lineNum">     442</span>              : #define PREPIN_GRID(nskip)                      \</span>
+<span id="L443"><span class="lineNum">     443</span>              :     const real dx_in1 = 1./mapin-&gt;dx;                \</span>
+<span id="L444"><span class="lineNum">     444</span>              :     const real dx_in2 = scale*dx_in1;           \</span>
+<span id="L445"><span class="lineNum">     445</span>              :     const real dy_in1 = 1./mapin-&gt;dy;                \</span>
+<span id="L446"><span class="lineNum">     446</span>              :     const real dy_in2 = scale*dy_in1;           \</span>
+<span id="L447"><span class="lineNum">     447</span>              :     displacex = (displacex-mapin-&gt;ox)*dx_in1;        \</span>
+<span id="L448"><span class="lineNum">     448</span>              :     displacey = (displacey-mapin-&gt;oy)*dy_in1;        \</span>
+<span id="L449"><span class="lineNum">     449</span>              :     const long nxmin=nskip;                                     \</span>
+<span id="L450"><span class="lineNum">     450</span>              :     const long nymin=nskip;                                     \</span>
+<span id="L451"><span class="lineNum">     451</span>              :     const long nxmax  = mapin-&gt;nx-nskip-1;   \</span>
+<span id="L452"><span class="lineNum">     452</span>              :     const long nymax  = mapin-&gt;ny-nskip-1;   \</span>
+<span id="L453"><span class="lineNum">     453</span>              :     long missing=0; </span>
+<span id="L454"><span class="lineNum">     454</span>              : #define PREPOUT_LOC                                                     \</span>
+<span id="L455"><span class="lineNum">     455</span>              :     if(!locout) error(&quot;locout is NULL!&quot;);     \</span>
+<span id="L456"><span class="lineNum">     456</span>              :     const real *px=locout-&gt;locx;                     \</span>
+<span id="L457"><span class="lineNum">     457</span>              :     const real *py=locout-&gt;locy;                     \</span>
+<span id="L458"><span class="lineNum">     458</span>              :     if(!end) end=locout-&gt;nloc;                               \</span>
+<span id="L459"><span class="lineNum">     459</span>              : </span>
+<span id="L460"><span class="lineNum">     460</span>              : #define PREPOUT_PTS                                                     \</span>
+<span id="L461"><span class="lineNum">     461</span>              :     const real dxout=pts-&gt;dx;                                \</span>
+<span id="L462"><span class="lineNum">     462</span>              :     const real dyout=pts-&gt;dy;                                \</span>
+<span id="L463"><span class="lineNum">     463</span>              :     if(!end) end=pts-&gt;nsa;</span>
+<span id="L464"><span class="lineNum">     464</span>              : </span>
+<span id="L465"><span class="lineNum">     465</span>              : #define PREPOUT_MAP                                                     \</span>
+<span id="L466"><span class="lineNum">     466</span>              :     const real dxout=mapout-&gt;dx;                     \</span>
+<span id="L467"><span class="lineNum">     467</span>              :     const real dyout=mapout-&gt;dy;                     \</span>
+<span id="L468"><span class="lineNum">     468</span>              :     const real ox=mapout-&gt;ox;                                \</span>
+<span id="L469"><span class="lineNum">     469</span>              :     const real oy=mapout-&gt;oy;                                \</span>
+<span id="L470"><span class="lineNum">     470</span>              :     const long nxout=NX(mapout);                                \</span>
+<span id="L471"><span class="lineNum">     471</span>              :     if(!end) end=NY(mapout);</span>
+<span id="L472"><span class="lineNum">     472</span>              : </span>
+<span id="L473"><span class="lineNum">     473</span>              : #define PREPOUT_STAT                                            \</span>
+<span id="L474"><span class="lineNum">     474</span>              :     const real dxout  = ostat-&gt;dx;                   \</span>
+<span id="L475"><span class="lineNum">     475</span>              :     if(end==0) end = ostat-&gt;ncol;</span>
+<span id="L476"><span class="lineNum">     476</span>              : </span>
+<span id="L477"><span class="lineNum">     477</span>              : #define RUNTIME_LINEAR                                          \</span>
+<span id="L478"><span class="lineNum">     478</span>              :     real dplocx, dplocy;                                        \</span>
+<span id="L479"><span class="lineNum">     479</span>              :     long nplocx, nplocy, nplocx1, nplocy1;      </span>
+<span id="L480"><span class="lineNum">     480</span>              : </span>
+<span id="L481"><span class="lineNum">     481</span>              : </span>
+<span id="L482"><span class="lineNum">     482</span>              : #define PREP_CUBIC_PARAM                                        \</span>
+<span id="L483"><span class="lineNum">     483</span>              :     const real cubicn=1./(1.+2.*cubic_iac);     \</span>
+<span id="L484"><span class="lineNum">     484</span>              :     const real c0=1.*cubicn;                            \</span>
+<span id="L485"><span class="lineNum">     485</span>              :     const real c1=(4.*cubic_iac-2.5)*cubicn;\</span>
+<span id="L486"><span class="lineNum">     486</span>              :     const real c2=(1.5-3.*cubic_iac)*cubicn;\</span>
+<span id="L487"><span class="lineNum">     487</span>              :     const real c3=(2.*cubic_iac-0.5)*cubicn;\</span>
+<span id="L488"><span class="lineNum">     488</span>              :     const real c4=(0.5-cubic_iac)*cubicn; </span>
+<span id="L489"><span class="lineNum">     489</span>              : </span>
+<span id="L490"><span class="lineNum">     490</span>              : #define WARN_MISSING(ntot)                                      \</span>
+<span id="L491"><span class="lineNum">     491</span>              :     {                                                                           \</span>
+<span id="L492"><span class="lineNum">     492</span>              :                 static int printed=0;                           \</span>
+<span id="L493"><span class="lineNum">     493</span>              :                 if(missing&gt;0 &amp;&amp; !printed) {                  \</span>
+<span id="L494"><span class="lineNum">     494</span>              :                         printed=1;                                              \</span>
+<span id="L495"><span class="lineNum">     495</span>              :                         dbg(&quot;%ld out of %ld points not covered by input screen\n&quot;,\</span>
+<span id="L496"><span class="lineNum">     496</span>              :                                 missing, (long)(ntot));         \</span>
+<span id="L497"><span class="lineNum">     497</span>              :                         print_backtrace();                              \</span>
+<span id="L498"><span class="lineNum">     498</span>              :                 }                                                                       \</span>
+<span id="L499"><span class="lineNum">     499</span>              :     }</span>
+<span id="L500"><span class="lineNum">     500</span>              : </span>
+<span id="L501"><span class="lineNum">     501</span>              : #define LINEAR_ADD_NONGRID                                      \</span>
+<span id="L502"><span class="lineNum">     502</span>              :     long iphi; real tmp=0; real wt=0; real wtsum=0;     \</span>
+<span id="L503"><span class="lineNum">     503</span>              :     wt=(1.-dplocx)*(1.-dplocy);                         \</span>
+<span id="L504"><span class="lineNum">     504</span>              :     if(wt&gt;EPS){/*this test fixed to top/right boundary defect*/      \</span>
+<span id="L505"><span class="lineNum">     505</span>              :                 if((iphi=labs(loc_map_get(map, nplocx, nplocy)))){/*bounds checked*/\</span>
+<span id="L506"><span class="lineNum">     506</span>              :                         tmp+=(phiin0[iphi]*wt);                 \</span>
+<span id="L507"><span class="lineNum">     507</span>              :                         wtsum+=wt;                                              \</span>
+<span id="L508"><span class="lineNum">     508</span>              :                 }                                                                       \</span>
+<span id="L509"><span class="lineNum">     509</span>              :     }                                                                           \</span>
+<span id="L510"><span class="lineNum">     510</span>              :     wt=(dplocx)*(1.-dplocy);                            \</span>
+<span id="L511"><span class="lineNum">     511</span>              :     if(wt&gt;EPS){                                                              \</span>
+<span id="L512"><span class="lineNum">     512</span>              :                 if((iphi=labs(loc_map_get(map, nplocx1, nplocy)))){/*bounds checked*/   \</span>
+<span id="L513"><span class="lineNum">     513</span>              :                         tmp+=(phiin0[iphi]*wt);                 \</span>
+<span id="L514"><span class="lineNum">     514</span>              :                         wtsum+=wt;                                              \</span>
+<span id="L515"><span class="lineNum">     515</span>              :                 }                                                                       \</span>
+<span id="L516"><span class="lineNum">     516</span>              :     }                                                                           \</span>
+<span id="L517"><span class="lineNum">     517</span>              :     wt=(1.-dplocx)*(dplocy);                            \</span>
+<span id="L518"><span class="lineNum">     518</span>              :     if(wt&gt;EPS){                                                              \</span>
+<span id="L519"><span class="lineNum">     519</span>              :                 if((iphi=labs(loc_map_get(map, nplocx, nplocy1)))){/*bounds checked*/           \</span>
+<span id="L520"><span class="lineNum">     520</span>              :                         tmp+=(phiin0[iphi]*wt);                         \</span>
+<span id="L521"><span class="lineNum">     521</span>              :                         wtsum+=wt;                                              \</span>
+<span id="L522"><span class="lineNum">     522</span>              :                 }                                                                       \</span>
+<span id="L523"><span class="lineNum">     523</span>              :     }                                                                           \</span>
+<span id="L524"><span class="lineNum">     524</span>              :     wt=(dplocx)*(dplocy);                                       \</span>
+<span id="L525"><span class="lineNum">     525</span>              :     if(wt&gt;EPS){                                                              \</span>
+<span id="L526"><span class="lineNum">     526</span>              :                 if((iphi=labs(loc_map_get(map, nplocx1, nplocy1)))){/*bounds checked*/\</span>
+<span id="L527"><span class="lineNum">     527</span>              :                         tmp+=(phiin0[iphi]*wt);                 \</span>
+<span id="L528"><span class="lineNum">     528</span>              :                         wtsum+=wt;                                              \</span>
+<span id="L529"><span class="lineNum">     529</span>              :                 }                                                                       \</span>
+<span id="L530"><span class="lineNum">     530</span>              :     }                                                                           \</span>
+<span id="L531"><span class="lineNum">     531</span>              :     /*Wt use sum(opd*wt)/sum(wt) to avoid edge roll off*/       \</span>
+<span id="L532"><span class="lineNum">     532</span>              :     if(wtsum&gt;EPS) {                                                  \</span>
+<span id="L533"><span class="lineNum">     533</span>              :                 phiout[iloc]+=alpha*tmp/wtsum;          \</span>
+<span id="L534"><span class="lineNum">     534</span>              :     }else{                                                                      \</span>
+<span id="L535"><span class="lineNum">     535</span>              :                 missing++;                                                      \</span>
+<span id="L536"><span class="lineNum">     536</span>              :     }</span>
+<span id="L537"><span class="lineNum">     537</span>              : </span>
+<span id="L538"><span class="lineNum">     538</span>              : #define RUNTIME_CUBIC                                           \</span>
+<span id="L539"><span class="lineNum">     539</span>              :     real dplocx, dplocy, dplocx0, dplocy0;      \</span>
+<span id="L540"><span class="lineNum">     540</span>              :     long nplocx, nplocy;</span>
+<span id="L541"><span class="lineNum">     541</span>              : </span>
+<span id="L542"><span class="lineNum">     542</span>              : #define MAKE_CUBIC_COEFF_X                                      \</span>
+<span id="L543"><span class="lineNum">     543</span>              :     real fx[4];                                                         \</span>
+<span id="L544"><span class="lineNum">     544</span>              :     fx[0]=dplocx0*dplocx0*(c3+c4*dplocx0);      \</span>
+<span id="L545"><span class="lineNum">     545</span>              :     fx[1]=c0+dplocx*dplocx*(c1+c2*dplocx);      \</span>
+<span id="L546"><span class="lineNum">     546</span>              :     fx[2]=c0+dplocx0*dplocx0*(c1+c2*dplocx0);   \</span>
+<span id="L547"><span class="lineNum">     547</span>              :     fx[3]=dplocx*dplocx*(c3+c4*dplocx);         </span>
+<span id="L548"><span class="lineNum">     548</span>              : </span>
+<span id="L549"><span class="lineNum">     549</span>              : #define MAKE_CUBIC_COEFF_Y                                      \</span>
+<span id="L550"><span class="lineNum">     550</span>              :     real fy[4];                                                         \</span>
+<span id="L551"><span class="lineNum">     551</span>              :     fy[0]=dplocy0*dplocy0*(c3+c4*dplocy0);      \</span>
+<span id="L552"><span class="lineNum">     552</span>              :     fy[1]=c0+dplocy*dplocy*(c1+c2*dplocy);      \</span>
+<span id="L553"><span class="lineNum">     553</span>              :     fy[2]=c0+dplocy0*dplocy0*(c1+c2*dplocy0);   \</span>
+<span id="L554"><span class="lineNum">     554</span>              :     fy[3]=dplocy*dplocy*(c3+c4*dplocy);                 </span>
+<span id="L555"><span class="lineNum">     555</span>              : </span>
+<span id="L556"><span class="lineNum">     556</span>              : #define CUBIC_ADD_GRID                                          \</span>
+<span id="L557"><span class="lineNum">     557</span>              :     real sum=0, sumwt=0;                                \</span>
+<span id="L558"><span class="lineNum">     558</span>              :     for(int ky=-1; ky&lt;3; ky++){                                      \</span>
+<span id="L559"><span class="lineNum">     559</span>              :                 for(int kx=-1; kx&lt;3; kx++){                          \</span>
+<span id="L560"><span class="lineNum">     560</span>              :                         real wt=fx[kx+1]*fy[ky+1];                      \</span>
+<span id="L561"><span class="lineNum">     561</span>              :                         if(wt&gt;EPS){                                          \</span>
+<span id="L562"><span class="lineNum">     562</span>              :                                 real tmp=phiin[(kx+nplocx)+nx*(ky+nplocy)];\</span>
+<span id="L563"><span class="lineNum">     563</span>              :                                 sum+=wt*tmp;sumwt+=wt;                          \</span>
+<span id="L564"><span class="lineNum">     564</span>              :                         }                                                       \</span>
+<span id="L565"><span class="lineNum">     565</span>              :                 }                                                       \</span>
+<span id="L566"><span class="lineNum">     566</span>              :     }                                                           \</span>
+<span id="L567"><span class="lineNum">     567</span>              :     if(sumwt&gt;EPS &amp;&amp; sum==sum){                                       \</span>
+<span id="L568"><span class="lineNum">     568</span>              :                 if(sumwt+EPS&lt;1) sum/=sumwt;                          \</span>
+<span id="L569"><span class="lineNum">     569</span>              :                 phiout[iloc]+=alpha*sum;                                \</span>
+<span id="L570"><span class="lineNum">     570</span>              :     }</span>
+<span id="L571"><span class="lineNum">     571</span>              : </span>
+<span id="L572"><span class="lineNum">     572</span>              : #define CUBIC_ADD_NONGRID                                       \</span>
+<span id="L573"><span class="lineNum">     573</span>              :     real sum=0,sumwt=0;                         \</span>
+<span id="L574"><span class="lineNum">     574</span>              :     for(int jy=-1; jy&lt;3; jy++){                                      \</span>
+<span id="L575"><span class="lineNum">     575</span>              :                 for(int jx=-1; jx&lt;3; jx++){                          \</span>
+<span id="L576"><span class="lineNum">     576</span>              :                         long iphi;                                              \</span>
+<span id="L577"><span class="lineNum">     577</span>              :                         real wt=fx[jx+1]*fy[jy+1];                      \</span>
+<span id="L578"><span class="lineNum">     578</span>              :                         if(wt&gt;EPS){                                          \</span>
+<span id="L579"><span class="lineNum">     579</span>              :                                 if((iphi=fabs(P(map,jx+nplocx,jy+nplocy)))){    \</span>
+<span id="L580"><span class="lineNum">     580</span>              :                                         sum+=wt*phiin0[iphi];                   \</span>
+<span id="L581"><span class="lineNum">     581</span>              :                                         sumwt+=wt;                                      \</span>
+<span id="L582"><span class="lineNum">     582</span>              :                                 }                                               \</span>
+<span id="L583"><span class="lineNum">     583</span>              :                         }                                                       \</span>
+<span id="L584"><span class="lineNum">     584</span>              :                 }                                                       \</span>
+<span id="L585"><span class="lineNum">     585</span>              :     }                                                           \</span>
+<span id="L586"><span class="lineNum">     586</span>              :     if(sumwt&gt;EPS){                                           \</span>
+<span id="L587"><span class="lineNum">     587</span>              :                 if(sumwt+EPS&lt;1) sum/=sumwt;                          \</span>
+<span id="L588"><span class="lineNum">     588</span>              :                 phiout[iloc]+=alpha*sum;                                \</span>
+<span id="L589"><span class="lineNum">     589</span>              :     }</span>
+<span id="L590"><span class="lineNum">     590</span>              : </span>
+<span id="L591"><span class="lineNum">     591</span>              : /**</span>
+<span id="L592"><span class="lineNum">     592</span>              :    A building block for ray tracing onto a rectangular block of points</span>
+<span id="L593"><span class="lineNum">     593</span>              : */</span>
+<span id="L594"><span class="lineNum">     594</span>              : </span>
+<span id="L595"><span class="lineNum">     595</span> <span class="tlaGNC">          16 : DEF_ENV_FLAG(PROP_GRID_MAP_OPTIM, 1);</span></span>
+<span id="L596"><span class="lineNum">     596</span>              : </span>
+<span id="L597"><span class="lineNum">     597</span>              : #define TRANSPOSE 0</span>
+<span id="L598"><span class="lineNum">     598</span>              : #include &quot;accphi_grid_do.c&quot;</span>
+<span id="L599"><span class="lineNum">     599</span>              : #undef  TRANSPOSE</span>
+<span id="L600"><span class="lineNum">     600</span>              : </span>
+<span id="L601"><span class="lineNum">     601</span>              : #define TRANSPOSE 1</span>
+<span id="L602"><span class="lineNum">     602</span>              : #include &quot;accphi_grid_do.c&quot;</span>
+<span id="L603"><span class="lineNum">     603</span>              : #undef  TRANSPOSE</span>
+<span id="L604"><span class="lineNum">     604</span>              : </span>
+<span id="L605"><span class="lineNum">     605</span>              : /**</span>
+<span id="L606"><span class="lineNum">     606</span>              :    Propagate OPD defines on grid mapin to coordinate locout.  alpha is the</span>
+<span id="L607"><span class="lineNum">     607</span>              :    scaling of data. displacex, displacy is the displacement of the center of the</span>
+<span id="L608"><span class="lineNum">     608</span>              :    beam on the input grid.  scale is the cone effect.*/</span>
+<span id="L609"><span class="lineNum">     609</span> <span class="tlaGNC">          21 : void prop_grid(ARGIN_GRID, ARGOUT_LOC, ARG_PROP_WRAP){</span></span>
+<span id="L610"><span class="lineNum">     610</span> <span class="tlaGNC">          21 :         if(mapin-&gt;iac){</span></span>
+<span id="L611"><span class="lineNum">     611</span> <span class="tlaUNC">           0 :                 if(wrap) error(&quot;wrap=1 is invalid for cubic\n&quot;);</span></span>
+<span id="L612"><span class="lineNum">     612</span> <span class="tlaUNC">           0 :                 prop_grid_cubic(ARGIN_GRID2, ARGOUT_LOC2, ARG_PROP2, mapin-&gt;iac, start, end);</span></span>
+<span id="L613"><span class="lineNum">     613</span> <span class="tlaUNC">           0 :                 return;</span></span>
+<span id="L614"><span class="lineNum">     614</span>              :         }</span>
+<span id="L615"><span class="lineNum">     615</span> <span class="tlaGNC">          21 :         PREPIN_GRID(0);</span></span>
+<span id="L616"><span class="lineNum">     616</span> <span class="tlaGNC">          21 :         PREPOUT_LOC;</span></span>
+<span id="L617"><span class="lineNum">     617</span>              :         (void)nxmin; (void)nymin;</span>
+<span id="L618"><span class="lineNum">     618</span> <span class="tlaGNC">          21 :         const long nx=NX(mapin);</span></span>
+<span id="L619"><span class="lineNum">     619</span> <span class="tlaGNC">          21 :         const long ny=NY(mapin);</span></span>
+<span id="L620"><span class="lineNum">     620</span> <span class="tlaGNC">          21 : OMP_TASK_FOR(2)</span></span>
+<span id="L621"><span class="lineNum">     621</span>              :         for(long iloc=start; iloc&lt;end; iloc++){</span>
+<span id="L622"><span class="lineNum">     622</span>              :                 RUNTIME_LINEAR;</span>
+<span id="L623"><span class="lineNum">     623</span>              :                 dplocx=myfma(px[iloc], dx_in2, displacex);</span>
+<span id="L624"><span class="lineNum">     624</span>              :                 dplocy=myfma(py[iloc], dy_in2, displacey);</span>
+<span id="L625"><span class="lineNum">     625</span>              :                 //If point falls between nxmax and nxmax+1, when wrap==0, comparing</span>
+<span id="L626"><span class="lineNum">     626</span>              :                 //dplocx skips the point, while comparing nplocx includes the point.</span>
+<span id="L627"><span class="lineNum">     627</span>              :                 SPLIT(dplocx, dplocx, nplocx);</span>
+<span id="L628"><span class="lineNum">     628</span>              :                 SPLIT(dplocy, dplocy, nplocy);</span>
+<span id="L629"><span class="lineNum">     629</span>              :                 //Comparing integers are faster than floating point numbers.</span>
+<span id="L630"><span class="lineNum">     630</span>              :                 if(nplocx&lt;0||nplocx&gt;nxmax||nplocy&lt;0||nplocy&gt;nymax){</span>
+<span id="L631"><span class="lineNum">     631</span>              :                         if(wrap){</span>
+<span id="L632"><span class="lineNum">     632</span>              :                                 while(nplocx&lt;0)</span>
+<span id="L633"><span class="lineNum">     633</span>              :                                         nplocx+=nx;</span>
+<span id="L634"><span class="lineNum">     634</span>              :                                 while(nplocx&gt;nxmax)</span>
+<span id="L635"><span class="lineNum">     635</span>              :                                         nplocx-=nx;</span>
+<span id="L636"><span class="lineNum">     636</span>              :                                 while(nplocy&lt;0)</span>
+<span id="L637"><span class="lineNum">     637</span>              :                                         nplocy+=ny;</span>
+<span id="L638"><span class="lineNum">     638</span>              :                                 while(nplocy&gt;nymax)</span>
+<span id="L639"><span class="lineNum">     639</span>              :                                         nplocy-=ny;</span>
+<span id="L640"><span class="lineNum">     640</span>              :                         } else{</span>
+<span id="L641"><span class="lineNum">     641</span>              :                                 missing++;</span>
+<span id="L642"><span class="lineNum">     642</span>              :                                 continue;</span>
+<span id="L643"><span class="lineNum">     643</span>              :                         }</span>
+<span id="L644"><span class="lineNum">     644</span>              :                 }</span>
+<span id="L645"><span class="lineNum">     645</span>              : </span>
+<span id="L646"><span class="lineNum">     646</span>              : </span>
+<span id="L647"><span class="lineNum">     647</span>              :                 //Without wrap, a point beyond the last row or column uses the edge value instead of wrapping to the other side.</span>
+<span id="L648"><span class="lineNum">     648</span>              :                 nplocx1=(nplocx==nxmax?(wrap?0:nplocx):nplocx+1);</span>
+<span id="L649"><span class="lineNum">     649</span>              :                 nplocy1=(nplocy==nymax?(wrap?0:nplocy):nplocy+1);</span>
+<span id="L650"><span class="lineNum">     650</span>              :                 const real m00=phiin[nplocx +nx*nplocy];</span>
+<span id="L651"><span class="lineNum">     651</span>              :                 const real m10=phiin[nplocx1+nx*nplocy];</span>
+<span id="L652"><span class="lineNum">     652</span>              :                 const real m01=phiin[nplocx +nx*nplocy1];</span>
+<span id="L653"><span class="lineNum">     653</span>              :                 const real m11=phiin[nplocx1+nx*nplocy1];</span>
+<span id="L654"><span class="lineNum">     654</span>              :                 phiout[iloc]+=alpha*((m00+(m10-m00)*dplocx)*(1.-dplocy)</span>
+<span id="L655"><span class="lineNum">     655</span>              :                                                         +(m01+(m11-m01)*dplocx)*    dplocy);</span>
+<span id="L656"><span class="lineNum">     656</span>              :         }</span>
+<span id="L657"><span class="lineNum">     657</span> <span class="tlaGNC">          21 :         WARN_MISSING(end-start);</span></span>
+<span id="L658"><span class="lineNum">     658</span>              : }</span>
+<span id="L659"><span class="lineNum">     659</span>              : </span>
+<span id="L660"><span class="lineNum">     660</span>              : /**</span>
+<span id="L661"><span class="lineNum">     661</span>              :    Propagate OPD defines on coordinate locin to coordinate locout.  This is the</span>
+<span id="L662"><span class="lineNum">     662</span>              :    &lt;em&gt;slowest&lt;/em&gt;. alpha is the scaling of data. displacex, displacy is the</span>
+<span id="L663"><span class="lineNum">     663</span>              :    displacement of the center of the beam on the input grid.  scale is the cone</span>
+<span id="L664"><span class="lineNum">     664</span>              :    effect. See prop_grid() for definition of other parameters.*/</span>
+<span id="L665"><span class="lineNum">     665</span> <span class="tlaGNC">          13 : void prop_nongrid(ARGIN_NONGRID, ARGOUT_LOC, ARG_PROP_NOWRAP){</span></span>
+<span id="L666"><span class="lineNum">     666</span> <span class="tlaGNC">          13 :         if(locin-&gt;iac){</span></span>
+<span id="L667"><span class="lineNum">     667</span> <span class="tlaUNC">           0 :                 prop_nongrid_cubic(ARGIN_NONGRID2, ARGOUT_LOC2, ARG_PROP2, locin-&gt;iac, start, end);</span></span>
+<span id="L668"><span class="lineNum">     668</span> <span class="tlaUNC">           0 :                 return;</span></span>
+<span id="L669"><span class="lineNum">     669</span>              :         }</span>
+<span id="L670"><span class="lineNum">     670</span> <span class="tlaGNC">          13 :         PREPIN_NONGRID(0);</span></span>
+<span id="L671"><span class="lineNum">     671</span> <span class="tlaGNC">          13 :         PREPOUT_LOC;</span></span>
+<span id="L672"><span class="lineNum">     672</span>              : //OMP_TASK_FOR(2)</span>
+<span id="L673"><span class="lineNum">     673</span> <span class="tlaGNC">       53261 :         for(long iloc=start; iloc&lt;end; iloc++){</span></span>
+<span id="L674"><span class="lineNum">     674</span>              :                 RUNTIME_LINEAR;</span>
+<span id="L675"><span class="lineNum">     675</span> <span class="tlaGNC">       53248 :                 dplocx=myfma(px[iloc], dx_in2, displacex);</span></span>
+<span id="L676"><span class="lineNum">     676</span> <span class="tlaGNC">       53248 :                 dplocy=myfma(py[iloc], dy_in2, displacey);</span></span>
+<span id="L677"><span class="lineNum">     677</span>              :                 //Boundary check is performed in LINEAR_ADD_NONGRID</span>
+<span id="L678"><span class="lineNum">     678</span> <span class="tlaGNC">       53248 :                 SPLIT(dplocx, dplocx, nplocx);</span></span>
+<span id="L679"><span class="lineNum">     679</span> <span class="tlaGNC">       53248 :                 SPLIT(dplocy, dplocy, nplocy);</span></span>
+<span id="L680"><span class="lineNum">     680</span> <span class="tlaGNC">       53248 :                 nplocx1=nplocx+1;</span></span>
+<span id="L681"><span class="lineNum">     681</span> <span class="tlaGNC">       53248 :                 nplocy1=nplocy+1;</span></span>
+<span id="L682"><span class="lineNum">     682</span> <span class="tlaGNC">       53248 :                 LINEAR_ADD_NONGRID;</span></span>
+<span id="L683"><span class="lineNum">     683</span>              :         }</span>
+<span id="L684"><span class="lineNum">     684</span> <span class="tlaGNC">          13 :         WARN_MISSING(end-start);</span></span>
+<span id="L685"><span class="lineNum">     685</span>              : }</span>
+<span id="L686"><span class="lineNum">     686</span>              : /**</span>
+<span id="L687"><span class="lineNum">     687</span>              :    Propagate OPD defines on locin to locout with rotation. locout is rotated by</span>
+<span id="L688"><span class="lineNum">     688</span>              :    theta CW which means OPD is rotated CCW by theta. alpha is the scaling of</span>
+<span id="L689"><span class="lineNum">     689</span>              :    data. displacex, displacy is the displacement of the center of the beam on</span>
+<span id="L690"><span class="lineNum">     690</span>              :    the input grid.  scale is the cone effect. See prop_grid() for definition of</span>
+<span id="L691"><span class="lineNum">     691</span>              :    other parameters. The rotation is ignored if locin-&gt;iac is set.</span>
+<span id="L692"><span class="lineNum">     692</span>              : </span>
+<span id="L693"><span class="lineNum">     693</span>              :    @param[in] theta Rotation angle (radian).</span>
+<span id="L694"><span class="lineNum">     694</span>              : */</span>
+<span id="L695"><span class="lineNum">     695</span> <span class="tlaGNC">           1 : void prop_nongrid_rot(ARGIN_NONGRID, ARGOUT_LOC, ARG_PROP_NOWRAP, real theta){</span></span>
+<span id="L696"><span class="lineNum">     696</span> <span class="tlaGNC">           1 :         if(locin-&gt;iac){</span></span>
+<span id="L697"><span class="lineNum">     697</span> <span class="tlaUNC">           0 :                 if(theta){</span></span>
+<span id="L698"><span class="lineNum">     698</span> <span class="tlaUNC">           0 :                         error(&quot;Rotation is not implemented for cubic influence function.\n&quot;);</span></span>
+<span id="L699"><span class="lineNum">     699</span>              :                 }</span>
+<span id="L700"><span class="lineNum">     700</span> <span class="tlaUNC">           0 :                 prop_nongrid_cubic(ARGIN_NONGRID2, ARGOUT_LOC2, ARG_PROP2, locin-&gt;iac, start, end);</span></span>
+<span id="L701"><span class="lineNum">     701</span> <span class="tlaUNC">           0 :                 return;</span></span>
+<span id="L702"><span class="lineNum">     702</span>              :         }</span>
+<span id="L703"><span class="lineNum">     703</span> <span class="tlaGNC">           1 :         PREPIN_NONGRID(0);</span></span>
+<span id="L704"><span class="lineNum">     704</span> <span class="tlaGNC">           1 :         PREPOUT_LOC;</span></span>
+<span id="L705"><span class="lineNum">     705</span> <span class="tlaGNC">           1 :         real ct=cos(theta);//rotate coordinate CCW (points -CCW).</span></span>
+<span id="L706"><span class="lineNum">     706</span> <span class="tlaGNC">           1 :         real st=sin(theta);</span></span>
+<span id="L707"><span class="lineNum">     707</span>              : //OMP_TASK_FOR(2)</span>
+<span id="L708"><span class="lineNum">     708</span> <span class="tlaGNC">        4097 :         for(long iloc=start; iloc&lt;end; iloc++){</span></span>
+<span id="L709"><span class="lineNum">     709</span>              :                 RUNTIME_LINEAR;</span>
+<span id="L710"><span class="lineNum">     710</span> <span class="tlaGNC">        4096 :                 real x2=px[iloc]*ct+py[iloc]*st;</span></span>
+<span id="L711"><span class="lineNum">     711</span> <span class="tlaGNC">        4096 :                 real y2=-px[iloc]*st+py[iloc]*ct;</span></span>
+<span id="L712"><span class="lineNum">     712</span> <span class="tlaGNC">        4096 :                 dplocx=myfma(x2, dx_in2, displacex);</span></span>
+<span id="L713"><span class="lineNum">     713</span> <span class="tlaGNC">        4096 :                 dplocy=myfma(y2, dy_in2, displacey);</span></span>
+<span id="L714"><span class="lineNum">     714</span>              :                 //Boundary check is performed in LINEAR_ADD_NONGRID</span>
+<span id="L715"><span class="lineNum">     715</span> <span class="tlaGNC">        4096 :                 SPLIT(dplocx, dplocx, nplocx);</span></span>
+<span id="L716"><span class="lineNum">     716</span> <span class="tlaGNC">        4096 :                 SPLIT(dplocy, dplocy, nplocy);</span></span>
+<span id="L717"><span class="lineNum">     717</span> <span class="tlaGNC">        4096 :                 nplocx1=nplocx+1;</span></span>
+<span id="L718"><span class="lineNum">     718</span> <span class="tlaGNC">        4096 :                 nplocy1=nplocy+1;</span></span>
+<span id="L719"><span class="lineNum">     719</span> <span class="tlaGNC">        4096 :                 LINEAR_ADD_NONGRID;</span></span>
+<span id="L720"><span class="lineNum">     720</span>              :         }</span>
+<span id="L721"><span class="lineNum">     721</span> <span class="tlaGNC">           1 :         WARN_MISSING(end-start);</span></span>
+<span id="L722"><span class="lineNum">     722</span>              : }</span>
+<span id="L723"><span class="lineNum">     723</span>              : /**</span>
+<span id="L724"><span class="lineNum">     724</span>              :    Propagate OPD defines on coordinate locin to grid mapout. alpha is the</span>
+<span id="L725"><span class="lineNum">     725</span>              :    scaling of data. displacex, displacy is the displacement of the center of the</span>
+<span id="L726"><span class="lineNum">     726</span>              :    beam on the input grid.  scale is the cone effect. */</span>
+<span id="L727"><span class="lineNum">     727</span> <span class="tlaUNC">           0 : void prop_nongrid_map(ARGIN_NONGRID,</span></span>
+<span id="L728"><span class="lineNum">     728</span>              :         ARGOUT_MAP,</span>
+<span id="L729"><span class="lineNum">     729</span>              :         ARG_PROP_NOWRAP</span>
+<span id="L730"><span class="lineNum">     730</span>              : ){</span>
+<span id="L731"><span class="lineNum">     731</span> <span class="tlaUNC">           0 :         if(locin-&gt;iac){</span></span>
+<span id="L732"><span class="lineNum">     732</span> <span class="tlaUNC">           0 :                 prop_nongrid_map_cubic(ARGIN_NONGRID2, ARGOUT_MAP2, ARG_PROP2, locin-&gt;iac, start, end);</span></span>
+<span id="L733"><span class="lineNum">     733</span> <span class="tlaUNC">           0 :                 return;</span></span>
+<span id="L734"><span class="lineNum">     734</span>              :         }</span>
+<span id="L735"><span class="lineNum">     735</span> <span class="tlaUNC">           0 :         PREPIN_NONGRID(0);</span></span>
+<span id="L736"><span class="lineNum">     736</span> <span class="tlaUNC">           0 :         PREPOUT_MAP;</span></span>
+<span id="L737"><span class="lineNum">     737</span>              : //OMP_TASK_FOR(2)       </span>
+<span id="L738"><span class="lineNum">     738</span> <span class="tlaUNC">           0 :         for(long iy=start; iy&lt;end; iy++){</span></span>
+<span id="L739"><span class="lineNum">     739</span>              :                 RUNTIME_LINEAR;</span>
+<span id="L740"><span class="lineNum">     740</span> <span class="tlaUNC">           0 :                 dplocy=myfma(oy+iy*dyout, dy_in2, displacey);</span></span>
+<span id="L741"><span class="lineNum">     741</span> <span class="tlaUNC">           0 :                 if(dplocy+EPS&gt;=nymin&amp;&amp;dplocy&lt;=nymax+EPS){</span></span>
+<span id="L742"><span class="lineNum">     742</span> <span class="tlaUNC">           0 :                         SPLIT(dplocy, dplocy, nplocy);</span></span>
+<span id="L743"><span class="lineNum">     743</span> <span class="tlaUNC">           0 :                         nplocy1=nplocy+1;</span></span>
+<span id="L744"><span class="lineNum">     744</span> <span class="tlaUNC">           0 :                         for(long ix=0; ix&lt;nxout; ix++){</span></span>
+<span id="L745"><span class="lineNum">     745</span> <span class="tlaUNC">           0 :                                 long iloc=ix+iy*nxout;</span></span>
+<span id="L746"><span class="lineNum">     746</span> <span class="tlaUNC">           0 :                                 dplocx=myfma(ox+ix*dxout, dx_in2, displacex);</span></span>
+<span id="L747"><span class="lineNum">     747</span> <span class="tlaUNC">           0 :                                 if(dplocx&gt;=nxmin&amp;&amp;dplocx&lt;=nxmax){</span></span>
+<span id="L748"><span class="lineNum">     748</span> <span class="tlaUNC">           0 :                                         SPLIT(dplocx, dplocx, nplocx);</span></span>
+<span id="L749"><span class="lineNum">     749</span> <span class="tlaUNC">           0 :                                         nplocx1=nplocx+1;</span></span>
+<span id="L750"><span class="lineNum">     750</span> <span class="tlaUNC">           0 :                                         LINEAR_ADD_NONGRID;</span></span>
+<span id="L751"><span class="lineNum">     751</span>              :                                 } else{</span>
+<span id="L752"><span class="lineNum">     752</span> <span class="tlaUNC">           0 :                                         missing++;</span></span>
+<span id="L753"><span class="lineNum">     753</span>              :                                 }</span>
+<span id="L754"><span class="lineNum">     754</span>              :                         }</span>
+<span id="L755"><span class="lineNum">     755</span>              :                 } else{</span>
+<span id="L756"><span class="lineNum">     756</span> <span class="tlaUNC">           0 :                         missing++;</span></span>
+<span id="L757"><span class="lineNum">     757</span>              :                 }</span>
+<span id="L758"><span class="lineNum">     758</span>              :         }</span>
+<span id="L759"><span class="lineNum">     759</span> <span class="tlaUNC">           0 :         WARN_MISSING((end-start)*nxout);//will always be triggered.</span></span>
+<span id="L760"><span class="lineNum">     760</span>              : }</span>
+<span id="L761"><span class="lineNum">     761</span>              : /**</span>
+<span id="L762"><span class="lineNum">     762</span>              :    Propagate OPD defines on coordinate locin to subapertures pts. alpha is the</span>
+<span id="L763"><span class="lineNum">     763</span>              :    scaling of data. displacex, displacy is the displacement of the center of the</span>
+<span id="L764"><span class="lineNum">     764</span>              :    beam on the input grid.  scale is the cone effect. See prop_groid().*/</span>
+<span id="L765"><span class="lineNum">     765</span> <span class="tlaUNC">           0 : void prop_nongrid_pts(ARGIN_NONGRID, ARGOUT_PTS, ARG_PROP_NOWRAP){</span></span>
+<span id="L766"><span class="lineNum">     766</span> <span class="tlaUNC">           0 :         if(locin-&gt;iac){</span></span>
+<span id="L767"><span class="lineNum">     767</span> <span class="tlaUNC">           0 :                 prop_nongrid_pts_cubic(ARGIN_NONGRID2, ARGOUT_PTS2, ARG_PROP2, locin-&gt;iac, start, end);</span></span>
+<span id="L768"><span class="lineNum">     768</span> <span class="tlaUNC">           0 :                 return;</span></span>
+<span id="L769"><span class="lineNum">     769</span>              :         }</span>
+<span id="L770"><span class="lineNum">     770</span> <span class="tlaUNC">           0 :         PREPIN_NONGRID(0);</span></span>
+<span id="L771"><span class="lineNum">     771</span> <span class="tlaUNC">           0 :         PREPOUT_PTS;</span></span>
+<span id="L772"><span class="lineNum">     772</span>              : //OMP_TASK_FOR(2)       </span>
+<span id="L773"><span class="lineNum">     773</span> <span class="tlaUNC">           0 :         for(long isa=start; isa&lt;end; isa++){</span></span>
+<span id="L774"><span class="lineNum">     774</span>              :                 RUNTIME_LINEAR;</span>
+<span id="L775"><span class="lineNum">     775</span> <span class="tlaUNC">           0 :                 const long iloc0=isa*pts-&gt;nxsa*pts-&gt;nysa;</span></span>
+<span id="L776"><span class="lineNum">     776</span> <span class="tlaUNC">           0 :                 const real ox=pts-&gt;origx[isa];</span></span>
+<span id="L777"><span class="lineNum">     777</span> <span class="tlaUNC">           0 :                 const real oy=pts-&gt;origy[isa];</span></span>
+<span id="L778"><span class="lineNum">     778</span> <span class="tlaUNC">           0 :                 for(int iy=0; iy&lt;pts-&gt;nysa; iy++){</span></span>
+<span id="L779"><span class="lineNum">     779</span> <span class="tlaUNC">           0 :                         long iloc=iloc0+iy*pts-&gt;nxsa-1;</span></span>
+<span id="L780"><span class="lineNum">     780</span> <span class="tlaUNC">           0 :                         dplocy=myfma(oy+iy*dyout, dy_in2, displacey);</span></span>
+<span id="L781"><span class="lineNum">     781</span> <span class="tlaUNC">           0 :                         if(dplocy&gt;=nymin&amp;&amp;dplocy&lt;=nymax){</span></span>
+<span id="L782"><span class="lineNum">     782</span> <span class="tlaUNC">           0 :                                 SPLIT(dplocy, dplocy, nplocy);</span></span>
+<span id="L783"><span class="lineNum">     783</span> <span class="tlaUNC">           0 :                                 nplocy1=nplocy+1;</span></span>
+<span id="L784"><span class="lineNum">     784</span> <span class="tlaUNC">           0 :                                 for(int ix=0; ix&lt;pts-&gt;nxsa; ix++){</span></span>
+<span id="L785"><span class="lineNum">     785</span> <span class="tlaUNC">           0 :                                         iloc++;</span></span>
+<span id="L786"><span class="lineNum">     786</span> <span class="tlaUNC">           0 :                                         dplocx=myfma(ox+ix*dxout, dx_in2, displacex);</span></span>
+<span id="L787"><span class="lineNum">     787</span> <span class="tlaUNC">           0 :                                         if(dplocx&gt;=nxmin&amp;&amp;dplocx&lt;=nxmax){</span></span>
+<span id="L788"><span class="lineNum">     788</span> <span class="tlaUNC">           0 :                                                 SPLIT(dplocx, dplocx, nplocx);</span></span>
+<span id="L789"><span class="lineNum">     789</span> <span class="tlaUNC">           0 :                                                 nplocx1=nplocx+1;</span></span>
+<span id="L790"><span class="lineNum">     790</span> <span class="tlaUNC">           0 :                                                 LINEAR_ADD_NONGRID;</span></span>
+<span id="L791"><span class="lineNum">     791</span>              :                                         } else{</span>
+<span id="L792"><span class="lineNum">     792</span> <span class="tlaUNC">           0 :                                                 missing++;</span></span>
+<span id="L793"><span class="lineNum">     793</span>              :                                         }</span>
+<span id="L794"><span class="lineNum">     794</span>              :                                 }</span>
+<span id="L795"><span class="lineNum">     795</span>              :                         } else{</span>
+<span id="L796"><span class="lineNum">     796</span> <span class="tlaUNC">           0 :                                 missing++;</span></span>
+<span id="L797"><span class="lineNum">     797</span>              :                         }</span>
+<span id="L798"><span class="lineNum">     798</span>              :                 }</span>
+<span id="L799"><span class="lineNum">     799</span>              :         }</span>
+<span id="L800"><span class="lineNum">     800</span> <span class="tlaUNC">           0 :         WARN_MISSING((end-start)*pts-&gt;nxsa*pts-&gt;nysa);</span></span>
+<span id="L801"><span class="lineNum">     801</span>              : }</span>
+<span id="L802"><span class="lineNum">     802</span>              : </span>
+<span id="L803"><span class="lineNum">     803</span>              : </span>
+<span id="L804"><span class="lineNum">     804</span>              : /**</span>
+<span id="L805"><span class="lineNum">     805</span>              :    Propagate OPD defines on grid mapin to coordinate locout with cubic influence</span>
+<span id="L806"><span class="lineNum">     806</span>              :    functions.  alpha is the scaling of data. displacex, displacy is the</span>
+<span id="L807"><span class="lineNum">     807</span>              :    displacement of the center of the beam on the input grid.  scale is the cone</span>
+<span id="L808"><span class="lineNum">     808</span>              :    effect. The input grid must cover the output loc completely (we aim for best</span>
+<span id="L809"><span class="lineNum">     809</span>              :    efficiency), with at least one full guard ring.</span>
+<span id="L810"><span class="lineNum">     810</span>              : */</span>
+<span id="L811"><span class="lineNum">     811</span> <span class="tlaGNC">           3 : void prop_grid_cubic(ARGIN_GRID, ARGOUT_LOC, ARG_PROP_CUBIC){</span></span>
+<span id="L812"><span class="lineNum">     812</span> <span class="tlaGNC">           3 :         PREPIN_GRID(1);</span></span>
+<span id="L813"><span class="lineNum">     813</span>              :         (void)nymin;</span>
+<span id="L814"><span class="lineNum">     814</span> <span class="tlaGNC">           3 :         PREPOUT_LOC;</span></span>
+<span id="L815"><span class="lineNum">     815</span> <span class="tlaGNC">           3 :         PREP_CUBIC_PARAM;</span></span>
+<span id="L816"><span class="lineNum">     816</span> <span class="tlaGNC">           3 :         const long nx=NX(mapin);</span></span>
+<span id="L817"><span class="lineNum">     817</span> <span class="tlaGNC">           3 : OMP_TASK_FOR(4)</span></span>
+<span id="L818"><span class="lineNum">     818</span>              :         for(long iloc=start; iloc&lt;end; iloc++){</span>
+<span id="L819"><span class="lineNum">     819</span>              :                 RUNTIME_CUBIC;</span>
+<span id="L820"><span class="lineNum">     820</span>              :                 dplocx=myfma(px[iloc], dx_in2, displacex);</span>
+<span id="L821"><span class="lineNum">     821</span>              :                 dplocy=myfma(py[iloc], dy_in2, displacey);</span>
+<span id="L822"><span class="lineNum">     822</span>              :                 if(dplocx&gt;=nxmin&amp;&amp;dplocx&lt;=nxmax&amp;&amp;dplocy&gt;=nxmin&amp;&amp;dplocy&lt;=nymax){</span>
+<span id="L823"><span class="lineNum">     823</span>              :                         SPLIT(dplocx, dplocx, nplocx);</span>
+<span id="L824"><span class="lineNum">     824</span>              :                         SPLIT(dplocy, dplocy, nplocy);</span>
+<span id="L825"><span class="lineNum">     825</span>              :                         dplocy0=1.-dplocy;</span>
+<span id="L826"><span class="lineNum">     826</span>              :                         MAKE_CUBIC_COEFF_Y;</span>
+<span id="L827"><span class="lineNum">     827</span>              :                         dplocx0=1.-dplocx;</span>
+<span id="L828"><span class="lineNum">     828</span>              :                         MAKE_CUBIC_COEFF_X;</span>
+<span id="L829"><span class="lineNum">     829</span>              :                         CUBIC_ADD_GRID;</span>
+<span id="L830"><span class="lineNum">     830</span>              :                 } else{</span>
+<span id="L831"><span class="lineNum">     831</span>              :                         missing++;</span>
+<span id="L832"><span class="lineNum">     832</span>              :                 }</span>
+<span id="L833"><span class="lineNum">     833</span>              :         }</span>
+<span id="L834"><span class="lineNum">     834</span> <span class="tlaGNC">           3 :         WARN_MISSING(end-start);</span></span>
+<span id="L835"><span class="lineNum">     835</span> <span class="tlaGNC">           3 : }</span></span>
+<span id="L836"><span class="lineNum">     836</span>              : /**</span>
+<span id="L837"><span class="lineNum">     837</span>              :    Propagate OPD defines on grid mapin to coordinate locout with cubic influence</span>
+<span id="L838"><span class="lineNum">     838</span>              :    functions.  alpha is the scaling of data. displacex, displacy is the</span>
+<span id="L839"><span class="lineNum">     839</span>              :    displacement of the center of the beam on the input grid.  scale is the cone</span>
+<span id="L840"><span class="lineNum">     840</span>              :    effect. The input grid must cover the output loc completely (we aim for best</span>
+<span id="L841"><span class="lineNum">     841</span>              :    efficiency), with at least one full guard ring.</span>
+<span id="L842"><span class="lineNum">     842</span>              : */</span>
+<span id="L843"><span class="lineNum">     843</span> <span class="tlaGNC">           2 : void prop_grid_pts_cubic(ARGIN_GRID,</span></span>
+<span id="L844"><span class="lineNum">     844</span>              :         ARGOUT_PTS,</span>
+<span id="L845"><span class="lineNum">     845</span>              :         ARG_PROP_CUBIC</span>
+<span id="L846"><span class="lineNum">     846</span>              : ){</span>
+<span id="L847"><span class="lineNum">     847</span> <span class="tlaGNC">           2 :         PREPIN_GRID(1);</span></span>
+<span id="L848"><span class="lineNum">     848</span> <span class="tlaGNC">           2 :         PREPOUT_PTS;</span></span>
+<span id="L849"><span class="lineNum">     849</span> <span class="tlaGNC">           2 :         PREP_CUBIC_PARAM;</span></span>
+<span id="L850"><span class="lineNum">     850</span> <span class="tlaGNC">           2 :         const long nx=NX(mapin);</span></span>
+<span id="L851"><span class="lineNum">     851</span> <span class="tlaGNC">           2 : OMP_TASK_FOR(4)</span></span>
+<span id="L852"><span class="lineNum">     852</span>              :         for(long isa=start; isa&lt;end; isa++){</span>
+<span id="L853"><span class="lineNum">     853</span>              :                 RUNTIME_CUBIC;</span>
+<span id="L854"><span class="lineNum">     854</span>              :                 const long iloc0=isa*pts-&gt;nxsa*pts-&gt;nysa;</span>
+<span id="L855"><span class="lineNum">     855</span>              :                 const real ox=pts-&gt;origx[isa];</span>
+<span id="L856"><span class="lineNum">     856</span>              :                 const real oy=pts-&gt;origy[isa];</span>
+<span id="L857"><span class="lineNum">     857</span>              : </span>
+<span id="L858"><span class="lineNum">     858</span>              :                 for(int iy=0; iy&lt;pts-&gt;nysa; iy++){</span>
+<span id="L859"><span class="lineNum">     859</span>              :                         long iloc=iloc0+iy*pts-&gt;nxsa-1;</span>
+<span id="L860"><span class="lineNum">     860</span>              :                         dplocy=myfma(oy+iy*dyout, dy_in2, displacey);</span>
+<span id="L861"><span class="lineNum">     861</span>              :                         if(dplocy&gt;=nymin&amp;&amp;dplocy&lt;=nymax){</span>
+<span id="L862"><span class="lineNum">     862</span>              :                                 SPLIT(dplocy, dplocy, nplocy);</span>
+<span id="L863"><span class="lineNum">     863</span>              :                                 dplocy0=1.-dplocy;</span>
+<span id="L864"><span class="lineNum">     864</span>              :                                 MAKE_CUBIC_COEFF_Y;</span>
+<span id="L865"><span class="lineNum">     865</span>              :                                 for(int ix=0; ix&lt;pts-&gt;nxsa; ix++){</span>
+<span id="L866"><span class="lineNum">     866</span>              :                                         iloc++;</span>
+<span id="L867"><span class="lineNum">     867</span>              :                                         dplocx=myfma(ox+ix*dxout, dx_in2, displacex);</span>
+<span id="L868"><span class="lineNum">     868</span>              :                                         if(dplocx&gt;=nxmin&amp;&amp;dplocx&lt;=nxmax){</span>
+<span id="L869"><span class="lineNum">     869</span>              :                                                 SPLIT(dplocx, dplocx, nplocx);</span>
+<span id="L870"><span class="lineNum">     870</span>              :                                                 dplocx0=1.-dplocx;</span>
+<span id="L871"><span class="lineNum">     871</span>              :                                                 MAKE_CUBIC_COEFF_X;</span>
+<span id="L872"><span class="lineNum">     872</span>              :                                                 CUBIC_ADD_GRID;</span>
+<span id="L873"><span class="lineNum">     873</span>              :                                         } else{</span>
+<span id="L874"><span class="lineNum">     874</span>              :                                                 missing++;</span>
+<span id="L875"><span class="lineNum">     875</span>              :                                         }</span>
+<span id="L876"><span class="lineNum">     876</span>              :                                 }</span>
+<span id="L877"><span class="lineNum">     877</span>              :                         } else{</span>
+<span id="L878"><span class="lineNum">     878</span>              :                                 missing++;</span>
+<span id="L879"><span class="lineNum">     879</span>              :                         }</span>
+<span id="L880"><span class="lineNum">     880</span>              :                 }</span>
+<span id="L881"><span class="lineNum">     881</span>              :         }</span>
+<span id="L882"><span class="lineNum">     882</span> <span class="tlaGNC">           2 :         WARN_MISSING((end-start)*pts-&gt;nxsa*pts-&gt;nysa);</span></span>
+<span id="L883"><span class="lineNum">     883</span> <span class="tlaGNC">           2 : }</span></span>
+<span id="L884"><span class="lineNum">     884</span>              : /**</span>
+<span id="L885"><span class="lineNum">     885</span>              :    like prop_grid_map() but with cubic influence functions. cubic_iac is the</span>
+<span id="L886"><span class="lineNum">     886</span>              :    inter-actuator-coupling. */</span>
+<span id="L887"><span class="lineNum">     887</span> <span class="tlaGNC">           2 : void prop_grid_map_cubic(ARGIN_GRID, ARGOUT_MAP, ARG_PROP_CUBIC){</span></span>
+<span id="L888"><span class="lineNum">     888</span> <span class="tlaGNC">           2 :         PREPIN_GRID(1);</span></span>
+<span id="L889"><span class="lineNum">     889</span> <span class="tlaGNC">           2 :         PREPOUT_MAP;</span></span>
+<span id="L890"><span class="lineNum">     890</span> <span class="tlaGNC">           2 :         PREP_CUBIC_PARAM;</span></span>
+<span id="L891"><span class="lineNum">     891</span> <span class="tlaGNC">           2 :         const long nx=NX(mapin);</span></span>
+<span id="L892"><span class="lineNum">     892</span> <span class="tlaGNC">           2 : OMP_TASK_FOR(2) </span></span>
+<span id="L893"><span class="lineNum">     893</span>              :         for(long iy=start; iy&lt;end; iy++){</span>
+<span id="L894"><span class="lineNum">     894</span>              :                 RUNTIME_CUBIC;</span>
+<span id="L895"><span class="lineNum">     895</span>              :                 dplocy=myfma(oy+iy*dyout, dy_in2, displacey);</span>
+<span id="L896"><span class="lineNum">     896</span>              :                 if(dplocy&gt;=nymin&amp;&amp;dplocy&lt;=nymax){</span>
+<span id="L897"><span class="lineNum">     897</span>              :                         SPLIT(dplocy, dplocy, nplocy);</span>
+<span id="L898"><span class="lineNum">     898</span>              :                         dplocy0=1.-dplocy;</span>
+<span id="L899"><span class="lineNum">     899</span>              :                         MAKE_CUBIC_COEFF_Y;</span>
+<span id="L900"><span class="lineNum">     900</span>              :                         for(long ix=0; ix&lt;nxout; ix++){</span>
+<span id="L901"><span class="lineNum">     901</span>              :                                 long iloc=ix+iy*nxout;//output index</span>
+<span id="L902"><span class="lineNum">     902</span>              :                                 dplocx=myfma(ox+ix*dxout, dx_in2, displacex);</span>
+<span id="L903"><span class="lineNum">     903</span>              :                                 if(dplocx&gt;=nxmin&amp;&amp;dplocx&lt;=nxmax){</span>
+<span id="L904"><span class="lineNum">     904</span>              :                                         SPLIT(dplocx, dplocx, nplocx);</span>
+<span id="L905"><span class="lineNum">     905</span>              :                                         dplocx0=1.-dplocx;</span>
+<span id="L906"><span class="lineNum">     906</span>              :                                         MAKE_CUBIC_COEFF_X;</span>
+<span id="L907"><span class="lineNum">     907</span>              :                                         CUBIC_ADD_GRID;</span>
+<span id="L908"><span class="lineNum">     908</span>              :                                 } else{</span>
+<span id="L909"><span class="lineNum">     909</span>              :                                         missing++;</span>
+<span id="L910"><span class="lineNum">     910</span>              :                                 }</span>
+<span id="L911"><span class="lineNum">     911</span>              :                         }</span>
+<span id="L912"><span class="lineNum">     912</span>              :                 } else{</span>
+<span id="L913"><span class="lineNum">     913</span>              :                         missing++;</span>
+<span id="L914"><span class="lineNum">     914</span>              :                 }</span>
+<span id="L915"><span class="lineNum">     915</span>              :         }</span>
+<span id="L916"><span class="lineNum">     916</span> <span class="tlaGNC">           2 :         WARN_MISSING((end-start)*nxout);</span></span>
+<span id="L917"><span class="lineNum">     917</span> <span class="tlaGNC">           2 : }</span></span>
+<span id="L918"><span class="lineNum">     918</span>              : /**</span>
+<span id="L919"><span class="lineNum">     919</span>              :    like prop_grid_stat() but with cubic influence function.</span>
+<span id="L920"><span class="lineNum">     920</span>              : */</span>
+<span id="L921"><span class="lineNum">     921</span> <span class="tlaGNC">           3 : void prop_grid_stat_cubic(ARGIN_GRID,</span></span>
+<span id="L922"><span class="lineNum">     922</span>              :         ARGOUT_STAT,</span>
+<span id="L923"><span class="lineNum">     923</span>              :         ARG_PROP_CUBIC</span>
+<span id="L924"><span class="lineNum">     924</span>              : ){</span>
+<span id="L925"><span class="lineNum">     925</span> <span class="tlaGNC">           3 :         PREPIN_GRID(1);</span></span>
+<span id="L926"><span class="lineNum">     926</span> <span class="tlaGNC">           3 :         PREPOUT_STAT;</span></span>
+<span id="L927"><span class="lineNum">     927</span> <span class="tlaGNC">           3 :         PREP_CUBIC_PARAM;</span></span>
+<span id="L928"><span class="lineNum">     928</span> <span class="tlaGNC">           3 :         const long nx=NX(mapin);</span></span>
+<span id="L929"><span class="lineNum">     929</span> <span class="tlaGNC">           3 : OMP_TASK_FOR(2)</span></span>
+<span id="L930"><span class="lineNum">     930</span>              :         for(long icol=start; icol&lt;end; icol++){</span>
+<span id="L931"><span class="lineNum">     931</span>              :                 RUNTIME_CUBIC;</span>
+<span id="L932"><span class="lineNum">     932</span>              :                 dplocy=myfma(ostat-&gt;cols[icol].ystart, dy_in2, displacey);</span>
+<span id="L933"><span class="lineNum">     933</span>              :                 if(dplocy&gt;=nymin&amp;&amp;dplocy&lt;=nymax){</span>
+<span id="L934"><span class="lineNum">     934</span>              :                         SPLIT(dplocy, dplocy, nplocy);</span>
+<span id="L935"><span class="lineNum">     935</span>              :                         dplocy0=1.-dplocy;</span>
+<span id="L936"><span class="lineNum">     936</span>              :                         MAKE_CUBIC_COEFF_Y;</span>
+<span id="L937"><span class="lineNum">     937</span>              :                         long nxout=ostat-&gt;cols[icol+1].pos-ostat-&gt;cols[icol].pos;</span>
+<span id="L938"><span class="lineNum">     938</span>              :                         for(long ix=0; ix&lt;nxout; ix++){</span>
+<span id="L939"><span class="lineNum">     939</span>              :                                 long iloc=ostat-&gt;cols[icol].pos+ix;//output index.</span>
+<span id="L940"><span class="lineNum">     940</span>              :                                 dplocx=myfma(ostat-&gt;cols[icol].xstart+ix*dxout, dx_in2, displacex);</span>
+<span id="L941"><span class="lineNum">     941</span>              :                                 if(dplocx&gt;=nxmin&amp;&amp;dplocx&lt;=nxmax){</span>
+<span id="L942"><span class="lineNum">     942</span>              :                                         SPLIT(dplocx, dplocx, nplocx);</span>
+<span id="L943"><span class="lineNum">     943</span>              :                                         dplocx0=1.-dplocx;</span>
+<span id="L944"><span class="lineNum">     944</span>              :                                         MAKE_CUBIC_COEFF_X;</span>
+<span id="L945"><span class="lineNum">     945</span>              :                                         CUBIC_ADD_GRID;</span>
+<span id="L946"><span class="lineNum">     946</span>              :                                 } else{</span>
+<span id="L947"><span class="lineNum">     947</span>              :                                         missing++;</span>
+<span id="L948"><span class="lineNum">     948</span>              :                                 }</span>
+<span id="L949"><span class="lineNum">     949</span>              :                         }</span>
+<span id="L950"><span class="lineNum">     950</span>              :                         WARN_MISSING(nxout);</span>
+<span id="L951"><span class="lineNum">     951</span>              :                 } else{</span>
+<span id="L952"><span class="lineNum">     952</span>              :                         missing++;</span>
+<span id="L953"><span class="lineNum">     953</span>              :                 }</span>
+<span id="L954"><span class="lineNum">     954</span>              :         }</span>
+<span id="L955"><span class="lineNum">     955</span> <span class="tlaGNC">           3 : }</span></span>
+<span id="L956"><span class="lineNum">     956</span>              : /**</span>
+<span id="L957"><span class="lineNum">     957</span>              :    like prop_nongrid() but with cubic influence functions. cubic_iac is the</span>
+<span id="L958"><span class="lineNum">     958</span>              :    inter-actuator coupling. Consider embed the input into a map_t and call</span>
+<span id="L959"><span class="lineNum">     959</span>              :    prop_grid_cubic instead, which is must faster.</span>
+<span id="L960"><span class="lineNum">     960</span>              : */</span>
+<span id="L961"><span class="lineNum">     961</span> <span class="tlaGNC">           3 : void prop_nongrid_cubic(ARGIN_NONGRID, ARGOUT_LOC, ARG_PROP_CUBIC){</span></span>
+<span id="L962"><span class="lineNum">     962</span> <span class="tlaGNC">           3 :         PREPIN_NONGRID(1);</span></span>
+<span id="L963"><span class="lineNum">     963</span> <span class="tlaGNC">           3 :         PREPOUT_LOC;</span></span>
+<span id="L964"><span class="lineNum">     964</span> <span class="tlaGNC">           3 :         PREP_CUBIC_PARAM;</span></span>
+<span id="L965"><span class="lineNum">     965</span> <span class="tlaGNC">           3 : OMP_TASK_FOR(2) </span></span>
+<span id="L966"><span class="lineNum">     966</span>              :         for(long iloc=start; iloc&lt;end; iloc++){</span>
+<span id="L967"><span class="lineNum">     967</span>              :                 RUNTIME_CUBIC;</span>
+<span id="L968"><span class="lineNum">     968</span>              :                 dplocy=myfma(py[iloc], dy_in2, displacey);</span>
+<span id="L969"><span class="lineNum">     969</span>              :                 dplocx=myfma(px[iloc], dx_in2, displacex);</span>
+<span id="L970"><span class="lineNum">     970</span>              :                 if(dplocy&gt;=nymin&amp;&amp;dplocy&lt;=nymax&amp;&amp;dplocx&gt;=nxmin&amp;&amp;dplocx&lt;=nxmax){</span>
+<span id="L971"><span class="lineNum">     971</span>              :                         SPLIT(dplocx, dplocx, nplocx);</span>
+<span id="L972"><span class="lineNum">     972</span>              :                         SPLIT(dplocy, dplocy, nplocy);</span>
+<span id="L973"><span class="lineNum">     973</span>              :                         dplocy0=1.-dplocy;</span>
+<span id="L974"><span class="lineNum">     974</span>              :                         MAKE_CUBIC_COEFF_Y;</span>
+<span id="L975"><span class="lineNum">     975</span>              :                         dplocx0=1.-dplocx;</span>
+<span id="L976"><span class="lineNum">     976</span>              :                         MAKE_CUBIC_COEFF_X;</span>
+<span id="L977"><span class="lineNum">     977</span>              :                         CUBIC_ADD_NONGRID;</span>
+<span id="L978"><span class="lineNum">     978</span>              :                 } else{</span>
+<span id="L979"><span class="lineNum">     979</span>              :                         missing++;</span>
+<span id="L980"><span class="lineNum">     980</span>              :                 }</span>
+<span id="L981"><span class="lineNum">     981</span>              :         }</span>
+<span id="L982"><span class="lineNum">     982</span> <span class="tlaGNC">           3 :         WARN_MISSING(end-start);</span></span>
+<span id="L983"><span class="lineNum">     983</span> <span class="tlaGNC">           3 : }</span></span>
+<span id="L984"><span class="lineNum">     984</span>              : /**</span>
+<span id="L985"><span class="lineNum">     985</span>              :    like prop_nongrid_pts() but with cubic influence functions. cubic_iac is the</span>
+<span id="L986"><span class="lineNum">     986</span>              :    inter-actuator-coupling.  */</span>
+<span id="L987"><span class="lineNum">     987</span> <span class="tlaUNC">           0 : void prop_nongrid_pts_cubic(ARGIN_NONGRID, ARGOUT_PTS, ARG_PROP_CUBIC){</span></span>
+<span id="L988"><span class="lineNum">     988</span> <span class="tlaUNC">           0 :         PREPIN_NONGRID(1);</span></span>
+<span id="L989"><span class="lineNum">     989</span> <span class="tlaUNC">           0 :         PREPOUT_PTS;</span></span>
+<span id="L990"><span class="lineNum">     990</span> <span class="tlaUNC">           0 :         PREP_CUBIC_PARAM;</span></span>
+<span id="L991"><span class="lineNum">     991</span> <span class="tlaUNC">           0 : OMP_TASK_FOR(2) </span></span>
+<span id="L992"><span class="lineNum">     992</span>              :         for(long isa=start; isa&lt;end; isa++){</span>
+<span id="L993"><span class="lineNum">     993</span>              :                 RUNTIME_CUBIC;</span>
+<span id="L994"><span class="lineNum">     994</span>              :                 const long iloc0=isa*pts-&gt;nxsa*pts-&gt;nysa;</span>
+<span id="L995"><span class="lineNum">     995</span>              :                 const real ox=pts-&gt;origx[isa];</span>
+<span id="L996"><span class="lineNum">     996</span>              :                 const real oy=pts-&gt;origy[isa];</span>
+<span id="L997"><span class="lineNum">     997</span>              :                 for(int iy=0; iy&lt;pts-&gt;nysa; iy++){</span>
+<span id="L998"><span class="lineNum">     998</span>              :                         long iloc=iloc0+iy*pts-&gt;nxsa-1;</span>
+<span id="L999"><span class="lineNum">     999</span>              :                         dplocy=myfma(oy+iy*dyout, dy_in2, displacey);</span>
+<span id="L1000"><span class="lineNum">    1000</span>              :                         if(dplocy&gt;=nymin&amp;&amp;dplocy&lt;=nymax){</span>
+<span id="L1001"><span class="lineNum">    1001</span>              :                                 SPLIT(dplocy, dplocy, nplocy);</span>
+<span id="L1002"><span class="lineNum">    1002</span>              :                                 dplocy0=1.-dplocy;</span>
+<span id="L1003"><span class="lineNum">    1003</span>              :                                 MAKE_CUBIC_COEFF_Y;</span>
+<span id="L1004"><span class="lineNum">    1004</span>              :                                 for(int ix=0; ix&lt;pts-&gt;nxsa; ix++){</span>
+<span id="L1005"><span class="lineNum">    1005</span>              :                                         iloc++;</span>
+<span id="L1006"><span class="lineNum">    1006</span>              :                                         dplocx=myfma(ox+ix*dxout, dx_in2, displacex);</span>
+<span id="L1007"><span class="lineNum">    1007</span>              :                                         if(dplocx&gt;=nxmin&amp;&amp;dplocx&lt;=nxmax){</span>
+<span id="L1008"><span class="lineNum">    1008</span>              :                                                 SPLIT(dplocx, dplocx, nplocx);</span>
+<span id="L1009"><span class="lineNum">    1009</span>              :                                                 dplocx0=1.-dplocx;</span>
+<span id="L1010"><span class="lineNum">    1010</span>              :                                                 MAKE_CUBIC_COEFF_X;</span>
+<span id="L1011"><span class="lineNum">    1011</span>              :                                                 CUBIC_ADD_NONGRID;</span>
+<span id="L1012"><span class="lineNum">    1012</span>              :                                         } else{</span>
+<span id="L1013"><span class="lineNum">    1013</span>              :                                                 missing++;</span>
+<span id="L1014"><span class="lineNum">    1014</span>              :                                         }</span>
+<span id="L1015"><span class="lineNum">    1015</span>              :                                 }</span>
+<span id="L1016"><span class="lineNum">    1016</span>              :                         } else{</span>
+<span id="L1017"><span class="lineNum">    1017</span>              :                                 missing++;</span>
+<span id="L1018"><span class="lineNum">    1018</span>              :                         }</span>
+<span id="L1019"><span class="lineNum">    1019</span>              :                 }</span>
+<span id="L1020"><span class="lineNum">    1020</span>              :         }</span>
+<span id="L1021"><span class="lineNum">    1021</span> <span class="tlaUNC">           0 :         WARN_MISSING((end-start)*pts-&gt;nxsa*pts-&gt;nysa);</span></span>
+<span id="L1022"><span class="lineNum">    1022</span> <span class="tlaUNC">           0 : }</span></span>
+<span id="L1023"><span class="lineNum">    1023</span>              : /**</span>
+<span id="L1024"><span class="lineNum">    1024</span>              :    like prop_nongrid_map() but with cubic influence functions. cubic_iac is the</span>
+<span id="L1025"><span class="lineNum">    1025</span>              :    inter-actuator-coupling. */</span>
+<span id="L1026"><span class="lineNum">    1026</span> <span class="tlaUNC">           0 : void prop_nongrid_map_cubic(ARGIN_NONGRID, ARGOUT_MAP, ARG_PROP_CUBIC){</span></span>
+<span id="L1027"><span class="lineNum">    1027</span> <span class="tlaUNC">           0 :         PREPIN_NONGRID(1);</span></span>
+<span id="L1028"><span class="lineNum">    1028</span> <span class="tlaUNC">           0 :         PREPOUT_MAP;</span></span>
+<span id="L1029"><span class="lineNum">    1029</span> <span class="tlaUNC">           0 :         PREP_CUBIC_PARAM;</span></span>
+<span id="L1030"><span class="lineNum">    1030</span> <span class="tlaUNC">           0 : OMP_TASK_FOR(2)</span></span>
+<span id="L1031"><span class="lineNum">    1031</span>              :         for(long iy=start; iy&lt;end; iy++){</span>
+<span id="L1032"><span class="lineNum">    1032</span>              :                 RUNTIME_CUBIC;</span>
+<span id="L1033"><span class="lineNum">    1033</span>              :                 dplocy=myfma(oy+iy*dyout, dy_in2, displacey);</span>
+<span id="L1034"><span class="lineNum">    1034</span>              :                 if(dplocy&gt;=nymin&amp;&amp;dplocy&lt;=nymax){</span>
+<span id="L1035"><span class="lineNum">    1035</span>              :                         SPLIT(dplocy, dplocy, nplocy);</span>
+<span id="L1036"><span class="lineNum">    1036</span>              :                         dplocy0=1.-dplocy;</span>
+<span id="L1037"><span class="lineNum">    1037</span>              :                         MAKE_CUBIC_COEFF_Y;</span>
+<span id="L1038"><span class="lineNum">    1038</span>              :                         for(long ix=0; ix&lt;nxout; ix++){</span>
+<span id="L1039"><span class="lineNum">    1039</span>              :                                 long iloc=ix+iy*nxout;</span>
+<span id="L1040"><span class="lineNum">    1040</span>              :                                 dplocx=myfma(ox+ix*dxout, dx_in2, displacex);</span>
+<span id="L1041"><span class="lineNum">    1041</span>              :                                 if(dplocx&gt;=nxmin&amp;&amp;dplocx&lt;=nxmax){</span>
+<span id="L1042"><span class="lineNum">    1042</span>              :                                         SPLIT(dplocx, dplocx, nplocx);</span>
+<span id="L1043"><span class="lineNum">    1043</span>              :                                         dplocx0=1.-dplocx;</span>
+<span id="L1044"><span class="lineNum">    1044</span>              :                                         MAKE_CUBIC_COEFF_X;</span>
+<span id="L1045"><span class="lineNum">    1045</span>              :                                         CUBIC_ADD_NONGRID;</span>
+<span id="L1046"><span class="lineNum">    1046</span>              :                                 } else{</span>
+<span id="L1047"><span class="lineNum">    1047</span>              :                                         missing++;</span>
+<span id="L1048"><span class="lineNum">    1048</span>              :                                 }</span>
+<span id="L1049"><span class="lineNum">    1049</span>              :                         }</span>
+<span id="L1050"><span class="lineNum">    1050</span>              :                 } else{</span>
+<span id="L1051"><span class="lineNum">    1051</span>              :                         missing++;</span>
+<span id="L1052"><span class="lineNum">    1052</span>              :                 }</span>
+<span id="L1053"><span class="lineNum">    1053</span>              :         }</span>
+<span id="L1054"><span class="lineNum">    1054</span> <span class="tlaUNC">           0 :         WARN_MISSING((end-start)*nxout);//will always be triggered</span></span>
+<span id="L1055"><span class="lineNum">    1055</span> <span class="tlaUNC">           0 : }</span></span>
+<span id="L1056"><span class="lineNum">    1056</span>              : </span>
+<span id="L1057"><span class="lineNum">    1057</span>              : /**</span>
+<span id="L1058"><span class="lineNum">    1058</span>              :    The following routine is used to do down sampling by doing binning ray</span>
+<span id="L1059"><span class="lineNum">    1059</span>              :    tracing using reverse interplation.  locout is coarse sampling, locin is fine</span>
+<span id="L1060"><span class="lineNum">    1060</span>              :    sampling. phiout is the destination OPD. The weightings are obtained by</span>
+<span id="L1061"><span class="lineNum">    1061</span>              :    interpolating from locout to locin, but the OPD are reversed computed. Simply</span>
+<span id="L1062"><span class="lineNum">    1062</span>              :    replace prop_nongrid by prop_nongrid_bin without changing arguments, except</span>
+<span id="L1063"><span class="lineNum">    1063</span>              :    removing start, end, will do the same ray tracing using reverse interpolation</span>
+<span id="L1064"><span class="lineNum">    1064</span>              :    (binning).</span>
+<span id="L1065"><span class="lineNum">    1065</span>              : </span>
+<span id="L1066"><span class="lineNum">    1066</span>              :    2011-04-27: Revised usage of alpha, displacex/y so that the result agrees with</span>
+<span id="L1067"><span class="lineNum">    1067</span>              :    prop_nongrid when used in the same situation. Report missing does not make</span>
+<span id="L1068"><span class="lineNum">    1068</span>              :    sense here since locin is usually bigger than locout.</span>
+<span id="L1069"><span class="lineNum">    1069</span>              : </span>
+<span id="L1070"><span class="lineNum">    1070</span>              :    2014-06-04: Notice that this operation is not direct transpose of</span>
+<span id="L1071"><span class="lineNum">    1071</span>              :    prop_nongrid() to avoid accumulate bumps around the edge.</span>
+<span id="L1072"><span class="lineNum">    1072</span>              : */</span>
+<span id="L1073"><span class="lineNum">    1073</span> <span class="tlaUNC">           0 : void prop_nongrid_bin(ARGIN_NONGRID, ARGOUT_LOC, ARG_PROP){</span></span>
+<span id="L1074"><span class="lineNum">    1074</span> <span class="tlaUNC">           0 :         if(locout-&gt;dx&lt;locin-&gt;dx){</span></span>
+<span id="L1075"><span class="lineNum">    1075</span> <span class="tlaUNC">           0 :                 error(&quot;This routine is designed for down sampling.\n&quot;);</span></span>
+<span id="L1076"><span class="lineNum">    1076</span>              :         }</span>
+<span id="L1077"><span class="lineNum">    1077</span> <span class="tlaUNC">           0 :         loc_create_map_npad(locout, 1, 0, 0);</span></span>
+<span id="L1078"><span class="lineNum">    1078</span>              :         real dplocx, dplocy;</span>
+<span id="L1079"><span class="lineNum">    1079</span>              :         long nplocx, nplocy, nplocx1, nplocy1;</span>
+<span id="L1080"><span class="lineNum">    1080</span> <span class="tlaUNC">           0 :         const long nxmin=locout-&gt;npad;</span></span>
+<span id="L1081"><span class="lineNum">    1081</span> <span class="tlaUNC">           0 :         const long nymin=locout-&gt;npad;</span></span>
+<span id="L1082"><span class="lineNum">    1082</span> <span class="tlaUNC">           0 :         const long nxmax=locout-&gt;map-&gt;nx-nxmin-1;</span></span>
+<span id="L1083"><span class="lineNum">    1083</span> <span class="tlaUNC">           0 :         const long nymax=locout-&gt;map-&gt;ny-nymin-1;</span></span>
+<span id="L1084"><span class="lineNum">    1084</span>              :         /*notice inverse of scale. */</span>
+<span id="L1085"><span class="lineNum">    1085</span> <span class="tlaUNC">           0 :         const real dx_out1=1./locout-&gt;dx;</span></span>
+<span id="L1086"><span class="lineNum">    1086</span> <span class="tlaUNC">           0 :         const real dx_out2=(1./scale)*dx_out1;</span></span>
+<span id="L1087"><span class="lineNum">    1087</span> <span class="tlaUNC">           0 :         const real dy_out1=1./locout-&gt;dy;</span></span>
+<span id="L1088"><span class="lineNum">    1088</span> <span class="tlaUNC">           0 :         const real dy_out2=(1./scale)*dy_out1;</span></span>
+<span id="L1089"><span class="lineNum">    1089</span>              :         /*notice negative sign in displacex/y. */</span>
+<span id="L1090"><span class="lineNum">    1090</span> <span class="tlaUNC">           0 :         displacex=(-displacex/scale-locout-&gt;map-&gt;ox)*dx_out1;</span></span>
+<span id="L1091"><span class="lineNum">    1091</span> <span class="tlaUNC">           0 :         displacey=(-displacey/scale-locout-&gt;map-&gt;oy)*dy_out1;</span></span>
+<span id="L1092"><span class="lineNum">    1092</span> <span class="tlaUNC">           0 :         const real* px=locin-&gt;locx;</span></span>
+<span id="L1093"><span class="lineNum">    1093</span> <span class="tlaUNC">           0 :         const real* py=locin-&gt;locy;</span></span>
+<span id="L1094"><span class="lineNum">    1094</span>              :         /*Scale alpha to cancel out scaling */</span>
+<span id="L1095"><span class="lineNum">    1095</span> <span class="tlaUNC">           0 :         real alpha2=alpha*(locin-&gt;dx/locout-&gt;dx/scale)*(locin-&gt;dy/locout-&gt;dy/scale);</span></span>
+<span id="L1096"><span class="lineNum">    1096</span>              :         long iphi1, iphi2, iphi3, iphi4;</span>
+<span id="L1097"><span class="lineNum">    1097</span> <span class="tlaUNC">           0 :         map_t* map=locout-&gt;map;</span></span>
+<span id="L1098"><span class="lineNum">    1098</span>              :         /*-1 because we count from 1 in the map. */</span>
+<span id="L1099"><span class="lineNum">    1099</span> <span class="tlaUNC">           0 :         real* phiout0=phiout-1;</span></span>
+<span id="L1100"><span class="lineNum">    1100</span> <span class="tlaUNC">           0 :         for(long iloc=0; iloc&lt;locin-&gt;nloc; iloc++){</span></span>
+<span id="L1101"><span class="lineNum">    1101</span> <span class="tlaUNC">           0 :                 dplocy=myfma(py[iloc], dy_out2, displacey);</span></span>
+<span id="L1102"><span class="lineNum">    1102</span> <span class="tlaUNC">           0 :                 dplocx=myfma(px[iloc], dx_out2, displacex);</span></span>
+<span id="L1103"><span class="lineNum">    1103</span>              : </span>
+<span id="L1104"><span class="lineNum">    1104</span> <span class="tlaUNC">           0 :                 SPLIT(dplocx, dplocx, nplocx);</span></span>
+<span id="L1105"><span class="lineNum">    1105</span> <span class="tlaUNC">           0 :                 SPLIT(dplocy, dplocy, nplocy);</span></span>
+<span id="L1106"><span class="lineNum">    1106</span> <span class="tlaUNC">           0 :                 if(nplocy&gt;=nymin&amp;&amp;nplocy&lt;nymax&amp;&amp;nplocx&gt;=nxmin&amp;&amp;nplocx&lt;nxmax){</span></span>
+<span id="L1107"><span class="lineNum">    1107</span> <span class="tlaUNC">           0 :                         nplocx1=nplocx+1;</span></span>
+<span id="L1108"><span class="lineNum">    1108</span> <span class="tlaUNC">           0 :                         nplocy1=nplocy+1;</span></span>
+<span id="L1109"><span class="lineNum">    1109</span>              : </span>
+<span id="L1110"><span class="lineNum">    1110</span>              :                         /*only proceed if all four points exist, otherwise we run the risk</span>
+<span id="L1111"><span class="lineNum">    1111</span>              :                          * of accumulating edge results beyond the map to within the map. */</span>
+<span id="L1112"><span class="lineNum">    1112</span> <span class="tlaUNC">           0 :                         iphi1=P(map, nplocx, nplocy);</span></span>
+<span id="L1113"><span class="lineNum">    1113</span> <span class="tlaUNC">           0 :                         iphi2=P(map, nplocx1, nplocy);</span></span>
+<span id="L1114"><span class="lineNum">    1114</span> <span class="tlaUNC">           0 :                         iphi3=P(map, nplocx, nplocy1);</span></span>
+<span id="L1115"><span class="lineNum">    1115</span> <span class="tlaUNC">           0 :                         iphi4=P(map, nplocx1, nplocy1);</span></span>
+<span id="L1116"><span class="lineNum">    1116</span> <span class="tlaUNC">           0 :                         if(iphi1&gt;0&amp;&amp;iphi2&gt;0&amp;&amp;iphi3&gt;0&amp;&amp;iphi4&gt;0){</span></span>
+<span id="L1117"><span class="lineNum">    1117</span> <span class="tlaUNC">           0 :                                 phiout0[iphi1]+=alpha2*(phiin[iloc]*(1.-dplocx)*(1.-dplocy));</span></span>
+<span id="L1118"><span class="lineNum">    1118</span> <span class="tlaUNC">           0 :                                 phiout0[iphi2]+=alpha2*(phiin[iloc]*(dplocx)*(1.-dplocy));</span></span>
+<span id="L1119"><span class="lineNum">    1119</span> <span class="tlaUNC">           0 :                                 phiout0[iphi3]+=alpha2*(phiin[iloc]*(1.-dplocx)*(dplocy));</span></span>
+<span id="L1120"><span class="lineNum">    1120</span> <span class="tlaUNC">           0 :                                 phiout0[iphi4]+=alpha2*(phiin[iloc]*(dplocx)*(dplocy));</span></span>
+<span id="L1121"><span class="lineNum">    1121</span>              :                         }</span>
+<span id="L1122"><span class="lineNum">    1122</span>              :                 }</span>
+<span id="L1123"><span class="lineNum">    1123</span>              :         }</span>
+<span id="L1124"><span class="lineNum">    1124</span> <span class="tlaUNC">           0 : }</span></span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

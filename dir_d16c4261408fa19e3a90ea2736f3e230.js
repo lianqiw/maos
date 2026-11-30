@@ -24,6 +24,7 @@ var dir_d16c4261408fa19e3a90ea2736f3e230 =
     [ "recon_tomo.c", "de/d09/recon__tomo_8c.html", "de/d09/recon__tomo_8c" ],
     [ "recon_utils.h", "de/d53/recon__utils_8h.html", "de/d53/recon__utils_8h" ],
     [ "save.h", "d5/d5e/save_8h.html", "d5/d5e/save_8h" ],
+    [ "segment_utils.h", "da/d56/segment__utils_8h.html", "da/d56/segment__utils_8h" ],
     [ "setup.c", "d2/d2e/setup_8c.html", "d2/d2e/setup_8c" ],
     [ "sim.h", "d2/d94/sim_8h.html", "d2/d94/sim_8h" ],
     [ "sim_utils.h", "d6/ddb/sim__utils_8h.html", "d6/ddb/sim__utils_8h" ],

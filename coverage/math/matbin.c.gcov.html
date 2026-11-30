@@ -1,0 +1,185 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - math/matbin.c</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory math">math</a> - matbin.c<span style="font-size: 80%;"> (source / <a href="matbin.c.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryLo">61.4&nbsp;%</td>
+            <td class="headerCovTableEntry">44</td>
+            <td class="headerCovTableEntry">27</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
+            <td class="headerCovTableEntry">10</td>
+            <td class="headerCovTableEntry">10</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : #include &quot;mathdef.h&quot;</span>
+<span id="L19"><span class="lineNum">      19</span>              : #include &quot;defs.h&quot;</span>
+<span id="L20"><span class="lineNum">      20</span>              : /**</span>
+<span id="L21"><span class="lineNum">      21</span>              :    Routines for input/output to bin/fits file.</span>
+<span id="L22"><span class="lineNum">      22</span>              : */</span>
+<span id="L23"><span class="lineNum">      23</span>              : </span>
+<span id="L24"><span class="lineNum">      24</span>              : /**</span>
+<span id="L25"><span class="lineNum">      25</span>              :    Function to write dense matrix data into a file pointer. Generally used by</span>
+<span id="L26"><span class="lineNum">      26</span>              :    library developer.</span>
+<span id="L27"><span class="lineNum">      27</span>              : </span>
+<span id="L28"><span class="lineNum">      28</span>              :    When ncol==-1, initializes asynchronous writing of A. When ncol&gt;0 and async</span>
+<span id="L29"><span class="lineNum">      29</span>              :    is initialized, writes the first ncol columns (or elements for a row vector)</span>
+<span id="L30"><span class="lineNum">      30</span>              :    asynchronously. Otherwise writes A normally to fp. Asynchronous writing is</span>
+<span id="L31"><span class="lineNum">      31</span>              :    not supported for fits or compressed files: initialization does nothing and the data is</span>
+<span id="L32"><span class="lineNum">      32</span>              :    written synchronously when A is freed (see X(free_content)).</span>
+<span id="L33"><span class="lineNum">      33</span>              : </span>
+<span id="L34"><span class="lineNum">      34</span>              :    @param[in] fp File to write to.</span>
+<span id="L35"><span class="lineNum">      35</span>              :    @param[in] A Matrix to write. Its keywords and async state may be updated.</span>
+<span id="L36"><span class="lineNum">      36</span>              :    @param[in] ncol -1 to initialize async writing, &gt;0 to write the first ncol columns asynchronously, 0 for normal write.</span>
+<span id="L37"><span class="lineNum">      37</span>              : */</span>
+<span id="L38"><span class="lineNum">      38</span> <span class="tlaGNC">         141 : void X(writedata)(file_t* fp, const X(mat)* A, long ncol){</span></span>
+<span id="L39"><span class="lineNum">      39</span> <span class="tlaGNC">         141 :         int ans=0;</span></span>
+<span id="L40"><span class="lineNum">      40</span> <span class="tlaGNC">         141 :         if(ncol==-1){//initialize async data</span></span>
+<span id="L41"><span class="lineNum">      41</span> <span class="tlaGNC">           2 :                 if(A){</span></span>
+<span id="L42"><span class="lineNum">      42</span> <span class="tlaGNC">           1 :                         if(!zfisasync(fp)){</span></span>
+<span id="L43"><span class="lineNum">      43</span>              :                                 //not supported for fits or compressed files. data is written when A is freed.</span>
+<span id="L44"><span class="lineNum">      44</span> <span class="tlaUNC">           0 :                         }else if(!A-&gt;async){</span></span>
+<span id="L45"><span class="lineNum">      45</span> <span class="tlaUNC">           0 :                                 if(A-&gt;make_keywords) A-&gt;make_keywords((cell*)A);</span></span>
+<span id="L46"><span class="lineNum">      46</span> <span class="tlaUNC">           0 :                                 ((X(mat)*)A)-&gt;async=async_init(fp, sizeof(T), M_T, A-&gt;keywords, P(A), A-&gt;nx, A-&gt;ny);</span></span>
+<span id="L47"><span class="lineNum">      47</span>              :                         }else{</span>
+<span id="L48"><span class="lineNum">      48</span> <span class="tlaUNC">           0 :                                 dbg(&quot;%s: async is already initialized or A=%p is empty\n&quot;, zfname(fp), A);</span></span>
+<span id="L49"><span class="lineNum">      49</span>              :                         }</span>
+<span id="L50"><span class="lineNum">      50</span>              :                 }else{</span>
+<span id="L51"><span class="lineNum">      51</span> <span class="tlaGNC">           1 :                         dbg(&quot;Invalid usage: when ncol==-1, A should not be null.\n&quot;);</span></span>
+<span id="L52"><span class="lineNum">      52</span>              :                 }</span>
+<span id="L53"><span class="lineNum">      53</span> <span class="tlaGNC">         139 :         }else if(A &amp;&amp; ncol&gt;0 &amp;&amp; A-&gt;async){//write async data</span></span>
+<span id="L54"><span class="lineNum">      54</span> <span class="tlaUNC">           0 :                 long nx=A-&gt;nx;</span></span>
+<span id="L55"><span class="lineNum">      55</span> <span class="tlaUNC">           0 :                 long ny=A-&gt;ny;</span></span>
+<span id="L56"><span class="lineNum">      56</span> <span class="tlaUNC">           0 :                 if(ny==1){//for row vectors, allow saving by row instead.</span></span>
+<span id="L57"><span class="lineNum">      57</span> <span class="tlaUNC">           0 :                         ny=nx;</span></span>
+<span id="L58"><span class="lineNum">      58</span> <span class="tlaUNC">           0 :                         nx=1;</span></span>
+<span id="L59"><span class="lineNum">      59</span>              :                 }</span>
+<span id="L60"><span class="lineNum">      60</span> <span class="tlaUNC">           0 :                 if(nx &amp;&amp; ny){</span></span>
+<span id="L61"><span class="lineNum">      61</span> <span class="tlaUNC">           0 :                         if(ncol&gt;ny){</span></span>
+<span id="L62"><span class="lineNum">      62</span> <span class="tlaUNC">           0 :                                 warning(&quot;ncol=%ld&gt;ny=%ld\n&quot;, ncol, ny);</span></span>
+<span id="L63"><span class="lineNum">      63</span> <span class="tlaUNC">           0 :                                 ncol=ny;</span></span>
+<span id="L64"><span class="lineNum">      64</span>              :                         }</span>
+<span id="L65"><span class="lineNum">      65</span> <span class="tlaUNC">           0 :                         ans=async_write(A-&gt;async, nx*ncol*sizeof(T), 0);</span></span>
+<span id="L66"><span class="lineNum">      66</span>              :                 }</span>
+<span id="L67"><span class="lineNum">      67</span> <span class="tlaGNC">         139 :         }else if(A &amp;&amp; ncol&gt;0 &amp;&amp; !fp){</span></span>
+<span id="L68"><span class="lineNum">      68</span>              :                 //async writing is not initialized (fits or compressed file). data is written when A is freed.</span>
+<span id="L69"><span class="lineNum">      69</span> <span class="tlaGNC">         127 :         }else if(fp){//normal writing</span></span>
+<span id="L70"><span class="lineNum">      70</span> <span class="tlaGNC">         127 :                 if(A &amp;&amp; A-&gt;make_keywords) A-&gt;make_keywords((cell*)A);</span></span>
+<span id="L71"><span class="lineNum">      71</span> <span class="tlaGNC">         127 :                 ans=(int)writearr(fp, 0, sizeof(T), M_T, A?A-&gt;keywords:NULL, A?P(A):NULL, A?A-&gt;nx:0, A?A-&gt;ny:0);</span></span>
+<span id="L72"><span class="lineNum">      72</span>              :         }else{</span>
+<span id="L73"><span class="lineNum">      73</span> <span class="tlaUNC">           0 :                 dbg(&quot;writedata called with invalid fp(%p) or async (ncol=%ld) information, canceled.\n&quot;, fp, ncol);</span></span>
+<span id="L74"><span class="lineNum">      74</span> <span class="tlaUNC">           0 :                 print_backtrace();</span></span>
+<span id="L75"><span class="lineNum">      75</span>              :         }</span>
+<span id="L76"><span class="lineNum">      76</span> <span class="tlaGNC">         141 :         if(ans){</span></span>
+<span id="L77"><span class="lineNum">      77</span> <span class="tlaUNC">           0 :                 error(&quot;writedata failed\n&quot;);</span></span>
+<span id="L78"><span class="lineNum">      78</span>              :         }</span>
+<span id="L79"><span class="lineNum">      79</span> <span class="tlaGNC">         141 : }</span></span>
+<span id="L80"><span class="lineNum">      80</span>              : </span>
+<span id="L81"><span class="lineNum">      81</span>              : /**</span>
+<span id="L82"><span class="lineNum">      82</span>              :    Function to read dense matrix into memory from file pointer. Generally used</span>
+<span id="L83"><span class="lineNum">      83</span>              :    by library developer.</span>
+<span id="L84"><span class="lineNum">      84</span>              : </span>
+<span id="L85"><span class="lineNum">      85</span>              :    @param[in] fp File to read from.</span>
+<span id="L86"><span class="lineNum">      86</span>              :    @param[in,out] header Header of the array. Read from fp if NULL or its id is 0. Its keywords are taken over and it is reset after reading.</span>
+<span id="L87"><span class="lineNum">      87</span>              :    @return Newly allocated matrix; the caller frees it.</span>
+<span id="L88"><span class="lineNum">      88</span>              : */</span>
+<span id="L89"><span class="lineNum">      89</span> <span class="tlaGNC">         145 : X(mat)* X(readdata)(file_t* fp, header_t* header){</span></span>
+<span id="L90"><span class="lineNum">      90</span> <span class="tlaGNC">         145 :         header_t header2={0,0,0,0};</span></span>
+<span id="L91"><span class="lineNum">      91</span> <span class="tlaGNC">         145 :         if(!header){</span></span>
+<span id="L92"><span class="lineNum">      92</span> <span class="tlaGNC">           1 :                 header=&amp;header2;</span></span>
+<span id="L93"><span class="lineNum">      93</span>              :         }</span>
+<span id="L94"><span class="lineNum">      94</span> <span class="tlaGNC">         145 :         if(header-&gt;id==0){</span></span>
+<span id="L95"><span class="lineNum">      95</span> <span class="tlaGNC">           1 :                 read_header(header, fp);</span></span>
+<span id="L96"><span class="lineNum">      96</span>              :         }</span>
+<span id="L97"><span class="lineNum">      97</span>              :         uint64_t nx, ny;</span>
+<span id="L98"><span class="lineNum">      98</span> <span class="tlaGNC">         145 :         nx=header-&gt;nx;</span></span>
+<span id="L99"><span class="lineNum">      99</span> <span class="tlaGNC">         145 :         ny=header-&gt;ny;</span></span>
+<span id="L100"><span class="lineNum">     100</span>              : </span>
+<span id="L101"><span class="lineNum">     101</span> <span class="tlaGNC">         145 :         X(mat)* out=X(new)((long)nx, (long)ny);</span></span>
+<span id="L102"><span class="lineNum">     102</span> <span class="tlaGNC">         145 :         out-&gt;keywords=header-&gt;str; header-&gt;str=NULL;</span></span>
+<span id="L103"><span class="lineNum">     103</span> <span class="tlaGNC">         145 :         if(nx&amp;&amp;ny){</span></span>
+<span id="L104"><span class="lineNum">     104</span> <span class="tlaGNC">         142 :                 readvec(P(out), M_T, header-&gt;id, sizeof(T), nx*ny, fp);</span></span>
+<span id="L105"><span class="lineNum">     105</span>              :         }</span>
+<span id="L106"><span class="lineNum">     106</span> <span class="tlaGNC">         145 :         header-&gt;id=0; header-&gt;nx=0; header-&gt;ny=0;//prevent reuse.</span></span>
+<span id="L107"><span class="lineNum">     107</span> <span class="tlaGNC">         145 :         return out;</span></span>
+<span id="L108"><span class="lineNum">     108</span>              : }</span>
+<span id="L109"><span class="lineNum">     109</span>              : </span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

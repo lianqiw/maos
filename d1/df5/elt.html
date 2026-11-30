@@ -102,9 +102,19 @@ $(function(){initNavTree('d1/df5/elt.html','../../',''); });
   <div class="headertitle"><div class="title">examples/elt.conf </div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><div class="fragment"><div class="line">aper.d=[38.542 19.952]</div>
+<div class="textblock"><div class="fragment"><div class="line">aper.d=[39.6, 9.98]</div>
 <div class="line">aper.fnamp=&#39;ELT.fits&#39;</div>
 <div class="line">sim.htel = 3000  #height of telescope in meters from mean sea level. It is used to adjust powfs.hs for LGS.</div>
+<div class="line"> </div>
+<div class="line">aper.segment=[1, 1.43, 0.004, 39.1464+0.55, 9.417, 0.93243, 30] #segment configuration. Up to 7 numbers:</div>
+<div class="line">    #1) type=1 for hexagon and 2 for circular ,</div>
+<div class="line">    #2) segment vertex to vertex diameter,</div>
+<div class="line">    #3) segment edge gap,</div>
+<div class="line">    #4) dout (circumscribed diameter)</div>
+<div class="line">    #5) din (optional, inscribed diameter)</div>
+<div class="line">    #6) f/# of primary mirror (optional; not telescope)</div>
+<div class="line">    #7) orientation in degrees (optional)</div>
+<div class="line">aper.petal = [6 0] #number of petals separated by the spiders and orientation in degrees. See sim.conf.</div>
 </div><!-- fragment --> </div></div><!-- contents -->
 </div><!-- PageDoc -->
 </div><!-- doc-content -->

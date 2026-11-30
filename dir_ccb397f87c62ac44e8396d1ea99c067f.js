@@ -12,6 +12,7 @@ var dir_ccb397f87c62ac44e8396d1ea99c067f =
     [ "fractal.h", "d6/d3a/fractal_8h.html", "d6/d3a/fractal_8h" ],
     [ "genotf.h", "df/da9/genotf_8h.html", "df/da9/genotf_8h" ],
     [ "gensei.h", "dc/d87/gensei_8h.html", "dc/d87/gensei_8h" ],
+    [ "hexpupil.h", "d9/d13/hexpupil_8h.html", "d9/d13/hexpupil_8h" ],
     [ "hyst.h", "d7/dbc/hyst_8h.html", "d7/dbc/hyst_8h" ],
     [ "kalman.h", "df/d07/kalman_8h.html", "df/d07/kalman_8h" ],
     [ "laplacian.h", "d0/da6/laplacian_8h.html", "d0/da6/laplacian_8h" ],

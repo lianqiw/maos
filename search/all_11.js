@@ -161,11 +161,12 @@ var searchData=
   ['rr_158',['RR',['../d6/d94/maos_2types_8h.html#aa2c6710576891f095f5ce354a4f5ffa8',1,'recon_t']]],
   ['rrlgs_159',['RRlgs',['../d6/d94/maos_2types_8h.html#ae9f39ba587807aed467fddf03162a7a7',1,'recon_t']]],
   ['rrtwfs_160',['RRtwfs',['../d6/d94/maos_2types_8h.html#a8fbe32ec1601595810f894d61d795330',1,'recon_t']]],
-  ['rstat_161',['rstat',['../d2/d75/turbulence_8h.html#a06bae77b23497a10e8a04568bc702dc4',1,'genatm_t']]],
-  ['rt_162',['Rt',['../d2/dc2/classcufit__grid.html#a46a4ee9012ba99f42505e61ef51e87ab',1,'cufit_grid::Rt()'],['../db/d1f/classcutomo__grid.html#a798e3cecc7cc15f0233ed57e18d321f9',1,'cutomo_grid::Rt()']]],
-  ['run_163',['run',['../d4/d38/parms_8h.html#ab9b7cb477412c24a924ecf280dd846c8',1,'plot_cfg_t::run'],['../d4/d38/parms_8h.html#a89d512a054496f3ed146f710a2aab730',1,'save_cfg_t::run']]],
-  ['run_20simulations_164',['Run simulations',['../da/dc3/page30_run.html',1,'']]],
-  ['running_20maos_165',['Interface to a running maos',['../d3/d4c/page20_compile.html#compile-maos-client',1,'']]],
-  ['runs_166',['Sample Runs',['../da/dc3/page30_run.html#sect-exe',1,'']]],
-  ['runs_167',['runs',['../da/dc3/page30_run.html#sect-run-sched',1,'Scheduler and detached runs'],['../da/dc3/page30_run.html#sect-run-seeds',1,'Seeds, restarting, and multiple runs']]]
+  ['rsseg_161',['RSseg',['../d6/d94/maos_2types_8h.html#a941e7013ad29f1aa85daf3759057b380',1,'recon_t']]],
+  ['rstat_162',['rstat',['../d2/d75/turbulence_8h.html#a06bae77b23497a10e8a04568bc702dc4',1,'genatm_t']]],
+  ['rt_163',['Rt',['../d2/dc2/classcufit__grid.html#a46a4ee9012ba99f42505e61ef51e87ab',1,'cufit_grid::Rt()'],['../db/d1f/classcutomo__grid.html#a798e3cecc7cc15f0233ed57e18d321f9',1,'cutomo_grid::Rt()']]],
+  ['run_164',['run',['../d4/d38/parms_8h.html#ab9b7cb477412c24a924ecf280dd846c8',1,'plot_cfg_t::run'],['../d4/d38/parms_8h.html#a89d512a054496f3ed146f710a2aab730',1,'save_cfg_t::run']]],
+  ['run_20simulations_165',['Run simulations',['../da/dc3/page30_run.html',1,'']]],
+  ['running_20maos_166',['Interface to a running maos',['../d3/d4c/page20_compile.html#compile-maos-client',1,'']]],
+  ['runs_167',['Sample Runs',['../da/dc3/page30_run.html#sect-exe',1,'']]],
+  ['runs_168',['runs',['../da/dc3/page30_run.html#sect-run-sched',1,'Scheduler and detached runs'],['../da/dc3/page30_run.html#sect-run-seeds',1,'Seeds, restarting, and multiple runs']]]
 ];

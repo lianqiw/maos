@@ -1,0 +1,545 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - math/type.h</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory math">math</a> - type.h<span style="font-size: 80%;"> (source / <a href="type.h.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryMed">85.7&nbsp;%</td>
+            <td class="headerCovTableEntry">14</td>
+            <td class="headerCovTableEntry">12</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
+            <td class="headerCovTableEntry">4</td>
+            <td class="headerCovTableEntry">4</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : #ifndef AOS_MATARRH_TYPE_H</span>
+<span id="L19"><span class="lineNum">      19</span>              : #define AOS_MATARRH_TYPE_H</span>
+<span id="L20"><span class="lineNum">      20</span>              : #include &lt;stddef.h&gt;</span>
+<span id="L21"><span class="lineNum">      21</span>              : #include &quot;numtype.h&quot;</span>
+<span id="L22"><span class="lineNum">      22</span>              : /**</span>
+<span id="L23"><span class="lineNum">      23</span>              :    \file type.h</span>
+<span id="L24"><span class="lineNum">      24</span>              : </span>
+<span id="L25"><span class="lineNum">      25</span>              :    Defines the math data types like dmat, cmat, dcell, ccell, dsp, csp data</span>
+<span id="L26"><span class="lineNum">      26</span>              :    types.</span>
+<span id="L27"><span class="lineNum">      27</span>              : </span>
+<span id="L28"><span class="lineNum">      28</span>              :    Don't use ulong for dimensions because subtracting a bigger ulong from a</span>
+<span id="L29"><span class="lineNum">      29</span>              :    smaller ulong overflows.</span>
+<span id="L30"><span class="lineNum">      30</span>              : </span>
+<span id="L31"><span class="lineNum">      31</span>              :    Remember to update interface.py after updating the structs below.</span>
+<span id="L32"><span class="lineNum">      32</span>              : */</span>
+<span id="L33"><span class="lineNum">      33</span>              : </span>
+<span id="L34"><span class="lineNum">      34</span>              : typedef enum CEMBED{</span>
+<span id="L35"><span class="lineNum">      35</span>              :     C_FULL,</span>
+<span id="L36"><span class="lineNum">      36</span>              :     C_ABS2,</span>
+<span id="L37"><span class="lineNum">      37</span>              :     C_REAL,</span>
+<span id="L38"><span class="lineNum">      38</span>              :     C_ABS,</span>
+<span id="L39"><span class="lineNum">      39</span>              :     C_LITERAL</span>
+<span id="L40"><span class="lineNum">      40</span>              : }CEMBED;</span>
+<span id="L41"><span class="lineNum">      41</span>              : </span>
+<span id="L42"><span class="lineNum">      42</span>              : /*</span>
+<span id="L43"><span class="lineNum">      43</span>              :   We use pointers for reference counter because different array</span>
+<span id="L44"><span class="lineNum">      44</span>              :   may use the same pointer, but with different nx or ny</span>
+<span id="L45"><span class="lineNum">      45</span>              :   partition. */</span>
+<span id="L46"><span class="lineNum">      46</span>              : </span>
+<span id="L47"><span class="lineNum">      47</span>              : #define ARR(T)                                                                          \</span>
+<span id="L48"><span class="lineNum">      48</span>              :     M_ID id;        /**&lt;to identify the array type.*/            \</span>
+<span id="L49"><span class="lineNum">      49</span>              :     T *restrict p;      /**&lt;The data pointer*/                                   \</span>
+<span id="L50"><span class="lineNum">      50</span>              :     long nx;            /**&lt;number of rows */                                    \</span>
+<span id="L51"><span class="lineNum">      51</span>              :     long ny;            /**&lt;number of columns */                             \</span>
+<span id="L52"><span class="lineNum">      52</span>              :     char *keywords;     /**&lt;The keywords as a string*/                       \</span>
+<span id="L53"><span class="lineNum">      53</span>              :     file_t *fp;         /**&lt;Opened file to be saved to*/        \</span>
+<span id="L54"><span class="lineNum">      54</span>              :     struct fft_t* fft /**&lt;For FFT plan*/</span>
+<span id="L55"><span class="lineNum">      55</span>              : </span>
+<span id="L56"><span class="lineNum">      56</span>              : </span>
+<span id="L57"><span class="lineNum">      57</span>              : #define CELLDEF(T,S) \</span>
+<span id="L58"><span class="lineNum">      58</span>              : typedef struct S{\</span>
+<span id="L59"><span class="lineNum">      59</span>              :         ARR(struct T*);\</span>
+<span id="L60"><span class="lineNum">      60</span>              :         struct T* m; \</span>
+<span id="L61"><span class="lineNum">      61</span>              :         void *dummy1;/*pad the size to agree with MATARR*/ \</span>
+<span id="L62"><span class="lineNum">      62</span>              :         void *dummy2;/*pad the size to agree with MATARR*/ \</span>
+<span id="L63"><span class="lineNum">      63</span>              :         void *dummy3;/*pad the size to agree with MATARR*/ \</span>
+<span id="L64"><span class="lineNum">      64</span>              : }S;</span>
+<span id="L65"><span class="lineNum">      65</span>              : CELLDEF(cell, cell);</span>
+<span id="L66"><span class="lineNum">      66</span>              : </span>
+<span id="L67"><span class="lineNum">      67</span>              : #define MATARR(T,S) \</span>
+<span id="L68"><span class="lineNum">      68</span>              : struct S{\</span>
+<span id="L69"><span class="lineNum">      69</span>              :         ARR(T);\</span>
+<span id="L70"><span class="lineNum">      70</span>              :         mem_t *mem;   /**&lt; Memory management*/       \</span>
+<span id="L71"><span class="lineNum">      71</span>              :         async_t *async; /**&lt;async io*/\</span>
+<span id="L72"><span class="lineNum">      72</span>              :         void (*deinit)(cell *p);/**&lt;for derived type to free additional field*/\</span>
+<span id="L73"><span class="lineNum">      73</span>              :         void (*make_keywords)(cell *p);/**&lt;For derived type to update keywords*/\</span>
+<span id="L74"><span class="lineNum">      74</span>              : }</span>
+<span id="L75"><span class="lineNum">      75</span>              : </span>
+<span id="L76"><span class="lineNum">      76</span>              : #define MATDEF(T,S) typedef MATARR(T,S) S</span>
+<span id="L77"><span class="lineNum">      77</span>              : </span>
+<span id="L78"><span class="lineNum">      78</span>              : #define SPMATDEF(T,S) typedef struct S{                                         \</span>
+<span id="L79"><span class="lineNum">      79</span>              :         M_ID id;             /**&lt;to identify the array type*/                \</span>
+<span id="L80"><span class="lineNum">      80</span>              :         T *restrict px;      /**&lt;numerical values, size nzmax */     \</span>
+<span id="L81"><span class="lineNum">      81</span>              :         long nx;             /**&lt;number of rows */                           \</span>
+<span id="L82"><span class="lineNum">      82</span>              :         long ny;             /**&lt;number of columns */                            \</span>
+<span id="L83"><span class="lineNum">      83</span>              :         char *keywords;      /**&lt;the keywords as a string*/         \</span>
+<span id="L84"><span class="lineNum">      84</span>              :         file_t *fp;          /**&lt;The file, to be saved upon free*/  \</span>
+<span id="L85"><span class="lineNum">      85</span>              :         spint nzmax;          /**&lt;maximum number of entries */               \</span>
+<span id="L86"><span class="lineNum">      86</span>              :         spint *restrict pp;  /**&lt;col indices (size ny+1)  */        \</span>
+<span id="L87"><span class="lineNum">      87</span>              :         spint *restrict pi;  /**&lt;row indices (size nzmax) */     \</span>
+<span id="L88"><span class="lineNum">      88</span>              :         unsigned int *nref;  /**&lt;reference counting for px, pp, pi*/\</span>
+<span id="L89"><span class="lineNum">      89</span>              : }S</span>
+<span id="L90"><span class="lineNum">      90</span>              : </span>
+<span id="L91"><span class="lineNum">      91</span>              : </span>
+<span id="L92"><span class="lineNum">      92</span>              : MATDEF(float, smat);</span>
+<span id="L93"><span class="lineNum">      93</span>              : MATDEF(fcomplex, zmat);</span>
+<span id="L94"><span class="lineNum">      94</span>              : </span>
+<span id="L95"><span class="lineNum">      95</span>              : MATDEF(real, dmat);</span>
+<span id="L96"><span class="lineNum">      96</span>              : MATDEF(comp, cmat);</span>
+<span id="L97"><span class="lineNum">      97</span>              : </span>
+<span id="L98"><span class="lineNum">      98</span>              : MATDEF(long, lmat);</span>
+<span id="L99"><span class="lineNum">      99</span>              : MATDEF(int, imat);</span>
+<span id="L100"><span class="lineNum">     100</span>              : </span>
+<span id="L101"><span class="lineNum">     101</span>              : SPMATDEF(float, ssp);</span>
+<span id="L102"><span class="lineNum">     102</span>              : SPMATDEF(fcomplex, zsp);</span>
+<span id="L103"><span class="lineNum">     103</span>              : </span>
+<span id="L104"><span class="lineNum">     104</span>              : SPMATDEF(real, dsp);</span>
+<span id="L105"><span class="lineNum">     105</span>              : SPMATDEF(comp, csp);</span>
+<span id="L106"><span class="lineNum">     106</span>              : </span>
+<span id="L107"><span class="lineNum">     107</span>              : /*</span>
+<span id="L108"><span class="lineNum">     108</span>              :   Types defined in lib (map.h and loc.h) that are derived from dmat. They are</span>
+<span id="L109"><span class="lineNum">     109</span>              :   declared here so that the generic routines (anyarray) and cell arrays can</span>
+<span id="L110"><span class="lineNum">     110</span>              :   take them.</span>
+<span id="L111"><span class="lineNum">     111</span>              : */</span>
+<span id="L112"><span class="lineNum">     112</span>              : typedef struct map_t map_t;</span>
+<span id="L113"><span class="lineNum">     113</span>              : typedef struct rmap_t rmap_t;</span>
+<span id="L114"><span class="lineNum">     114</span>              : typedef struct loc_t loc_t;</span>
+<span id="L115"><span class="lineNum">     115</span>              : typedef struct pts_t pts_t;</span>
+<span id="L116"><span class="lineNum">     116</span>              : CELLDEF(cmat, ccell);</span>
+<span id="L117"><span class="lineNum">     117</span>              : CELLDEF(zmat, zcell);</span>
+<span id="L118"><span class="lineNum">     118</span>              : CELLDEF(dmat, dcell);</span>
+<span id="L119"><span class="lineNum">     119</span>              : CELLDEF(smat, scell);</span>
+<span id="L120"><span class="lineNum">     120</span>              : CELLDEF(lmat, lcell);</span>
+<span id="L121"><span class="lineNum">     121</span>              : </span>
+<span id="L122"><span class="lineNum">     122</span>              : CELLDEF(dsp, dspcell);</span>
+<span id="L123"><span class="lineNum">     123</span>              : CELLDEF(ssp, sspcell);</span>
+<span id="L124"><span class="lineNum">     124</span>              : CELLDEF(csp, cspcell);</span>
+<span id="L125"><span class="lineNum">     125</span>              : CELLDEF(zsp, zspcell);</span>
+<span id="L126"><span class="lineNum">     126</span>              : </span>
+<span id="L127"><span class="lineNum">     127</span>              : CELLDEF(ccell, cccell);</span>
+<span id="L128"><span class="lineNum">     128</span>              : CELLDEF(zcell, zccell);</span>
+<span id="L129"><span class="lineNum">     129</span>              : CELLDEF(dcell, dccell);</span>
+<span id="L130"><span class="lineNum">     130</span>              : CELLDEF(scell, sccell);</span>
+<span id="L131"><span class="lineNum">     131</span>              : CELLDEF(lcell, lccell);</span>
+<span id="L132"><span class="lineNum">     132</span>              : </span>
+<span id="L133"><span class="lineNum">     133</span>              : CELLDEF(cccell, ccccell);</span>
+<span id="L134"><span class="lineNum">     134</span>              : CELLDEF(zccell, zcccell);</span>
+<span id="L135"><span class="lineNum">     135</span>              : CELLDEF(dccell, dcccell);</span>
+<span id="L136"><span class="lineNum">     136</span>              : CELLDEF(sccell, scccell);</span>
+<span id="L137"><span class="lineNum">     137</span>              : CELLDEF(lccell, lcccell);</span>
+<span id="L138"><span class="lineNum">     138</span>              : </span>
+<span id="L139"><span class="lineNum">     139</span>              : CELLDEF(map_t, mapcell);</span>
+<span id="L140"><span class="lineNum">     140</span>              : CELLDEF(rmap_t, rmapcell);</span>
+<span id="L141"><span class="lineNum">     141</span>              : CELLDEF(loc_t, loccell);</span>
+<span id="L142"><span class="lineNum">     142</span>              : </span>
+<span id="L143"><span class="lineNum">     143</span>              : CELLDEF(mapcell, mapccell);</span>
+<span id="L144"><span class="lineNum">     144</span>              : CELLDEF(rmapcell, rmapccell);</span>
+<span id="L145"><span class="lineNum">     145</span>              : CELLDEF(loccell, locccell);</span>
+<span id="L146"><span class="lineNum">     146</span>              : </span>
+<span id="L147"><span class="lineNum">     147</span>              : /*</span>
+<span id="L148"><span class="lineNum">     148</span>              :   Check at compile time that the types that are accessed through each other</span>
+<span id="L149"><span class="lineNum">     149</span>              :   (by id, or by casting to cell*, dmat*, or loc_t*) keep the same memory layout.</span>
+<span id="L150"><span class="lineNum">     150</span>              : */</span>
+<span id="L151"><span class="lineNum">     151</span>              : #ifdef __cplusplus</span>
+<span id="L152"><span class="lineNum">     152</span>              : #define TYPE_ASSERT(A) static_assert(A, #A)</span>
+<span id="L153"><span class="lineNum">     153</span>              : #else</span>
+<span id="L154"><span class="lineNum">     154</span>              : #define TYPE_ASSERT(A) _Static_assert(A, #A)</span>
+<span id="L155"><span class="lineNum">     155</span>              : #endif</span>
+<span id="L156"><span class="lineNum">     156</span>              : #define TYPE_ASSERT_SAME(S1, F1, S2, F2) TYPE_ASSERT(offsetof(S1, F1)==offsetof(S2, F2))</span>
+<span id="L157"><span class="lineNum">     157</span>              : //all arrays are accessed as cell by id</span>
+<span id="L158"><span class="lineNum">     158</span>              : TYPE_ASSERT(sizeof(cell)==sizeof(dmat));</span>
+<span id="L159"><span class="lineNum">     159</span>              : TYPE_ASSERT_SAME(dmat, p, cell, p);</span>
+<span id="L160"><span class="lineNum">     160</span>              : TYPE_ASSERT_SAME(dmat, fft, cell, fft);</span>
+<span id="L161"><span class="lineNum">     161</span>              : TYPE_ASSERT_SAME(dsp, id, cell, id);</span>
+<span id="L162"><span class="lineNum">     162</span>              : TYPE_ASSERT_SAME(dsp, px, cell, p);</span>
+<span id="L163"><span class="lineNum">     163</span>              : TYPE_ASSERT_SAME(dsp, nx, cell, nx);</span>
+<span id="L164"><span class="lineNum">     164</span>              : TYPE_ASSERT_SAME(dsp, ny, cell, ny);</span>
+<span id="L165"><span class="lineNum">     165</span>              : TYPE_ASSERT_SAME(dsp, keywords, cell, keywords);</span>
+<span id="L166"><span class="lineNum">     166</span>              : TYPE_ASSERT_SAME(dsp, fp, cell, fp);</span>
+<span id="L167"><span class="lineNum">     167</span>              : </span>
+<span id="L168"><span class="lineNum">     168</span>              : //CELLDEF(cell, cell);</span>
+<span id="L169"><span class="lineNum">     169</span>              : /*</span>
+<span id="L170"><span class="lineNum">     170</span>              :     Reshape array without altering the number of elements.</span>
+<span id="L171"><span class="lineNum">     171</span>              : */</span>
+<span id="L172"><span class="lineNum">     172</span>              : #define reshape(in, nx_, ny_) \</span>
+<span id="L173"><span class="lineNum">     173</span>              : ({\</span>
+<span id="L174"><span class="lineNum">     174</span>              :   int ans=0;\</span>
+<span id="L175"><span class="lineNum">     175</span>              :   if((in)){\</span>
+<span id="L176"><span class="lineNum">     176</span>              :     long nx__=nx_;/*preserve input value*/\</span>
+<span id="L177"><span class="lineNum">     177</span>              :     long ny__=ny_;\</span>
+<span id="L178"><span class="lineNum">     178</span>              :     if(PN((in))==nx__*ny__){\</span>
+<span id="L179"><span class="lineNum">     179</span>              :         (in)-&gt;nx=nx__;\</span>
+<span id="L180"><span class="lineNum">     180</span>              :         (in)-&gt;ny=ny__;\</span>
+<span id="L181"><span class="lineNum">     181</span>              :     }else if(ny__==0 &amp;&amp; nx__&gt;0 &amp;&amp; PN((in))%nx__==0){ /* change number of rows*/\</span>
+<span id="L182"><span class="lineNum">     182</span>              :         (in)-&gt;ny=PN((in))/nx__;\</span>
+<span id="L183"><span class="lineNum">     183</span>              :         (in)-&gt;nx=nx__;\</span>
+<span id="L184"><span class="lineNum">     184</span>              :     }else if(nx__==0 &amp;&amp; ny__==1){ /* change to vector */\</span>
+<span id="L185"><span class="lineNum">     185</span>              :         (in)-&gt;nx=PN((in));\</span>
+<span id="L186"><span class="lineNum">     186</span>              :         (in)-&gt;ny=1;\</span>
+<span id="L187"><span class="lineNum">     187</span>              :     } else{\</span>
+<span id="L188"><span class="lineNum">     188</span>              :         error(&quot;Must not change number of elements, aborted.\n&quot;);\</span>
+<span id="L189"><span class="lineNum">     189</span>              :         ans=-1;\</span>
+<span id="L190"><span class="lineNum">     190</span>              :     }\</span>
+<span id="L191"><span class="lineNum">     191</span>              :   };ans;\</span>
+<span id="L192"><span class="lineNum">     192</span>              : })</span>
+<span id="L193"><span class="lineNum">     193</span>              : #undef CELLARR</span>
+<span id="L194"><span class="lineNum">     194</span>              : //ARR and MATARR are kept for types derived from dmat (map_t in lib/map.h)</span>
+<span id="L195"><span class="lineNum">     195</span>              : /**</span>
+<span id="L196"><span class="lineNum">     196</span>              :    Check whether the object pointed by id is a cell array.</span>
+<span id="L197"><span class="lineNum">     197</span>              : </span>
+<span id="L198"><span class="lineNum">     198</span>              :    @param[in] id Pointer to an array object. May be NULL.</span>
+<span id="L199"><span class="lineNum">     199</span>              :    @return 1 if it is a cell array, 0 otherwise.</span>
+<span id="L200"><span class="lineNum">     200</span>              : */</span>
+<span id="L201"><span class="lineNum">     201</span> <span class="tlaGNC">     5468090 : static inline int iscell(const void* id){</span></span>
+<span id="L202"><span class="lineNum">     202</span> <span class="tlaGNC">     5468090 :     return id?(*(const M_ID*)id==MCC_ANY):0;</span></span>
+<span id="L203"><span class="lineNum">     203</span>              :     //return (((magic)&amp;0x6410)==0x6410 || ((magic)&amp;0x6420) == 0x6420);</span>
+<span id="L204"><span class="lineNum">     204</span>              : }</span>
+<span id="L205"><span class="lineNum">     205</span>              : //When a transparent_union is used as a function argument, any subtype can be used as argument.</span>
+<span id="L206"><span class="lineNum">     206</span>              : //use anyarray p to accept dmat*, cmat*, etc.</span>
+<span id="L207"><span class="lineNum">     207</span>              : //use panyarray p to accept dmat**, cmat**, etc.</span>
+<span id="L208"><span class="lineNum">     208</span>              : //use const_anyarray p to accept const dmat*, const cmat*, etc.</span>
+<span id="L209"><span class="lineNum">     209</span>              : </span>
+<span id="L210"><span class="lineNum">     210</span>              : #define types_anyarray(T,S)\</span>
+<span id="L211"><span class="lineNum">     211</span>              :         T cell S c;\</span>
+<span id="L212"><span class="lineNum">     212</span>              :         T dccell S dcc;\</span>
+<span id="L213"><span class="lineNum">     213</span>              :         T sccell S scc;\</span>
+<span id="L214"><span class="lineNum">     214</span>              :         T cccell S ccc;\</span>
+<span id="L215"><span class="lineNum">     215</span>              :         T zccell S zcc;\</span>
+<span id="L216"><span class="lineNum">     216</span>              :         T lccell S lcc;\</span>
+<span id="L217"><span class="lineNum">     217</span>              :         T dcccell S dccc;\</span>
+<span id="L218"><span class="lineNum">     218</span>              :         T scccell S sccc;\</span>
+<span id="L219"><span class="lineNum">     219</span>              :         T ccccell S cccc;\</span>
+<span id="L220"><span class="lineNum">     220</span>              :         T zcccell S zccc;\</span>
+<span id="L221"><span class="lineNum">     221</span>              :         T lcccell S lccc;\</span>
+<span id="L222"><span class="lineNum">     222</span>              :         T dcell S dc;\</span>
+<span id="L223"><span class="lineNum">     223</span>              :         T scell S sc;\</span>
+<span id="L224"><span class="lineNum">     224</span>              :         T ccell S cc;\</span>
+<span id="L225"><span class="lineNum">     225</span>              :         T zcell S zc;\</span>
+<span id="L226"><span class="lineNum">     226</span>              :         T lcell S lc;\</span>
+<span id="L227"><span class="lineNum">     227</span>              :         T dspcell S dspc;\</span>
+<span id="L228"><span class="lineNum">     228</span>              :         T sspcell S sspc;\</span>
+<span id="L229"><span class="lineNum">     229</span>              :         T cspcell S cspc;\</span>
+<span id="L230"><span class="lineNum">     230</span>              :         T zspcell S zspc;\</span>
+<span id="L231"><span class="lineNum">     231</span>              :         T mapcell S mapc;\</span>
+<span id="L232"><span class="lineNum">     232</span>              :         T rmapcell S rmapc;\</span>
+<span id="L233"><span class="lineNum">     233</span>              :         T loccell S locc;\</span>
+<span id="L234"><span class="lineNum">     234</span>              :         T mapccell S mapcc;\</span>
+<span id="L235"><span class="lineNum">     235</span>              :         T rmapccell S rmapcc;\</span>
+<span id="L236"><span class="lineNum">     236</span>              :         T locccell S loccc;\</span>
+<span id="L237"><span class="lineNum">     237</span>              :         T dmat S dm;\</span>
+<span id="L238"><span class="lineNum">     238</span>              :         T smat S sm;\</span>
+<span id="L239"><span class="lineNum">     239</span>              :         T cmat S cm;\</span>
+<span id="L240"><span class="lineNum">     240</span>              :         T zmat S zm;\</span>
+<span id="L241"><span class="lineNum">     241</span>              :         T lmat S lm;\</span>
+<span id="L242"><span class="lineNum">     242</span>              :         T dsp S ds;\</span>
+<span id="L243"><span class="lineNum">     243</span>              :         T ssp S ss;\</span>
+<span id="L244"><span class="lineNum">     244</span>              :         T csp S cs;\</span>
+<span id="L245"><span class="lineNum">     245</span>              :         T zsp S zs;\</span>
+<span id="L246"><span class="lineNum">     246</span>              :         T map_t S map;\</span>
+<span id="L247"><span class="lineNum">     247</span>              :         T rmap_t S rmap;\</span>
+<span id="L248"><span class="lineNum">     248</span>              :         T loc_t S loc;\</span>
+<span id="L249"><span class="lineNum">     249</span>              :         T pts_t S pts</span>
+<span id="L250"><span class="lineNum">     250</span>              : </span>
+<span id="L251"><span class="lineNum">     251</span>              : //only take cell</span>
+<span id="L252"><span class="lineNum">     252</span>              : #define types_anycell(T,S)\</span>
+<span id="L253"><span class="lineNum">     253</span>              :         T cell S c;\</span>
+<span id="L254"><span class="lineNum">     254</span>              :         T dccell S dcc;\</span>
+<span id="L255"><span class="lineNum">     255</span>              :         T sccell S scc;\</span>
+<span id="L256"><span class="lineNum">     256</span>              :         T cccell S ccc;\</span>
+<span id="L257"><span class="lineNum">     257</span>              :         T zccell S zcc;\</span>
+<span id="L258"><span class="lineNum">     258</span>              :         T lccell S lcc;\</span>
+<span id="L259"><span class="lineNum">     259</span>              :         T dcccell S dccc;\</span>
+<span id="L260"><span class="lineNum">     260</span>              :         T scccell S sccc;\</span>
+<span id="L261"><span class="lineNum">     261</span>              :         T ccccell S cccc;\</span>
+<span id="L262"><span class="lineNum">     262</span>              :         T zcccell S zccc;\</span>
+<span id="L263"><span class="lineNum">     263</span>              :         T lcccell S lccc;\</span>
+<span id="L264"><span class="lineNum">     264</span>              :         T dcell S dc;\</span>
+<span id="L265"><span class="lineNum">     265</span>              :         T scell S sc;\</span>
+<span id="L266"><span class="lineNum">     266</span>              :         T ccell S cc;\</span>
+<span id="L267"><span class="lineNum">     267</span>              :         T zcell S zc;\</span>
+<span id="L268"><span class="lineNum">     268</span>              :         T lcell S lc;\</span>
+<span id="L269"><span class="lineNum">     269</span>              :         T dspcell S dspc;\</span>
+<span id="L270"><span class="lineNum">     270</span>              :         T sspcell S sspc;\</span>
+<span id="L271"><span class="lineNum">     271</span>              :         T cspcell S cspc;\</span>
+<span id="L272"><span class="lineNum">     272</span>              :         T zspcell S zspc;\</span>
+<span id="L273"><span class="lineNum">     273</span>              :         T mapcell S mapc;\</span>
+<span id="L274"><span class="lineNum">     274</span>              :         T rmapcell S rmapc;\</span>
+<span id="L275"><span class="lineNum">     275</span>              :         T loccell S locc;\</span>
+<span id="L276"><span class="lineNum">     276</span>              :         T mapccell S mapcc;\</span>
+<span id="L277"><span class="lineNum">     277</span>              :         T rmapccell S rmapcc;\</span>
+<span id="L278"><span class="lineNum">     278</span>              :         T locccell S loccc;\</span>
+<span id="L279"><span class="lineNum">     279</span>              : </span>
+<span id="L280"><span class="lineNum">     280</span>              : //only takes dmat variants</span>
+<span id="L281"><span class="lineNum">     281</span>              : #define types_anydmat(T,S)\</span>
+<span id="L282"><span class="lineNum">     282</span>              :         T dmat S dm;\</span>
+<span id="L283"><span class="lineNum">     283</span>              :         T map_t S map;\</span>
+<span id="L284"><span class="lineNum">     284</span>              :         T rmap_t S rmap;\</span>
+<span id="L285"><span class="lineNum">     285</span>              :         T loc_t S loc;\</span>
+<span id="L286"><span class="lineNum">     286</span>              :         T pts_t S pts</span>
+<span id="L287"><span class="lineNum">     287</span>              : </span>
+<span id="L288"><span class="lineNum">     288</span>              : #define types_anyloc(T,S)\</span>
+<span id="L289"><span class="lineNum">     289</span>              :         T loc_t S loc;\</span>
+<span id="L290"><span class="lineNum">     290</span>              :         T pts_t S pts</span>
+<span id="L291"><span class="lineNum">     291</span>              : </span>
+<span id="L292"><span class="lineNum">     292</span>              : #if defined(__cplusplus)//for cuda</span>
+<span id="L293"><span class="lineNum">     293</span>              : #define def_anyarray(T,S,C)\</span>
+<span id="L294"><span class="lineNum">     294</span>              : typedef union C{\</span>
+<span id="L295"><span class="lineNum">     295</span>              :         T void *b;\</span>
+<span id="L296"><span class="lineNum">     296</span>              :         types_anyarray(T,S);\</span>
+<span id="L297"><span class="lineNum">     297</span>              :         C(T void* p):b(p){}\</span>
+<span id="L298"><span class="lineNum">     298</span>              : }C</span>
+<span id="L299"><span class="lineNum">     299</span>              : #define def_anycell(T,S,C)\</span>
+<span id="L300"><span class="lineNum">     300</span>              : typedef union C{\</span>
+<span id="L301"><span class="lineNum">     301</span>              :         T void *b;\</span>
+<span id="L302"><span class="lineNum">     302</span>              :         types_anycell(T,S);\</span>
+<span id="L303"><span class="lineNum">     303</span>              :         C(T void* p):b(p){}\</span>
+<span id="L304"><span class="lineNum">     304</span>              : }C</span>
+<span id="L305"><span class="lineNum">     305</span>              : #define def_anydmat(T,S,C)\</span>
+<span id="L306"><span class="lineNum">     306</span>              : typedef union C{\</span>
+<span id="L307"><span class="lineNum">     307</span>              :         T void *b;\</span>
+<span id="L308"><span class="lineNum">     308</span>              :         types_anydmat(T,S);\</span>
+<span id="L309"><span class="lineNum">     309</span>              :         C(T void* p):b(p){}\</span>
+<span id="L310"><span class="lineNum">     310</span>              : }C</span>
+<span id="L311"><span class="lineNum">     311</span>              : #define def_anyloc(T,S,C)\</span>
+<span id="L312"><span class="lineNum">     312</span>              : typedef union C{\</span>
+<span id="L313"><span class="lineNum">     313</span>              :         T void *b;\</span>
+<span id="L314"><span class="lineNum">     314</span>              :         types_anyloc(T,S);\</span>
+<span id="L315"><span class="lineNum">     315</span>              :         C(T void* p):b(p){}\</span>
+<span id="L316"><span class="lineNum">     316</span>              : }C</span>
+<span id="L317"><span class="lineNum">     317</span>              : #else</span>
+<span id="L318"><span class="lineNum">     318</span>              : #define def_anyarray(T,S,C)\</span>
+<span id="L319"><span class="lineNum">     319</span>              : typedef union __attribute__((__transparent_union__)){\</span>
+<span id="L320"><span class="lineNum">     320</span>              :         types_anyarray(T,S);\</span>
+<span id="L321"><span class="lineNum">     321</span>              : }C</span>
+<span id="L322"><span class="lineNum">     322</span>              : #define def_anycell(T,S,C)\</span>
+<span id="L323"><span class="lineNum">     323</span>              : typedef union __attribute__((__transparent_union__)){\</span>
+<span id="L324"><span class="lineNum">     324</span>              :         types_anycell(T,S);\</span>
+<span id="L325"><span class="lineNum">     325</span>              : }C</span>
+<span id="L326"><span class="lineNum">     326</span>              : #define def_anydmat(T,S,C)\</span>
+<span id="L327"><span class="lineNum">     327</span>              : typedef union __attribute__((__transparent_union__)){\</span>
+<span id="L328"><span class="lineNum">     328</span>              :         types_anydmat(T,S);\</span>
+<span id="L329"><span class="lineNum">     329</span>              : }C</span>
+<span id="L330"><span class="lineNum">     330</span>              : #define def_anyloc(T,S,C)\</span>
+<span id="L331"><span class="lineNum">     331</span>              : typedef union __attribute__((__transparent_union__)){\</span>
+<span id="L332"><span class="lineNum">     332</span>              :         types_anyloc(T,S);\</span>
+<span id="L333"><span class="lineNum">     333</span>              : }C</span>
+<span id="L334"><span class="lineNum">     334</span>              : #endif</span>
+<span id="L335"><span class="lineNum">     335</span>              : </span>
+<span id="L336"><span class="lineNum">     336</span>              : def_anyarray(, *, anyarray);</span>
+<span id="L337"><span class="lineNum">     337</span>              : def_anyarray(const, *, const_anyarray);</span>
+<span id="L338"><span class="lineNum">     338</span>              : def_anyarray(, **, panyarray);</span>
+<span id="L339"><span class="lineNum">     339</span>              : </span>
+<span id="L340"><span class="lineNum">     340</span>              : def_anycell(, *, anycell);</span>
+<span id="L341"><span class="lineNum">     341</span>              : def_anycell(const, *, const_anycell);</span>
+<span id="L342"><span class="lineNum">     342</span>              : def_anycell(, **, panycell);</span>
+<span id="L343"><span class="lineNum">     343</span>              : </span>
+<span id="L344"><span class="lineNum">     344</span>              : def_anydmat(, *, anydmat);</span>
+<span id="L345"><span class="lineNum">     345</span>              : def_anydmat(const, *, const_anydmat);</span>
+<span id="L346"><span class="lineNum">     346</span>              : def_anydmat(, **, panydmat);</span>
+<span id="L347"><span class="lineNum">     347</span>              : </span>
+<span id="L348"><span class="lineNum">     348</span>              : def_anyloc(, *, anyloc);</span>
+<span id="L349"><span class="lineNum">     349</span>              : def_anyloc(const, *, const_anyloc);</span>
+<span id="L350"><span class="lineNum">     350</span>              : def_anyloc(, **, panyloc);</span>
+<span id="L351"><span class="lineNum">     351</span>              : //#endif</span>
+<span id="L352"><span class="lineNum">     352</span>              : </span>
+<span id="L353"><span class="lineNum">     353</span>              : /*A method to simulate operator overloading for indexing arrys*/</span>
+<span id="L354"><span class="lineNum">     354</span>              : #if DEBUG</span>
+<span id="L355"><span class="lineNum">     355</span>              : #define CHECK_INDEX 1</span>
+<span id="L356"><span class="lineNum">     356</span>              : #endif</span>
+<span id="L357"><span class="lineNum">     357</span>              : #if CHECK_INDEX</span>
+<span id="L358"><span class="lineNum">     358</span>              : /**</span>
+<span id="L359"><span class="lineNum">     359</span>              :    Return the 1-d index i after checking it is within the nx*ny array. Used by P() when CHECK_INDEX is set.</span>
+<span id="L360"><span class="lineNum">     360</span>              : </span>
+<span id="L361"><span class="lineNum">     361</span>              :    @param[in] i Linear index.</span>
+<span id="L362"><span class="lineNum">     362</span>              :    @param[in] nx Number of rows.</span>
+<span id="L363"><span class="lineNum">     363</span>              :    @param[in] ny Number of columns.</span>
+<span id="L364"><span class="lineNum">     364</span>              :    @return i. Calls error() if out of range.</span>
+<span id="L365"><span class="lineNum">     365</span>              : */</span>
+<span id="L366"><span class="lineNum">     366</span> <span class="tlaGNC">   648435750 : static inline long index_1d(long i, long nx, long ny){</span></span>
+<span id="L367"><span class="lineNum">     367</span> <span class="tlaGNC">   648435750 :     if(i&lt;0 || i&gt;=nx*ny){</span></span>
+<span id="L368"><span class="lineNum">     368</span> <span class="tlaUNC">           0 :         error(&quot;Index %ld is out of range for (%ld,%ld) array\n&quot;, i, nx, ny);</span></span>
+<span id="L369"><span class="lineNum">     369</span>              :     }</span>
+<span id="L370"><span class="lineNum">     370</span> <span class="tlaGNC">   648435750 :     return i;</span></span>
+<span id="L371"><span class="lineNum">     371</span>              : }</span>
+<span id="L372"><span class="lineNum">     372</span>              : /**</span>
+<span id="L373"><span class="lineNum">     373</span>              :    Return the linear index ix+iy*nx after checking (ix,iy) is within the nx*ny array.</span>
+<span id="L374"><span class="lineNum">     374</span>              : </span>
+<span id="L375"><span class="lineNum">     375</span>              :    @param[in] ix Row index.</span>
+<span id="L376"><span class="lineNum">     376</span>              :    @param[in] iy Column index.</span>
+<span id="L377"><span class="lineNum">     377</span>              :    @param[in] nx Number of rows.</span>
+<span id="L378"><span class="lineNum">     378</span>              :    @param[in] ny Number of columns.</span>
+<span id="L379"><span class="lineNum">     379</span>              :    @return ix+iy*nx. Calls error() if out of range.</span>
+<span id="L380"><span class="lineNum">     380</span>              : */</span>
+<span id="L381"><span class="lineNum">     381</span> <span class="tlaGNC">   104826891 : static inline long index_2d(long ix, long iy, long nx, long ny){</span></span>
+<span id="L382"><span class="lineNum">     382</span> <span class="tlaGNC">   104826891 :     if(ix&lt;0 || ix&gt;=nx || iy&lt;0 || iy&gt;=ny){</span></span>
+<span id="L383"><span class="lineNum">     383</span> <span class="tlaGNC">           6 :         error(&quot;Index (%ld,%ld) is out of range for (%ld,%ld) array\n&quot;, ix, iy, nx, ny);</span></span>
+<span id="L384"><span class="lineNum">     384</span>              :     }</span>
+<span id="L385"><span class="lineNum">     385</span> <span class="tlaGNC">   104826891 :     return ix+iy*nx;</span></span>
+<span id="L386"><span class="lineNum">     386</span>              : }</span>
+<span id="L387"><span class="lineNum">     387</span>              : /**</span>
+<span id="L388"><span class="lineNum">     388</span>              :    Return the offset of column iy after checking it is within the nx*ny array.</span>
+<span id="L389"><span class="lineNum">     389</span>              : </span>
+<span id="L390"><span class="lineNum">     390</span>              :    @param[in] iy Column index.</span>
+<span id="L391"><span class="lineNum">     391</span>              :    @param[in] nx Number of rows.</span>
+<span id="L392"><span class="lineNum">     392</span>              :    @param[in] ny Number of columns.</span>
+<span id="L393"><span class="lineNum">     393</span>              :    @return iy*nx. Calls error() if out of range.</span>
+<span id="L394"><span class="lineNum">     394</span>              : */</span>
+<span id="L395"><span class="lineNum">     395</span> <span class="tlaGNC">       79403 : static inline long index_col(long iy, long nx, long ny){</span></span>
+<span id="L396"><span class="lineNum">     396</span> <span class="tlaGNC">       79403 :     if(iy&lt;0 || iy&gt;=ny){</span></span>
+<span id="L397"><span class="lineNum">     397</span> <span class="tlaUNC">           0 :         error(&quot;Column %ld is out of range for (%ld,%ld) array\n&quot;, iy, nx, ny);</span></span>
+<span id="L398"><span class="lineNum">     398</span>              :     }</span>
+<span id="L399"><span class="lineNum">     399</span> <span class="tlaGNC">       79403 :     return iy*nx;</span></span>
+<span id="L400"><span class="lineNum">     400</span>              : }</span>
+<span id="L401"><span class="lineNum">     401</span>              : #else</span>
+<span id="L402"><span class="lineNum">     402</span>              : #define index_1d(i,nx,ny) (i)</span>
+<span id="L403"><span class="lineNum">     403</span>              : #define index_2d(ix,iy,nx,ny) ((ix)+(iy)*(nx))</span>
+<span id="L404"><span class="lineNum">     404</span>              : #define index_col(iy,nx,ny) ((iy)*(nx))</span>
+<span id="L405"><span class="lineNum">     405</span>              : #endif</span>
+<span id="L406"><span class="lineNum">     406</span>              : /**</span>
+<span id="L407"><span class="lineNum">     407</span>              :     \def P()</span>
+<span id="L408"><span class="lineNum">     408</span>              :     Used to obtain elements of an array \c P(A,i) or \c P(A,i,j). Returns pointer if no index is given \c P(A).</span>
+<span id="L409"><span class="lineNum">     409</span>              : </span>
+<span id="L410"><span class="lineNum">     410</span>              :     \def PCOL(A,iy)</span>
+<span id="L411"><span class="lineNum">     411</span>              :     Used to obtain pointer to columns iy of array A</span>
+<span id="L412"><span class="lineNum">     412</span>              : </span>
+<span id="L413"><span class="lineNum">     413</span>              :     \def PR(A,ix,iy)</span>
+<span id="L414"><span class="lineNum">     414</span>              :     Calls P() with wrapping of index</span>
+<span id="L415"><span class="lineNum">     415</span>              : </span>
+<span id="L416"><span class="lineNum">     416</span>              :     \def PCOLR(A, iy)</span>
+<span id="L417"><span class="lineNum">     417</span>              :     Calls PCOL(A, iy) with wrapping of index</span>
+<span id="L418"><span class="lineNum">     418</span>              : </span>
+<span id="L419"><span class="lineNum">     419</span>              :     \def PN(A)</span>
+<span id="L420"><span class="lineNum">     420</span>              :     Return number of elements</span>
+<span id="L421"><span class="lineNum">     421</span>              : </span>
+<span id="L422"><span class="lineNum">     422</span>              :     \def NX(A)</span>
+<span id="L423"><span class="lineNum">     423</span>              :     Return number of rows (inner dimension)</span>
+<span id="L424"><span class="lineNum">     424</span>              : </span>
+<span id="L425"><span class="lineNum">     425</span>              :     \def NY(A)</span>
+<span id="L426"><span class="lineNum">     426</span>              :     Return number of cols (outer dimension)</span>
+<span id="L427"><span class="lineNum">     427</span>              :  */</span>
+<span id="L428"><span class="lineNum">     428</span>              : </span>
+<span id="L429"><span class="lineNum">     429</span>              : #define P0(A)       (A)-&gt;p //cannot do test here, bothers memcpy</span>
+<span id="L430"><span class="lineNum">     430</span>              : #define P1(A,i)     (A)-&gt;p[index_1d((i),        (A)-&gt;nx, (A)-&gt;ny)]</span>
+<span id="L431"><span class="lineNum">     431</span>              : #define P2(A,ix,iy) (A)-&gt;p[index_2d((ix), (iy), (A)-&gt;nx, (A)-&gt;ny)]</span>
+<span id="L432"><span class="lineNum">     432</span>              : #define P3(Ac,icx,ix,iy) P2(P1(Ac,icx),ix,iy)</span>
+<span id="L433"><span class="lineNum">     433</span>              : #define P4(Ac,icx,icy,ix,iy) P2(P2(Ac,icx,icy),ix,iy)</span>
+<span id="L434"><span class="lineNum">     434</span>              : </span>
+<span id="L435"><span class="lineNum">     435</span>              : #define P_GET5(_0,_1,_2,_3,_4,_5,NAME,...) NAME</span>
+<span id="L436"><span class="lineNum">     436</span>              : #define P(...) P_GET5(_0,__VA_ARGS__,P4,P3,P2,P1,P0)(__VA_ARGS__)</span>
+<span id="L437"><span class="lineNum">     437</span>              : #define PCOL(A,iy) ((A)-&gt;p+index_col((iy), (A)-&gt;nx, (A)-&gt;ny))</span>
+<span id="L438"><span class="lineNum">     438</span>              : </span>
+<span id="L439"><span class="lineNum">     439</span>              : //Define indexing using wrapping.</span>
+<span id="L440"><span class="lineNum">     440</span>              : #define P_GET3(_0,_1,_2,_3,NAME,...) NAME</span>
+<span id="L441"><span class="lineNum">     441</span>              : #define PR1(A,ix)    P1((A), (((A)-&gt;nx==1 &amp;&amp; (A)-&gt;ny==1)?0:ix))</span>
+<span id="L442"><span class="lineNum">     442</span>              : #define PR2(A,ix,iy) P2((A), ((A)-&gt;nx==1?0:ix), ((A)-&gt;ny==1?0:iy))</span>
+<span id="L443"><span class="lineNum">     443</span>              : #define PR(...) P_GET3(_0,__VA_ARGS__,PR2,PR1,P0)(__VA_ARGS__)</span>
+<span id="L444"><span class="lineNum">     444</span>              : #define PCOLR(A,iy) PCOL((A),((A)-&gt;ny==1?0:iy))</span>
+<span id="L445"><span class="lineNum">     445</span>              : #define PRR(A,...)      ((A)?(PR(A,__VA_ARGS__)):0) //return 0 if A is NULL</span>
+<span id="L446"><span class="lineNum">     446</span>              : //Return Number of elements</span>
+<span id="L447"><span class="lineNum">     447</span>              : #define PN0(A)       ((A)?((A)-&gt;nx*(A)-&gt;ny):0)</span>
+<span id="L448"><span class="lineNum">     448</span>              : #define NX0(A)       ((A)?(A)-&gt;nx:0L)</span>
+<span id="L449"><span class="lineNum">     449</span>              : #define NY0(A)       ((A)?(A)-&gt;ny:0L)</span>
+<span id="L450"><span class="lineNum">     450</span>              : </span>
+<span id="L451"><span class="lineNum">     451</span>              : //Do not do checking which slows done loops a lot</span>
+<span id="L452"><span class="lineNum">     452</span>              : #define PN1(A,i)     PN0(P1(A,i))</span>
+<span id="L453"><span class="lineNum">     453</span>              : #define PN2(A,ix,iy) PN0(P2(A,ix,iy))</span>
+<span id="L454"><span class="lineNum">     454</span>              : #define PN(...)      P_GET3(_0,__VA_ARGS__,PN2,PN1,PN0)(__VA_ARGS__)</span>
+<span id="L455"><span class="lineNum">     455</span>              : </span>
+<span id="L456"><span class="lineNum">     456</span>              : #define NX1(A,i)     NX0(P1(A,i))</span>
+<span id="L457"><span class="lineNum">     457</span>              : #define NX2(A,ix,iy) NX0(P2(A,ix,iy))</span>
+<span id="L458"><span class="lineNum">     458</span>              : #define NX(...)      P_GET3(_0,__VA_ARGS__,NX2,NX1,NX0)(__VA_ARGS__)</span>
+<span id="L459"><span class="lineNum">     459</span>              : </span>
+<span id="L460"><span class="lineNum">     460</span>              : #define NY1(A,i)     NY0(P1(A,i))</span>
+<span id="L461"><span class="lineNum">     461</span>              : #define NY2(A,ix,iy) NY0(P2(A,ix,iy))</span>
+<span id="L462"><span class="lineNum">     462</span>              : #define NY(...)      P_GET3(_0,__VA_ARGS__,NY2,NY1,NY0)(__VA_ARGS__)</span>
+<span id="L463"><span class="lineNum">     463</span>              : </span>
+<span id="L464"><span class="lineNum">     464</span>              : //Check non-empty array</span>
+<span id="L465"><span class="lineNum">     465</span>              : #define NE0(A)       ((A) &amp;&amp; (A)-&gt;nx &amp;&amp; (A)-&gt;ny)</span>
+<span id="L466"><span class="lineNum">     466</span>              : #define NE1(A,i)     ((A) &amp;&amp; NE0(P(A,i)))</span>
+<span id="L467"><span class="lineNum">     467</span>              : #define NE2(A,ix,iy) ((A) &amp;&amp; NE0(P(A,ix,iy)))</span>
+<span id="L468"><span class="lineNum">     468</span>              : #define NE(...)      P_GET3(_0,__VA_ARGS__,NE2,NE1,NE0)(__VA_ARGS__)</span>
+<span id="L469"><span class="lineNum">     469</span>              : #endif</span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

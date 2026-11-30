@@ -1,0 +1,420 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - lib/mkh.c</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory lib">lib</a> - mkh.c<span style="font-size: 80%;"> (source / <a href="mkh.c.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryHi">91.2&nbsp;%</td>
+            <td class="headerCovTableEntry">193</td>
+            <td class="headerCovTableEntry">176</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
+            <td class="headerCovTableEntry">5</td>
+            <td class="headerCovTableEntry">5</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : #include &quot;loc.h&quot;</span>
+<span id="L19"><span class="lineNum">      19</span>              : #include &quot;mkh.h&quot;</span>
+<span id="L20"><span class="lineNum">      20</span>              : </span>
+<span id="L21"><span class="lineNum">      21</span>              : /**</span>
+<span id="L22"><span class="lineNum">      22</span>              :    Create ray tracing operator from coordinate locin to locout.  Locin is</span>
+<span id="L23"><span class="lineNum">      23</span>              :    required to be evenly spaced.</span>
+<span id="L24"><span class="lineNum">      24</span>              : </span>
+<span id="L25"><span class="lineNum">      25</span>              :    If vector Pin is defined on locin, Pout is defined on locout, H=mkh(locin,</span>
+<span id="L26"><span class="lineNum">      26</span>              :    locout, ...), Pout=H*Pin does the bilinear interpolation.</span>
+<span id="L27"><span class="lineNum">      27</span>              : </span>
+<span id="L28"><span class="lineNum">      28</span>              :    If  locin-&gt;iac is non zero, will call mkh_cubic to produce a cubical interpolation.</span>
+<span id="L29"><span class="lineNum">      29</span>              : </span>
+<span id="L30"><span class="lineNum">      30</span>              :    A cubic influence function that can reproduce piston/tip/tilt is coined by</span>
+<span id="L31"><span class="lineNum">      31</span>              :    Ellerbroek to model the piezostack DM actuator. The influence has the</span>
+<span id="L32"><span class="lineNum">      32</span>              :    form\f[</span>
+<span id="L33"><span class="lineNum">      33</span>              :    h(x;x_{i};\delta)=h_{0}((x-x_{i})/\delta)</span>
+<span id="L34"><span class="lineNum">      34</span>              :    \f]</span>
+<span id="L35"><span class="lineNum">      35</span>              :    where \f$\delta\f$ is the same as the grid spacing, and \f$h_{0}\f$ is the influence</span>
+<span id="L36"><span class="lineNum">      36</span>              :    function defined in the normalized coordinates\f{eqnarray*}{</span>
+<span id="L37"><span class="lineNum">      37</span>              :    h_{0}(x)=\frac{1}{1+2c}\begin{cases}</span>
+<span id="L38"><span class="lineNum">      38</span>              :    1+(4c-\frac{5}{2})|x|^{2}+(\frac{3}{2}-3c)|x|^{3} &amp; |x|\leq1\\</span>
+<span id="L39"><span class="lineNum">      39</span>              :    (2c-\frac{1}{2})(2-|x|)^{2}+(\frac{1}{2}-c)(2-|x|)^{3} &amp; 1&lt;|x|\leq2\\ 0 &amp;</span>
+<span id="L40"><span class="lineNum">      40</span>              :    |x|&gt;2\end{cases}\f} where c is the nearest neighbor coupling</span>
+<span id="L41"><span class="lineNum">      41</span>              :    frequency. The leading coefficient is to normalize the influence function so</span>
+<span id="L42"><span class="lineNum">      42</span>              :    that it sums to 1.</span>
+<span id="L43"><span class="lineNum">      43</span>              : </span>
+<span id="L44"><span class="lineNum">      44</span>              :    @param[in] propdata The ray tracing parameters including locin and locout. See accphi.h.</span>
+<span id="L45"><span class="lineNum">      45</span>              :    @return Newly allocated sparse matrix, or NULL if the input is empty or the layer is above the guide star. The caller frees it.</span>
+<span id="L46"><span class="lineNum">      46</span>              : */</span>
+<span id="L47"><span class="lineNum">      47</span> <span class="tlaGNC">         114 : dsp* mkh(propdata_t *propdata){</span></span>
+<span id="L48"><span class="lineNum">      48</span> <span class="tlaGNC">         114 :         dsp* Hb=mkht(propdata);</span></span>
+<span id="L49"><span class="lineNum">      49</span> <span class="tlaGNC">         114 :         dsp* H=dsptrans(Hb);</span></span>
+<span id="L50"><span class="lineNum">      50</span> <span class="tlaGNC">         114 :         dspfree(Hb);</span></span>
+<span id="L51"><span class="lineNum">      51</span> <span class="tlaGNC">         114 :         return H;</span></span>
+<span id="L52"><span class="lineNum">      52</span>              : }</span>
+<span id="L53"><span class="lineNum">      53</span>              : /**</span>
+<span id="L54"><span class="lineNum">      54</span>              :    Create transpose of mkh() raytracing matrix. The ray (opd) starts from locin and land in locout.</span>
+<span id="L55"><span class="lineNum">      55</span>              : </span>
+<span id="L56"><span class="lineNum">      56</span>              :    @param[in] propdata The ray tracing parameters including locin and locout. See accphi.h.</span>
+<span id="L57"><span class="lineNum">      57</span>              :    @return Newly allocated sparse matrix, or NULL if the input is empty or the layer is above the guide star. The caller frees it.</span>
+<span id="L58"><span class="lineNum">      58</span>              : */</span>
+<span id="L59"><span class="lineNum">      59</span> <span class="tlaGNC">         119 : dsp* mkht(propdata_t *propdata){</span></span>
+<span id="L60"><span class="lineNum">      60</span> <span class="tlaGNC">         119 :         const loc_t* locin=propdata-&gt;locin;</span></span>
+<span id="L61"><span class="lineNum">      61</span> <span class="tlaGNC">         119 :         const loc_t* locout=propdata-&gt;locout;</span></span>
+<span id="L62"><span class="lineNum">      62</span> <span class="tlaGNC">         119 :         if(locin&amp;&amp;locin-&gt;iac){</span></span>
+<span id="L63"><span class="lineNum">      63</span> <span class="tlaGNC">           2 :                 return mkht_cubic(propdata, locin-&gt;iac);</span></span>
+<span id="L64"><span class="lineNum">      64</span>              :         }</span>
+<span id="L65"><span class="lineNum">      65</span> <span class="tlaGNC">         117 :         if(!locin||!locout||!locin-&gt;nloc||!locout-&gt;nloc){</span></span>
+<span id="L66"><span class="lineNum">      66</span> <span class="tlaUNC">           0 :                 dbg(&quot;mkht input is empty.\n&quot;);</span></span>
+<span id="L67"><span class="lineNum">      67</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L68"><span class="lineNum">      68</span>              :         }</span>
+<span id="L69"><span class="lineNum">      69</span> <span class="tlaGNC">         117 :         real rot=propdata-&gt;rot;</span></span>
+<span id="L70"><span class="lineNum">      70</span>              :         real displacex, displacey, alpha, scale;</span>
+<span id="L71"><span class="lineNum">      71</span> <span class="tlaGNC">         117 :         if(!prop_prep(&amp;displacex, &amp;displacey, &amp;alpha, &amp;scale, propdata)){</span></span>
+<span id="L72"><span class="lineNum">      72</span> <span class="tlaGNC">           1 :                 dbg(&quot;Layer is above guide star\n&quot;);</span></span>
+<span id="L73"><span class="lineNum">      73</span> <span class="tlaGNC">           1 :                 return NULL;</span></span>
+<span id="L74"><span class="lineNum">      74</span>              :         }</span>
+<span id="L75"><span class="lineNum">      75</span> <span class="tlaGNC">         116 :         loc_create_map(locin);</span></span>
+<span id="L76"><span class="lineNum">      76</span>              :         dsp* hback;</span>
+<span id="L77"><span class="lineNum">      77</span>              :         int nplocx, nplocy;</span>
+<span id="L78"><span class="lineNum">      78</span>              :         long iloc;</span>
+<span id="L79"><span class="lineNum">      79</span>              :         /*int missing=0; */</span>
+<span id="L80"><span class="lineNum">      80</span> <span class="tlaGNC">         116 :         const real dx_in1=1./locin-&gt;dx;</span></span>
+<span id="L81"><span class="lineNum">      81</span> <span class="tlaGNC">         116 :         const real dx_in2=scale*dx_in1;</span></span>
+<span id="L82"><span class="lineNum">      82</span> <span class="tlaGNC">         116 :         const real dy_in1=1./locin-&gt;dy;</span></span>
+<span id="L83"><span class="lineNum">      83</span> <span class="tlaGNC">         116 :         const real dy_in2=scale*dy_in1;</span></span>
+<span id="L84"><span class="lineNum">      84</span> <span class="tlaGNC">         116 :         displacex=(displacex-locin-&gt;map-&gt;ox)*dx_in1;</span></span>
+<span id="L85"><span class="lineNum">      85</span> <span class="tlaGNC">         116 :         displacey=(displacey-locin-&gt;map-&gt;oy)*dy_in1;</span></span>
+<span id="L86"><span class="lineNum">      86</span> <span class="tlaGNC">         116 :         const real* px=locout-&gt;locx;</span></span>
+<span id="L87"><span class="lineNum">      87</span> <span class="tlaGNC">         116 :         const real* py=locout-&gt;locy;</span></span>
+<span id="L88"><span class="lineNum">      88</span> <span class="tlaGNC">         116 :         const real ct=cos(rot);</span></span>
+<span id="L89"><span class="lineNum">      89</span> <span class="tlaGNC">         116 :         const real st=sin(rot);</span></span>
+<span id="L90"><span class="lineNum">      90</span>              :         /*-1 because we count from 1 in the map. */</span>
+<span id="L91"><span class="lineNum">      91</span> <span class="tlaGNC">         116 :         map_t* map=locin-&gt;map;</span></span>
+<span id="L92"><span class="lineNum">      92</span>              :         //const int nxmin=locin-&gt;npad;</span>
+<span id="L93"><span class="lineNum">      93</span>              :         //const int nymin=locin-&gt;npad;</span>
+<span id="L94"><span class="lineNum">      94</span>              :         //const int nxmax=map-&gt;nx-nxmin-1;</span>
+<span id="L95"><span class="lineNum">      95</span>              :         //const int nymax=map-&gt;ny-nxmin-1;</span>
+<span id="L96"><span class="lineNum">      96</span>              :         /*transpose of hfor */</span>
+<span id="L97"><span class="lineNum">      97</span> <span class="tlaGNC">         116 :         long nzmax=locout-&gt;nloc*4;</span></span>
+<span id="L98"><span class="lineNum">      98</span> <span class="tlaGNC">         116 :         hback=dspnew(locin-&gt;nloc, locout-&gt;nloc, nzmax);</span></span>
+<span id="L99"><span class="lineNum">      99</span> <span class="tlaGNC">         116 :         spint* bp=hback-&gt;pp;</span></span>
+<span id="L100"><span class="lineNum">     100</span> <span class="tlaGNC">         116 :         spint* bi=hback-&gt;pi;</span></span>
+<span id="L101"><span class="lineNum">     101</span> <span class="tlaGNC">         116 :         real* bx=hback-&gt;px;</span></span>
+<span id="L102"><span class="lineNum">     102</span> <span class="tlaGNC">         116 :         long count=0;</span></span>
+<span id="L103"><span class="lineNum">     103</span>              :         real fx[2], fy[2];</span>
+<span id="L104"><span class="lineNum">     104</span>              :         /*real *phiin0=phiin-1; */</span>
+<span id="L105"><span class="lineNum">     105</span> <span class="tlaGNC">       71811 :         for(iloc=0; iloc&lt;locout-&gt;nloc; iloc++){</span></span>
+<span id="L106"><span class="lineNum">     106</span> <span class="tlaGNC">       71695 :                 bp[iloc]=count;/*column index */</span></span>
+<span id="L107"><span class="lineNum">     107</span> <span class="tlaGNC">       71695 :                 if(count+5&gt;nzmax){</span></span>
+<span id="L108"><span class="lineNum">     108</span> <span class="tlaGNC">          86 :                         nzmax*=2;</span></span>
+<span id="L109"><span class="lineNum">     109</span> <span class="tlaGNC">          86 :                         dspsetnzmax(hback, nzmax);</span></span>
+<span id="L110"><span class="lineNum">     110</span> <span class="tlaGNC">          86 :                         bp=hback-&gt;pp;</span></span>
+<span id="L111"><span class="lineNum">     111</span> <span class="tlaGNC">          86 :                         bi=hback-&gt;pi;</span></span>
+<span id="L112"><span class="lineNum">     112</span> <span class="tlaGNC">          86 :                         bx=hback-&gt;px;</span></span>
+<span id="L113"><span class="lineNum">     113</span>              :                 }</span>
+<span id="L114"><span class="lineNum">     114</span> <span class="tlaGNC">       71695 :                 real x2= ct*px[iloc]+st*py[iloc];</span></span>
+<span id="L115"><span class="lineNum">     115</span> <span class="tlaGNC">       71695 :                 real y2=-st*px[iloc]+ct*py[iloc];</span></span>
+<span id="L116"><span class="lineNum">     116</span> <span class="tlaGNC">       71695 :                 fx[1]=myfma(x2, dx_in2, displacex);</span></span>
+<span id="L117"><span class="lineNum">     117</span> <span class="tlaGNC">       71695 :                 fy[1]=myfma(y2, dy_in2, displacey);</span></span>
+<span id="L118"><span class="lineNum">     118</span> <span class="tlaGNC">       71695 :                 SPLIT(fx[1], fx[1], nplocx);</span></span>
+<span id="L119"><span class="lineNum">     119</span> <span class="tlaGNC">       71695 :                 SPLIT(fy[1], fy[1], nplocy);</span></span>
+<span id="L120"><span class="lineNum">     120</span>              :                 /*Limit the point to within active region*/</span>
+<span id="L121"><span class="lineNum">     121</span> <span class="tlaGNC">       71695 :                 fx[0]=1.-fx[1];</span></span>
+<span id="L122"><span class="lineNum">     122</span> <span class="tlaGNC">       71695 :                 fy[0]=1.-fy[1];</span></span>
+<span id="L123"><span class="lineNum">     123</span> <span class="tlaGNC">       71695 :                 real wtsum=0;</span></span>
+<span id="L124"><span class="lineNum">     124</span> <span class="tlaGNC">      215085 :                 for(int iy=0; iy&lt;2; iy++){</span></span>
+<span id="L125"><span class="lineNum">     125</span> <span class="tlaGNC">      430170 :                         for(int ix=0; ix&lt;2; ix++){</span></span>
+<span id="L126"><span class="lineNum">     126</span> <span class="tlaGNC">      286780 :                                 real weight=fx[ix]*fy[iy];</span></span>
+<span id="L127"><span class="lineNum">     127</span>              :                                 long iphi;</span>
+<span id="L128"><span class="lineNum">     128</span>              :                                 /*The test on weight fixes the right/top boundary defect*/</span>
+<span id="L129"><span class="lineNum">     129</span> <span class="tlaGNC">      286780 :                                 if(weight&gt;EPS&amp;&amp;(iphi=labs(loc_map_get(map, nplocx+ix, nplocy+iy)))){</span></span>
+<span id="L130"><span class="lineNum">     130</span>              :                                         long ic;//look for duplicates (happens when extended)</span>
+<span id="L131"><span class="lineNum">     131</span> <span class="tlaGNC">      528076 :                                         for(ic=bp[iloc]; ic&lt;count; ic++){</span></span>
+<span id="L132"><span class="lineNum">     132</span> <span class="tlaGNC">      307998 :                                                 if(bi[ic]+1==iphi){</span></span>
+<span id="L133"><span class="lineNum">     133</span> <span class="tlaUNC">           0 :                                                         bx[ic]+=weight;</span></span>
+<span id="L134"><span class="lineNum">     134</span> <span class="tlaUNC">           0 :                                                         break;</span></span>
+<span id="L135"><span class="lineNum">     135</span>              :                                                 }</span>
+<span id="L136"><span class="lineNum">     136</span>              :                                         }</span>
+<span id="L137"><span class="lineNum">     137</span> <span class="tlaGNC">      220078 :                                         if(ic==count){</span></span>
+<span id="L138"><span class="lineNum">     138</span> <span class="tlaGNC">      220078 :                                                 bi[count]=iphi-1;</span></span>
+<span id="L139"><span class="lineNum">     139</span> <span class="tlaGNC">      220078 :                                                 bx[count]=weight;</span></span>
+<span id="L140"><span class="lineNum">     140</span> <span class="tlaGNC">      220078 :                                                 count++;</span></span>
+<span id="L141"><span class="lineNum">     141</span>              :                                         }</span>
+<span id="L142"><span class="lineNum">     142</span> <span class="tlaGNC">      220078 :                                         wtsum+=weight;</span></span>
+<span id="L143"><span class="lineNum">     143</span>              :                                 }</span>
+<span id="L144"><span class="lineNum">     144</span>              :                         }</span>
+<span id="L145"><span class="lineNum">     145</span>              :                 }</span>
+<span id="L146"><span class="lineNum">     146</span> <span class="tlaGNC">       71695 :                 if(wtsum&gt;EPS){</span></span>
+<span id="L147"><span class="lineNum">     147</span> <span class="tlaGNC">       60940 :                         wtsum=alpha/wtsum;</span></span>
+<span id="L148"><span class="lineNum">     148</span> <span class="tlaGNC">      281018 :                         for(long ip=bp[iloc]; ip&lt;count; ip++){</span></span>
+<span id="L149"><span class="lineNum">     149</span> <span class="tlaGNC">      220078 :                                 bx[ip]*=wtsum;</span></span>
+<span id="L150"><span class="lineNum">     150</span>              :                         }</span>
+<span id="L151"><span class="lineNum">     151</span>              :                         //warning(&quot;Scale weight by 1+%g\n&quot;, wtsum-1);</span>
+<span id="L152"><span class="lineNum">     152</span>              :                 }</span>
+<span id="L153"><span class="lineNum">     153</span>              :         }</span>
+<span id="L154"><span class="lineNum">     154</span> <span class="tlaGNC">         116 :         bp[locout-&gt;nloc]=count;</span></span>
+<span id="L155"><span class="lineNum">     155</span> <span class="tlaGNC">         116 :         dspsetnzmax(hback, count);</span></span>
+<span id="L156"><span class="lineNum">     156</span> <span class="tlaGNC">         116 :         dspdroptol(hback, EPS);</span></span>
+<span id="L157"><span class="lineNum">     157</span> <span class="tlaGNC">         116 :         return hback;</span></span>
+<span id="L158"><span class="lineNum">     158</span>              : }</span>
+<span id="L159"><span class="lineNum">     159</span>              : /**</span>
+<span id="L160"><span class="lineNum">     160</span>              :    Transposes the result from mkht_cubic.</span>
+<span id="L161"><span class="lineNum">     161</span>              : </span>
+<span id="L162"><span class="lineNum">     162</span>              :    @param[in] propdata The ray tracing parameters including locin and locout. See accphi.h.</span>
+<span id="L163"><span class="lineNum">     163</span>              :    @param[in] cubic_iac Inter-actuator coupling of the cubic influence function. Falls back to bilinear if &lt;=0.</span>
+<span id="L164"><span class="lineNum">     164</span>              :    @return Newly allocated sparse matrix, or NULL if the input is empty. The caller frees it.</span>
+<span id="L165"><span class="lineNum">     165</span>              : */</span>
+<span id="L166"><span class="lineNum">     166</span> <span class="tlaGNC">           4 : dsp* mkh_cubic(propdata_t *propdata, real cubic_iac){</span></span>
+<span id="L167"><span class="lineNum">     167</span> <span class="tlaGNC">           4 :         dsp* Hb=mkht_cubic(propdata, cubic_iac);</span></span>
+<span id="L168"><span class="lineNum">     168</span> <span class="tlaGNC">           4 :         dsp* H=dsptrans(Hb);</span></span>
+<span id="L169"><span class="lineNum">     169</span> <span class="tlaGNC">           4 :         dspfree(Hb);</span></span>
+<span id="L170"><span class="lineNum">     170</span> <span class="tlaGNC">           4 :         return H;</span></span>
+<span id="L171"><span class="lineNum">     171</span>              : }</span>
+<span id="L172"><span class="lineNum">     172</span>              : /**</span>
+<span id="L173"><span class="lineNum">     173</span>              :    Create transpose of ray tracing operator from locin to locout using cubic</span>
+<span id="L174"><span class="lineNum">     174</span>              :    influence function that can reproduce piston/tip/tilt. Fall back to mkht if iac&lt;=0.</span>
+<span id="L175"><span class="lineNum">     175</span>              : </span>
+<span id="L176"><span class="lineNum">     176</span>              :    @param[in] propdata The ray tracing parameters including locin and locout. See accphi.h.</span>
+<span id="L177"><span class="lineNum">     177</span>              :    @param[in] cubic_iac Inter-actuator coupling of the cubic influence function.</span>
+<span id="L178"><span class="lineNum">     178</span>              :    @return Newly allocated sparse matrix, or NULL if the input is empty. The caller frees it.</span>
+<span id="L179"><span class="lineNum">     179</span>              : */</span>
+<span id="L180"><span class="lineNum">     180</span> <span class="tlaGNC">           6 : dsp* mkht_cubic(propdata_t *propdata, real cubic_iac){</span></span>
+<span id="L181"><span class="lineNum">     181</span> <span class="tlaGNC">           6 :         if(cubic_iac&lt;=0){</span></span>
+<span id="L182"><span class="lineNum">     182</span> <span class="tlaUNC">           0 :                 return mkht(propdata);</span></span>
+<span id="L183"><span class="lineNum">     183</span>              :         }</span>
+<span id="L184"><span class="lineNum">     184</span> <span class="tlaGNC">           6 :         const loc_t* locin=propdata-&gt;locin;</span></span>
+<span id="L185"><span class="lineNum">     185</span> <span class="tlaGNC">           6 :         const loc_t* locout=propdata-&gt;locout;</span></span>
+<span id="L186"><span class="lineNum">     186</span> <span class="tlaGNC">           6 :         if(!locin||!locout||!locin-&gt;nloc||!locout-&gt;nloc){</span></span>
+<span id="L187"><span class="lineNum">     187</span> <span class="tlaUNC">           0 :                 dbg(&quot;mkht_cubic input is empty.\n&quot;);</span></span>
+<span id="L188"><span class="lineNum">     188</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L189"><span class="lineNum">     189</span>              :         }</span>
+<span id="L190"><span class="lineNum">     190</span> <span class="tlaGNC">           6 :         real rot=propdata-&gt;rot;</span></span>
+<span id="L191"><span class="lineNum">     191</span>              :         real displacex, displacey, alpha, scale;</span>
+<span id="L192"><span class="lineNum">     192</span> <span class="tlaGNC">           6 :         if(!prop_prep(&amp;displacex, &amp;displacey, &amp;alpha, &amp;scale, propdata)){</span></span>
+<span id="L193"><span class="lineNum">     193</span> <span class="tlaUNC">           0 :                 dbg(&quot;Layer is above guide star\n&quot;);</span></span>
+<span id="L194"><span class="lineNum">     194</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L195"><span class="lineNum">     195</span>              :         }</span>
+<span id="L196"><span class="lineNum">     196</span>              :         dsp* hback;</span>
+<span id="L197"><span class="lineNum">     197</span>              :         real dplocx, dplocy;</span>
+<span id="L198"><span class="lineNum">     198</span>              :         int nplocx, nplocy;</span>
+<span id="L199"><span class="lineNum">     199</span>              :         long iloc;</span>
+<span id="L200"><span class="lineNum">     200</span> <span class="tlaGNC">           6 :         int missing=0;</span></span>
+<span id="L201"><span class="lineNum">     201</span> <span class="tlaGNC">           6 :         const real dx_in1=1./locin-&gt;dx;</span></span>
+<span id="L202"><span class="lineNum">     202</span> <span class="tlaGNC">           6 :         const real dx_in2=scale*dx_in1;</span></span>
+<span id="L203"><span class="lineNum">     203</span> <span class="tlaGNC">           6 :         const real dy_in1=1./locin-&gt;dy;</span></span>
+<span id="L204"><span class="lineNum">     204</span> <span class="tlaGNC">           6 :         const real dy_in2=scale*dy_in1;</span></span>
+<span id="L205"><span class="lineNum">     205</span> <span class="tlaGNC">           6 :         loc_create_map_npad(locin, 0, 0, 0);</span></span>
+<span id="L206"><span class="lineNum">     206</span> <span class="tlaGNC">           6 :         map_t* map=locin-&gt;map;</span></span>
+<span id="L207"><span class="lineNum">     207</span> <span class="tlaGNC">           6 :         displacex=(displacex-map-&gt;ox)*dx_in1;</span></span>
+<span id="L208"><span class="lineNum">     208</span> <span class="tlaGNC">           6 :         displacey=(displacey-map-&gt;oy)*dy_in1;</span></span>
+<span id="L209"><span class="lineNum">     209</span> <span class="tlaGNC">           6 :         const real* px=locout-&gt;locx;</span></span>
+<span id="L210"><span class="lineNum">     210</span> <span class="tlaGNC">           6 :         const real* py=locout-&gt;locy;</span></span>
+<span id="L211"><span class="lineNum">     211</span> <span class="tlaGNC">           6 :         const real ct=cos(rot);</span></span>
+<span id="L212"><span class="lineNum">     212</span> <span class="tlaGNC">           6 :         const real st=sin(rot);</span></span>
+<span id="L213"><span class="lineNum">     213</span>              :         /*-1 because we count from 1 in the map. */</span>
+<span id="L214"><span class="lineNum">     214</span>              :         /*cubic */</span>
+<span id="L215"><span class="lineNum">     215</span>              :         real fx[4], fy[4];</span>
+<span id="L216"><span class="lineNum">     216</span>              :         //real cubic_iac=locin-&gt;iac;</span>
+<span id="L217"><span class="lineNum">     217</span> <span class="tlaGNC">           6 :         const real cubicn=1./(1.+2.*cubic_iac);</span></span>
+<span id="L218"><span class="lineNum">     218</span> <span class="tlaGNC">           6 :         const real c0=1*cubicn;</span></span>
+<span id="L219"><span class="lineNum">     219</span> <span class="tlaGNC">           6 :         const real c1=(4*cubic_iac-2.5)*cubicn;</span></span>
+<span id="L220"><span class="lineNum">     220</span> <span class="tlaGNC">           6 :         const real c2=(1.5-3*cubic_iac)*cubicn;</span></span>
+<span id="L221"><span class="lineNum">     221</span> <span class="tlaGNC">           6 :         const real c3=(2*cubic_iac-0.5)*cubicn;</span></span>
+<span id="L222"><span class="lineNum">     222</span> <span class="tlaGNC">           6 :         const real c4=(0.5-cubic_iac)*cubicn;</span></span>
+<span id="L223"><span class="lineNum">     223</span>              :         real dplocx0, dplocy0;</span>
+<span id="L224"><span class="lineNum">     224</span> <span class="tlaGNC">           6 :         long nzmax=locout-&gt;nloc*16;</span></span>
+<span id="L225"><span class="lineNum">     225</span> <span class="tlaGNC">           6 :         hback=dspnew(locin-&gt;nloc, locout-&gt;nloc, nzmax);</span></span>
+<span id="L226"><span class="lineNum">     226</span>              : </span>
+<span id="L227"><span class="lineNum">     227</span> <span class="tlaGNC">           6 :         spint* bp=hback-&gt;pp;</span></span>
+<span id="L228"><span class="lineNum">     228</span> <span class="tlaGNC">           6 :         spint* bi=hback-&gt;pi;</span></span>
+<span id="L229"><span class="lineNum">     229</span> <span class="tlaGNC">           6 :         real* bx=hback-&gt;px;</span></span>
+<span id="L230"><span class="lineNum">     230</span> <span class="tlaGNC">           6 :         long count=0;</span></span>
+<span id="L231"><span class="lineNum">     231</span> <span class="tlaGNC">           6 :         const int nxmin=locin-&gt;npad;/*allow guarding points*/</span></span>
+<span id="L232"><span class="lineNum">     232</span> <span class="tlaGNC">           6 :         const int nymin=locin-&gt;npad;</span></span>
+<span id="L233"><span class="lineNum">     233</span> <span class="tlaGNC">           6 :         const long nxmax=map-&gt;nx-nxmin-1;</span></span>
+<span id="L234"><span class="lineNum">     234</span> <span class="tlaGNC">           6 :         const long nymax=map-&gt;ny-nxmin-1;</span></span>
+<span id="L235"><span class="lineNum">     235</span> <span class="tlaGNC">       20595 :         for(iloc=0; iloc&lt;locout-&gt;nloc; iloc++){</span></span>
+<span id="L236"><span class="lineNum">     236</span> <span class="tlaGNC">       20589 :                 bp[iloc]=count;</span></span>
+<span id="L237"><span class="lineNum">     237</span> <span class="tlaGNC">       20589 :                 if(count+17&gt;nzmax){</span></span>
+<span id="L238"><span class="lineNum">     238</span> <span class="tlaUNC">           0 :                         nzmax*=2;</span></span>
+<span id="L239"><span class="lineNum">     239</span> <span class="tlaUNC">           0 :                         dspsetnzmax(hback, nzmax);</span></span>
+<span id="L240"><span class="lineNum">     240</span> <span class="tlaUNC">           0 :                         bp=hback-&gt;pp;</span></span>
+<span id="L241"><span class="lineNum">     241</span> <span class="tlaUNC">           0 :                         bi=hback-&gt;pi;</span></span>
+<span id="L242"><span class="lineNum">     242</span> <span class="tlaUNC">           0 :                         bx=hback-&gt;px;</span></span>
+<span id="L243"><span class="lineNum">     243</span>              :                 }</span>
+<span id="L244"><span class="lineNum">     244</span> <span class="tlaGNC">       20589 :                 real x2=ct*px[iloc]+st*py[iloc];</span></span>
+<span id="L245"><span class="lineNum">     245</span> <span class="tlaGNC">       20589 :                 real y2=-st*px[iloc]+ct*py[iloc];</span></span>
+<span id="L246"><span class="lineNum">     246</span> <span class="tlaGNC">       20589 :                 dplocx=myfma(x2, dx_in2, displacex);</span></span>
+<span id="L247"><span class="lineNum">     247</span> <span class="tlaGNC">       20589 :                 dplocy=myfma(y2, dy_in2, displacey);</span></span>
+<span id="L248"><span class="lineNum">     248</span>              :                 //outside of rectangular bounding active region .</span>
+<span id="L249"><span class="lineNum">     249</span> <span class="tlaGNC">       20589 :                 if(dplocy&lt;nymin||dplocy&gt;nymax||dplocx&lt;nxmin||dplocx&gt;nxmax) continue;</span></span>
+<span id="L250"><span class="lineNum">     250</span> <span class="tlaGNC">       20589 :                 SPLIT(dplocx, dplocx, nplocx);</span></span>
+<span id="L251"><span class="lineNum">     251</span> <span class="tlaGNC">       20589 :                 SPLIT(dplocy, dplocy, nplocy);</span></span>
+<span id="L252"><span class="lineNum">     252</span> <span class="tlaGNC">       20589 :                 dplocy0=1.-dplocy;</span></span>
+<span id="L253"><span class="lineNum">     253</span> <span class="tlaGNC">       20589 :                 dplocx0=1.-dplocx;</span></span>
+<span id="L254"><span class="lineNum">     254</span>              : </span>
+<span id="L255"><span class="lineNum">     255</span> <span class="tlaGNC">       20589 :                 fx[0]=dplocx0*dplocx0*(c3+c4*dplocx0);</span></span>
+<span id="L256"><span class="lineNum">     256</span> <span class="tlaGNC">       20589 :                 fx[1]=c0+dplocx*dplocx*(c1+c2*dplocx);</span></span>
+<span id="L257"><span class="lineNum">     257</span> <span class="tlaGNC">       20589 :                 fx[2]=c0+dplocx0*dplocx0*(c1+c2*dplocx0);</span></span>
+<span id="L258"><span class="lineNum">     258</span> <span class="tlaGNC">       20589 :                 fx[3]=dplocx*dplocx*(c3+c4*dplocx);</span></span>
+<span id="L259"><span class="lineNum">     259</span>              : </span>
+<span id="L260"><span class="lineNum">     260</span> <span class="tlaGNC">       20589 :                 fy[0]=dplocy0*dplocy0*(c3+c4*dplocy0);</span></span>
+<span id="L261"><span class="lineNum">     261</span> <span class="tlaGNC">       20589 :                 fy[1]=c0+dplocy*dplocy*(c1+c2*dplocy);</span></span>
+<span id="L262"><span class="lineNum">     262</span> <span class="tlaGNC">       20589 :                 fy[2]=c0+dplocy0*dplocy0*(c1+c2*dplocy0);</span></span>
+<span id="L263"><span class="lineNum">     263</span> <span class="tlaGNC">       20589 :                 fy[3]=dplocy*dplocy*(c3+c4*dplocy);</span></span>
+<span id="L264"><span class="lineNum">     264</span> <span class="tlaGNC">       20589 :                 real wtsum=0;</span></span>
+<span id="L265"><span class="lineNum">     265</span> <span class="tlaGNC">      102945 :                 for(int iy=-1; iy&lt;+3; iy++){</span></span>
+<span id="L266"><span class="lineNum">     266</span> <span class="tlaGNC">      411780 :                         for(int ix=-1; ix&lt;+3; ix++){</span></span>
+<span id="L267"><span class="lineNum">     267</span> <span class="tlaGNC">      329424 :                                 real weight=fx[ix+1]*fy[iy+1];</span></span>
+<span id="L268"><span class="lineNum">     268</span>              :                                 long iphi;</span>
+<span id="L269"><span class="lineNum">     269</span>              :                                 /*The test on weight fixes the right/top boundary defect*/</span>
+<span id="L270"><span class="lineNum">     270</span> <span class="tlaGNC">      329424 :                                 if(weight&gt;EPS&amp;&amp;(iphi=labs(loc_map_get(map, nplocx+ix, nplocy+iy)))&gt;0){</span></span>
+<span id="L271"><span class="lineNum">     271</span>              :                                         long ic;//look for duplicates</span>
+<span id="L272"><span class="lineNum">     272</span> <span class="tlaGNC">     2678008 :                                         for(ic=bp[iloc]; ic&lt;count; ic++){</span></span>
+<span id="L273"><span class="lineNum">     273</span> <span class="tlaGNC">     2357139 :                                                 if(bi[ic]+1==iphi){</span></span>
+<span id="L274"><span class="lineNum">     274</span> <span class="tlaGNC">          24 :                                                         bx[ic]+=weight;</span></span>
+<span id="L275"><span class="lineNum">     275</span> <span class="tlaGNC">          24 :                                                         break;</span></span>
+<span id="L276"><span class="lineNum">     276</span>              :                                                 }</span>
+<span id="L277"><span class="lineNum">     277</span>              :                                         }</span>
+<span id="L278"><span class="lineNum">     278</span> <span class="tlaGNC">      320893 :                                         if(ic==count){</span></span>
+<span id="L279"><span class="lineNum">     279</span> <span class="tlaGNC">      320869 :                                                 bi[count]=iphi-1;</span></span>
+<span id="L280"><span class="lineNum">     280</span> <span class="tlaGNC">      320869 :                                                 bx[count]=weight;</span></span>
+<span id="L281"><span class="lineNum">     281</span> <span class="tlaGNC">      320869 :                                                 count++;</span></span>
+<span id="L282"><span class="lineNum">     282</span>              :                                         }</span>
+<span id="L283"><span class="lineNum">     283</span> <span class="tlaGNC">      320893 :                                         wtsum+=weight;</span></span>
+<span id="L284"><span class="lineNum">     284</span>              :                                 }</span>
+<span id="L285"><span class="lineNum">     285</span>              :                         }</span>
+<span id="L286"><span class="lineNum">     286</span>              :                 }</span>
+<span id="L287"><span class="lineNum">     287</span> <span class="tlaGNC">       20589 :                 if(wtsum&gt;EPS){</span></span>
+<span id="L288"><span class="lineNum">     288</span> <span class="tlaGNC">       20589 :                         wtsum=alpha/wtsum;</span></span>
+<span id="L289"><span class="lineNum">     289</span> <span class="tlaGNC">      341458 :                         for(long ip=bp[iloc]; ip&lt;count; ip++){</span></span>
+<span id="L290"><span class="lineNum">     290</span> <span class="tlaGNC">      320869 :                                 bx[ip]*=wtsum;</span></span>
+<span id="L291"><span class="lineNum">     291</span>              :                         }</span>
+<span id="L292"><span class="lineNum">     292</span>              :                         //dbg(&quot;Scale weight by 1+%20g\n&quot;, wtsum-1);</span>
+<span id="L293"><span class="lineNum">     293</span>              :                 }</span>
+<span id="L294"><span class="lineNum">     294</span>              :         }/*for */</span>
+<span id="L295"><span class="lineNum">     295</span> <span class="tlaGNC">           6 :         bp[locout-&gt;nloc]=count;</span></span>
+<span id="L296"><span class="lineNum">     296</span> <span class="tlaGNC">           6 :         dspsetnzmax(hback, count);</span></span>
+<span id="L297"><span class="lineNum">     297</span> <span class="tlaGNC">           6 :         dspdroptol(hback, EPS);</span></span>
+<span id="L298"><span class="lineNum">     298</span> <span class="tlaGNC">           6 :         if(missing&gt;0){</span></span>
+<span id="L299"><span class="lineNum">     299</span> <span class="tlaUNC">           0 :                 dbg(&quot;%d points not covered by input screen\n&quot;, missing);</span></span>
+<span id="L300"><span class="lineNum">     300</span>              :         }</span>
+<span id="L301"><span class="lineNum">     301</span> <span class="tlaGNC">           6 :         return hback;</span></span>
+<span id="L302"><span class="lineNum">     302</span>              : }</span>
+<span id="L303"><span class="lineNum">     303</span>              : #undef ONLY_FULL</span>
+<span id="L304"><span class="lineNum">     304</span>              : /**</span>
+<span id="L305"><span class="lineNum">     305</span>              :    Create a matrix to bin from coordinate xin to xout using bilinear interpolation. xin and</span>
+<span id="L306"><span class="lineNum">     306</span>              :    xout should be 1-d arrays of coordinates. We require the coordinates to order</span>
+<span id="L307"><span class="lineNum">     307</span>              :    incrementally monotonically, but do not require them to be evenly spaced.</span>
+<span id="L308"><span class="lineNum">     308</span>              : </span>
+<span id="L309"><span class="lineNum">     309</span>              :    @param[in] xin The input coordinate (one column).</span>
+<span id="L310"><span class="lineNum">     310</span>              :    @param[in] xout The output coordinate (one column).</span>
+<span id="L311"><span class="lineNum">     311</span>              :    @return Newly allocated NX(xout)*NX(xin) sparse matrix; the caller frees it.</span>
+<span id="L312"><span class="lineNum">     312</span>              : */</span>
+<span id="L313"><span class="lineNum">     313</span> <span class="tlaGNC">           4 : dsp* mkhbin1d(const dmat* xin, const dmat* xout){</span></span>
+<span id="L314"><span class="lineNum">     314</span> <span class="tlaGNC">           4 :         if(NY(xin)!=1||NY(xout)!=1){</span></span>
+<span id="L315"><span class="lineNum">     315</span> <span class="tlaUNC">           0 :                 error(&quot;We require both xin and xout to be only one column\n&quot;);</span></span>
+<span id="L316"><span class="lineNum">     316</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L317"><span class="lineNum">     317</span>              :         }</span>
+<span id="L318"><span class="lineNum">     318</span> <span class="tlaGNC">           4 :         int iout=0;</span></span>
+<span id="L319"><span class="lineNum">     319</span> <span class="tlaGNC">           4 :         dsp* hbin=dspnew(NX(xout), NX(xin), NX(xin)*2);</span></span>
+<span id="L320"><span class="lineNum">     320</span> <span class="tlaGNC">           4 :         int count=0;</span></span>
+<span id="L321"><span class="lineNum">     321</span> <span class="tlaGNC">          14 :         for(int iin=0; iin&lt;NX(xin); iin++){</span></span>
+<span id="L322"><span class="lineNum">     322</span> <span class="tlaGNC">          10 :                 hbin-&gt;pp[iin]=count;</span></span>
+<span id="L323"><span class="lineNum">     323</span> <span class="tlaGNC">          10 :                 real ixin=P(xin,iin);</span></span>
+<span id="L324"><span class="lineNum">     324</span> <span class="tlaGNC">          13 :                 while(iout+1&lt;NX(xout)&amp;&amp;P(xout,iout+1)&lt;ixin){</span></span>
+<span id="L325"><span class="lineNum">     325</span> <span class="tlaGNC">           3 :                         iout++;//find location in xout to the left of ixin</span></span>
+<span id="L326"><span class="lineNum">     326</span>              :                 }</span>
+<span id="L327"><span class="lineNum">     327</span>              :                 //Changes made on Nov 9, 2018 was incorrect. Correct the test</span>
+<span id="L328"><span class="lineNum">     328</span> <span class="tlaGNC">          10 :                 if((iout==0&amp;&amp;P(xout,iout)&gt;=ixin)||(iout+1==NX(xout))){//outside</span></span>
+<span id="L329"><span class="lineNum">     329</span> <span class="tlaGNC">           4 :                         hbin-&gt;pi[count]=iout;</span></span>
+<span id="L330"><span class="lineNum">     330</span> <span class="tlaGNC">           4 :                         hbin-&gt;px[count]=1;</span></span>
+<span id="L331"><span class="lineNum">     331</span> <span class="tlaGNC">           4 :                         count++;</span></span>
+<span id="L332"><span class="lineNum">     332</span>              :                 } else{/*within the area */</span>
+<span id="L333"><span class="lineNum">     333</span> <span class="tlaGNC">           6 :                         real wt=(ixin-P(xout,iout))/(P(xout,iout+1)-P(xout,iout));</span></span>
+<span id="L334"><span class="lineNum">     334</span> <span class="tlaGNC">           6 :                         hbin-&gt;pi[count]=iout;</span></span>
+<span id="L335"><span class="lineNum">     335</span> <span class="tlaGNC">           6 :                         hbin-&gt;px[count]=1.-wt;</span></span>
+<span id="L336"><span class="lineNum">     336</span> <span class="tlaGNC">           6 :                         count++;</span></span>
+<span id="L337"><span class="lineNum">     337</span> <span class="tlaGNC">           6 :                         hbin-&gt;pi[count]=iout+1;</span></span>
+<span id="L338"><span class="lineNum">     338</span> <span class="tlaGNC">           6 :                         hbin-&gt;px[count]=wt;</span></span>
+<span id="L339"><span class="lineNum">     339</span> <span class="tlaGNC">           6 :                         count++;</span></span>
+<span id="L340"><span class="lineNum">     340</span>              :                 }</span>
+<span id="L341"><span class="lineNum">     341</span>              :         }</span>
+<span id="L342"><span class="lineNum">     342</span> <span class="tlaGNC">           4 :         hbin-&gt;pp[NX(xin)]=count;</span></span>
+<span id="L343"><span class="lineNum">     343</span> <span class="tlaGNC">           4 :         return hbin;</span></span>
+<span id="L344"><span class="lineNum">     344</span>              : }</span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

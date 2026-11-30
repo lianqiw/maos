@@ -118,7 +118,7 @@ Functions</h2></td></tr>
 <tr class="memitem:a6c1610b9a8a5bf2d2e260a4ce8ca5633" id="r_a6c1610b9a8a5bf2d2e260a4ce8ca5633"><td class="memItemLeft" align="right" valign="top">real&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6c1610b9a8a5bf2d2e260a4ce8ca5633">servo_residual</a> (real *noise_amp, const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *psdin, real dt, <a class="el" href="../../d7/d63/classlong.html">long</a> dtrat, real al, const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *gain, int servo_type)</td></tr>
 <tr class="memitem:a0a57457c914de4ed140634b4f825370a" id="r_a0a57457c914de4ed140634b4f825370a"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#da/d58/structservo__t">servo_t</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0a57457c914de4ed140634b4f825370a">servo_new</a> (anyarray merr, const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *ap, real al, real dt, const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *ep)</td></tr>
 <tr class="memitem:a2ee21f638a6bf1bd04a5359e4476ad3e" id="r_a2ee21f638a6bf1bd04a5359e4476ad3e"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#da/d58/structservo__t">servo_t</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2ee21f638a6bf1bd04a5359e4476ad3e">servo_new_scalar</a> (anyarray merr, real ap, real al, real dt, real ep)</td></tr>
-<tr class="memitem:a4c461278ead264769bfe031427dcd72d" id="r_a4c461278ead264769bfe031427dcd72d"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#da/d58/structservo__t">servo_t</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4c461278ead264769bfe031427dcd72d">servo_new_sho</a> (anyarray merr, const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *ap, real al, real dt, const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *ep, real f0, real zeta)</td></tr>
+<tr class="memitem:ab9c9f6f7be1f5187f98f1888089851f2" id="r_ab9c9f6f7be1f5187f98f1888089851f2"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#da/d58/structservo__t">servo_t</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab9c9f6f7be1f5187f98f1888089851f2">servo_new_sho</a> (anyarray merr, const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *ap, real al, real dt, int dtrat, const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *ep, real f0, real zeta)</td></tr>
 <tr class="memitem:ae3ff6963b445d781269d7879da3860ba" id="r_ae3ff6963b445d781269d7879da3860ba"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae3ff6963b445d781269d7879da3860ba">servo_filter</a> (<a class="el" href="#da/d58/structservo__t">servo_t</a> *st, const anyarray merr)</td></tr>
 <tr class="memitem:ae0309df72afb245a714d00f4f558f1b9" id="r_ae0309df72afb245a714d00f4f558f1b9"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae0309df72afb245a714d00f4f558f1b9">servo_add</a> (<a class="el" href="#da/d58/structservo__t">servo_t</a> *st, const anyarray madj, real alpha)</td></tr>
 <tr class="memitem:a3e09be57529df7d38033edba386a7810" id="r_a3e09be57529df7d38033edba386a7810"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3e09be57529df7d38033edba386a7810">servo_output</a> (const <a class="el" href="#da/d58/structservo__t">servo_t</a> *st, panyarray out)</td></tr>
@@ -246,6 +246,7 @@ ep</td>
 <td class="fieldname">
 dt</td>
 <td class="fielddoc">
+<p>simulation time step for the SHO, or loop update period without SHO </p>
 </td></tr>
 <tr><td class="fieldtype">
 <a id="a914c135cb739879a514e85e2ab845e61" name="a914c135cb739879a514e85e2ab845e61"></a><a class="el" href="#d7/d37/structsho__t">sho_t</a> *</td>
@@ -710,7 +711,7 @@ mpreintd</td>
     <tr><td class="paramdir">[in]</td><td class="paramname">merr</td><td>Template measurement error used to allocate memory. May be empty. </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">ap</td><td>Coefficients of the modified integrator. NULL means a pure integrator. </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">al</td><td>Additional latency in units of dt. </td></tr>
-    <tr><td class="paramdir">[in]</td><td class="paramname">dt</td><td>Simulation time step (s), not the loop update time. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">dt</td><td>Loop update period (s), used to convert type II gain. </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">ep</td><td>Servo gain. May be NULL if gain is applied externally. </td></tr>
   </table>
   </dd>
@@ -758,7 +759,7 @@ mpreintd</td>
     <tr><td class="paramdir">[in]</td><td class="paramname">merr</td><td>Template measurement error used to allocate memory. May be empty. </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">ap</td><td>Coefficient of the modified integrator. </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">al</td><td>Additional latency in units of dt. </td></tr>
-    <tr><td class="paramdir">[in]</td><td class="paramname">dt</td><td>Simulation time step (s). </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">dt</td><td>Loop update period (s). </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">ep</td><td>Servo gain. 0 means gain is applied externally. </td></tr>
   </table>
   </dd>
@@ -767,8 +768,8 @@ mpreintd</td>
 
 </div>
 </div>
-<a id="a4c461278ead264769bfe031427dcd72d" name="a4c461278ead264769bfe031427dcd72d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a4c461278ead264769bfe031427dcd72d">&#9670;&#160;</a></span>servo_new_sho()</h2>
+<a id="ab9c9f6f7be1f5187f98f1888089851f2" name="ab9c9f6f7be1f5187f98f1888089851f2"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab9c9f6f7be1f5187f98f1888089851f2">&#9670;&#160;</a></span>servo_new_sho()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -796,6 +797,11 @@ mpreintd</td>
         <tr>
           <td class="paramkey"></td>
           <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>dtrat</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
           <td class="paramtype">const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *</td>          <td class="paramname"><span class="paramname"><em>ep</em></span>, </td>
         </tr>
         <tr>
@@ -816,7 +822,8 @@ mpreintd</td>
     <tr><td class="paramdir">[in]</td><td class="paramname">merr</td><td>Template measurement error used to allocate memory. May be empty. </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">ap</td><td>Coefficients of the modified integrator. NULL means a pure integrator. </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">al</td><td>Additional latency in units of dt. </td></tr>
-    <tr><td class="paramdir">[in]</td><td class="paramname">dt</td><td>Simulation time step (s). </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">dt</td><td>Simulation time step (s), used to advance the SHO each step. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">dtrat</td><td>Loop update period in units of dt, used to convert type II gain. </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">ep</td><td>Servo gain. </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">f0</td><td>SHO resonance frequency (Hz). SHO is not used if not positive or infinite. </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">zeta</td><td>SHO damping ratio. </td></tr>

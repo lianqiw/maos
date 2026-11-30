@@ -36,6 +36,7 @@ var searchData=
   ['rr_33',['RR',['../d6/d94/maos_2types_8h.html#aa2c6710576891f095f5ce354a4f5ffa8',1,'recon_t']]],
   ['rrlgs_34',['RRlgs',['../d6/d94/maos_2types_8h.html#ae9f39ba587807aed467fddf03162a7a7',1,'recon_t']]],
   ['rrtwfs_35',['RRtwfs',['../d6/d94/maos_2types_8h.html#a8fbe32ec1601595810f894d61d795330',1,'recon_t']]],
-  ['rstat_36',['rstat',['../d2/d75/turbulence_8h.html#a06bae77b23497a10e8a04568bc702dc4',1,'genatm_t']]],
-  ['run_37',['run',['../d4/d38/parms_8h.html#ab9b7cb477412c24a924ecf280dd846c8',1,'plot_cfg_t::run'],['../d4/d38/parms_8h.html#a89d512a054496f3ed146f710a2aab730',1,'save_cfg_t::run']]]
+  ['rsseg_36',['RSseg',['../d6/d94/maos_2types_8h.html#a941e7013ad29f1aa85daf3759057b380',1,'recon_t']]],
+  ['rstat_37',['rstat',['../d2/d75/turbulence_8h.html#a06bae77b23497a10e8a04568bc702dc4',1,'genatm_t']]],
+  ['run_38',['run',['../d4/d38/parms_8h.html#ab9b7cb477412c24a924ecf280dd846c8',1,'plot_cfg_t::run'],['../d4/d38/parms_8h.html#a89d512a054496f3ed146f710a2aab730',1,'save_cfg_t::run']]]
 ];

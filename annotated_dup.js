@@ -50,7 +50,7 @@ var annotated_dup =
     [ "cumemcache_t", "de/d37/classcumemcache__t.html", "de/d37/classcumemcache__t" ],
     [ "cumoao_t", "d4/d1a/classcumoao__t.html", "d4/d1a/classcumoao__t" ],
     [ "cuperf_g", "d2/dbe/classcuperf__g.html", null ],
-    [ "cuperf_t", "d3/d66/classcuperf__t.html", null ],
+    [ "cuperf_t", "d3/d66/classcuperf__t.html", "d3/d66/classcuperf__t" ],
     [ "cupowfs_t", "db/d46/structcupowfs__t.html", "db/d46/structcupowfs__t" ],
     [ "cupts_t", "dc/d1e/classcupts__t.html", "dc/d1e/classcupts__t" ],
     [ "curecon_geom", "dd/dae/classcurecon__geom.html", "dd/dae/classcurecon__geom" ],

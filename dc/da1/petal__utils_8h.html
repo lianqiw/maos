@@ -105,12 +105,103 @@ $(function(){initNavTree('dc/da1/petal__utils_8h.html','../../',''); });
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-func-members" class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
+<tr class="memitem:a0cc3f9bdb5156aff8e96fe8a2cb1a013" id="r_a0cc3f9bdb5156aff8e96fe8a2cb1a013"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0cc3f9bdb5156aff8e96fe8a2cb1a013">petal_screen_setup</a> (const <a class="el" href="../../d4/d38/parms_8h.html#d4/d51/structparms__t">parms_t</a> *parms, <a class="el" href="../../d6/d94/maos_2types_8h.html#d5/deb/structaper__t">aper_t</a> *aper, <a class="el" href="../../d6/d94/maos_2types_8h.html#da/dcf/structpowfs__t">powfs_t</a> *powfs)</td></tr>
+<tr class="memitem:a3a2530035d4fb1ce3469007665a65504" id="r_a3a2530035d4fb1ce3469007665a65504"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3a2530035d4fb1ce3469007665a65504">petal_screen_seed</a> (<a class="el" href="../../d6/d94/maos_2types_8h.html#d1/da4/structsim__t">sim_t</a> *simu)</td></tr>
+<tr class="memitem:aa11dc30dd760f7a2f2488dde0eb2ed1f" id="r_aa11dc30dd760f7a2f2488dde0eb2ed1f"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa11dc30dd760f7a2f2488dde0eb2ed1f">petal_screen_plot</a> (<a class="el" href="../../d6/d94/maos_2types_8h.html#d1/da4/structsim__t">sim_t</a> *simu, int isim)</td></tr>
 <tr class="memitem:a1d478e7815c90cc7e2e80d6d8c711842" id="r_a1d478e7815c90cc7e2e80d6d8c711842"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1d478e7815c90cc7e2e80d6d8c711842">petal_setup_wrap</a> (<a class="el" href="../../d6/d94/maos_2types_8h.html#d1/d27/structrecon__t">recon_t</a> *recon, const <a class="el" href="../../d4/d38/parms_8h.html#d4/d51/structparms__t">parms_t</a> *parms, const <a class="el" href="../../d6/d94/maos_2types_8h.html#da/dcf/structpowfs__t">powfs_t</a> *powfs)</td></tr>
 <tr class="memitem:ab2b6413cfe7341b28ffeba650e3c106d" id="r_ab2b6413cfe7341b28ffeba650e3c106d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab2b6413cfe7341b28ffeba650e3c106d">petal_recon</a> (<a class="el" href="../../d6/d94/maos_2types_8h.html#d1/da4/structsim__t">sim_t</a> *simu)</td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
-<div class="textblock"><p>Contains utility routines to for petal mode reconstruction. Actual implementation is in lib/petal.c </p>
+<div class="textblock"><p>Simulated random petal piston in the pupil (aper.petal_rms) and petal mode reconstruction (recon.petal). The phase retrieval is implemented in lib/petal.c. </p>
 </div><a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Function Documentation</h2>
+<a id="a0cc3f9bdb5156aff8e96fe8a2cb1a013" name="a0cc3f9bdb5156aff8e96fe8a2cb1a013"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0cc3f9bdb5156aff8e96fe8a2cb1a013">&#9670;&#160;</a></span>petal_screen_setup()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void petal_screen_setup </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="../../d4/d38/parms_8h.html#d4/d51/structparms__t">parms_t</a> *</td>          <td class="paramname"><span class="paramname"><em>parms</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d6/d94/maos_2types_8h.html#d5/deb/structaper__t">aper_t</a> *</td>          <td class="paramname"><span class="paramname"><em>aper</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d6/d94/maos_2types_8h.html#da/dcf/structpowfs__t">powfs_t</a> *</td>          <td class="paramname"><span class="paramname"><em>powfs</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Setup the mapping from the petal piston to OPD on the science (aper-&gt;locs) and WFS (powfs[].loc) pupil grids for random petal piston (aper.petal_rms). The modes are defined in the pupil plane, so the same mapping applies to all directions.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramdir">[in]</td><td class="paramname">parms</td><td>The parameter struct. </td></tr>
+    <tr><td class="paramdir">[in,out]</td><td class="paramname">aper</td><td>The aperture struct. hpetal is set. </td></tr>
+    <tr><td class="paramdir">[in,out]</td><td class="paramname">powfs</td><td>The powfs struct array. hpetal is set. May be NULL. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a3a2530035d4fb1ce3469007665a65504" name="a3a2530035d4fb1ce3469007665a65504"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3a2530035d4fb1ce3469007665a65504">&#9670;&#160;</a></span>petal_screen_seed()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void petal_screen_seed </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d6/d94/maos_2types_8h.html#d1/da4/structsim__t">sim_t</a> *</td>          <td class="paramname"><span class="paramname"><em>simu</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Generate the random petal piston time series for the current seed. Each petal follows a first order autoregressive process with correlation time aper.petal_tau (static if 0, in which case only one time step is stored). The average petal piston is removed and the result has RMS of aper.petal_rms on average.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramdir">[in,out]</td><td class="paramname">simu</td><td>The simulation struct. petal_ts and petal_cmd are set. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="aa11dc30dd760f7a2f2488dde0eb2ed1f" name="aa11dc30dd760f7a2f2488dde0eb2ed1f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa11dc30dd760f7a2f2488dde0eb2ed1f">&#9670;&#160;</a></span>petal_screen_plot()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void petal_screen_plot </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d6/d94/maos_2types_8h.html#d1/da4/structsim__t">sim_t</a> *</td>          <td class="paramname"><span class="paramname"><em>simu</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>isim</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Plot the simulated petal error, the petal control command, and the residual on the science aperture when plot.run is set. The petal control (recon.petal) is applied through the DM, so the command and residual are in the petal mode space and do not include the DM fitting error. Only the displayed pages are computed.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramdir">[in]</td><td class="paramname">simu</td><td>The simulation struct. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">isim</td><td>Time step index. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="a1d478e7815c90cc7e2e80d6d8c711842" name="a1d478e7815c90cc7e2e80d6d8c711842"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a1d478e7815c90cc7e2e80d6d8c711842">&#9670;&#160;</a></span>petal_setup_wrap()</h2>
 
@@ -160,7 +251,7 @@ Functions</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Reconstruct petal modes. The function is now split into three parts: Part 1: accumuate i0 at every time step and set do_petal if a reconstruction is due. Part 2: launch a new thread to do the petal reconstruction. Part 3: join the thread and do post-processing to update the reference vectors.</p>
+<p>Reconstruct petal modes. The function is now split into three parts: Part 1: accumuate i0 at every time step and mark it due if a reconstruction is due. Part 2: join the background thread once it has finished (or at the last step) and do post-processing to update the reference vectors. The DM update is handed to filter_cl() through simu-&gt;dmint_add as filter may run in parallel. Part 3: launch a new background thread for the due i0 when no thread is running. If the previous thread is still running, i0 keeps accumulating and the launch is deferred, so the main loop never waits for the reconstruction.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramdir">[in,out]</td><td class="paramname">simu</td><td>The simulation struct. </td></tr>

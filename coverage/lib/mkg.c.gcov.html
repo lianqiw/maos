@@ -1,0 +1,628 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - lib/mkg.c</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory lib">lib</a> - mkg.c<span style="font-size: 80%;"> (source / <a href="mkg.c.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryHi">92.1&nbsp;%</td>
+            <td class="headerCovTableEntry">214</td>
+            <td class="headerCovTableEntry">197</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
+            <td class="headerCovTableEntry">3</td>
+            <td class="headerCovTableEntry">3</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : /*</span>
+<span id="L19"><span class="lineNum">      19</span>              :   2009-09-19</span>
+<span id="L20"><span class="lineNum">      20</span>              :   forked from mkgfull.c in matlab_utils</span>
+<span id="L21"><span class="lineNum">      21</span>              :   2009-10-11</span>
+<span id="L22"><span class="lineNum">      22</span>              :   seems to consume a lot more memory when ploc and xloc are different.</span>
+<span id="L23"><span class="lineNum">      23</span>              :   the memory consumption is high, not release when mkg returns.</span>
+<span id="L24"><span class="lineNum">      24</span>              :   2009-10-12</span>
+<span id="L25"><span class="lineNum">      25</span>              :   changed to create G' instead of G. the memory consumption is low now.</span>
+<span id="L26"><span class="lineNum">      26</span>              :   2009-10-12</span>
+<span id="L27"><span class="lineNum">      27</span>              :   make mkg.c a standalone routine. gather mex related into a separate file.</span>
+<span id="L28"><span class="lineNum">      28</span>              : */</span>
+<span id="L29"><span class="lineNum">      29</span>              : //#define _ISOC99_SOURCE</span>
+<span id="L30"><span class="lineNum">      30</span>              : </span>
+<span id="L31"><span class="lineNum">      31</span>              : #include &quot;loc.h&quot;</span>
+<span id="L32"><span class="lineNum">      32</span>              : #include &quot;mkg.h&quot;</span>
+<span id="L33"><span class="lineNum">      33</span>              : </span>
+<span id="L34"><span class="lineNum">      34</span>              : #ifndef DEBUG</span>
+<span id="L35"><span class="lineNum">      35</span>              : #define DEBUG 0</span>
+<span id="L36"><span class="lineNum">      36</span>              : #endif</span>
+<span id="L37"><span class="lineNum">      37</span>              : #if DEBUG == 1</span>
+<span id="L38"><span class="lineNum">      38</span>              : #define pline info(&quot;Line: %d\n&quot;, __LINE__);</span>
+<span id="L39"><span class="lineNum">      39</span>              : #else</span>
+<span id="L40"><span class="lineNum">      40</span>              : #define pline</span>
+<span id="L41"><span class="lineNum">      41</span>              : #endif</span>
+<span id="L42"><span class="lineNum">      42</span>              : #define BOUND0(A) A=(A&lt;0.)?0.:A;</span>
+<span id="L43"><span class="lineNum">      43</span>              : #define BOUND1(A) A=(A&gt;1.)?1.:A;</span>
+<span id="L44"><span class="lineNum">      44</span>              : #define SQ(A) (A)*(A)</span>
+<span id="L45"><span class="lineNum">      45</span>              : #define CUBIC(A) (A)*(A)*(A)</span>
+<span id="L46"><span class="lineNum">      46</span>              : #define CEIL(A) (fabs(A-round(A))&lt;TOL?(int)round(A):iceil(A))</span>
+<span id="L47"><span class="lineNum">      47</span>              : #define FLOOR(A) (fabs(A-round(A))&lt;TOL?(int)round(A):(int)floor(A))</span>
+<span id="L48"><span class="lineNum">      48</span>              : #define DBLNZ(A) (fabs(A)&gt;TOL)</span>
+<span id="L49"><span class="lineNum">      49</span>              : </span>
+<span id="L50"><span class="lineNum">      50</span>              : static const real TOL=10*EPS;</span>
+<span id="L51"><span class="lineNum">      51</span>              : #define OFF 1 /*0: Only use points inside subaperture. introduced on 2011-08-28. 1: original approach. */</span>
+<span id="L52"><span class="lineNum">      52</span>              : </span>
+<span id="L53"><span class="lineNum">      53</span>              : /*</span>
+<span id="L54"><span class="lineNum">      54</span>              :   even if we do do_partial, we still not accounting for boundary pixels (some amp2 are missing)</span>
+<span id="L55"><span class="lineNum">      55</span>              :   in this way, we assume the wavefront is flat in the boundary.</span>
+<span id="L56"><span class="lineNum">      56</span>              : */</span>
+<span id="L57"><span class="lineNum">      57</span>              : #define DO_CALC\</span>
+<span id="L58"><span class="lineNum">      58</span>              :     if(do_partial){\</span>
+<span id="L59"><span class="lineNum">      59</span>              :         BOUND0(alpha1);\</span>
+<span id="L60"><span class="lineNum">      60</span>              :         BOUND1(alpha2);\</span>
+<span id="L61"><span class="lineNum">      61</span>              :         BOUND0(beta1);\</span>
+<span id="L62"><span class="lineNum">      62</span>              :         BOUND1(beta2);\</span>
+<span id="L63"><span class="lineNum">      63</span>              :         if(alpha1&gt;1.-TOL||alpha2&lt;-TOL||beta1&gt;1.-TOL||beta2&lt;-TOL){\</span>
+<span id="L64"><span class="lineNum">      64</span>              :             valid=0;\</span>
+<span id="L65"><span class="lineNum">      65</span>              :         }else{\</span>
+<span id="L66"><span class="lineNum">      66</span>              :             valid=1;\</span>
+<span id="L67"><span class="lineNum">      67</span>              :         }\</span>
+<span id="L68"><span class="lineNum">      68</span>              :         wtalpha[0]=(SQ(alpha2)-SQ(alpha1))*0.5-(CUBIC(alpha2)-CUBIC(alpha1))/3; \</span>
+<span id="L69"><span class="lineNum">      69</span>              :         wtalpha[1]=(CUBIC(1-alpha1)-CUBIC(1-alpha2))/3;\</span>
+<span id="L70"><span class="lineNum">      70</span>              :         wtalpha[2]=(SQ(alpha2)-SQ(alpha1))*0.5;\</span>
+<span id="L71"><span class="lineNum">      71</span>              :         wtalpha[3]=(alpha2-alpha1)-(SQ(alpha2)-SQ(alpha1))*0.5;\</span>
+<span id="L72"><span class="lineNum">      72</span>              :         wtbeta[0]=(SQ(beta2)-SQ(beta1))*0.5-(CUBIC(beta2)-CUBIC(beta1))/3; \</span>
+<span id="L73"><span class="lineNum">      73</span>              :         wtbeta[1]=(CUBIC(1-beta1)-CUBIC(1-beta2))/3;\</span>
+<span id="L74"><span class="lineNum">      74</span>              :         wtbeta[2]=(SQ(beta2)-SQ(beta1))*0.5;\</span>
+<span id="L75"><span class="lineNum">      75</span>              :         wtbeta[3]=(beta2-beta1)-(SQ(beta2)-SQ(beta1))*0.5;\</span>
+<span id="L76"><span class="lineNum">      76</span>              :     }\</span>
+<span id="L77"><span class="lineNum">      77</span>              :     if (valid &amp;&amp;\</span>
+<span id="L78"><span class="lineNum">      78</span>              :         DBLNZ(amp2[indy[0]][indx[0]]) &amp;&amp;\</span>
+<span id="L79"><span class="lineNum">      79</span>              :         DBLNZ(amp2[indy[0]][indx[1]]) &amp;&amp;\</span>
+<span id="L80"><span class="lineNum">      80</span>              :         DBLNZ(amp2[indy[1]][indx[0]]) &amp;&amp;\</span>
+<span id="L81"><span class="lineNum">      81</span>              :         DBLNZ(amp2[indy[1]][indx[1]]) ){\</span>
+<span id="L82"><span class="lineNum">      82</span>              :         weight[0]+=((wtbeta[0]*amp2[indy[0]][indx[0]]+\</span>
+<span id="L83"><span class="lineNum">      83</span>              :                      wtbeta[1]*amp2[indy[1]][indx[0]])*wtalpha[2]+\</span>
+<span id="L84"><span class="lineNum">      84</span>              :                     (wtbeta[0]*amp2[indy[0]][indx[1]]+\</span>
+<span id="L85"><span class="lineNum">      85</span>              :                      wtbeta[1]*amp2[indy[1]][indx[1]])*wtalpha[3])*dp1*signx; \</span>
+<span id="L86"><span class="lineNum">      86</span>              :         weight[1]+=((wtbeta[2]*amp2[indy[0]][indx[0]]+\</span>
+<span id="L87"><span class="lineNum">      87</span>              :                      wtbeta[3]*amp2[indy[1]][indx[0]])*wtalpha[0]+\</span>
+<span id="L88"><span class="lineNum">      88</span>              :                     (wtbeta[2]*amp2[indy[0]][indx[1]]+\</span>
+<span id="L89"><span class="lineNum">      89</span>              :                      wtbeta[3]*amp2[indy[1]][indx[1]])*wtalpha[1])*dp1*signy; \</span>
+<span id="L90"><span class="lineNum">      90</span>              :         ampsum+=wtalpha[3]*wtbeta[3]*amp2[1][1];\</span>
+<span id="L91"><span class="lineNum">      91</span>              :     }</span>
+<span id="L92"><span class="lineNum">      92</span>              : /*</span>
+<span id="L93"><span class="lineNum">      93</span>              :   dp1 above comes from the gradient.</span>
+<span id="L94"><span class="lineNum">      94</span>              : */</span>
+<span id="L95"><span class="lineNum">      95</span>              : </span>
+<span id="L96"><span class="lineNum">      96</span>              : typedef struct{</span>
+<span id="L97"><span class="lineNum">      97</span>              :         long i;</span>
+<span id="L98"><span class="lineNum">      98</span>              :         real x;</span>
+<span id="L99"><span class="lineNum">      99</span>              : }record_t;</span>
+<span id="L100"><span class="lineNum">     100</span>              : #define ADDWT(A,B,C,D)\</span>
+<span id="L101"><span class="lineNum">     101</span>              :     iphi=loc_map_get(xloc-&gt;map, (A),(C));\</span>
+<span id="L102"><span class="lineNum">     102</span>              :     if(iphi&gt;0) wtsum+=(B)*(D);</span>
+<span id="L103"><span class="lineNum">     103</span>              : </span>
+<span id="L104"><span class="lineNum">     104</span>              : /**</span>
+<span id="L105"><span class="lineNum">     105</span>              :    Returns the transpose of a average gradient operator that converts the OPDs defined</span>
+<span id="L106"><span class="lineNum">     106</span>              :    on xloc to subapertures defines on saloc with ploc as the intermediate pupil plane.</span>
+<span id="L107"><span class="lineNum">     107</span>              : </span>
+<span id="L108"><span class="lineNum">     108</span>              :    @param[in] xloc The grid on which OPDs are defined.</span>
+<span id="L109"><span class="lineNum">     109</span>              :    @param[in] ploc The grid on the aperture plane.</span>
+<span id="L110"><span class="lineNum">     110</span>              :    @param[in] pamp The amplitude on ploc.</span>
+<span id="L111"><span class="lineNum">     111</span>              :    @param[in] saloc Lower left origin of the subapertures.</span>
+<span id="L112"><span class="lineNum">     112</span>              :    @param[in] saa Subaperture amplitude, normalized to max at 1.</span>
+<span id="L113"><span class="lineNum">     113</span>              :    @param[in] saat saa threshold to enable gradient operation.</span>
+<span id="L114"><span class="lineNum">     114</span>              :    @param[in] scale Cone effect scaling.</span>
+<span id="L115"><span class="lineNum">     115</span>              :    @param[in] dispx Displacement along x due to beam angle (m). Similar as accphi routines.</span>
+<span id="L116"><span class="lineNum">     116</span>              :    @param[in] dispy Displacement along y due to beam angle (m). Similar as accphi routines.</span>
+<span id="L117"><span class="lineNum">     117</span>              :    @param[in] do_partial 1: use points that are outside of but close to a subaperture. 0: do not use.</span>
+<span id="L118"><span class="lineNum">     118</span>              :    @return Newly allocated sparse matrix; the caller frees it.</span>
+<span id="L119"><span class="lineNum">     119</span>              : */</span>
+<span id="L120"><span class="lineNum">     120</span> <span class="tlaGNC">          14 : dsp* mkgt(loc_t* xloc, loc_t* ploc, dmat* pamp, loc_t* saloc, dmat *saa, real saat, real scale, real dispx, real dispy,</span></span>
+<span id="L121"><span class="lineNum">     121</span>              :         int do_partial){</span>
+<span id="L122"><span class="lineNum">     122</span>              : /*</span>
+<span id="L123"><span class="lineNum">     123</span>              : </span>
+<span id="L124"><span class="lineNum">     124</span>              :   Create an average gradient influence matrix from XLOC to SALOC, with</span>
+<span id="L125"><span class="lineNum">     125</span>              :   amplitude maps defined on PLOC. PLOC and SALOC are defined on the same</span>
+<span id="L126"><span class="lineNum">     126</span>              :   plan. The offset *displace* and scaling *scale* is between PLOC/SALOC and</span>
+<span id="L127"><span class="lineNum">     127</span>              :   XLOC, when projected onto XLOC plane,</span>
+<span id="L128"><span class="lineNum">     128</span>              :   SALOC-&gt;SALOC*scale+displace. PLOC-&gt;PLOC*scale+dispace. There are no offset</span>
+<span id="L129"><span class="lineNum">     129</span>              :   or scaling between PLOC and SALOC</span>
+<span id="L130"><span class="lineNum">     130</span>              : </span>
+<span id="L131"><span class="lineNum">     131</span>              :   1: origin (lower left corner),</span>
+<span id="L132"><span class="lineNum">     132</span>              :   0: center.</span>
+<span id="L133"><span class="lineNum">     133</span>              : */</span>
+<span id="L134"><span class="lineNum">     134</span>              :         real* ampcopy;</span>
+<span id="L135"><span class="lineNum">     135</span>              :         real dsa2;</span>
+<span id="L136"><span class="lineNum">     136</span>              :         real scx, scy;</span>
+<span id="L137"><span class="lineNum">     137</span>              :         real weight[2];</span>
+<span id="L138"><span class="lineNum">     138</span>              :         real dx1, dx2;</span>
+<span id="L139"><span class="lineNum">     139</span>              :         real dp1, dp2, poffset[2];</span>
+<span id="L140"><span class="lineNum">     140</span>              :         long nsa, isa;</span>
+<span id="L141"><span class="lineNum">     141</span>              :         int limx, limy;</span>
+<span id="L142"><span class="lineNum">     142</span>              :         int same;</span>
+<span id="L143"><span class="lineNum">     143</span> <span class="tlaGNC">          14 :         real dx=xloc-&gt;dx;</span></span>
+<span id="L144"><span class="lineNum">     144</span> <span class="tlaGNC">          14 :         real dp=ploc-&gt;dx;</span></span>
+<span id="L145"><span class="lineNum">     145</span> <span class="tlaGNC">          14 :         real dsa=saloc-&gt;dx;</span></span>
+<span id="L146"><span class="lineNum">     146</span>              : </span>
+<span id="L147"><span class="lineNum">     147</span> <span class="tlaGNC">          14 :         nsa=saloc-&gt;nloc;</span></span>
+<span id="L148"><span class="lineNum">     148</span> <span class="tlaGNC">          14 :         dx1=1./dx;</span></span>
+<span id="L149"><span class="lineNum">     149</span> <span class="tlaGNC">          14 :         dp1=1./dp;</span></span>
+<span id="L150"><span class="lineNum">     150</span> <span class="tlaGNC">          14 :         dx2=scale*dx1;</span></span>
+<span id="L151"><span class="lineNum">     151</span>              : </span>
+<span id="L152"><span class="lineNum">     152</span>              :         /*</span>
+<span id="L153"><span class="lineNum">     153</span>              :           if do_partial is 1, will use points that are outside of the subaperture,</span>
+<span id="L154"><span class="lineNum">     154</span>              :           but contribute.</span>
+<span id="L155"><span class="lineNum">     155</span>              :         */</span>
+<span id="L156"><span class="lineNum">     156</span>              :         /*notice, this map is in matlab index*/</span>
+<span id="L157"><span class="lineNum">     157</span> <span class="tlaGNC">          14 :         loc_create_map(ploc);</span></span>
+<span id="L158"><span class="lineNum">     158</span> <span class="tlaGNC">          14 :         poffset[0]=ploc-&gt;map-&gt;ox;</span></span>
+<span id="L159"><span class="lineNum">     159</span> <span class="tlaGNC">          14 :         poffset[1]=ploc-&gt;map-&gt;oy;</span></span>
+<span id="L160"><span class="lineNum">     160</span> <span class="tlaGNC">          14 :         if(xloc-&gt;locx&amp;&amp;ploc-&gt;locx!=xloc-&gt;locx){</span></span>
+<span id="L161"><span class="lineNum">     161</span>              :         /*</span>
+<span id="L162"><span class="lineNum">     162</span>              :           If XLOC is present and different from PLOC,</span>
+<span id="L163"><span class="lineNum">     163</span>              :           treat the misregistration</span>
+<span id="L164"><span class="lineNum">     164</span>              :           as between PLOC and XLOC. SALOC and PLOC has no misregistration.</span>
+<span id="L165"><span class="lineNum">     165</span>              :         */</span>
+<span id="L166"><span class="lineNum">     166</span> <span class="tlaGNC">           2 :                 same=0;</span></span>
+<span id="L167"><span class="lineNum">     167</span> <span class="tlaGNC">           2 :                 loc_create_map(xloc);</span></span>
+<span id="L168"><span class="lineNum">     168</span> <span class="tlaGNC">           2 :                 poffset[0]*=-dp1;</span></span>
+<span id="L169"><span class="lineNum">     169</span> <span class="tlaGNC">           2 :                 poffset[1]*=-dp1;</span></span>
+<span id="L170"><span class="lineNum">     170</span>              : </span>
+<span id="L171"><span class="lineNum">     171</span>              :                 /*displace between PLOC(SALOC) and XLOC. Only used if same==0;*/</span>
+<span id="L172"><span class="lineNum">     172</span> <span class="tlaGNC">           2 :                 dispx=(dispx-xloc-&gt;map-&gt;ox)*dx1;</span></span>
+<span id="L173"><span class="lineNum">     173</span> <span class="tlaGNC">           2 :                 dispy=(dispy-xloc-&gt;map-&gt;oy)*dx1;</span></span>
+<span id="L174"><span class="lineNum">     174</span> <span class="tlaGNC">           2 :                 dp2=dp1;</span></span>
+<span id="L175"><span class="lineNum">     175</span> <span class="tlaGNC">           2 :                 if(fabs(scale-1)&gt;1.e-10)</span></span>
+<span id="L176"><span class="lineNum">     176</span> <span class="tlaUNC">           0 :                         info(&quot;This is a bug in mkg to do three plane mkg when scale!=1\n&quot;);</span></span>
+<span id="L177"><span class="lineNum">     177</span>              :         } else{</span>
+<span id="L178"><span class="lineNum">     178</span>              :         /*</span>
+<span id="L179"><span class="lineNum">     179</span>              :           If XLOC is missing or XLOC and PLOC are the same, treat the</span>
+<span id="L180"><span class="lineNum">     180</span>              :           misregistration as between SALOC and PLOC</span>
+<span id="L181"><span class="lineNum">     181</span>              :         */</span>
+<span id="L182"><span class="lineNum">     182</span> <span class="tlaGNC">          12 :                 same=1;</span></span>
+<span id="L183"><span class="lineNum">     183</span> <span class="tlaGNC">          12 :                 poffset[0]=(dispx-ploc-&gt;map-&gt;ox)*dp1;</span></span>
+<span id="L184"><span class="lineNum">     184</span> <span class="tlaGNC">          12 :                 poffset[1]=(dispy-ploc-&gt;map-&gt;oy)*dp1;</span></span>
+<span id="L185"><span class="lineNum">     185</span> <span class="tlaGNC">          12 :                 dispx=0;</span></span>
+<span id="L186"><span class="lineNum">     186</span> <span class="tlaGNC">          12 :                 dispy=0;</span></span>
+<span id="L187"><span class="lineNum">     187</span> <span class="tlaGNC">          12 :                 dp2=dp1*scale;</span></span>
+<span id="L188"><span class="lineNum">     188</span>              :         }</span>
+<span id="L189"><span class="lineNum">     189</span>              : </span>
+<span id="L190"><span class="lineNum">     190</span>              : </span>
+<span id="L191"><span class="lineNum">     191</span>              :         /*Spacing of half subaperture on pupil plane.*/</span>
+<span id="L192"><span class="lineNum">     192</span> <span class="tlaGNC">          14 :         dsa2=dsa/2.*dp2;</span></span>
+<span id="L193"><span class="lineNum">     193</span>              :         /*To store the weights.*/</span>
+<span id="L194"><span class="lineNum">     194</span> <span class="tlaGNC">          14 :         real amp_thres=dsa2*dsa2*4*0.01;/*1% area is the lower threshold to use subaperture*/</span></span>
+<span id="L195"><span class="lineNum">     195</span> <span class="tlaGNC">          14 :         poffset[0]+=dsa2;/*offset to SALOC to make it subaperture center.*/</span></span>
+<span id="L196"><span class="lineNum">     196</span> <span class="tlaGNC">          14 :         poffset[1]+=dsa2;</span></span>
+<span id="L197"><span class="lineNum">     197</span>              :         real amp2[3][3];</span>
+<span id="L198"><span class="lineNum">     198</span> <span class="tlaGNC">          14 :         real wtalpha[4]={0.5/3, 1./3, 0.5, 0.5};//if do_partial is set, the values will be updated</span></span>
+<span id="L199"><span class="lineNum">     199</span> <span class="tlaGNC">          14 :         real wtbeta[4]={0.5/3, 1./3, 0.5, 0.5};</span></span>
+<span id="L200"><span class="lineNum">     200</span>              :         real signx, signy;</span>
+<span id="L201"><span class="lineNum">     201</span>              :         real ampsum;</span>
+<span id="L202"><span class="lineNum">     202</span>              :         real limx1, limx2, limy1, limy2;</span>
+<span id="L203"><span class="lineNum">     203</span>              :         real alpha1, alpha2, beta1, beta2;</span>
+<span id="L204"><span class="lineNum">     204</span>              :         real dplocx, plocx, dplocy, plocy;</span>
+<span id="L205"><span class="lineNum">     205</span>              :         real wt0, wtsum;</span>
+<span id="L206"><span class="lineNum">     206</span>              :         int nplocx, nplocy;</span>
+<span id="L207"><span class="lineNum">     207</span>              :         long ipix, ipix2, itmp, jtmp;</span>
+<span id="L208"><span class="lineNum">     208</span>              :         int indx[2], indy[2];</span>
+<span id="L209"><span class="lineNum">     209</span> <span class="tlaGNC">          14 :         int valid=1;</span></span>
+<span id="L210"><span class="lineNum">     210</span>              :         int iw;</span>
+<span id="L211"><span class="lineNum">     211</span>              :         long iphi;</span>
+<span id="L212"><span class="lineNum">     212</span> <span class="tlaGNC">          14 :         real* amp=pamp?P(pamp):0;</span></span>
+<span id="L213"><span class="lineNum">     213</span> <span class="tlaGNC">          14 :         if(!same&amp;&amp;amp){</span></span>
+<span id="L214"><span class="lineNum">     214</span>              :                 /*</span>
+<span id="L215"><span class="lineNum">     215</span>              :                 Copy and modify amplitude map to fix boundry</span>
+<span id="L216"><span class="lineNum">     216</span>              :                 issues when propagate between two planes.  This</span>
+<span id="L217"><span class="lineNum">     217</span>              :                 generally applies to the case that XLOC is smaller</span>
+<span id="L218"><span class="lineNum">     218</span>              :                 than PLOC.</span>
+<span id="L219"><span class="lineNum">     219</span>              :                 */</span>
+<span id="L220"><span class="lineNum">     220</span> <span class="tlaGNC">           1 :                 ampcopy=mymalloc(ploc-&gt;nloc, real);</span></span>
+<span id="L221"><span class="lineNum">     221</span> <span class="tlaGNC">           1 :                 memcpy(ampcopy, amp, sizeof(real)*ploc-&gt;nloc);</span></span>
+<span id="L222"><span class="lineNum">     222</span> <span class="tlaGNC">        1297 :                 for(ipix=0; ipix&lt;ploc-&gt;nloc; ipix++){</span></span>
+<span id="L223"><span class="lineNum">     223</span> <span class="tlaGNC">        1296 :                         plocx=ploc-&gt;locx[ipix]*dx2+dispx;</span></span>
+<span id="L224"><span class="lineNum">     224</span> <span class="tlaGNC">        1296 :                         plocy=ploc-&gt;locy[ipix]*dx2+dispy;</span></span>
+<span id="L225"><span class="lineNum">     225</span> <span class="tlaGNC">        1296 :                         SPLIT(plocx, dplocx, nplocx);</span></span>
+<span id="L226"><span class="lineNum">     226</span> <span class="tlaGNC">        1296 :                         SPLIT(plocy, dplocy, nplocy);</span></span>
+<span id="L227"><span class="lineNum">     227</span>              :                         /*Find out whether this PLOC point has XLOC points associated,</span>
+<span id="L228"><span class="lineNum">     228</span>              :                           if not, will scale the amplitude of this PLOC point.*/</span>
+<span id="L229"><span class="lineNum">     229</span> <span class="tlaGNC">        1296 :                         wtsum=0;</span></span>
+<span id="L230"><span class="lineNum">     230</span> <span class="tlaGNC">        1296 :                         ADDWT(nplocx, 1-dplocx, nplocy, 1-dplocy);</span></span>
+<span id="L231"><span class="lineNum">     231</span> <span class="tlaGNC">        1296 :                         ADDWT(1+nplocx, dplocx, nplocy, 1-dplocy);</span></span>
+<span id="L232"><span class="lineNum">     232</span> <span class="tlaGNC">        1296 :                         ADDWT(nplocx, 1-dplocx, 1+nplocy, dplocy);</span></span>
+<span id="L233"><span class="lineNum">     233</span> <span class="tlaGNC">        1296 :                         ADDWT(1+nplocx, dplocx, 1+nplocy, dplocy);</span></span>
+<span id="L234"><span class="lineNum">     234</span> <span class="tlaGNC">        1296 :                         ampcopy[ipix]*=wtsum;</span></span>
+<span id="L235"><span class="lineNum">     235</span>              :                 }</span>
+<span id="L236"><span class="lineNum">     236</span>              :         } else{</span>
+<span id="L237"><span class="lineNum">     237</span> <span class="tlaGNC">          13 :                 ampcopy=amp;</span></span>
+<span id="L238"><span class="lineNum">     238</span>              :         }</span>
+<span id="L239"><span class="lineNum">     239</span>              :         </span>
+<span id="L240"><span class="lineNum">     240</span>              :         /*if no amplitude weighting, set all to one.*/</span>
+<span id="L241"><span class="lineNum">     241</span> <span class="tlaGNC">          14 :         if(!amp){</span></span>
+<span id="L242"><span class="lineNum">     242</span> <span class="tlaGNC">          40 :                 for(jtmp=0; jtmp&lt;3; jtmp++){</span></span>
+<span id="L243"><span class="lineNum">     243</span> <span class="tlaGNC">         120 :                         for(itmp=0;itmp&lt;3;itmp++){</span></span>
+<span id="L244"><span class="lineNum">     244</span> <span class="tlaGNC">          90 :                                 amp2[jtmp][itmp]=1;</span></span>
+<span id="L245"><span class="lineNum">     245</span>              :                         }</span>
+<span id="L246"><span class="lineNum">     246</span>              :                 }</span>
+<span id="L247"><span class="lineNum">     247</span>              :         }</span>
+<span id="L248"><span class="lineNum">     248</span>              :         dsp* GS0t[2];</span>
+<span id="L249"><span class="lineNum">     249</span>              :         long nzmax[2];</span>
+<span id="L250"><span class="lineNum">     250</span>              :         spint* restrict pp[2];</span>
+<span id="L251"><span class="lineNum">     251</span>              :         spint* restrict pi[2];</span>
+<span id="L252"><span class="lineNum">     252</span>              :         real* restrict px[2];</span>
+<span id="L253"><span class="lineNum">     253</span>              :         long count[2];</span>
+<span id="L254"><span class="lineNum">     254</span> <span class="tlaGNC">          42 :         for(iw=0; iw&lt;2; iw++){</span></span>
+<span id="L255"><span class="lineNum">     255</span> <span class="tlaGNC">          28 :                 nzmax[iw]=nsa*pow(dsa/dx+3,2);</span></span>
+<span id="L256"><span class="lineNum">     256</span> <span class="tlaGNC">          28 :                 GS0t[iw]=dspnew(xloc-&gt;nloc, nsa, nzmax[iw]);</span></span>
+<span id="L257"><span class="lineNum">     257</span> <span class="tlaGNC">          28 :                 pp[iw]=GS0t[iw]-&gt;pp;</span></span>
+<span id="L258"><span class="lineNum">     258</span> <span class="tlaGNC">          28 :                 pi[iw]=GS0t[iw]-&gt;pi;</span></span>
+<span id="L259"><span class="lineNum">     259</span> <span class="tlaGNC">          28 :                 px[iw]=GS0t[iw]-&gt;px;</span></span>
+<span id="L260"><span class="lineNum">     260</span> <span class="tlaGNC">          28 :                 count[iw]=0;</span></span>
+<span id="L261"><span class="lineNum">     261</span>              :         }</span>
+<span id="L262"><span class="lineNum">     262</span> <span class="tlaGNC">        6574 :         for(isa=0; isa&lt;nsa; isa++){</span></span>
+<span id="L263"><span class="lineNum">     263</span> <span class="tlaGNC">       19680 :                 for(iw=0; iw&lt;2; iw++){</span></span>
+<span id="L264"><span class="lineNum">     264</span> <span class="tlaGNC">       13120 :                         pp[iw][isa]=count[iw];</span></span>
+<span id="L265"><span class="lineNum">     265</span>              :                 }</span>
+<span id="L266"><span class="lineNum">     266</span> <span class="tlaGNC">        6560 :                 if(saa &amp;&amp; saat &amp;&amp; P(saa,isa)&lt;saat) continue;</span></span>
+<span id="L267"><span class="lineNum">     267</span>              :                 /*center of subaperture when mapped onto PLOC MAP.*/</span>
+<span id="L268"><span class="lineNum">     268</span> <span class="tlaGNC">        6559 :                 scx=saloc-&gt;locx[isa]*dp2+poffset[0];</span></span>
+<span id="L269"><span class="lineNum">     269</span> <span class="tlaGNC">        6559 :                 scy=saloc-&gt;locy[isa]*dp2+poffset[1];</span></span>
+<span id="L270"><span class="lineNum">     270</span> <span class="tlaGNC">        6559 :                 ampsum=0; /*Accumulated amplitude integral in this subaperture*/</span></span>
+<span id="L271"><span class="lineNum">     271</span>              :                 /*Boundary of PLOC points covered by this subaperture.*/</span>
+<span id="L272"><span class="lineNum">     272</span> <span class="tlaGNC">        6559 :                 limx1=(scx-dsa2);</span></span>
+<span id="L273"><span class="lineNum">     273</span> <span class="tlaGNC">        6559 :                 limx2=(scx+dsa2);</span></span>
+<span id="L274"><span class="lineNum">     274</span> <span class="tlaGNC">        6559 :                 limy1=(scy-dsa2);</span></span>
+<span id="L275"><span class="lineNum">     275</span> <span class="tlaGNC">        6559 :                 limy2=(scy+dsa2);</span></span>
+<span id="L276"><span class="lineNum">     276</span>              :                 /*</span>
+<span id="L277"><span class="lineNum">     277</span>              :                   was the following when only account for fully illuminated subaps.</span>
+<span id="L278"><span class="lineNum">     278</span>              :                   for (limy=FLOOR(limy1); limy&lt;CEIL(limy2)+1; limy++){</span>
+<span id="L279"><span class="lineNum">     279</span>              :                   for (limx=FLOOR(limx1); limx&lt;CEIL(limx2)+1; limx++){</span>
+<span id="L280"><span class="lineNum">     280</span>              :                   The new limits are used to include points that are outside of</span>
+<span id="L281"><span class="lineNum">     281</span>              :                   but adjacent to the subaperture</span>
+<span id="L282"><span class="lineNum">     282</span>              :                 */</span>
+<span id="L283"><span class="lineNum">     283</span> <span class="tlaGNC">       32292 :                 for(limy=CEIL(limy1)-OFF; limy&lt;FLOOR(limy2)+OFF+1; limy++){</span></span>
+<span id="L284"><span class="lineNum">     284</span> <span class="tlaGNC">      129260 :                         for(limx=CEIL(limx1)-OFF; limx&lt;FLOOR(limx2)+OFF+1; limx++){</span></span>
+<span id="L285"><span class="lineNum">     285</span> <span class="tlaGNC">      103527 :                                 ipix=loc_map_get(ploc-&gt;map, limx, limy);</span></span>
+<span id="L286"><span class="lineNum">     286</span> <span class="tlaGNC">      103527 :                                 if(ipix&gt;0){</span></span>
+<span id="L287"><span class="lineNum">     287</span> <span class="tlaGNC">      101462 :                                         ipix--;</span></span>
+<span id="L288"><span class="lineNum">     288</span> <span class="tlaGNC">      101462 :                                         weight[0]=0;</span></span>
+<span id="L289"><span class="lineNum">     289</span> <span class="tlaGNC">      101462 :                                         weight[1]=0;</span></span>
+<span id="L290"><span class="lineNum">     290</span>              :                                         /*if amplitude map is defined, fetch the 3x3 map surrounding this point.*/</span>
+<span id="L291"><span class="lineNum">     291</span> <span class="tlaGNC">      101462 :                                         if(amp){</span></span>
+<span id="L292"><span class="lineNum">     292</span> <span class="tlaGNC">       29008 :                                                 for(jtmp=0; jtmp&lt;3; jtmp++){</span></span>
+<span id="L293"><span class="lineNum">     293</span> <span class="tlaGNC">       87024 :                                                         for(itmp=0; itmp&lt;3; itmp++){</span></span>
+<span id="L294"><span class="lineNum">     294</span> <span class="tlaGNC">       65268 :                                                                 ipix2=loc_map_get(ploc-&gt;map, limx+itmp-1, limy+jtmp-1);</span></span>
+<span id="L295"><span class="lineNum">     295</span> <span class="tlaGNC">       65268 :                                                                 if(ipix2&gt;0){</span></span>
+<span id="L296"><span class="lineNum">     296</span> <span class="tlaGNC">       64027 :                                                                         amp2[jtmp][itmp]=ampcopy[ipix2-1];</span></span>
+<span id="L297"><span class="lineNum">     297</span>              :                                                                 } else{</span>
+<span id="L298"><span class="lineNum">     298</span> <span class="tlaGNC">        1241 :                                                                         amp2[jtmp][itmp]=0;</span></span>
+<span id="L299"><span class="lineNum">     299</span>              :                                                                 }</span>
+<span id="L300"><span class="lineNum">     300</span>              :                                                         }</span>
+<span id="L301"><span class="lineNum">     301</span>              :                                                 }</span>
+<span id="L302"><span class="lineNum">     302</span>              :                                         }</span>
+<span id="L303"><span class="lineNum">     303</span>              :                                         /*</span>
+<span id="L304"><span class="lineNum">     304</span>              :                                           Integrate over the four quadrants surround the point</span>
+<span id="L305"><span class="lineNum">     305</span>              :                                           ipix, inside the subaperture</span>
+<span id="L306"><span class="lineNum">     306</span>              :                                           limx, limy are the coordinate of the point in PLOC MAP.</span>
+<span id="L307"><span class="lineNum">     307</span>              :                                           [limx1,limx2] [limy1,limy2] bound the subaperture.</span>
+<span id="L308"><span class="lineNum">     308</span>              : </span>
+<span id="L309"><span class="lineNum">     309</span>              :                                           Notice that the coordinates are positive to the left/top for integral.</span>
+<span id="L310"><span class="lineNum">     310</span>              :                                         */</span>
+<span id="L311"><span class="lineNum">     311</span>              :                                         /*left use 0 1*/</span>
+<span id="L312"><span class="lineNum">     312</span> <span class="tlaGNC">      101462 :                                         alpha1=limx-limx2;/*The lower bound to do integral (right)*/</span></span>
+<span id="L313"><span class="lineNum">     313</span> <span class="tlaGNC">      101462 :                                         alpha2=limx-limx1;/*The upper bound to do integral (left)*/</span></span>
+<span id="L314"><span class="lineNum">     314</span> <span class="tlaGNC">      101462 :                                         if(do_partial||(alpha1&lt;TOL&amp;&amp;alpha2&gt;1.-TOL)){</span></span>
+<span id="L315"><span class="lineNum">     315</span> <span class="tlaGNC">       97271 :                                                 indx[0]=0; indx[1]=1;</span></span>
+<span id="L316"><span class="lineNum">     316</span> <span class="tlaGNC">       97271 :                                                 signx=1.;</span></span>
+<span id="L317"><span class="lineNum">     317</span>              :                                                 /*bottom use 0 1*/</span>
+<span id="L318"><span class="lineNum">     318</span> <span class="tlaGNC">       97271 :                                                 beta1=limy-limy2;</span></span>
+<span id="L319"><span class="lineNum">     319</span> <span class="tlaGNC">       97271 :                                                 beta2=limy-limy1;</span></span>
+<span id="L320"><span class="lineNum">     320</span> <span class="tlaGNC">       97271 :                                                 if(do_partial||(beta1&lt;TOL&amp;&amp;beta2&gt;1.-TOL)){</span></span>
+<span id="L321"><span class="lineNum">     321</span> <span class="tlaGNC">       94271 :                                                         indy[0]=0; indy[1]=1;</span></span>
+<span id="L322"><span class="lineNum">     322</span> <span class="tlaGNC">       94271 :                                                         signy=1.;</span></span>
+<span id="L323"><span class="lineNum">     323</span> <span class="tlaGNC">       94271 :                                                         DO_CALC;</span></span>
+<span id="L324"><span class="lineNum">     324</span>              :                                                 }</span>
+<span id="L325"><span class="lineNum">     325</span>              :                                                 /*top use 2 1 */</span>
+<span id="L326"><span class="lineNum">     326</span> <span class="tlaGNC">       97271 :                                                 beta1=limy1-limy;</span></span>
+<span id="L327"><span class="lineNum">     327</span> <span class="tlaGNC">       97271 :                                                 beta2=limy2-limy;</span></span>
+<span id="L328"><span class="lineNum">     328</span> <span class="tlaGNC">       97271 :                                                 if(do_partial||(beta1&lt;TOL&amp;&amp;beta2&gt;1.-TOL)){</span></span>
+<span id="L329"><span class="lineNum">     329</span> <span class="tlaGNC">       94271 :                                                         indy[0]=2; indy[1]=1;</span></span>
+<span id="L330"><span class="lineNum">     330</span> <span class="tlaGNC">       94271 :                                                         signy=-1.;</span></span>
+<span id="L331"><span class="lineNum">     331</span> <span class="tlaGNC">       94271 :                                                         DO_CALC;</span></span>
+<span id="L332"><span class="lineNum">     332</span>              :                                                 }</span>
+<span id="L333"><span class="lineNum">     333</span>              :                                         }</span>
+<span id="L334"><span class="lineNum">     334</span>              :                                         /*right  use 2 1*/</span>
+<span id="L335"><span class="lineNum">     335</span> <span class="tlaGNC">      101462 :                                         alpha1=limx1-limx;</span></span>
+<span id="L336"><span class="lineNum">     336</span> <span class="tlaGNC">      101462 :                                         alpha2=limx2-limx;</span></span>
+<span id="L337"><span class="lineNum">     337</span> <span class="tlaGNC">      101462 :                                         if(do_partial||(alpha1&lt;TOL&amp;&amp;alpha2&gt;1.-TOL)){</span></span>
+<span id="L338"><span class="lineNum">     338</span> <span class="tlaGNC">       97271 :                                                 indx[0]=2; indx[1]=1;</span></span>
+<span id="L339"><span class="lineNum">     339</span> <span class="tlaGNC">       97271 :                                                 signx=-1.;</span></span>
+<span id="L340"><span class="lineNum">     340</span>              :                                                 /*bottom use 0 1*/</span>
+<span id="L341"><span class="lineNum">     341</span> <span class="tlaGNC">       97271 :                                                 beta1=limy-limy2;</span></span>
+<span id="L342"><span class="lineNum">     342</span> <span class="tlaGNC">       97271 :                                                 beta2=limy-limy1;</span></span>
+<span id="L343"><span class="lineNum">     343</span> <span class="tlaGNC">       97271 :                                                 if(do_partial||(beta1&lt;TOL&amp;&amp;beta2&gt;1.-TOL)){</span></span>
+<span id="L344"><span class="lineNum">     344</span> <span class="tlaGNC">       94271 :                                                         indy[0]=0; indy[1]=1;</span></span>
+<span id="L345"><span class="lineNum">     345</span> <span class="tlaGNC">       94271 :                                                         signy=1.;</span></span>
+<span id="L346"><span class="lineNum">     346</span> <span class="tlaGNC">       94271 :                                                         DO_CALC;</span></span>
+<span id="L347"><span class="lineNum">     347</span>              :                                                 }</span>
+<span id="L348"><span class="lineNum">     348</span>              :                                                 /*top use 2 1 */</span>
+<span id="L349"><span class="lineNum">     349</span> <span class="tlaGNC">       97271 :                                                 beta1=limy1-limy;</span></span>
+<span id="L350"><span class="lineNum">     350</span> <span class="tlaGNC">       97271 :                                                 beta2=limy2-limy;</span></span>
+<span id="L351"><span class="lineNum">     351</span> <span class="tlaGNC">       97271 :                                                 if(do_partial||(beta1&lt;TOL&amp;&amp;beta2&gt;1.-TOL)){</span></span>
+<span id="L352"><span class="lineNum">     352</span> <span class="tlaGNC">       94271 :                                                         indy[0]=2; indy[1]=1;</span></span>
+<span id="L353"><span class="lineNum">     353</span> <span class="tlaGNC">       94271 :                                                         signy=-1.;</span></span>
+<span id="L354"><span class="lineNum">     354</span> <span class="tlaGNC">       94271 :                                                         DO_CALC;</span></span>
+<span id="L355"><span class="lineNum">     355</span>              :                                                 }</span>
+<span id="L356"><span class="lineNum">     356</span>              :                                         }</span>
+<span id="L357"><span class="lineNum">     357</span> <span class="tlaGNC">      304386 :                                         for(iw=0; iw&lt;2; iw++){</span></span>
+<span id="L358"><span class="lineNum">     358</span> <span class="tlaGNC">      202924 :                                                 if(count[iw]+4&gt;nzmax[iw]){</span></span>
+<span id="L359"><span class="lineNum">     359</span> <span class="tlaUNC">           0 :                                                         dbg(&quot;Increasing size of GP.\n&quot;);</span></span>
+<span id="L360"><span class="lineNum">     360</span> <span class="tlaUNC">           0 :                                                         nzmax[iw]=nzmax[iw]*2;</span></span>
+<span id="L361"><span class="lineNum">     361</span> <span class="tlaUNC">           0 :                                                         dspsetnzmax(GS0t[iw], nzmax[iw]);</span></span>
+<span id="L362"><span class="lineNum">     362</span> <span class="tlaUNC">           0 :                                                         pp[iw]=GS0t[iw]-&gt;pp;</span></span>
+<span id="L363"><span class="lineNum">     363</span> <span class="tlaUNC">           0 :                                                         pi[iw]=GS0t[iw]-&gt;pi;</span></span>
+<span id="L364"><span class="lineNum">     364</span> <span class="tlaUNC">           0 :                                                         px[iw]=GS0t[iw]-&gt;px;</span></span>
+<span id="L365"><span class="lineNum">     365</span>              :                                                 }</span>
+<span id="L366"><span class="lineNum">     366</span> <span class="tlaGNC">      202924 :                                                 if(fabs(weight[iw])&gt;TOL){</span></span>
+<span id="L367"><span class="lineNum">     367</span> <span class="tlaGNC">       79182 :                                                         if(same){</span></span>
+<span id="L368"><span class="lineNum">     368</span>              :                                                         /*XLOC and PLOC are the same,</span>
+<span id="L369"><span class="lineNum">     369</span>              :                                                           and no misregistration.*/</span>
+<span id="L370"><span class="lineNum">     370</span> <span class="tlaGNC">       78030 :                                                                 pi[iw][count[iw]]=ipix;</span></span>
+<span id="L371"><span class="lineNum">     371</span> <span class="tlaGNC">       78030 :                                                                 px[iw][count[iw]++]=weight[iw];</span></span>
+<span id="L372"><span class="lineNum">     372</span>              :                                                         } else{</span>
+<span id="L373"><span class="lineNum">     373</span>              :                                                         /*</span>
+<span id="L374"><span class="lineNum">     374</span>              :                                                           XLOC and PLOC are not the same, find the</span>
+<span id="L375"><span class="lineNum">     375</span>              :                                                           points on XLOC that couples in to ipix.</span>
+<span id="L376"><span class="lineNum">     376</span>              :                                                         */</span>
+<span id="L377"><span class="lineNum">     377</span>              : </span>
+<span id="L378"><span class="lineNum">     378</span> <span class="tlaGNC">        1152 :                                                                 plocx=ploc-&gt;locx[ipix]*dx2+dispx;</span></span>
+<span id="L379"><span class="lineNum">     379</span> <span class="tlaGNC">        1152 :                                                                 plocy=ploc-&gt;locy[ipix]*dx2+dispy;</span></span>
+<span id="L380"><span class="lineNum">     380</span> <span class="tlaGNC">        1152 :                                                                 SPLIT(plocx, dplocx, nplocx);</span></span>
+<span id="L381"><span class="lineNum">     381</span> <span class="tlaGNC">        1152 :                                                                 SPLIT(plocy, dplocy, nplocy);</span></span>
+<span id="L382"><span class="lineNum">     382</span>              :                                                                 /*info(&quot;weight[%d]=%g\n&quot;,iw,weight[iw]); */</span>
+<span id="L383"><span class="lineNum">     383</span>              :                                                                 /*info(&quot;(%g, %g, %d), (%g, %g, %d)\n&quot;, */</span>
+<span id="L384"><span class="lineNum">     384</span>              :                                                                 /*    plocx,dplocx,nplocx, */</span>
+<span id="L385"><span class="lineNum">     385</span>              :                                                                 /*   plocy,dplocy,nplocy); */</span>
+<span id="L386"><span class="lineNum">     386</span> <span class="tlaGNC">        1152 :                                                                 wtsum=0;</span></span>
+<span id="L387"><span class="lineNum">     387</span> <span class="tlaGNC">        1152 :                                                                 ADDWT(nplocx, 1-dplocx, nplocy, 1-dplocy);</span></span>
+<span id="L388"><span class="lineNum">     388</span> <span class="tlaGNC">        1152 :                                                                 ADDWT(1+nplocx, dplocx, nplocy, 1-dplocy);</span></span>
+<span id="L389"><span class="lineNum">     389</span> <span class="tlaGNC">        1152 :                                                                 ADDWT(nplocx, 1-dplocx, 1+nplocy, dplocy);</span></span>
+<span id="L390"><span class="lineNum">     390</span> <span class="tlaGNC">        1152 :                                                                 ADDWT(1+nplocx, dplocx, 1+nplocy, dplocy);</span></span>
+<span id="L391"><span class="lineNum">     391</span>              :                                                                 /*info(&quot;wtsum=%g\n&quot;,wtsum); */</span>
+<span id="L392"><span class="lineNum">     392</span> <span class="tlaGNC">        1152 :                                                                 wtsum=1./wtsum;</span></span>
+<span id="L393"><span class="lineNum">     393</span>              :                                                                 /*We are computing gradients on the PLOC.</span>
+<span id="L394"><span class="lineNum">     394</span>              :                                                                   This gradient is scaled by 1/scale in XLOC*/</span>
+<span id="L395"><span class="lineNum">     395</span> <span class="tlaGNC">        1152 :                                                                 if(!same)</span></span>
+<span id="L396"><span class="lineNum">     396</span> <span class="tlaGNC">        1152 :                                                                         wtsum/=scale;</span></span>
+<span id="L397"><span class="lineNum">     397</span>              :                                                                 #define INTERP(A,B,C,D)\</span>
+<span id="L398"><span class="lineNum">     398</span>              :                                                                 iphi=loc_map_get(xloc-&gt;map, A,C);\</span>
+<span id="L399"><span class="lineNum">     399</span>              :                                                                 if(iphi&gt;0){\</span>
+<span id="L400"><span class="lineNum">     400</span>              :                                                                         iphi--;\</span>
+<span id="L401"><span class="lineNum">     401</span>              :                                                                         /*Check whether we already have the weight for this point.*/\</span>
+<span id="L402"><span class="lineNum">     402</span>              :                                                                         if(fabs(wt0=weight[iw]*(B)*(D)*wtsum)&gt;TOL){\</span>
+<span id="L403"><span class="lineNum">     403</span>              :                                                                                 /*info(&quot;(%d,%d)=%g)\n&quot;,isa+nsa*iw,iphi,wt0);*/\</span>
+<span id="L404"><span class="lineNum">     404</span>              :                                                                                 for(itmp=pp[iw][isa]; itmp&lt;count[iw]; itmp++){\</span>
+<span id="L405"><span class="lineNum">     405</span>              :                                                                                         if(pi[iw][itmp]==iphi){\</span>
+<span id="L406"><span class="lineNum">     406</span>              :                                                                                                 px[iw][itmp]+=wt0;\</span>
+<span id="L407"><span class="lineNum">     407</span>              :                                                                                                 break;\</span>
+<span id="L408"><span class="lineNum">     408</span>              :                                                                                         }\</span>
+<span id="L409"><span class="lineNum">     409</span>              :                                                                                 }\</span>
+<span id="L410"><span class="lineNum">     410</span>              :                                                                                 if(itmp == count[iw]){/*not found*/\</span>
+<span id="L411"><span class="lineNum">     411</span>              :                                                                                         pi[iw][count[iw]]=iphi;\</span>
+<span id="L412"><span class="lineNum">     412</span>              :                                                                                         px[iw][count[iw]++]=wt0;\</span>
+<span id="L413"><span class="lineNum">     413</span>              :                                                                                 }\</span>
+<span id="L414"><span class="lineNum">     414</span>              :                                                                         }\</span>
+<span id="L415"><span class="lineNum">     415</span>              :                                                                 }</span>
+<span id="L416"><span class="lineNum">     416</span>              : </span>
+<span id="L417"><span class="lineNum">     417</span> <span class="tlaGNC">       10272 :                                                                 INTERP(nplocx, 1-dplocx, nplocy, 1-dplocy);</span></span>
+<span id="L418"><span class="lineNum">     418</span> <span class="tlaGNC">       11744 :                                                                 INTERP(1+nplocx, dplocx, nplocy, 1-dplocy);</span></span>
+<span id="L419"><span class="lineNum">     419</span> <span class="tlaGNC">        9312 :                                                                 INTERP(nplocx, 1-dplocx, 1+nplocy, dplocy);</span></span>
+<span id="L420"><span class="lineNum">     420</span> <span class="tlaGNC">       10272 :                                                                 INTERP(1+nplocx, dplocx, 1+nplocy, dplocy);</span></span>
+<span id="L421"><span class="lineNum">     421</span>              :                                                                 #undef INTERP</span>
+<span id="L422"><span class="lineNum">     422</span>              :                                                         }</span>
+<span id="L423"><span class="lineNum">     423</span>              :                                                 }</span>
+<span id="L424"><span class="lineNum">     424</span>              :                                         }</span>
+<span id="L425"><span class="lineNum">     425</span>              :                                 }/*if ipix*/</span>
+<span id="L426"><span class="lineNum">     426</span>              :                         }/*limx*/</span>
+<span id="L427"><span class="lineNum">     427</span>              :                 }/*limy*/</span>
+<span id="L428"><span class="lineNum">     428</span>              :                 /*info(&quot;ampsum=%g\n&quot;,ampsum); */</span>
+<span id="L429"><span class="lineNum">     429</span> <span class="tlaGNC">        6559 :                 if(ampsum&gt;amp_thres){//2017-09-19: was TOL. Changed to amp_thres to filter weak subapertures</span></span>
+<span id="L430"><span class="lineNum">     430</span> <span class="tlaGNC">        6559 :                         ampsum=1./ampsum;</span></span>
+<span id="L431"><span class="lineNum">     431</span>              :                 } else{</span>
+<span id="L432"><span class="lineNum">     432</span> <span class="tlaUNC">           0 :                         ampsum=0;</span></span>
+<span id="L433"><span class="lineNum">     433</span>              :                 }</span>
+<span id="L434"><span class="lineNum">     434</span> <span class="tlaGNC">       19677 :                 for(iw=0; iw&lt;2; iw++){</span></span>
+<span id="L435"><span class="lineNum">     435</span> <span class="tlaGNC">       13118 :                         long jj=pp[iw][isa];</span></span>
+<span id="L436"><span class="lineNum">     436</span> <span class="tlaGNC">       92428 :                         for(long ii=pp[iw][isa]; ii&lt;count[iw]; ii++){</span></span>
+<span id="L437"><span class="lineNum">     437</span> <span class="tlaGNC">       79310 :                                 px[iw][ii]*=ampsum;</span></span>
+<span id="L438"><span class="lineNum">     438</span> <span class="tlaGNC">       79310 :                                 if(fabs(px[iw][ii])&gt;TOL){//&lt;TOL after accumulation, remove.</span></span>
+<span id="L439"><span class="lineNum">     439</span> <span class="tlaGNC">       79310 :                                         if(jj!=ii){</span></span>
+<span id="L440"><span class="lineNum">     440</span> <span class="tlaUNC">           0 :                                                 px[iw][jj]=px[iw][ii];</span></span>
+<span id="L441"><span class="lineNum">     441</span> <span class="tlaUNC">           0 :                                                 pi[iw][jj]=pi[iw][ii];</span></span>
+<span id="L442"><span class="lineNum">     442</span>              :                                         }</span>
+<span id="L443"><span class="lineNum">     443</span> <span class="tlaGNC">       79310 :                                         jj++;</span></span>
+<span id="L444"><span class="lineNum">     444</span>              :                                 }</span>
+<span id="L445"><span class="lineNum">     445</span>              :                         }</span>
+<span id="L446"><span class="lineNum">     446</span> <span class="tlaGNC">       13118 :                         count[iw]=jj;</span></span>
+<span id="L447"><span class="lineNum">     447</span>              :                 }</span>
+<span id="L448"><span class="lineNum">     448</span>              :         }/*isa*/</span>
+<span id="L449"><span class="lineNum">     449</span> <span class="tlaGNC">          42 :         for(iw=0; iw&lt;2; iw++){</span></span>
+<span id="L450"><span class="lineNum">     450</span> <span class="tlaGNC">          28 :                 if(count[iw]&gt;nzmax[iw]){</span></span>
+<span id="L451"><span class="lineNum">     451</span> <span class="tlaUNC">           0 :                         error(&quot;Over flow\n&quot;);/*should never happen */</span></span>
+<span id="L452"><span class="lineNum">     452</span>              :                 }</span>
+<span id="L453"><span class="lineNum">     453</span> <span class="tlaGNC">          28 :                 if(count[iw]==0){</span></span>
+<span id="L454"><span class="lineNum">     454</span> <span class="tlaUNC">           0 :                         error(&quot;count[%d]=0\n&quot;, iw);</span></span>
+<span id="L455"><span class="lineNum">     455</span>              :                 }</span>
+<span id="L456"><span class="lineNum">     456</span> <span class="tlaGNC">          28 :                 pp[iw][nsa]=count[iw];</span></span>
+<span id="L457"><span class="lineNum">     457</span> <span class="tlaGNC">          28 :                 dspsetnzmax(GS0t[iw], count[iw]);</span></span>
+<span id="L458"><span class="lineNum">     458</span>              :         }</span>
+<span id="L459"><span class="lineNum">     459</span> <span class="tlaGNC">          14 :         if(ampcopy!=amp)</span></span>
+<span id="L460"><span class="lineNum">     460</span> <span class="tlaGNC">           1 :                 free(ampcopy);</span></span>
+<span id="L461"><span class="lineNum">     461</span>              :                 /*concatenate x and y gradient operators together. */</span>
+<span id="L462"><span class="lineNum">     462</span> <span class="tlaGNC">          14 :         dsp* GS0=dspcat(GS0t[0], GS0t[1], 1);</span></span>
+<span id="L463"><span class="lineNum">     463</span> <span class="tlaGNC">          14 :         dspfree(GS0t[0]); GS0t[0]=NULL;</span></span>
+<span id="L464"><span class="lineNum">     464</span> <span class="tlaGNC">          14 :         dspfree(GS0t[1]); GS0t[1]=NULL;</span></span>
+<span id="L465"><span class="lineNum">     465</span>              :         /*loc_free_map(ploc);</span>
+<span id="L466"><span class="lineNum">     466</span>              :           loc_free_map(xloc);*/</span>
+<span id="L467"><span class="lineNum">     467</span> <span class="tlaGNC">          14 :         dspdroptol(GS0, 1e-14);/*drop small values. */</span></span>
+<span id="L468"><span class="lineNum">     468</span> <span class="tlaGNC">          14 :         return GS0;</span></span>
+<span id="L469"><span class="lineNum">     469</span>              : }</span>
+<span id="L470"><span class="lineNum">     470</span>              : #ifndef MATLAB_MEX_FILE</span>
+<span id="L471"><span class="lineNum">     471</span>              : /**</span>
+<span id="L472"><span class="lineNum">     472</span>              :    Returns the transpose of mkgt(), the average gradient operator from xloc to saloc.</span>
+<span id="L473"><span class="lineNum">     473</span>              : </span>
+<span id="L474"><span class="lineNum">     474</span>              :    @param[in] xloc The grid on which OPDs are defined.</span>
+<span id="L475"><span class="lineNum">     475</span>              :    @param[in] ploc The grid on the aperture plane.</span>
+<span id="L476"><span class="lineNum">     476</span>              :    @param[in] amp The amplitude on ploc.</span>
+<span id="L477"><span class="lineNum">     477</span>              :    @param[in] saloc Lower left origin of the subapertures.</span>
+<span id="L478"><span class="lineNum">     478</span>              :    @param[in] saa Subaperture amplitude, normalized to max at 1.</span>
+<span id="L479"><span class="lineNum">     479</span>              :    @param[in] saat saa threshold to enable gradient operation.</span>
+<span id="L480"><span class="lineNum">     480</span>              :    @param[in] scale Cone effect scaling.</span>
+<span id="L481"><span class="lineNum">     481</span>              :    @param[in] dispx Displacement along x due to beam angle (m).</span>
+<span id="L482"><span class="lineNum">     482</span>              :    @param[in] dispy Displacement along y due to beam angle (m).</span>
+<span id="L483"><span class="lineNum">     483</span>              :    @param[in] do_partial 1: use points that are outside of but close to a subaperture. 0: do not use.</span>
+<span id="L484"><span class="lineNum">     484</span>              :    @return Newly allocated sparse matrix; the caller frees it.</span>
+<span id="L485"><span class="lineNum">     485</span>              : */</span>
+<span id="L486"><span class="lineNum">     486</span> <span class="tlaGNC">          13 : dsp* mkg(loc_t* xloc, loc_t* ploc, dmat* amp, loc_t* saloc, dmat *saa, real saat,</span></span>
+<span id="L487"><span class="lineNum">     487</span>              :         real scale, real dispx, real dispy, int do_partial){</span>
+<span id="L488"><span class="lineNum">     488</span> <span class="tlaGNC">          13 :         dsp* GS0T=mkgt(xloc, ploc, amp, saloc, saa, saat, scale, dispx, dispy, do_partial);</span></span>
+<span id="L489"><span class="lineNum">     489</span> <span class="tlaGNC">          13 :         dsp* GS0=dsptrans(GS0T);</span></span>
+<span id="L490"><span class="lineNum">     490</span> <span class="tlaGNC">          13 :         dspfree(GS0T);</span></span>
+<span id="L491"><span class="lineNum">     491</span> <span class="tlaGNC">          13 :         return GS0;</span></span>
+<span id="L492"><span class="lineNum">     492</span>              : }</span>
+<span id="L493"><span class="lineNum">     493</span>              : #endif</span>
+<span id="L494"><span class="lineNum">     494</span>              : /**</span>
+<span id="L495"><span class="lineNum">     495</span>              :    Compute the NGS modal to t/t or t/t/f gradient interaction matrix. Use for sky coverage code for adhoc split tomography</span>
+<span id="L496"><span class="lineNum">     496</span>              : </span>
+<span id="L497"><span class="lineNum">     497</span>              :    @param[in] sacent Amplitude weighted center coordinate of each subaperture (nsa*2).</span>
+<span id="L498"><span class="lineNum">     498</span>              :    @param[in] thetax Angular coordinate of NGS along x (radian).</span>
+<span id="L499"><span class="lineNum">     499</span>              :    @param[in] thetay Angular coordinate of NGS along y (radian).</span>
+<span id="L500"><span class="lineNum">     500</span>              :    @param[in] hc Upper DM conjugation range (for MCAO) (m).</span>
+<span id="L501"><span class="lineNum">     501</span>              :    @param[in] hs LGS range (m).</span>
+<span id="L502"><span class="lineNum">     502</span>              :    @param[in] indps Plate scale mode index (0 or 2) (for MCAO).</span>
+<span id="L503"><span class="lineNum">     503</span>              :    @param[in] indastig Astigmatism mode index (0 or 2) (for LTAO).</span>
+<span id="L504"><span class="lineNum">     504</span>              :    @param[in] indfocus Focus mode index (0 or indps+3 or indastig+2).</span>
+<span id="L505"><span class="lineNum">     505</span>              :    @param[in] ahstfocus 1: no focus mode in first PS mode in science OPD.</span>
+<span id="L506"><span class="lineNum">     506</span>              :    @return Newly allocated (nsa*2)*nmod interaction matrix; the caller frees it.</span>
+<span id="L507"><span class="lineNum">     507</span>              : */</span>
+<span id="L508"><span class="lineNum">     508</span> <span class="tlaGNC">           3 : dmat* mkg_ngs(dmat *sacent, real thetax, real thetay, real hc, real hs, int indps, int indastig, int indfocus, int ahstfocus){</span></span>
+<span id="L509"><span class="lineNum">     509</span> <span class="tlaGNC">           3 :         if(!sacent){</span></span>
+<span id="L510"><span class="lineNum">     510</span> <span class="tlaUNC">           0 :                 error(&quot;sacent must be specified as a nsa*2 matrix\n&quot;);</span></span>
+<span id="L511"><span class="lineNum">     511</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L512"><span class="lineNum">     512</span>              :         }</span>
+<span id="L513"><span class="lineNum">     513</span> <span class="tlaGNC">           3 :         const long nsa=NX(sacent);</span></span>
+<span id="L514"><span class="lineNum">     514</span> <span class="tlaGNC">           3 :         const int nmod=2+(indps?3:0)+(indastig?2:0)+(indfocus?1:0);</span></span>
+<span id="L515"><span class="lineNum">     515</span> <span class="tlaGNC">           3 :         const real scale=pow(1.-hc/hs, -2);</span></span>
+<span id="L516"><span class="lineNum">     516</span> <span class="tlaGNC">           3 :         const real scale1=1.-scale;</span></span>
+<span id="L517"><span class="lineNum">     517</span> <span class="tlaGNC">           3 :         dmat *pg=dnew(nsa*2, nmod);</span></span>
+<span id="L518"><span class="lineNum">     518</span> <span class="tlaGNC">           3 :         if((indps&amp;&amp;indps+3&gt;nmod) || (indastig&amp;&amp;indastig+2&gt;nmod) || (indfocus&amp;&amp;indfocus+1&gt;nmod)){</span></span>
+<span id="L519"><span class="lineNum">     519</span> <span class="tlaUNC">           0 :                 error(&quot;indps=%d, indastig=%d or indfocus=%d is incorrect\n&quot;, indps, indastig, indfocus);</span></span>
+<span id="L520"><span class="lineNum">     520</span> <span class="tlaUNC">           0 :                 dfree(pg);</span></span>
+<span id="L521"><span class="lineNum">     521</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L522"><span class="lineNum">     522</span>              :         }</span>
+<span id="L523"><span class="lineNum">     523</span> <span class="tlaGNC">          12 :         for(long isa=0; isa&lt;nsa; isa++){</span></span>
+<span id="L524"><span class="lineNum">     524</span> <span class="tlaGNC">           9 :                 const real xm=P(sacent,isa,0);/*dot of x with amp. */</span></span>
+<span id="L525"><span class="lineNum">     525</span> <span class="tlaGNC">           9 :                 const real ym=P(sacent,isa,1);</span></span>
+<span id="L526"><span class="lineNum">     526</span>              : </span>
+<span id="L527"><span class="lineNum">     527</span> <span class="tlaGNC">           9 :                 P(pg, isa, 0)=1.;//tip</span></span>
+<span id="L528"><span class="lineNum">     528</span> <span class="tlaGNC">           9 :                 P(pg, isa+nsa, 1)=1.;//tilt</span></span>
+<span id="L529"><span class="lineNum">     529</span> <span class="tlaGNC">           9 :                 if(indps){</span></span>
+<span id="L530"><span class="lineNum">     530</span>              :                         //if ahstfocus==1, first PS mode has no focus component in science.</span>
+<span id="L531"><span class="lineNum">     531</span> <span class="tlaGNC">           6 :                         P(pg, isa, indps)=(ahstfocus?0:scale1*2*xm)-2*thetax*hc*scale;</span></span>
+<span id="L532"><span class="lineNum">     532</span> <span class="tlaGNC">           6 :                         P(pg, isa+nsa, indps)=(ahstfocus?0:scale1*2*ym)-2*thetay*hc*scale;</span></span>
+<span id="L533"><span class="lineNum">     533</span>              :                         </span>
+<span id="L534"><span class="lineNum">     534</span> <span class="tlaGNC">           6 :                         P(pg, isa, indps+1)=(scale1*2*xm-2*thetax*hc*scale);</span></span>
+<span id="L535"><span class="lineNum">     535</span> <span class="tlaGNC">           6 :                         P(pg, isa+nsa, indps+1)=(-scale1*2*ym+2*thetay*hc*scale);</span></span>
+<span id="L536"><span class="lineNum">     536</span> <span class="tlaGNC">           6 :                         P(pg, isa, indps+2)=(scale1*ym-thetay*hc*scale);</span></span>
+<span id="L537"><span class="lineNum">     537</span> <span class="tlaGNC">           6 :                         P(pg, isa+nsa, indps+2)=(scale1*xm-thetax*hc*scale);</span></span>
+<span id="L538"><span class="lineNum">     538</span>              :                 }</span>
+<span id="L539"><span class="lineNum">     539</span> <span class="tlaGNC">           9 :                 if(indastig){</span></span>
+<span id="L540"><span class="lineNum">     540</span> <span class="tlaGNC">           3 :                         P(pg, isa, indastig)=(2*xm);//d(x^2-y^2)/dx</span></span>
+<span id="L541"><span class="lineNum">     541</span> <span class="tlaGNC">           3 :                         P(pg, isa+nsa, indastig)=(-2*ym);</span></span>
+<span id="L542"><span class="lineNum">     542</span> <span class="tlaGNC">           3 :                         P(pg, isa, indastig+1)=(ym);//d(xy)/dx</span></span>
+<span id="L543"><span class="lineNum">     543</span> <span class="tlaGNC">           3 :                         P(pg, isa+nsa, indastig+1)=(xm);</span></span>
+<span id="L544"><span class="lineNum">     544</span>              :                 }</span>
+<span id="L545"><span class="lineNum">     545</span> <span class="tlaGNC">           9 :                 if(indfocus){</span></span>
+<span id="L546"><span class="lineNum">     546</span> <span class="tlaGNC">           9 :                         P(pg, isa, indfocus)=xm*2;</span></span>
+<span id="L547"><span class="lineNum">     547</span> <span class="tlaGNC">           9 :                         P(pg, isa+nsa, indfocus)=ym*2;</span></span>
+<span id="L548"><span class="lineNum">     548</span>              :                 }</span>
+<span id="L549"><span class="lineNum">     549</span>              :         }</span>
+<span id="L550"><span class="lineNum">     550</span> <span class="tlaGNC">           3 :         return pg;</span></span>
+<span id="L551"><span class="lineNum">     551</span>              : }</span>
+<span id="L552"><span class="lineNum">     552</span>              : </span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

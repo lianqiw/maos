@@ -113,6 +113,8 @@ Functions</h2></td></tr>
 <tr class="memitem:ad78e2f20ff9a07974265e705b367226f" id="r_ad78e2f20ff9a07974265e705b367226f"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad78e2f20ff9a07974265e705b367226f">plot_dmreal</a> (<a class="el" href="../../d6/d94/maos_2types_8h.html#d1/da4/structsim__t">sim_t</a> *simu)</td></tr>
 <tr class="memitem:a222fe41db22b7c8533df1512789ba57a" id="r_a222fe41db22b7c8533df1512789ba57a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a222fe41db22b7c8533df1512789ba57a">plot_recon</a> (<a class="el" href="../../d6/d94/maos_2types_8h.html#d1/da4/structsim__t">sim_t</a> *simu)</td></tr>
 <tr class="memitem:ae6fadd0a5ceb6057f60ab577947b6288" id="r_ae6fadd0a5ceb6057f60ab577947b6288"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae6fadd0a5ceb6057f60ab577947b6288">plot_gradoff</a> (<a class="el" href="../../d6/d94/maos_2types_8h.html#d1/da4/structsim__t">sim_t</a> *simu, int iwfs)</td></tr>
+<tr class="memitem:a2b1de24117d3c6362908f66b97bfc0f8" id="r_a2b1de24117d3c6362908f66b97bfc0f8"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2b1de24117d3c6362908f66b97bfc0f8">plot_mode_opd</a> (const <a class="el" href="../../d4/d38/parms_8h.html#d4/d51/structparms__t">parms_t</a> *parms, const <a class="el" href="../../d6/d94/maos_2types_8h.html#d5/deb/structaper__t">aper_t</a> *aper, const <a class="el" href="../../df/def/type_8h.html#de/d35/structdsp">dsp</a> *hmode, const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *err, real alpha, const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *cmd, real beta, const char *title, const char *fn)</td></tr>
+<tr class="memitem:a92137d6136c9cb7757b82fc047157107" id="r_a92137d6136c9cb7757b82fc047157107"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a92137d6136c9cb7757b82fc047157107">plot_history</a> (<a class="el" href="../../df/def/type_8h.html#df/d47/structdcell">dcell</a> **hist, int *isim0, const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *val, int isim, const <a class="el" href="../../d4/d38/parms_8h.html#d4/d51/structparms__t">parms_t</a> *parms, const char *const *legend, const char *title, const char *ylabel, const char *fn)</td></tr>
 <tr class="memitem:ac82f1cf16510c40e9322ed88c79e88f4" id="r_ac82f1cf16510c40e9322ed88c79e88f4"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac82f1cf16510c40e9322ed88c79e88f4">plot_psf</a> (const_anycell psf2s, const char *psfname, int type, int ievl, <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *wvl, int zlog, real psfmin)</td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
@@ -435,6 +437,148 @@ Functions</h2></td></tr>
   <table class="params">
     <tr><td class="paramdir">[in]</td><td class="paramname">simu</td><td>The simulation struct. </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">iwfs</td><td>Index of the WFS. A negative value plots all WFS. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a2b1de24117d3c6362908f66b97bfc0f8" name="a2b1de24117d3c6362908f66b97bfc0f8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2b1de24117d3c6362908f66b97bfc0f8">&#9670;&#160;</a></span>plot_mode_opd()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void plot_mode_opd </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="../../d4/d38/parms_8h.html#d4/d51/structparms__t">parms_t</a> *</td>          <td class="paramname"><span class="paramname"><em>parms</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="../../d6/d94/maos_2types_8h.html#d5/deb/structaper__t">aper_t</a> *</td>          <td class="paramname"><span class="paramname"><em>aper</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="../../df/def/type_8h.html#de/d35/structdsp">dsp</a> *</td>          <td class="paramname"><span class="paramname"><em>hmode</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *</td>          <td class="paramname"><span class="paramname"><em>err</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">real</td>          <td class="paramname"><span class="paramname"><em>alpha</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *</td>          <td class="paramname"><span class="paramname"><em>cmd</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">real</td>          <td class="paramname"><span class="paramname"><em>beta</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *</td>          <td class="paramname"><span class="paramname"><em>title</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *</td>          <td class="paramname"><span class="paramname"><em>fn</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Plot the OPD of the mode vector err*alpha+cmd*beta on the science aperture in the Pupil tab if the page is displayed.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramdir">[in]</td><td class="paramname">parms</td><td>The parameter struct. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">aper</td><td>The aperture struct. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">hmode</td><td>Mapping from the modes to OPD on aper-&gt;locs. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">err</td><td>The simulated modes. Can be NULL. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">alpha</td><td>Scaling of err. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">cmd</td><td>The control command of the modes. Can be NULL. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">beta</td><td>Scaling of cmd. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">title</td><td>Title of the plot. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">fn</td><td>Name of the page. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a92137d6136c9cb7757b82fc047157107" name="a92137d6136c9cb7757b82fc047157107"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a92137d6136c9cb7757b82fc047157107">&#9670;&#160;</a></span>plot_history()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void plot_history </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../df/def/type_8h.html#df/d47/structdcell">dcell</a> **</td>          <td class="paramname"><span class="paramname"><em>hist</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int *</td>          <td class="paramname"><span class="paramname"><em>isim0</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="../../df/def/type_8h.html#d3/d27/structdmat">dmat</a> *</td>          <td class="paramname"><span class="paramname"><em>val</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>isim</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="../../d4/d38/parms_8h.html#d4/d51/structparms__t">parms_t</a> *</td>          <td class="paramname"><span class="paramname"><em>parms</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *const *</td>          <td class="paramname"><span class="paramname"><em>legend</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *</td>          <td class="paramname"><span class="paramname"><em>title</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *</td>          <td class="paramname"><span class="paramname"><em>ylabel</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *</td>          <td class="paramname"><span class="paramname"><em>fn</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Record the values val in the time history hist at the steps after the previous update up to isim, so that each value is held until the next update, and plot the history versus time like the wavefront error when plot.run is set. Used for estimators that update every few steps.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramdir">[in,out]</td><td class="paramname">hist</td><td>The time history. One line per value, allocated with sim.end steps on first use. </td></tr>
+    <tr><td class="paramdir">[in,out]</td><td class="paramname">isim0</td><td>The step of the previous update, updated to isim. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">val</td><td>The values to record. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">isim</td><td>The current time step. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">parms</td><td>The parameter struct. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">legend</td><td>Legends of the lines. Can be NULL. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">title</td><td>Title of the plot. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">ylabel</td><td>Label of the y axis. </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">fn</td><td>Name of the tab. </td></tr>
   </table>
   </dd>
 </dl>

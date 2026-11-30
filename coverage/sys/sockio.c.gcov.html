@@ -1,0 +1,580 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - sys/sockio.c</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory sys">sys</a> - sockio.c<span style="font-size: 80%;"> (source / <a href="sockio.c.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryHi">96.2&nbsp;%</td>
+            <td class="headerCovTableEntry">264</td>
+            <td class="headerCovTableEntry">254</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
+            <td class="headerCovTableEntry">12</td>
+            <td class="headerCovTableEntry">12</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : #include &lt;unistd.h&gt;</span>
+<span id="L19"><span class="lineNum">      19</span>              : #include &lt;errno.h&gt;</span>
+<span id="L20"><span class="lineNum">      20</span>              : #include &lt;sys/socket.h&gt;</span>
+<span id="L21"><span class="lineNum">      21</span>              : #include &lt;sys/uio.h&gt;</span>
+<span id="L22"><span class="lineNum">      22</span>              : #include &lt;poll.h&gt;</span>
+<span id="L23"><span class="lineNum">      23</span>              : #include &quot;misc.h&quot;</span>
+<span id="L24"><span class="lineNum">      24</span>              : #include &quot;common.h&quot;</span>
+<span id="L25"><span class="lineNum">      25</span>              : #include &quot;sockio.h&quot;</span>
+<span id="L26"><span class="lineNum">      26</span>              : #include &quot;sock.h&quot;</span>
+<span id="L27"><span class="lineNum">      27</span>              : #ifndef MSG_NOSIGNAL</span>
+<span id="L28"><span class="lineNum">      28</span>              : #define MSG_NOSIGNAL 0</span>
+<span id="L29"><span class="lineNum">      29</span>              : #define NEED_NOSIGPIPE 1 /*e.g., macOS: set SO_NOSIGPIPE on the socket instead*/</span>
+<span id="L30"><span class="lineNum">      30</span>              : #endif</span>
+<span id="L31"><span class="lineNum">      31</span>              : /**</span>
+<span id="L32"><span class="lineNum">      32</span>              :    Wrap io function and handle partial operations. Uses send()/recv() for</span>
+<span id="L33"><span class="lineNum">      33</span>              :    sockets and write()/read() otherwise. Retries on EINTR and stops at end of</span>
+<span id="L34"><span class="lineNum">      34</span>              :    file or closed connection.</span>
+<span id="L35"><span class="lineNum">      35</span>              : </span>
+<span id="L36"><span class="lineNum">      36</span>              :    @param[in] sfd Socket or file descriptor.</span>
+<span id="L37"><span class="lineNum">      37</span>              :    @param[in,out] p Buffer to write from or read into.</span>
+<span id="L38"><span class="lineNum">      38</span>              :    @param[in] len Number of bytes to transfer.</span>
+<span id="L39"><span class="lineNum">      39</span>              :    @param[in] mode 1 or 'w' for write, 0 or 'r' for read.</span>
+<span id="L40"><span class="lineNum">      40</span>              :    @return Number of bytes successfully transferred, or -1 on error or invalid mode.</span>
+<span id="L41"><span class="lineNum">      41</span>              : */</span>
+<span id="L42"><span class="lineNum">      42</span> <span class="tlaGNC">        2833 : ssize_t wrap_io(int sfd, void* p, const size_t len, int mode){</span></span>
+<span id="L43"><span class="lineNum">      43</span> <span class="tlaGNC">        2833 :         const int is_write=(mode==1 || mode=='w');</span></span>
+<span id="L44"><span class="lineNum">      44</span> <span class="tlaGNC">        2833 :         if(!is_write &amp;&amp; !(mode==0 || mode=='r')){</span></span>
+<span id="L45"><span class="lineNum">      45</span> <span class="tlaGNC">           1 :                 error(&quot;invalid mode=%d (%c)\n&quot;, mode, mode);</span></span>
+<span id="L46"><span class="lineNum">      46</span> <span class="tlaGNC">           1 :                 return -1;</span></span>
+<span id="L47"><span class="lineNum">      47</span>              :         }</span>
+<span id="L48"><span class="lineNum">      48</span> <span class="tlaGNC">        2832 :         int is_sock=issock(sfd);</span></span>
+<span id="L49"><span class="lineNum">      49</span>              : #if NEED_NOSIGPIPE</span>
+<span id="L50"><span class="lineNum">      50</span>              :         if(is_sock&amp;&amp;is_write){//a closed peer would otherwise raise SIGPIPE and kill the process</span>
+<span id="L51"><span class="lineNum">      51</span>              :                 socket_nopipe(sfd);</span>
+<span id="L52"><span class="lineNum">      52</span>              :         }</span>
+<span id="L53"><span class="lineNum">      53</span>              : #endif</span>
+<span id="L54"><span class="lineNum">      54</span> <span class="tlaGNC">        2832 :         size_t total=0;</span></span>
+<span id="L55"><span class="lineNum">      55</span> <span class="tlaGNC">        5604 :         while(total&lt;len){</span></span>
+<span id="L56"><span class="lineNum">      56</span> <span class="tlaGNC">        2833 :                 ssize_t n=-1;</span></span>
+<span id="L57"><span class="lineNum">      57</span> <span class="tlaGNC">        2833 :                 if(is_sock){</span></span>
+<span id="L58"><span class="lineNum">      58</span> <span class="tlaGNC">         973 :                         if(is_write){</span></span>
+<span id="L59"><span class="lineNum">      59</span> <span class="tlaGNC">         528 :                                 n=send(sfd, (char*)p+total, len-total, MSG_NOSIGNAL);</span></span>
+<span id="L60"><span class="lineNum">      60</span>              :                         }else{</span>
+<span id="L61"><span class="lineNum">      61</span> <span class="tlaGNC">         445 :                                 n=recv(sfd, (char*)p+total, len-total, 0);//MSG_WAITALL);</span></span>
+<span id="L62"><span class="lineNum">      62</span>              :                         }</span>
+<span id="L63"><span class="lineNum">      63</span>              :                 } else {</span>
+<span id="L64"><span class="lineNum">      64</span> <span class="tlaGNC">        1860 :                         if(is_write){</span></span>
+<span id="L65"><span class="lineNum">      65</span> <span class="tlaGNC">         270 :                                 n=write(sfd, (char*)p+total, len-total);</span></span>
+<span id="L66"><span class="lineNum">      66</span>              :                         }else{</span>
+<span id="L67"><span class="lineNum">      67</span> <span class="tlaGNC">        1590 :                                 n=read(sfd, (char*)p+total, len-total);</span></span>
+<span id="L68"><span class="lineNum">      68</span>              :                         }</span>
+<span id="L69"><span class="lineNum">      69</span>              :                 }</span>
+<span id="L70"><span class="lineNum">      70</span> <span class="tlaGNC">        2833 :                 if(n==0){</span></span>
+<span id="L71"><span class="lineNum">      71</span> <span class="tlaGNC">          51 :                         break;</span></span>
+<span id="L72"><span class="lineNum">      72</span> <span class="tlaGNC">        2782 :                 }else if(n&lt;0){</span></span>
+<span id="L73"><span class="lineNum">      73</span> <span class="tlaGNC">          10 :                         if(errno==EINTR) continue;//retry. do not retry for EGAIN or EWOULDBLOCK</span></span>
+<span id="L74"><span class="lineNum">      74</span> <span class="tlaGNC">          10 :                         return -1;</span></span>
+<span id="L75"><span class="lineNum">      75</span>              :                 }else{</span>
+<span id="L76"><span class="lineNum">      76</span> <span class="tlaGNC">        2772 :                         total+=(size_t)n;</span></span>
+<span id="L77"><span class="lineNum">      77</span>              :                 }</span>
+<span id="L78"><span class="lineNum">      78</span>              :         }</span>
+<span id="L79"><span class="lineNum">      79</span> <span class="tlaGNC">        2822 :         return total;</span></span>
+<span id="L80"><span class="lineNum">      80</span>              : }</span>
+<span id="L81"><span class="lineNum">      81</span>              : /**</span>
+<span id="L82"><span class="lineNum">      82</span>              :    Write len bytes from p to socket or file sfd.</span>
+<span id="L83"><span class="lineNum">      83</span>              : </span>
+<span id="L84"><span class="lineNum">      84</span>              :    @param[in] sfd Socket or file descriptor.</span>
+<span id="L85"><span class="lineNum">      85</span>              :    @param[in] p Data to write.</span>
+<span id="L86"><span class="lineNum">      86</span>              :    @param[in] len Number of bytes to write.</span>
+<span id="L87"><span class="lineNum">      87</span>              :    @return 0 on success, -2 for partial write, and -1 on error.</span>
+<span id="L88"><span class="lineNum">      88</span>              : */</span>
+<span id="L89"><span class="lineNum">      89</span> <span class="tlaGNC">         797 : int stwrite(int sfd, const void* p, const size_t len){</span></span>
+<span id="L90"><span class="lineNum">      90</span> <span class="tlaGNC">         797 :         return convert_ans(wrap_io(sfd, (void*)p, len, 'w'), len);</span></span>
+<span id="L91"><span class="lineNum">      91</span>              : }</span>
+<span id="L92"><span class="lineNum">      92</span>              : /**</span>
+<span id="L93"><span class="lineNum">      93</span>              :    Read len bytes from socket or file sfd into p.</span>
+<span id="L94"><span class="lineNum">      94</span>              : </span>
+<span id="L95"><span class="lineNum">      95</span>              :    @param[in] sfd Socket or file descriptor.</span>
+<span id="L96"><span class="lineNum">      96</span>              :    @param[out] p Buffer to receive the data.</span>
+<span id="L97"><span class="lineNum">      97</span>              :    @param[in] len Number of bytes to read.</span>
+<span id="L98"><span class="lineNum">      98</span>              :    @return 0 on success, -2 for partial read (e.g., connection closed), and -1 on error.</span>
+<span id="L99"><span class="lineNum">      99</span>              : */</span>
+<span id="L100"><span class="lineNum">     100</span> <span class="tlaGNC">        2031 : int stread(int sfd, void* p, const size_t len){</span></span>
+<span id="L101"><span class="lineNum">     101</span> <span class="tlaGNC">        2031 :         return convert_ans(wrap_io(sfd, p, len, 'r'), len);</span></span>
+<span id="L102"><span class="lineNum">     102</span>              : }</span>
+<span id="L103"><span class="lineNum">     103</span>              : </span>
+<span id="L104"><span class="lineNum">     104</span>              : /**</span>
+<span id="L105"><span class="lineNum">     105</span>              :    Write a string to socket, preceded by its length including the terminating</span>
+<span id="L106"><span class="lineNum">     106</span>              :    NUL. A NULL string is written as length 0.</span>
+<span id="L107"><span class="lineNum">     107</span>              : </span>
+<span id="L108"><span class="lineNum">     108</span>              :    @param[in] sfd Socket or file descriptor.</span>
+<span id="L109"><span class="lineNum">     109</span>              :    @param[in] str String to write. May be NULL.</span>
+<span id="L110"><span class="lineNum">     110</span>              :    @return 0 on success, nonzero on failure.</span>
+<span id="L111"><span class="lineNum">     111</span>              : */</span>
+<span id="L112"><span class="lineNum">     112</span> <span class="tlaGNC">         158 : int stwritestr(int sfd, const char* str){</span></span>
+<span id="L113"><span class="lineNum">     113</span> <span class="tlaGNC">         158 :         if(str){</span></span>
+<span id="L114"><span class="lineNum">     114</span> <span class="tlaGNC">         157 :                 int len=(int)strlen(str)+1;//notice: if pad to multiple of 4 or 8, must change strlen()+1 in draw.c</span></span>
+<span id="L115"><span class="lineNum">     115</span> <span class="tlaGNC">         157 :                 return stwriteint(sfd, len)||stwrite(sfd, str, len);</span></span>
+<span id="L116"><span class="lineNum">     116</span>              :         } else{</span>
+<span id="L117"><span class="lineNum">     117</span> <span class="tlaGNC">           1 :                 return stwriteint(sfd, 0);</span></span>
+<span id="L118"><span class="lineNum">     118</span>              :         }</span>
+<span id="L119"><span class="lineNum">     119</span>              : }</span>
+<span id="L120"><span class="lineNum">     120</span>              : /**</span>
+<span id="L121"><span class="lineNum">     121</span>              :    Read a string written by stwritestr(). The string is always NUL terminated.</span>
+<span id="L122"><span class="lineNum">     122</span>              : </span>
+<span id="L123"><span class="lineNum">     123</span>              :    @param[in] sfd Socket or file descriptor.</span>
+<span id="L124"><span class="lineNum">     124</span>              :    @param[out] str Newly allocated string; the caller frees it. Set to NULL for an empty string or on failure.</span>
+<span id="L125"><span class="lineNum">     125</span>              :    @return 0 on success, nonzero on failure, including length above 1 MiB.</span>
+<span id="L126"><span class="lineNum">     126</span>              : */</span>
+<span id="L127"><span class="lineNum">     127</span> <span class="tlaGNC">          11 : int streadstr(int sfd, char** str){</span></span>
+<span id="L128"><span class="lineNum">     128</span>              :         int len;</span>
+<span id="L129"><span class="lineNum">     129</span> <span class="tlaGNC">          11 :         int ans=streadint(sfd, &amp;len);</span></span>
+<span id="L130"><span class="lineNum">     130</span> <span class="tlaGNC">          11 :         if(!ans&amp;&amp;len&gt;(1&lt;&lt;20)){//protect against corrupted or malicious length</span></span>
+<span id="L131"><span class="lineNum">     131</span> <span class="tlaGNC">           1 :                 warning(&quot;string length %d is too large\n&quot;, len);</span></span>
+<span id="L132"><span class="lineNum">     132</span> <span class="tlaGNC">           1 :                 ans=-1;</span></span>
+<span id="L133"><span class="lineNum">     133</span>              :         }</span>
+<span id="L134"><span class="lineNum">     134</span> <span class="tlaGNC">          11 :         if(!ans&amp;&amp;len&gt;0){</span></span>
+<span id="L135"><span class="lineNum">     135</span> <span class="tlaGNC">           8 :                 *str=mycalloc(len+1, char);//+1 in case the sender did not include NUL</span></span>
+<span id="L136"><span class="lineNum">     136</span> <span class="tlaGNC">           8 :                 ans=stread(sfd, *str, (size_t)len);</span></span>
+<span id="L137"><span class="lineNum">     137</span> <span class="tlaGNC">           8 :                 if(ans){</span></span>
+<span id="L138"><span class="lineNum">     138</span> <span class="tlaGNC">           1 :                         free(*str);</span></span>
+<span id="L139"><span class="lineNum">     139</span> <span class="tlaGNC">           1 :                         *str=NULL;</span></span>
+<span id="L140"><span class="lineNum">     140</span>              :                 }</span>
+<span id="L141"><span class="lineNum">     141</span>              :         } else{</span>
+<span id="L142"><span class="lineNum">     142</span> <span class="tlaGNC">           3 :                 *str=NULL;</span></span>
+<span id="L143"><span class="lineNum">     143</span>              :         }</span>
+<span id="L144"><span class="lineNum">     144</span> <span class="tlaGNC">          11 :         return ans;</span></span>
+<span id="L145"><span class="lineNum">     145</span>              : }</span>
+<span id="L146"><span class="lineNum">     146</span>              : /**</span>
+<span id="L147"><span class="lineNum">     147</span>              :    Write a string array to socket, preceded by the number of strings.</span>
+<span id="L148"><span class="lineNum">     148</span>              : </span>
+<span id="L149"><span class="lineNum">     149</span>              :    @param[in] sfd Socket or file descriptor.</span>
+<span id="L150"><span class="lineNum">     150</span>              :    @param[in] str Array of strings.</span>
+<span id="L151"><span class="lineNum">     151</span>              :    @param[in] nstr Number of strings.</span>
+<span id="L152"><span class="lineNum">     152</span>              :    @return 0 on success, nonzero on failure.</span>
+<span id="L153"><span class="lineNum">     153</span>              : */</span>
+<span id="L154"><span class="lineNum">     154</span> <span class="tlaGNC">           3 : int stwritestrarr(int sfd, const char* const* str, int nstr){</span></span>
+<span id="L155"><span class="lineNum">     155</span> <span class="tlaGNC">           3 :         int ans=stwriteint(sfd, nstr);</span></span>
+<span id="L156"><span class="lineNum">     156</span> <span class="tlaGNC">           6 :         for(int i=0; i&lt;nstr&amp;&amp;!ans; i++){</span></span>
+<span id="L157"><span class="lineNum">     157</span> <span class="tlaGNC">           3 :                 ans=stwritestr(sfd, str[i]);</span></span>
+<span id="L158"><span class="lineNum">     158</span>              :         }</span>
+<span id="L159"><span class="lineNum">     159</span> <span class="tlaGNC">           3 :         return ans;</span></span>
+<span id="L160"><span class="lineNum">     160</span>              : }</span>
+<span id="L161"><span class="lineNum">     161</span>              : /**</span>
+<span id="L162"><span class="lineNum">     162</span>              :    Read a string array written by stwritestrarr().</span>
+<span id="L163"><span class="lineNum">     163</span>              : </span>
+<span id="L164"><span class="lineNum">     164</span>              :    @param[in] sfd Socket or file descriptor.</span>
+<span id="L165"><span class="lineNum">     165</span>              :    @param[out] str Newly allocated array of newly allocated strings; the caller frees each string and the array.</span>
+<span id="L166"><span class="lineNum">     166</span>              :    @param[out] nstr Number of strings.</span>
+<span id="L167"><span class="lineNum">     167</span>              :    @return 0 on success, nonzero on failure.</span>
+<span id="L168"><span class="lineNum">     168</span>              : */</span>
+<span id="L169"><span class="lineNum">     169</span> <span class="tlaGNC">           4 : int streadstrarr(int sfd, char*** str, int* nstr){</span></span>
+<span id="L170"><span class="lineNum">     170</span> <span class="tlaGNC">           4 :         int ans=streadint(sfd, nstr);</span></span>
+<span id="L171"><span class="lineNum">     171</span> <span class="tlaGNC">           4 :         if(ans) return ans;</span></span>
+<span id="L172"><span class="lineNum">     172</span> <span class="tlaGNC">           3 :         if(*nstr&lt;0) return -1;</span></span>
+<span id="L173"><span class="lineNum">     173</span> <span class="tlaGNC">           2 :         *str=mycalloc((size_t)*nstr, char*);</span></span>
+<span id="L174"><span class="lineNum">     174</span> <span class="tlaGNC">           5 :         for(int istr=0; istr&lt;*nstr&amp;&amp;!ans; istr++){</span></span>
+<span id="L175"><span class="lineNum">     175</span> <span class="tlaGNC">           3 :                 ans=streadstr(sfd, &amp;(*str)[istr]);</span></span>
+<span id="L176"><span class="lineNum">     176</span>              :         }</span>
+<span id="L177"><span class="lineNum">     177</span> <span class="tlaGNC">           2 :         return ans;</span></span>
+<span id="L178"><span class="lineNum">     178</span>              : }</span>
+<span id="L179"><span class="lineNum">     179</span>              : /**</span>
+<span id="L180"><span class="lineNum">     180</span>              :    Wrie a file descriptor to socket. Transfer a open file (socket) descriptor to</span>
+<span id="L181"><span class="lineNum">     181</span>              :    another process in the same hosts. sfd has to be a AF_UNIX socket.</span>
+<span id="L182"><span class="lineNum">     182</span>              : </span>
+<span id="L183"><span class="lineNum">     183</span>              :    @param[in] sfd AF_UNIX socket.</span>
+<span id="L184"><span class="lineNum">     184</span>              :    @param[in] fd File descriptor to transfer.</span>
+<span id="L185"><span class="lineNum">     185</span>              :    @return 0 on success, -1 on failure.</span>
+<span id="L186"><span class="lineNum">     186</span>              : */</span>
+<span id="L187"><span class="lineNum">     187</span> <span class="tlaGNC">           2 : int stwritefd(int sfd, int fd){</span></span>
+<span id="L188"><span class="lineNum">     188</span> <span class="tlaGNC">           2 :         int ans=0;</span></span>
+<span id="L189"><span class="lineNum">     189</span> <span class="tlaGNC">           2 :         char buf[1]={0};</span></span>
+<span id="L190"><span class="lineNum">     190</span>              :         struct iovec iov;</span>
+<span id="L191"><span class="lineNum">     191</span> <span class="tlaGNC">           2 :         iov.iov_base=buf;</span></span>
+<span id="L192"><span class="lineNum">     192</span> <span class="tlaGNC">           2 :         iov.iov_len=1;</span></span>
+<span id="L193"><span class="lineNum">     193</span> <span class="tlaGNC">           2 :         struct msghdr msg={0};</span></span>
+<span id="L194"><span class="lineNum">     194</span> <span class="tlaGNC">           2 :         msg.msg_iov=&amp;iov;</span></span>
+<span id="L195"><span class="lineNum">     195</span> <span class="tlaGNC">           2 :         msg.msg_iovlen=1;</span></span>
+<span id="L196"><span class="lineNum">     196</span>              :         char cms[CMSG_SPACE(sizeof(int))];</span>
+<span id="L197"><span class="lineNum">     197</span> <span class="tlaGNC">           2 :         msg.msg_control=cms;</span></span>
+<span id="L198"><span class="lineNum">     198</span> <span class="tlaGNC">           2 :         msg.msg_controllen=CMSG_LEN(sizeof(int));</span></span>
+<span id="L199"><span class="lineNum">     199</span> <span class="tlaGNC">           2 :         struct cmsghdr* cmsg=CMSG_FIRSTHDR(&amp;msg);</span></span>
+<span id="L200"><span class="lineNum">     200</span> <span class="tlaGNC">           2 :         cmsg-&gt;cmsg_level=SOL_SOCKET;</span></span>
+<span id="L201"><span class="lineNum">     201</span> <span class="tlaGNC">           2 :         cmsg-&gt;cmsg_type=SCM_RIGHTS;</span></span>
+<span id="L202"><span class="lineNum">     202</span> <span class="tlaGNC">           2 :         cmsg-&gt;cmsg_len=CMSG_LEN(sizeof(int));</span></span>
+<span id="L203"><span class="lineNum">     203</span> <span class="tlaGNC">           2 :         memcpy(CMSG_DATA(cmsg), &amp;fd, sizeof(int));</span></span>
+<span id="L204"><span class="lineNum">     204</span> <span class="tlaGNC">           2 :         if(sendmsg(sfd, &amp;msg, 0)&lt;0){</span></span>
+<span id="L205"><span class="lineNum">     205</span> <span class="tlaGNC">           1 :                 warning(&quot;sendmsg failed to send fd %d over %d\n&quot;, fd, sfd);</span></span>
+<span id="L206"><span class="lineNum">     206</span> <span class="tlaGNC">           1 :                 ans=-1;</span></span>
+<span id="L207"><span class="lineNum">     207</span>              :         } else{</span>
+<span id="L208"><span class="lineNum">     208</span> <span class="tlaGNC">           1 :                 ans=0;</span></span>
+<span id="L209"><span class="lineNum">     209</span>              :         }</span>
+<span id="L210"><span class="lineNum">     210</span> <span class="tlaGNC">           2 :         return ans;</span></span>
+<span id="L211"><span class="lineNum">     211</span>              : }</span>
+<span id="L212"><span class="lineNum">     212</span>              : /**</span>
+<span id="L213"><span class="lineNum">     213</span>              :    Read a file descriptor from socket. Use with stwritefd();</span>
+<span id="L214"><span class="lineNum">     214</span>              : </span>
+<span id="L215"><span class="lineNum">     215</span>              :    @param[in] sfd AF_UNIX socket.</span>
+<span id="L216"><span class="lineNum">     216</span>              :    @param[out] fd Received file descriptor.</span>
+<span id="L217"><span class="lineNum">     217</span>              :    @return 0 on success, -1 on failure.</span>
+<span id="L218"><span class="lineNum">     218</span>              : */</span>
+<span id="L219"><span class="lineNum">     219</span> <span class="tlaGNC">           4 : int streadfd(int sfd, int* fd){</span></span>
+<span id="L220"><span class="lineNum">     220</span> <span class="tlaGNC">           4 :         int ans=0;</span></span>
+<span id="L221"><span class="lineNum">     221</span> <span class="tlaGNC">           4 :         char buf[1]={0};</span></span>
+<span id="L222"><span class="lineNum">     222</span>              :         struct iovec iov;</span>
+<span id="L223"><span class="lineNum">     223</span> <span class="tlaGNC">           4 :         iov.iov_base=buf;</span></span>
+<span id="L224"><span class="lineNum">     224</span> <span class="tlaGNC">           4 :         iov.iov_len=1;</span></span>
+<span id="L225"><span class="lineNum">     225</span> <span class="tlaGNC">           4 :         struct msghdr msg={0};</span></span>
+<span id="L226"><span class="lineNum">     226</span> <span class="tlaGNC">           4 :         msg.msg_iov=&amp;iov;</span></span>
+<span id="L227"><span class="lineNum">     227</span> <span class="tlaGNC">           4 :         msg.msg_iovlen=1;</span></span>
+<span id="L228"><span class="lineNum">     228</span>              :         char cms[CMSG_SPACE(sizeof(int))];</span>
+<span id="L229"><span class="lineNum">     229</span> <span class="tlaGNC">           4 :         msg.msg_control=cms;</span></span>
+<span id="L230"><span class="lineNum">     230</span> <span class="tlaGNC">           4 :         msg.msg_controllen=CMSG_LEN(sizeof(int));</span></span>
+<span id="L231"><span class="lineNum">     231</span> <span class="tlaGNC">           4 :         if(recvmsg(sfd, &amp;msg, 0)&lt;=0){</span></span>
+<span id="L232"><span class="lineNum">     232</span> <span class="tlaGNC">           2 :                 warning(&quot;recvmsg failed to receive fd over %d\n&quot;, sfd);</span></span>
+<span id="L233"><span class="lineNum">     233</span> <span class="tlaGNC">           2 :                 ans=-1;</span></span>
+<span id="L234"><span class="lineNum">     234</span>              :         } else{</span>
+<span id="L235"><span class="lineNum">     235</span>              :                 //cmsg is NULL if the peer did not send a descriptor (e.g., over TCP).</span>
+<span id="L236"><span class="lineNum">     236</span> <span class="tlaGNC">           2 :                 struct cmsghdr* cmsg=CMSG_FIRSTHDR(&amp;msg);</span></span>
+<span id="L237"><span class="lineNum">     237</span> <span class="tlaGNC">           2 :                 if(!cmsg || cmsg-&gt;cmsg_level!=SOL_SOCKET || cmsg-&gt;cmsg_type!=SCM_RIGHTS</span></span>
+<span id="L238"><span class="lineNum">     238</span> <span class="tlaGNC">           1 :                         || cmsg-&gt;cmsg_len&lt;CMSG_LEN(sizeof(int))){</span></span>
+<span id="L239"><span class="lineNum">     239</span> <span class="tlaGNC">           1 :                         warning(&quot;no file descriptor is received over %d\n&quot;, sfd);</span></span>
+<span id="L240"><span class="lineNum">     240</span> <span class="tlaGNC">           1 :                         ans=-1;</span></span>
+<span id="L241"><span class="lineNum">     241</span>              :                 }else{</span>
+<span id="L242"><span class="lineNum">     242</span> <span class="tlaGNC">           1 :                         memmove(fd, CMSG_DATA(cmsg), sizeof(int));</span></span>
+<span id="L243"><span class="lineNum">     243</span> <span class="tlaGNC">           1 :                         ans=0;</span></span>
+<span id="L244"><span class="lineNum">     244</span>              :                 }</span>
+<span id="L245"><span class="lineNum">     245</span>              :         }</span>
+<span id="L246"><span class="lineNum">     246</span> <span class="tlaGNC">           4 :         return ans;</span></span>
+<span id="L247"><span class="lineNum">     247</span>              : }</span>
+<span id="L248"><span class="lineNum">     248</span>              : /**</span>
+<span id="L249"><span class="lineNum">     249</span>              :    Check whether the client has shutdown a connection (TCP) without blocking</span>
+<span id="L250"><span class="lineNum">     250</span>              :    or consuming data.</span>
+<span id="L251"><span class="lineNum">     251</span>              : </span>
+<span id="L252"><span class="lineNum">     252</span>              :    @param[in] sfd Socket.</span>
+<span id="L253"><span class="lineNum">     253</span>              :    @return 1 if closed or failed, 0 otherwise.</span>
+<span id="L254"><span class="lineNum">     254</span>              : */</span>
+<span id="L255"><span class="lineNum">     255</span> <span class="tlaGNC">           6 : int stcheck(int sfd){</span></span>
+<span id="L256"><span class="lineNum">     256</span> <span class="tlaGNC">           6 :         int ans=0;</span></span>
+<span id="L257"><span class="lineNum">     257</span>              :         char buf[4];</span>
+<span id="L258"><span class="lineNum">     258</span> <span class="tlaGNC">           6 :         ssize_t len=recv(sfd, buf, sizeof buf, MSG_DONTWAIT|MSG_PEEK);</span></span>
+<span id="L259"><span class="lineNum">     259</span> <span class="tlaGNC">           6 :         if(len==0){</span></span>
+<span id="L260"><span class="lineNum">     260</span> <span class="tlaGNC">           2 :                 dbg_time(&quot;Client %d has orderly shutdown\n&quot;, sfd);</span></span>
+<span id="L261"><span class="lineNum">     261</span> <span class="tlaGNC">           2 :                 ans=1;</span></span>
+<span id="L262"><span class="lineNum">     262</span> <span class="tlaGNC">           4 :         }else if(len==-1 &amp;&amp; (errno!=EAGAIN &amp;&amp; errno!=EWOULDBLOCK)){</span></span>
+<span id="L263"><span class="lineNum">     263</span> <span class="tlaGNC">           1 :                 dbg_time(&quot;recv from %d failed with errno %d: %s\n&quot;, sfd, errno, strerror(errno));</span></span>
+<span id="L264"><span class="lineNum">     264</span> <span class="tlaGNC">           1 :                 ans=1;</span></span>
+<span id="L265"><span class="lineNum">     265</span>              :         }</span>
+<span id="L266"><span class="lineNum">     266</span> <span class="tlaGNC">           6 :         return ans;</span></span>
+<span id="L267"><span class="lineNum">     267</span>              : }</span>
+<span id="L268"><span class="lineNum">     268</span>              : #define UDP_RESEND 0xEEEE</span>
+<span id="L269"><span class="lineNum">     269</span>              : #define UDP_DONE   0xEEED</span>
+<span id="L270"><span class="lineNum">     270</span>              : /**</span>
+<span id="L271"><span class="lineNum">     271</span>              :    Use UDP socket to send data reliably. Data is split into packets of</span>
+<span id="L272"><span class="lineNum">     272</span>              :    info-&gt;payload bytes including header. Afterwards listens for resend</span>
+<span id="L273"><span class="lineNum">     273</span>              :    requests from udp_recv() until it reports completion or times out.</span>
+<span id="L274"><span class="lineNum">     274</span>              : </span>
+<span id="L275"><span class="lineNum">     275</span>              :    @param[in] info UDP connection information.</span>
+<span id="L276"><span class="lineNum">     276</span>              :    @param[in] buf Data to send.</span>
+<span id="L277"><span class="lineNum">     277</span>              :    @param[in] len Number of bytes to send.</span>
+<span id="L278"><span class="lineNum">     278</span>              :    @param[in] counter Frame counter written in each packet header.</span>
+<span id="L279"><span class="lineNum">     279</span>              :    @return 0 if sent, -1 if info is invalid.</span>
+<span id="L280"><span class="lineNum">     280</span>              : */</span>
+<span id="L281"><span class="lineNum">     281</span> <span class="tlaGNC">           3 : int udp_send(udp_t* info, char* buf, size_t len, int counter){</span></span>
+<span id="L282"><span class="lineNum">     282</span> <span class="tlaGNC">           3 :         if(!info || info-&gt;sock&lt;=0){</span></span>
+<span id="L283"><span class="lineNum">     283</span> <span class="tlaGNC">           2 :                 warning(&quot;udp_send: info or info-&gt;sock is invalid\n&quot;);</span></span>
+<span id="L284"><span class="lineNum">     284</span> <span class="tlaGNC">           2 :                 return -1;</span></span>
+<span id="L285"><span class="lineNum">     285</span>              :         }</span>
+<span id="L286"><span class="lineNum">     286</span> <span class="tlaGNC">           1 :         TIC;tic;</span></span>
+<span id="L287"><span class="lineNum">     287</span> <span class="tlaGNC">           1 :         dbg(&quot;udp_send: %lu bytes with counter %d\n&quot;, len, counter);</span></span>
+<span id="L288"><span class="lineNum">     288</span> <span class="tlaGNC">           1 :         size_t header_size=(size_t)info-&gt;header;</span></span>
+<span id="L289"><span class="lineNum">     289</span> <span class="tlaGNC">           1 :         size_t packet_size=(size_t)info-&gt;payload-header_size;</span></span>
+<span id="L290"><span class="lineNum">     290</span> <span class="tlaGNC">           1 :         size_t npacket=(len+packet_size-1)/packet_size;</span></span>
+<span id="L291"><span class="lineNum">     291</span> <span class="tlaGNC">           1 :         struct msghdr *msg=mycalloc(npacket, struct msghdr);</span></span>
+<span id="L292"><span class="lineNum">     292</span> <span class="tlaGNC">           1 :         struct iovec *iovec=mycalloc(npacket*2, struct iovec);</span></span>
+<span id="L293"><span class="lineNum">     293</span> <span class="tlaGNC">           1 :         char* header=(char*)malloc(npacket*header_size);</span></span>
+<span id="L294"><span class="lineNum">     294</span> <span class="tlaGNC">           1 :         char* buf2=buf;</span></span>
+<span id="L295"><span class="lineNum">     295</span> <span class="tlaGNC">           1 :         char* header2=header;</span></span>
+<span id="L296"><span class="lineNum">     296</span>              :         ssize_t nsend;</span>
+<span id="L297"><span class="lineNum">     297</span> <span class="tlaGNC">           5 :         for(size_t ip=0; ip&lt;npacket; ip++){</span></span>
+<span id="L298"><span class="lineNum">     298</span>              :                 //first iovec contains header for each segment</span>
+<span id="L299"><span class="lineNum">     299</span> <span class="tlaGNC">           4 :                 iovec[ip*2].iov_base=header2;</span></span>
+<span id="L300"><span class="lineNum">     300</span> <span class="tlaGNC">           4 :                 if(info-&gt;version==1 &amp;&amp; info-&gt;header==12){</span></span>
+<span id="L301"><span class="lineNum">     301</span> <span class="tlaGNC">           4 :                         ((int*)header2)[0]=counter;//frame counter</span></span>
+<span id="L302"><span class="lineNum">     302</span> <span class="tlaGNC">           4 :                         ((int*)header2)[1]=(int)ip;//subframe counter</span></span>
+<span id="L303"><span class="lineNum">     303</span> <span class="tlaGNC">           4 :                         ((int*)header2)[2]=(int)npacket;//number of subframes</span></span>
+<span id="L304"><span class="lineNum">     304</span>              :                 }else{</span>
+<span id="L305"><span class="lineNum">     305</span> <span class="tlaUNC">           0 :                         error(&quot;Please implement header information for new version %d\n&quot;, info-&gt;version);</span></span>
+<span id="L306"><span class="lineNum">     306</span>              :                 }</span>
+<span id="L307"><span class="lineNum">     307</span> <span class="tlaGNC">           4 :                 header2+=header_size;</span></span>
+<span id="L308"><span class="lineNum">     308</span> <span class="tlaGNC">           4 :                 iovec[ip*2].iov_len=header_size;</span></span>
+<span id="L309"><span class="lineNum">     309</span> <span class="tlaGNC">           4 :                 iovec[ip*2+1].iov_base=buf2;buf2+=packet_size;</span></span>
+<span id="L310"><span class="lineNum">     310</span> <span class="tlaGNC">           4 :                 iovec[ip*2+1].iov_len=packet_size;</span></span>
+<span id="L311"><span class="lineNum">     311</span> <span class="tlaGNC">           4 :                 if(ip+1==npacket){</span></span>
+<span id="L312"><span class="lineNum">     312</span> <span class="tlaGNC">           1 :                         iovec[ip*2+1].iov_len=len-packet_size*(npacket-1);//last packet may be partial.</span></span>
+<span id="L313"><span class="lineNum">     313</span>              :                 }</span>
+<span id="L314"><span class="lineNum">     314</span>              : </span>
+<span id="L315"><span class="lineNum">     315</span> <span class="tlaGNC">           4 :                 msg[ip].msg_iov=iovec+ip*2;</span></span>
+<span id="L316"><span class="lineNum">     316</span> <span class="tlaGNC">           4 :                 msg[ip].msg_iovlen=2;</span></span>
+<span id="L317"><span class="lineNum">     317</span> <span class="tlaGNC">           4 :                 size_t msize=iovec[ip*2+1].iov_len+header_size;</span></span>
+<span id="L318"><span class="lineNum">     318</span> <span class="tlaGNC">           4 :                 if((nsend=sendmsg(info-&gt;sock, msg+ip, 0))&lt;(ssize_t)msize){</span></span>
+<span id="L319"><span class="lineNum">     319</span> <span class="tlaUNC">           0 :                         warning(&quot;sendmsg failed: %zd bytes sent, expect %zu\n&quot;, nsend, msize);</span></span>
+<span id="L320"><span class="lineNum">     320</span>              :                 }</span>
+<span id="L321"><span class="lineNum">     321</span>              :                 //usleep(2);</span>
+<span id="L322"><span class="lineNum">     322</span>              :         }</span>
+<span id="L323"><span class="lineNum">     323</span> <span class="tlaGNC">           1 :         socket_recv_timeout(info-&gt;sock, 10);</span></span>
+<span id="L324"><span class="lineNum">     324</span>              :         int cmd[5];</span>
+<span id="L325"><span class="lineNum">     325</span> <span class="tlaGNC">           1 :         size_t nresent=0, nresent2=0;</span></span>
+<span id="L326"><span class="lineNum">     326</span>              :         //listen for resend request</span>
+<span id="L327"><span class="lineNum">     327</span> <span class="tlaGNC">           3 :         while((nsend=recv(info-&gt;sock, cmd, sizeof(cmd), 0))==(ssize_t)sizeof(cmd)){</span></span>
+<span id="L328"><span class="lineNum">     328</span> <span class="tlaGNC">           3 :                 if(cmd[0]==UDP_RESEND&amp;&amp;cmd[1]==counter&amp;&amp; cmd[2]==(int)npacket&amp;&amp;cmd[3]&gt;=0&amp;&amp;cmd[4]&lt;=(int)npacket){</span></span>
+<span id="L329"><span class="lineNum">     329</span> <span class="tlaGNC">           1 :                         nresent++;</span></span>
+<span id="L330"><span class="lineNum">     330</span> <span class="tlaGNC">           1 :                         nresent2+=(size_t)(cmd[4]-cmd[3]);</span></span>
+<span id="L331"><span class="lineNum">     331</span> <span class="tlaGNC">           3 :                         for(int ip=cmd[3]; ip&lt;cmd[4]; ip++){</span></span>
+<span id="L332"><span class="lineNum">     332</span> <span class="tlaGNC">           2 :                                 size_t msize=iovec[ip*2+1].iov_len+header_size;</span></span>
+<span id="L333"><span class="lineNum">     333</span> <span class="tlaGNC">           2 :                                 if((nsend=sendmsg(info-&gt;sock, msg+ip, 0))&lt;(ssize_t)msize){</span></span>
+<span id="L334"><span class="lineNum">     334</span> <span class="tlaUNC">           0 :                                         warning(&quot;sendmsg resend failed: %zd bytes sent, expect %zu\n&quot;, nsend, msize);</span></span>
+<span id="L335"><span class="lineNum">     335</span>              :                                 }</span>
+<span id="L336"><span class="lineNum">     336</span>              :                         }</span>
+<span id="L337"><span class="lineNum">     337</span> <span class="tlaGNC">           2 :                 } else if(cmd[0]==UDP_DONE&amp;&amp;cmd[1]==counter&amp;&amp;cmd[2]==(int)npacket){</span></span>
+<span id="L338"><span class="lineNum">     338</span> <span class="tlaGNC">           1 :                         dbg(&quot;udp_send: %d packets of %zu successfully received, %ld total sent, %d received.\n&quot;, cmd[3], npacket, npacket+nresent, cmd[3]+cmd[4]);</span></span>
+<span id="L339"><span class="lineNum">     339</span> <span class="tlaGNC">           1 :                         break;</span></span>
+<span id="L340"><span class="lineNum">     340</span>              :                 }else{</span>
+<span id="L341"><span class="lineNum">     341</span> <span class="tlaGNC">           1 :                         dbg(&quot;udp_send: garbage received: %d %d %d %d %d\n&quot;, cmd[0], cmd[1], cmd[2], cmd[3], cmd[4]);</span></span>
+<span id="L342"><span class="lineNum">     342</span>              :                 }</span>
+<span id="L343"><span class="lineNum">     343</span>              :         }</span>
+<span id="L344"><span class="lineNum">     344</span> <span class="tlaGNC">           1 :         dbg(&quot;udp_send: %zu resent request received for %zu packets\n&quot;, nresent, nresent2);</span></span>
+<span id="L345"><span class="lineNum">     345</span>              :         //todo: check delivery status.</span>
+<span id="L346"><span class="lineNum">     346</span> <span class="tlaGNC">           1 :         free(msg);</span></span>
+<span id="L347"><span class="lineNum">     347</span> <span class="tlaGNC">           1 :         free(iovec);</span></span>
+<span id="L348"><span class="lineNum">     348</span> <span class="tlaGNC">           1 :         free(header);</span></span>
+<span id="L349"><span class="lineNum">     349</span> <span class="tlaGNC">           1 :         toc(&quot;udp_send&quot;);</span></span>
+<span id="L350"><span class="lineNum">     350</span> <span class="tlaGNC">           1 :         return 0;</span></span>
+<span id="L351"><span class="lineNum">     351</span>              : }</span>
+<span id="L352"><span class="lineNum">     352</span>              : </span>
+<span id="L353"><span class="lineNum">     353</span>              : /**</span>
+<span id="L354"><span class="lineNum">     354</span>              :    Use UDP socket to receive data reliably from udp_send(). Requests resend of</span>
+<span id="L355"><span class="lineNum">     355</span>              :    missing packets and acknowledges when done.</span>
+<span id="L356"><span class="lineNum">     356</span>              : </span>
+<span id="L357"><span class="lineNum">     357</span>              :    @param[in] info UDP connection information.</span>
+<span id="L358"><span class="lineNum">     358</span>              :    @param[in,out] pbuf Receive buffer. Reallocated if NULL or too small; the caller frees it.</span>
+<span id="L359"><span class="lineNum">     359</span>              :    @param[in,out] len Size of *pbuf in bytes. Updated if reallocated; set to 0 on failure.</span>
+<span id="L360"><span class="lineNum">     360</span>              :    @return Frame counter of the received data, or -1 on failure.</span>
+<span id="L361"><span class="lineNum">     361</span>              : */</span>
+<span id="L362"><span class="lineNum">     362</span> <span class="tlaGNC">           3 : int udp_recv(udp_t* info, char** pbuf, size_t *len){</span></span>
+<span id="L363"><span class="lineNum">     363</span> <span class="tlaGNC">           3 :         if(!info||info-&gt;sock&lt;=0){</span></span>
+<span id="L364"><span class="lineNum">     364</span> <span class="tlaGNC">           1 :                 warning(&quot;udp_recv info or info-&gt;sock is invalid\n&quot;);</span></span>
+<span id="L365"><span class="lineNum">     365</span> <span class="tlaGNC">           1 :                 *len=0;</span></span>
+<span id="L366"><span class="lineNum">     366</span> <span class="tlaGNC">           1 :                 return -1;</span></span>
+<span id="L367"><span class="lineNum">     367</span>              :         }</span>
+<span id="L368"><span class="lineNum">     368</span> <span class="tlaGNC">           2 :         size_t header_size=(size_t)info-&gt;header;</span></span>
+<span id="L369"><span class="lineNum">     369</span> <span class="tlaGNC">           2 :         size_t packet_size=(size_t)(info-&gt;payload)-header_size;</span></span>
+<span id="L370"><span class="lineNum">     370</span>              :         //int npacket=(len+packet_size-1)/packet_size;</span>
+<span id="L371"><span class="lineNum">     371</span>              :         size_t npacket;//number of packages</span>
+<span id="L372"><span class="lineNum">     372</span>              :         int counter;//frame counter</span>
+<span id="L373"><span class="lineNum">     373</span> <span class="tlaGNC">           2 :         socket_recv_timeout(info-&gt;sock, 10);</span></span>
+<span id="L374"><span class="lineNum">     374</span>              :         ssize_t ans;</span>
+<span id="L375"><span class="lineNum">     375</span> <span class="tlaGNC">           2 :         if(info-&gt;version==1){</span></span>
+<span id="L376"><span class="lineNum">     376</span>              :                 int meta[3];</span>
+<span id="L377"><span class="lineNum">     377</span> <span class="tlaGNC">           1 :                 if((ans=recv(info-&gt;sock, meta, sizeof(meta), MSG_PEEK))&gt;=(ssize_t)sizeof(meta) &amp;&amp; meta[2]&gt;0){//peek at available data.</span></span>
+<span id="L378"><span class="lineNum">     378</span> <span class="tlaGNC">           1 :                         info(&quot;recv peek got %zd bytes\n&quot;, ans);</span></span>
+<span id="L379"><span class="lineNum">     379</span> <span class="tlaGNC">           1 :                         counter=meta[0];</span></span>
+<span id="L380"><span class="lineNum">     380</span> <span class="tlaGNC">           1 :                         npacket=(size_t)meta[2];</span></span>
+<span id="L381"><span class="lineNum">     381</span> <span class="tlaGNC">           1 :                         dbg(&quot;%zu packets to be received with counter %d\n&quot;, npacket, counter);</span></span>
+<span id="L382"><span class="lineNum">     382</span>              :                 }else{</span>
+<span id="L383"><span class="lineNum">     383</span> <span class="tlaUNC">           0 :                         warning(&quot;Unable to peek data.\n&quot;);</span></span>
+<span id="L384"><span class="lineNum">     384</span> <span class="tlaUNC">           0 :                         *len=0;</span></span>
+<span id="L385"><span class="lineNum">     385</span> <span class="tlaUNC">           0 :                         return -1;</span></span>
+<span id="L386"><span class="lineNum">     386</span>              :                 }</span>
+<span id="L387"><span class="lineNum">     387</span>              :         }else{</span>
+<span id="L388"><span class="lineNum">     388</span> <span class="tlaGNC">           1 :                 warning(&quot;Please implement header information for new version %d\n&quot;, info-&gt;version);</span></span>
+<span id="L389"><span class="lineNum">     389</span> <span class="tlaGNC">           1 :                 *len=0;</span></span>
+<span id="L390"><span class="lineNum">     390</span> <span class="tlaGNC">           1 :                 return -1;</span></span>
+<span id="L391"><span class="lineNum">     391</span>              :         }</span>
+<span id="L392"><span class="lineNum">     392</span> <span class="tlaGNC">           1 :         TIC;tic;</span></span>
+<span id="L393"><span class="lineNum">     393</span> <span class="tlaGNC">           1 :         if(!*pbuf||*len&lt;npacket*(size_t)(info-&gt;payload)){</span></span>
+<span id="L394"><span class="lineNum">     394</span> <span class="tlaGNC">           1 :                 *len=npacket*(size_t)(info-&gt;payload);</span></span>
+<span id="L395"><span class="lineNum">     395</span> <span class="tlaGNC">           1 :                 warning(&quot;Buffer is too small, reallocate to %lu bytes\n&quot;, *len);</span></span>
+<span id="L396"><span class="lineNum">     396</span> <span class="tlaGNC">           1 :                 if(!(*pbuf=(char*)realloc(*pbuf, *len))){</span></span>
+<span id="L397"><span class="lineNum">     397</span> <span class="tlaUNC">           0 :                         warning(&quot;realloc buf failed\n&quot;);</span></span>
+<span id="L398"><span class="lineNum">     398</span> <span class="tlaUNC">           0 :                         *len=0;</span></span>
+<span id="L399"><span class="lineNum">     399</span> <span class="tlaUNC">           0 :                         return -1;</span></span>
+<span id="L400"><span class="lineNum">     400</span>              :                 }</span>
+<span id="L401"><span class="lineNum">     401</span>              :         }</span>
+<span id="L402"><span class="lineNum">     402</span>              :         </span>
+<span id="L403"><span class="lineNum">     403</span> <span class="tlaGNC">           1 :         struct msghdr* msg=mycalloc(npacket, struct msghdr);</span></span>
+<span id="L404"><span class="lineNum">     404</span> <span class="tlaGNC">           1 :         struct iovec* iovec=mycalloc(npacket*2, struct iovec);</span></span>
+<span id="L405"><span class="lineNum">     405</span> <span class="tlaGNC">           1 :         char* header=(char*)calloc(npacket, header_size);</span></span>
+<span id="L406"><span class="lineNum">     406</span> <span class="tlaGNC">           1 :         char* received=(char*)calloc(npacket, 1);//mark received packets. The frame counter in the header may be 0.</span></span>
+<span id="L407"><span class="lineNum">     407</span> <span class="tlaGNC">           1 :         char* buf2=*pbuf;</span></span>
+<span id="L408"><span class="lineNum">     408</span> <span class="tlaGNC">           1 :         char* header2=header;</span></span>
+<span id="L409"><span class="lineNum">     409</span> <span class="tlaGNC">           5 :         for(size_t ip=0; ip&lt;npacket; ip++){</span></span>
+<span id="L410"><span class="lineNum">     410</span>              :                 //first iovec contains header for each segment</span>
+<span id="L411"><span class="lineNum">     411</span> <span class="tlaGNC">           4 :                 iovec[ip*2].iov_base=header2;</span></span>
+<span id="L412"><span class="lineNum">     412</span> <span class="tlaGNC">           4 :                 header2+=header_size;</span></span>
+<span id="L413"><span class="lineNum">     413</span> <span class="tlaGNC">           4 :                 iovec[ip*2].iov_len=header_size;</span></span>
+<span id="L414"><span class="lineNum">     414</span> <span class="tlaGNC">           4 :                 iovec[ip*2+1].iov_base=buf2;buf2+=packet_size;</span></span>
+<span id="L415"><span class="lineNum">     415</span> <span class="tlaGNC">           4 :                 iovec[ip*2+1].iov_len=packet_size;</span></span>
+<span id="L416"><span class="lineNum">     416</span> <span class="tlaGNC">           4 :                 if(ip+1==npacket){</span></span>
+<span id="L417"><span class="lineNum">     417</span> <span class="tlaGNC">           1 :                         iovec[ip*2+1].iov_len=*len-packet_size*(npacket-1);//last packet may be partial.</span></span>
+<span id="L418"><span class="lineNum">     418</span>              :                 }</span>
+<span id="L419"><span class="lineNum">     419</span>              : </span>
+<span id="L420"><span class="lineNum">     420</span> <span class="tlaGNC">           4 :                 msg[ip].msg_iov=iovec+ip*2;</span></span>
+<span id="L421"><span class="lineNum">     421</span> <span class="tlaGNC">           4 :                 msg[ip].msg_iovlen=2;</span></span>
+<span id="L422"><span class="lineNum">     422</span>              :         }</span>
+<span id="L423"><span class="lineNum">     423</span> <span class="tlaGNC">           1 :         socket_recv_timeout(info-&gt;sock, 1);</span></span>
+<span id="L424"><span class="lineNum">     424</span>              :         int meta[3];</span>
+<span id="L425"><span class="lineNum">     425</span> <span class="tlaGNC">           1 :         size_t nvalid=0;</span></span>
+<span id="L426"><span class="lineNum">     426</span> <span class="tlaGNC">           1 :         int nduplicate=0;//duplicate</span></span>
+<span id="L427"><span class="lineNum">     427</span> <span class="tlaGNC">           1 :         int nresent=0;//resent packet count</span></span>
+<span id="L428"><span class="lineNum">     428</span> <span class="tlaGNC">           1 :         int nresent2=0;//resent request count</span></span>
+<span id="L429"><span class="lineNum">     429</span> <span class="tlaGNC">           1 :         int nreorder=0; //out of order</span></span>
+<span id="L430"><span class="lineNum">     430</span> <span class="tlaGNC">           1 :         int lastind=-1;</span></span>
+<span id="L431"><span class="lineNum">     431</span> <span class="tlaGNC">           1 :         int nretry=0;</span></span>
+<span id="L432"><span class="lineNum">     432</span> <span class="tlaGNC">           2 : retry:  </span></span>
+<span id="L433"><span class="lineNum">     433</span> <span class="tlaGNC">           2 :         nretry++;</span></span>
+<span id="L434"><span class="lineNum">     434</span> <span class="tlaGNC">          11 :         while((ans=recv(info-&gt;sock, meta, sizeof(meta), MSG_PEEK))!=-1){//peek at available data.</span></span>
+<span id="L435"><span class="lineNum">     435</span> <span class="tlaGNC">           9 :                 int counter2=meta[0];</span></span>
+<span id="L436"><span class="lineNum">     436</span> <span class="tlaGNC">           9 :                 int ipacket2=meta[1];</span></span>
+<span id="L437"><span class="lineNum">     437</span> <span class="tlaGNC">           9 :                 int npacket2=meta[2];</span></span>
+<span id="L438"><span class="lineNum">     438</span> <span class="tlaGNC">           9 :                 if(ans&lt;(ssize_t)sizeof(meta) || counter2!=counter || (size_t)npacket2!=npacket</span></span>
+<span id="L439"><span class="lineNum">     439</span> <span class="tlaGNC">           7 :                         || ipacket2&lt;0 || (size_t)ipacket2&gt;=npacket){</span></span>
+<span id="L440"><span class="lineNum">     440</span>              :                         //drop the packet</span>
+<span id="L441"><span class="lineNum">     441</span> <span class="tlaGNC">           4 :                         dbg(&quot;Drop invalid package %d of %d with counter %d.\n&quot;, ipacket2, npacket2, counter2);</span></span>
+<span id="L442"><span class="lineNum">     442</span> <span class="tlaGNC">           4 :                         recv(info-&gt;sock, meta, sizeof(meta), 0);</span></span>
+<span id="L443"><span class="lineNum">     443</span>              :                 }else{</span>
+<span id="L444"><span class="lineNum">     444</span> <span class="tlaGNC">           5 :                         if(recvmsg(info-&gt;sock, msg+ipacket2, 0)!=-1){</span></span>
+<span id="L445"><span class="lineNum">     445</span> <span class="tlaGNC">           5 :                                 if(received[ipacket2]){</span></span>
+<span id="L446"><span class="lineNum">     446</span> <span class="tlaGNC">           1 :                                         nduplicate++;</span></span>
+<span id="L447"><span class="lineNum">     447</span>              :                                 }else{//new packet</span>
+<span id="L448"><span class="lineNum">     448</span> <span class="tlaGNC">           4 :                                         received[ipacket2]=1;</span></span>
+<span id="L449"><span class="lineNum">     449</span> <span class="tlaGNC">           4 :                                         nvalid++;</span></span>
+<span id="L450"><span class="lineNum">     450</span> <span class="tlaGNC">           4 :                                         if(ipacket2&lt;lastind){</span></span>
+<span id="L451"><span class="lineNum">     451</span> <span class="tlaGNC">           1 :                                                 nreorder++;</span></span>
+<span id="L452"><span class="lineNum">     452</span>              :                                         }else{</span>
+<span id="L453"><span class="lineNum">     453</span> <span class="tlaGNC">           3 :                                                 if(ipacket2&gt;lastind+1){//skipped index</span></span>
+<span id="L454"><span class="lineNum">     454</span>              :                                                         //dbg(&quot;got segment %d after %d. total %d\n&quot;, ipacket2, lastind, npacket2);</span>
+<span id="L455"><span class="lineNum">     455</span> <span class="tlaGNC">           1 :                                                         int cmd[5]={UDP_RESEND, counter2, npacket2, lastind+1, ipacket2};</span></span>
+<span id="L456"><span class="lineNum">     456</span> <span class="tlaGNC">           1 :                                                         send(info-&gt;sock, cmd, sizeof(cmd), 0);</span></span>
+<span id="L457"><span class="lineNum">     457</span> <span class="tlaGNC">           1 :                                                         nresent+=(ipacket2-lastind-1);</span></span>
+<span id="L458"><span class="lineNum">     458</span>              :                                                 }</span>
+<span id="L459"><span class="lineNum">     459</span> <span class="tlaGNC">           3 :                                                 lastind=ipacket2;</span></span>
+<span id="L460"><span class="lineNum">     460</span>              :                                         }</span>
+<span id="L461"><span class="lineNum">     461</span>              :                                 }</span>
+<span id="L462"><span class="lineNum">     462</span>              :                         }else{</span>
+<span id="L463"><span class="lineNum">     463</span> <span class="tlaUNC">           0 :                                 dbg(&quot;recvmsg failed with %d\n&quot;, errno);</span></span>
+<span id="L464"><span class="lineNum">     464</span>              :                         }</span>
+<span id="L465"><span class="lineNum">     465</span>              :                 }</span>
+<span id="L466"><span class="lineNum">     466</span>              :         }</span>
+<span id="L467"><span class="lineNum">     467</span> <span class="tlaGNC">           2 :         if(nvalid&lt;npacket &amp;&amp; nretry&lt;5){</span></span>
+<span id="L468"><span class="lineNum">     468</span> <span class="tlaGNC">           1 :                 dbg(&quot;%zu packets still missing\n&quot;, npacket-nvalid);</span></span>
+<span id="L469"><span class="lineNum">     469</span>              :                 </span>
+<span id="L470"><span class="lineNum">     470</span> <span class="tlaGNC">           1 :                 int i1=-1;</span></span>
+<span id="L471"><span class="lineNum">     471</span> <span class="tlaGNC">           5 :                 for(size_t ip=0; ip&lt;npacket; ip++){</span></span>
+<span id="L472"><span class="lineNum">     472</span> <span class="tlaGNC">           4 :                         if(!received[ip]){</span></span>
+<span id="L473"><span class="lineNum">     473</span> <span class="tlaGNC">           2 :                                 nresent++;</span></span>
+<span id="L474"><span class="lineNum">     474</span> <span class="tlaGNC">           2 :                                 if(i1==-1){//mark start of missing date</span></span>
+<span id="L475"><span class="lineNum">     475</span> <span class="tlaGNC">           2 :                                         i1=(int)ip;</span></span>
+<span id="L476"><span class="lineNum">     476</span>              :                                 }</span>
+<span id="L477"><span class="lineNum">     477</span>              :                         }else{</span>
+<span id="L478"><span class="lineNum">     478</span> <span class="tlaGNC">           2 :                                 if(i1!=-1){</span></span>
+<span id="L479"><span class="lineNum">     479</span> <span class="tlaGNC">           1 :                                         int cmd[5]={UDP_RESEND, counter, (int)npacket, i1, (int)ip};//end is exclusive</span></span>
+<span id="L480"><span class="lineNum">     480</span> <span class="tlaGNC">           1 :                                         send(info-&gt;sock, cmd, sizeof(cmd), 0);</span></span>
+<span id="L481"><span class="lineNum">     481</span> <span class="tlaGNC">           1 :                                         nresent2++;</span></span>
+<span id="L482"><span class="lineNum">     482</span> <span class="tlaGNC">           1 :                                         i1=-1;</span></span>
+<span id="L483"><span class="lineNum">     483</span>              :                                 }</span>
+<span id="L484"><span class="lineNum">     484</span>              :                         }</span>
+<span id="L485"><span class="lineNum">     485</span>              :                 }</span>
+<span id="L486"><span class="lineNum">     486</span> <span class="tlaGNC">           1 :                 if(i1!=-1){</span></span>
+<span id="L487"><span class="lineNum">     487</span> <span class="tlaGNC">           1 :                         int cmd[5]={UDP_RESEND, counter, (int)npacket, i1, (int)npacket};//end is exclusive</span></span>
+<span id="L488"><span class="lineNum">     488</span> <span class="tlaGNC">           1 :                         send(info-&gt;sock, cmd, sizeof(cmd), 0);</span></span>
+<span id="L489"><span class="lineNum">     489</span> <span class="tlaGNC">           1 :                         nresent2++;</span></span>
+<span id="L490"><span class="lineNum">     490</span>              :                 }</span>
+<span id="L491"><span class="lineNum">     491</span>              :                 </span>
+<span id="L492"><span class="lineNum">     492</span> <span class="tlaGNC">           1 :                 goto retry;</span></span>
+<span id="L493"><span class="lineNum">     493</span>              :         }</span>
+<span id="L494"><span class="lineNum">     494</span> <span class="tlaGNC">           1 :         int cmd[]={UDP_DONE, counter, (int)npacket, (int)nvalid, nduplicate};</span></span>
+<span id="L495"><span class="lineNum">     495</span> <span class="tlaGNC">           1 :         send(info-&gt;sock, cmd, sizeof(cmd), 0);</span></span>
+<span id="L496"><span class="lineNum">     496</span> <span class="tlaGNC">           1 :         dbg(&quot;%zu of %zu packets received with counter %d. %d duplicated, %d resent, %d reordered.\n&quot;, nvalid, npacket, counter, nduplicate, nresent, nreorder);</span></span>
+<span id="L497"><span class="lineNum">     497</span> <span class="tlaGNC">           1 :         dbg(&quot;%d resent requestes sent\n&quot;, nresent2);</span></span>
+<span id="L498"><span class="lineNum">     498</span> <span class="tlaGNC">           1 :         free(msg);</span></span>
+<span id="L499"><span class="lineNum">     499</span> <span class="tlaGNC">           1 :         free(header);</span></span>
+<span id="L500"><span class="lineNum">     500</span> <span class="tlaGNC">           1 :         free(received);</span></span>
+<span id="L501"><span class="lineNum">     501</span> <span class="tlaGNC">           1 :         free(iovec);</span></span>
+<span id="L502"><span class="lineNum">     502</span> <span class="tlaGNC">           1 :         toc(&quot;udp_recv&quot;);</span></span>
+<span id="L503"><span class="lineNum">     503</span> <span class="tlaGNC">           1 :         return counter;</span></span>
+<span id="L504"><span class="lineNum">     504</span>              : }</span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

@@ -235,7 +235,7 @@ Configure options</h1>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><span class="tt">--enable-nvcc</span>  </td><td class="markdownTableBodyNone">off  </td><td class="markdownTableBodyNone">Use <span class="tt">nvcc</span> for the CUDA code even when <span class="tt">CC</span> is clang.  </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><span class="tt">--with-matlab[=DIR]</span> / <span class="tt">--without-matlab</span>  </td><td class="markdownTableBodyNone">auto  </td><td class="markdownTableBodyNone">MATLAB location for the mex interface, or disable it. See <a class="el" href="#compile-mex">MATLAB mex interface</a>.  </td></tr>
+<td class="markdownTableBodyNone"><span class="tt">--with-matlab[=DIR]</span> / <span class="tt">--without-matlab</span>  </td><td class="markdownTableBodyNone">auto  </td><td class="markdownTableBodyNone">MATLAB location for the mex interface (<span class="tt">octave</span> to use Octave; Octave is also the fallback when MATLAB is not found), or disable it. See <a class="el" href="#compile-mex">MATLAB mex interface</a>.  </td></tr>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><span class="tt">--disable-gtk-3</span>, <span class="tt">--disable-gtk-4</span>, <span class="tt">--enable-gtk-4</span>  </td><td class="markdownTableBodyNone">GTK 3  </td><td class="markdownTableBodyNone">Select the GTK version. See <a class="el" href="#compile-gui">Graphical user interface</a>.  </td></tr>
 <tr class="markdownTableRowOdd">
@@ -292,7 +292,8 @@ GPU acceleration</h1>
 <div class="line">maos -G2     #automatically choose 2 GPUs</div>
 </div><!-- fragment --><h1 class="doxsection"><a class="anchor" id="compile-mex"></a>
 MATLAB mex interface</h1>
-<p>The mex routines are built automatically when MATLAB is found: either <span class="tt">matlab</span> is in <span class="tt">PATH</span>, or MATLAB is installed in <span class="tt">/Applications/MATLAB*.app</span>, <span class="tt">~/Applications/MATLAB*.app</span>, <span class="tt">/opt/MATLAB/*</span>, or <span class="tt">/usr/local/share/MATLAB/*</span>. Otherwise, pass the MATLAB folder: </p><div class="fragment"><div class="line">$src_dir/configure --with-matlab=$matlab_dir  #folder containing bin/mex</div>
+<p>The mex routines are built automatically when MATLAB is found: either <span class="tt">matlab</span> is in <span class="tt">PATH</span>, or MATLAB is installed in <span class="tt">/Applications/MATLAB*.app</span>, <span class="tt">~/Applications/MATLAB*.app</span>, <span class="tt">/opt/MATLAB/*</span>, or <span class="tt">/usr/local/share/MATLAB/*</span>. If MATLAB is not found, GNU Octave is used instead when <span class="tt">mkoctfile</span> is in <span class="tt">PATH</span> (or set <span class="tt">MKOCTFILE=/path/to/mkoctfile</span>); the routines are then built as Octave <span class="tt">.mex</span> files. Otherwise, pass the MATLAB folder: </p><div class="fragment"><div class="line">$src_dir/configure --with-matlab=$matlab_dir  #folder containing bin/mex</div>
+<div class="line">$src_dir/configure --with-matlab=octave       #use octave even if MATLAB is found</div>
 <div class="line">$src_dir/configure --without-matlab           #disable mex</div>
 </div><!-- fragment --><p> The mex interface is not available with single precision, or when the MATLAB architecture does not match the build. The compiled routines are in the <span class="tt">mex</span> folder of the build folder:</p>
 <ul>

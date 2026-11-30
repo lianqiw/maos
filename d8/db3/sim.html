@@ -112,8 +112,18 @@ $(function(){initNavTree('d8/db3/sim.html','../../',''); });
 <div class="line"> </div>
 <div class="line">aper.rotdeg   = 0     #Telescope pupil rotation CCW in degrees.</div>
 <div class="line">aper.pupmask  = &quot;&quot;    #Instrument pupil Lyot mask file.</div>
-<div class="line">aper.misreg   = [0,0] #Calibrated telescope pupil misregistration along x and y in meter. </div>
-<div class="line">aper.misregu  = [0,0] #Un-calibrated telescope pupil misregistration along x and y in meter. </div>
+<div class="line">aper.misreg   = [0,0] #Calibrated telescope pupil misregistration along x and y in meter.</div>
+<div class="line">aper.misregu  = [0,0] #Un-calibrated telescope pupil misregistration along x and y in meter.</div>
+<div class="line">#aper.segment is the segment configuration, defined along with the pupil (e.g., keck.conf).</div>
+<div class="line">aper.segment_rms = [0 0] #RMS of random segment piston (nm) and tip/tilt (nrad, each axis) added to the pupil during simulation. 0: disabled.</div>
+<div class="line">aper.segment_tau = 0  #Correlation time (s) of the random segment errors (AR(1) process). 0: static for each seed.</div>
+<div class="line">                      #Segment control with high order WFS can be enabled with recon.segment.</div>
+<div class="line">#aper.petal is the petal configuration (pupil divided into petals by the spiders), defined along with the pupil (e.g., keck.conf). Up to 2 numbers:</div>
+<div class="line">    #1) number of petals. 0: not defined (recon.petal then uses 6).</div>
+<div class="line">    #2) orientation (CCW, in degrees) of the petal boundaries relative to aper.rotdeg.</div>
+<div class="line">aper.petal_rms = 0    #RMS (nm) of random differential petal piston added to the pupil during simulation. 0: disabled.</div>
+<div class="line">aper.petal_tau = 0    #Correlation time (s) of the random petal piston (AR(1) process). 0: static for each seed.</div>
+<div class="line">                      #Petal piston control with OIWFS can be enabled with recon.petal.</div>
 <div class="line">#Simulation parameters.</div>
 <div class="line">sim.seeds     = [1]   #random seeds. a list. 0 means random seed</div>
 <div class="line">sim.start     = 0     #first time step. usually 0.</div>
@@ -129,7 +139,7 @@ $(function(){initNavTree('d8/db3/sim.html','../../',''); });
 <div class="line">#A is command. e is error signal. at time step n, the command is updated by</div>
 <div class="line">#A(n)=A(n-1)*ap(0)+A(n-2)*ap(1)+...+e(n-2)*ep.</div>
 <div class="line">sim.aphi      = 1     #high order loop integrator leakage parameter ap.</div>
-<div class="line">sim.ephi      = 0.5   #high order loop error gain ep. &lt;=0: auto compute. </div>
+<div class="line">sim.ephi      = 0.5   #high order loop error gain ep. &lt;=0: auto compute.</div>
 <div class="line">sim.alhi      = 0     #Additional latency (in sim.dt) of the high order loop. Can be fractional but must be &gt;=0.</div>
 <div class="line">sim.f0dm      = 0     #Natural frequency of the DMs in Hz. 0 is for spontaneous response.</div>
 <div class="line">sim.zetadm    = 1     #Damping of the DMs.</div>
@@ -255,9 +265,11 @@ $(function(){initNavTree('d8/db3/sim.html','../../',''); });
 <div class="line">evl.wvl     = [1.25e-6 1.65e-6 2.2e-6] #wavelength to evaluat PSF or strehl</div>
 <div class="line">evl.psfisim = 20  #time step to start psfmean/psfhist</div>
 <div class="line">evl.psfgridsize=[]#1-d FFT grid size for psf computation for each wavelength. 0,1,or evl.nwvl number of elements.</div>
-<div class="line">                  #empty or 0:automatic.The computed PSF has sampling of evl.wvl/(evl.psfgridsize*evl.dx).</div>
+<div class="line">                  #empty or 0:automatic.The computed PSF has sampling of evl.wvl/(evl.psfgridsize*evl.dx). Odd values are increased by 1.</div>
 <div class="line">evl.psfsize = []  #Limit PSF side length in pixels for output. Larger PSF is truncated to this size.</div>
-<div class="line">                  #Set to 1 to compute strehl only. 1 or nwvl number of elements(for each wvl)</div>
+<div class="line">                  #Set to 1 to compute strehl only. 1 or nwvl number of elements(for each wvl). Odd values are increased by 1.</div>
+<div class="line">evl.psfcrop = 0.95 #Crop the saved time averaged PSF to the smallest centered square with this fraction of ensquared energy.</div>
+<div class="line">                  #The size is determined at the first save of each PSF and wavelength (the ngsr PSF uses the CL size). 0 or 1: disable.</div>
 <div class="line">#The following are defined in evl_*.conf files. But may also use descriptive input like below.</div>
 <div class="line">#evl.thetax=&#39;type=cir; nring=2&#39; #descriptive input is also supported besides arrays. also &#39;type=square; nring=2; ratio=1; clip=0&#39; #clip is to clip outside of circular region.</div>
 <div class="line">#evl.thetay=</div>
@@ -281,7 +293,7 @@ $(function(){initNavTree('d8/db3/sim.html','../../',''); });
 <div class="line">dm.actfloat = [&quot;&quot;] #file containing floating actuators. nx2 coordinate</div>
 <div class="line">dm.actstuck = [&quot;&quot;] #file containing stuck actuators. nx2 coordinate. or nx3 with third column the stuck position (in opd).</div>
 <div class="line">dm.dratio   = [1]  #telescope diameter to DM diameter ratio (beam angle magnification factor). Used to scale DM OPD correction.</div>
-<div class="line">dm.aoi      = [0]  #Angle of incidence in degree for ray tracing input </div>
+<div class="line">dm.aoi      = [0]  #Angle of incidence in degree for ray tracing input</div>
 <div class="line">dm.nmod     = [0.96] #Maxium number of modes in modal controller for each DM. 0: all available modes. &lt;1: as a fraction of dm.order^2*pi/4. &gt;1: actual number.</div>
 <div class="line"> </div>
 <div class="line">#Distortion parameters</div>

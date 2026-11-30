@@ -1,0 +1,273 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - math/matmmap.c</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory math">math</a> - matmmap.c<span style="font-size: 80%;"> (source / <a href="matmmap.c.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryMed">79.1&nbsp;%</td>
+            <td class="headerCovTableEntry">86</td>
+            <td class="headerCovTableEntry">68</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryLo">16.7&nbsp;%</td>
+            <td class="headerCovTableEntry">30</td>
+            <td class="headerCovTableEntry">5</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : #include &quot;type.h&quot;</span>
+<span id="L19"><span class="lineNum">      19</span>              : #include &quot;mathdef.h&quot;</span>
+<span id="L20"><span class="lineNum">      20</span>              : #include &quot;defs.h&quot;</span>
+<span id="L21"><span class="lineNum">      21</span>              : </span>
+<span id="L22"><span class="lineNum">      22</span>              : /**</span>
+<span id="L23"><span class="lineNum">      23</span>              :    Create a new X(mat) matrix object, mmapped from file. The file is truncated if already exists in rw mode. If the</span>
+<span id="L24"><span class="lineNum">      24</span>              :    file name is empty, starts with '-', or saving is disabled (except for shared memory), anonymous memory is used.</span>
+<span id="L25"><span class="lineNum">      25</span>              : </span>
+<span id="L26"><span class="lineNum">      26</span>              :    @param[in] nx Number of rows.</span>
+<span id="L27"><span class="lineNum">      27</span>              :    @param[in] ny Number of columns.</span>
+<span id="L28"><span class="lineNum">      28</span>              :    @param[in] keywords Keywords to save in the header. Can be NULL.</span>
+<span id="L29"><span class="lineNum">      29</span>              :    @param[in] format printf style format of the file name, followed by its arguments.</span>
+<span id="L30"><span class="lineNum">      30</span>              :    @return The zero initialized matrix, or NULL if nx or ny is 0 or mmap failed. Newly allocated; the caller frees it.</span>
+<span id="L31"><span class="lineNum">      31</span>              : */</span>
+<span id="L32"><span class="lineNum">      32</span> <span class="tlaGNC">           2 : X(mat)* X(new_mmap)(long nx, long ny, const char* keywords, const char* format, ...){</span></span>
+<span id="L33"><span class="lineNum">      33</span> <span class="tlaGNC">           2 :         if(!nx||!ny) return NULL;</span></span>
+<span id="L34"><span class="lineNum">      34</span> <span class="tlaGNC">           2 :         format2fn;</span></span>
+<span id="L35"><span class="lineNum">      35</span> <span class="tlaGNC">           2 :         if(fn&amp;&amp;fn[0]=='-') fn=NULL;//leading - disables filename.</span></span>
+<span id="L36"><span class="lineNum">      36</span> <span class="tlaGNC">           2 :         if(fn&amp;&amp;disable_save&amp;&amp;!IS_SHM(fn)){</span></span>
+<span id="L37"><span class="lineNum">      37</span>              :                 //dbg(&quot;File saving is disabled\n&quot;);</span>
+<span id="L38"><span class="lineNum">      38</span> <span class="tlaUNC">           0 :                 fn=NULL;</span></span>
+<span id="L39"><span class="lineNum">      39</span>              :                 //return X(new)(nx, ny);</span>
+<span id="L40"><span class="lineNum">      40</span>              :         }</span>
+<span id="L41"><span class="lineNum">      41</span> <span class="tlaGNC">           2 :         size_t metasize=3*8+bytes_header(keywords);//size of meta data. </span></span>
+<span id="L42"><span class="lineNum">      42</span> <span class="tlaGNC">           2 :         size_t msize=nx*ny*sizeof(T)+metasize;//total size of file/memory</span></span>
+<span id="L43"><span class="lineNum">      43</span> <span class="tlaGNC">           2 :         mem_t* mem=mmap_open(fn, msize, 1);</span></span>
+<span id="L44"><span class="lineNum">      44</span> <span class="tlaGNC">           2 :         if(!mem){</span></span>
+<span id="L45"><span class="lineNum">      45</span> <span class="tlaUNC">           0 :                 dbg(&quot;mmap_open failed\n&quot;);</span></span>
+<span id="L46"><span class="lineNum">      46</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L47"><span class="lineNum">      47</span>              :         }</span>
+<span id="L48"><span class="lineNum">      48</span> <span class="tlaGNC">           2 :         char* map=(char*)mem_p(mem);//save value of map</span></span>
+<span id="L49"><span class="lineNum">      49</span> <span class="tlaGNC">           2 :         mmap_write_header(&amp;map, M_T, nx, ny, keywords);</span></span>
+<span id="L50"><span class="lineNum">      50</span> <span class="tlaGNC">           2 :         X(mat)* out=X(new_do)(nx, ny, (T*)map, mem);</span></span>
+<span id="L51"><span class="lineNum">      51</span> <span class="tlaGNC">           2 :         memset(map, 0, nx*ny*sizeof(T));//Is this necessary?</span></span>
+<span id="L52"><span class="lineNum">      52</span> <span class="tlaGNC">           2 :         if(keywords) out-&gt;keywords=strdup(keywords);</span></span>
+<span id="L53"><span class="lineNum">      53</span> <span class="tlaGNC">           2 :         return out;</span></span>
+<span id="L54"><span class="lineNum">      54</span>              : }</span>
+<span id="L55"><span class="lineNum">      55</span>              : /**</span>
+<span id="L56"><span class="lineNum">      56</span>              :    Create a new dense matrix cell object, mmapped from file. The file is</span>
+<span id="L57"><span class="lineNum">      57</span>              :    truncated if already exists.</span>
+<span id="L58"><span class="lineNum">      58</span>              : </span>
+<span id="L59"><span class="lineNum">      59</span>              :    @param[in] nx Number of rows of the cell.</span>
+<span id="L60"><span class="lineNum">      60</span>              :    @param[in] ny Number of columns of the cell.</span>
+<span id="L61"><span class="lineNum">      61</span>              :    @param[in] nnx Number of rows of each block. If the pointer value is negative, its negation is used for all blocks.</span>
+<span id="L62"><span class="lineNum">      62</span>              :    @param[in] nny Number of columns of each block, with the same convention as nnx. If NULL, 1 is used.</span>
+<span id="L63"><span class="lineNum">      63</span>              :    @param[in] keywords Keywords to save in the header. Can be NULL.</span>
+<span id="L64"><span class="lineNum">      64</span>              :    @param[in] format printf style format of the file name, followed by its arguments.</span>
+<span id="L65"><span class="lineNum">      65</span>              :    @return The cell with zero initialized blocks, or NULL if nx or ny is 0 or mmap failed. Newly allocated; the</span>
+<span id="L66"><span class="lineNum">      66</span>              :    caller frees it.</span>
+<span id="L67"><span class="lineNum">      67</span>              : */</span>
+<span id="L68"><span class="lineNum">      68</span> <span class="tlaGNC">           1 : X(cell)* X(cellnew_mmap)(long nx, long ny, long* nnx, long* nny, const char* keywords, const char* format, ...){</span></span>
+<span id="L69"><span class="lineNum">      69</span> <span class="tlaGNC">           1 :         if(!nx||!ny) return NULL;</span></span>
+<span id="L70"><span class="lineNum">      70</span> <span class="tlaGNC">           1 :         format2fn;</span></span>
+<span id="L71"><span class="lineNum">      71</span> <span class="tlaGNC">           1 :         if(fn&amp;&amp;fn[0]=='-') fn=NULL;//leading - disables filename.</span></span>
+<span id="L72"><span class="lineNum">      72</span> <span class="tlaGNC">           1 :         if(disable_save&amp;&amp;!IS_SHM(fn)){</span></span>
+<span id="L73"><span class="lineNum">      73</span>              :                 //dbg(&quot;File saving is disabled\n&quot;);</span>
+<span id="L74"><span class="lineNum">      74</span> <span class="tlaUNC">           0 :                 fn=NULL;</span></span>
+<span id="L75"><span class="lineNum">      75</span>              :                 //return X(cellnew3)(nx, ny, nnx, nny);</span>
+<span id="L76"><span class="lineNum">      76</span>              :         }</span>
+<span id="L77"><span class="lineNum">      77</span>              :         </span>
+<span id="L78"><span class="lineNum">      78</span> <span class="tlaGNC">           1 :         long metasize=3*8;</span></span>
+<span id="L79"><span class="lineNum">      79</span> <span class="tlaGNC">           1 :         long msize=metasize+bytes_header(keywords);</span></span>
+<span id="L80"><span class="lineNum">      80</span> <span class="tlaGNC">           7 :         for(long ix=0; ix&lt;nx*ny; ix++){</span></span>
+<span id="L81"><span class="lineNum">      81</span> <span class="tlaGNC">           6 :                 long mx=(long)nnx&gt;0?nnx[ix]:(-(long)nnx);</span></span>
+<span id="L82"><span class="lineNum">      82</span> <span class="tlaGNC">           6 :                 long my=nny?((long)nny&gt;0?nny[ix]:(-(long)nny)):1;</span></span>
+<span id="L83"><span class="lineNum">      83</span> <span class="tlaGNC">           6 :                 msize+=metasize+mx*my*sizeof(T);</span></span>
+<span id="L84"><span class="lineNum">      84</span>              :         }</span>
+<span id="L85"><span class="lineNum">      85</span> <span class="tlaGNC">           1 :         mem_t* mem=mmap_open(fn, msize, 1);</span></span>
+<span id="L86"><span class="lineNum">      86</span> <span class="tlaGNC">           1 :         if(!mem){</span></span>
+<span id="L87"><span class="lineNum">      87</span> <span class="tlaUNC">           0 :                 dbg(&quot;mmap_open failed\n&quot;);</span></span>
+<span id="L88"><span class="lineNum">      88</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L89"><span class="lineNum">      89</span>              :         }</span>
+<span id="L90"><span class="lineNum">      90</span> <span class="tlaGNC">           1 :         char* map=(char*)mem_p(mem);</span></span>
+<span id="L91"><span class="lineNum">      91</span> <span class="tlaGNC">           1 :         mmap_write_header(&amp;map, MCC_ANY, nx, ny, keywords);</span></span>
+<span id="L92"><span class="lineNum">      92</span> <span class="tlaGNC">           1 :         X(cell)* out=X(cellnew)(nx, ny);</span></span>
+<span id="L93"><span class="lineNum">      93</span> <span class="tlaGNC">           1 :         if(keywords) out-&gt;keywords=strdup(keywords);</span></span>
+<span id="L94"><span class="lineNum">      94</span>              : </span>
+<span id="L95"><span class="lineNum">      95</span> <span class="tlaGNC">           7 :         for(long ix=0; ix&lt;nx*ny; ix++){</span></span>
+<span id="L96"><span class="lineNum">      96</span> <span class="tlaGNC">           6 :                 long mx=(long)nnx&gt;0?nnx[ix]:(-(long)nnx);</span></span>
+<span id="L97"><span class="lineNum">      97</span> <span class="tlaGNC">           6 :                 long my=nny?((long)nny&gt;0?nny[ix]:(-(long)nny)):1;</span></span>
+<span id="L98"><span class="lineNum">      98</span> <span class="tlaGNC">           6 :                 mmap_write_header(&amp;map, M_T, mx, my, NULL);</span></span>
+<span id="L99"><span class="lineNum">      99</span> <span class="tlaGNC">           6 :                 if(mx&amp;&amp;my){</span></span>
+<span id="L100"><span class="lineNum">     100</span> <span class="tlaGNC">           5 :                         P(out,ix)=X(new_do)(mx, my, (T*)map, mem);</span></span>
+<span id="L101"><span class="lineNum">     101</span>              :                 }</span>
+<span id="L102"><span class="lineNum">     102</span> <span class="tlaGNC">           6 :                 memset(map, 0, mx*my*sizeof(T));//Is this necessary?</span></span>
+<span id="L103"><span class="lineNum">     103</span> <span class="tlaGNC">           6 :                 map+=mx*my*sizeof(T);</span></span>
+<span id="L104"><span class="lineNum">     104</span>              :         }</span>
+<span id="L105"><span class="lineNum">     105</span>              : </span>
+<span id="L106"><span class="lineNum">     106</span> <span class="tlaGNC">           1 :         return out;</span></span>
+<span id="L107"><span class="lineNum">     107</span>              : }</span>
+<span id="L108"><span class="lineNum">     108</span>              : /**</span>
+<span id="L109"><span class="lineNum">     109</span>              :    Create a new dense matrix cell object, with identical blocks, mmapped from</span>
+<span id="L110"><span class="lineNum">     110</span>              :    file. be aware that the data is not 8-byte aligned. The file is truncated if</span>
+<span id="L111"><span class="lineNum">     111</span>              :    already exists.</span>
+<span id="L112"><span class="lineNum">     112</span>              : </span>
+<span id="L113"><span class="lineNum">     113</span>              :    @param[in] nx Number of rows of the cell.</span>
+<span id="L114"><span class="lineNum">     114</span>              :    @param[in] ny Number of columns of the cell.</span>
+<span id="L115"><span class="lineNum">     115</span>              :    @param[in] mx Number of rows of each block.</span>
+<span id="L116"><span class="lineNum">     116</span>              :    @param[in] my Number of columns of each block.</span>
+<span id="L117"><span class="lineNum">     117</span>              :    @param[in] keywords Keywords to save in the header. Can be NULL.</span>
+<span id="L118"><span class="lineNum">     118</span>              :    @param[in] format printf style format of the file name, followed by its arguments.</span>
+<span id="L119"><span class="lineNum">     119</span>              :    @return The cell with zero initialized blocks, or NULL if nx or ny is 0 or mmap failed. Newly allocated; the</span>
+<span id="L120"><span class="lineNum">     120</span>              :    caller frees it.</span>
+<span id="L121"><span class="lineNum">     121</span>              : */</span>
+<span id="L122"><span class="lineNum">     122</span> <span class="tlaUNC">           0 : X(cell)* X(cellnewsame_mmap)(long nx, long ny, long mx, long my, const char* keywords, const char* format, ...){</span></span>
+<span id="L123"><span class="lineNum">     123</span> <span class="tlaUNC">           0 :         format2fn;</span></span>
+<span id="L124"><span class="lineNum">     124</span> <span class="tlaUNC">           0 :         return X(cellnew_mmap)(nx, ny, (long*)-mx, (long*)-my, keywords, fn?&quot;%s&quot;:NULL, fn);</span></span>
+<span id="L125"><span class="lineNum">     125</span>              : }</span>
+<span id="L126"><span class="lineNum">     126</span>              : /**</span>
+<span id="L127"><span class="lineNum">     127</span>              :    Create a matrix that references data in a mmapped file at the current position and advance the position.</span>
+<span id="L128"><span class="lineNum">     128</span>              : </span>
+<span id="L129"><span class="lineNum">     129</span>              :    @param[in,out] map Pointer to the current position in the mapped memory. Advanced past the matrix.</span>
+<span id="L130"><span class="lineNum">     130</span>              :    @param[in] mem The memory handle of the mapping, referenced by the matrix.</span>
+<span id="L131"><span class="lineNum">     131</span>              :    @return The matrix referencing the mapped data. Newly allocated; the caller frees it.</span>
+<span id="L132"><span class="lineNum">     132</span>              : */</span>
+<span id="L133"><span class="lineNum">     133</span> <span class="tlaGNC">           7 : static X(mat*) X(readdata_mmap)(char** map, mem_t* mem){</span></span>
+<span id="L134"><span class="lineNum">     134</span>              :         long nx, ny;</span>
+<span id="L135"><span class="lineNum">     135</span>              :         uint32_t magic;</span>
+<span id="L136"><span class="lineNum">     136</span>              :         const char* keywords;</span>
+<span id="L137"><span class="lineNum">     137</span> <span class="tlaGNC">           7 :         mmap_read_header(map, &amp;magic, &amp;nx, &amp;ny, &amp;keywords);</span></span>
+<span id="L138"><span class="lineNum">     138</span> <span class="tlaGNC">           7 :         if(magic!=M_T){</span></span>
+<span id="L139"><span class="lineNum">     139</span> <span class="tlaUNC">           0 :                 error(&quot;File has magic %d, we want %d\n&quot;, (int)magic, M_T);</span></span>
+<span id="L140"><span class="lineNum">     140</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L141"><span class="lineNum">     141</span>              :         }</span>
+<span id="L142"><span class="lineNum">     142</span> <span class="tlaGNC">           7 :         X(mat)* out=X(new_do)(nx, ny, (T*)(*map), mem);</span></span>
+<span id="L143"><span class="lineNum">     143</span> <span class="tlaGNC">           7 :         *map+=nx*ny*sizeof(T);</span></span>
+<span id="L144"><span class="lineNum">     144</span> <span class="tlaGNC">           7 :         if(out&amp;&amp;keywords){</span></span>
+<span id="L145"><span class="lineNum">     145</span> <span class="tlaGNC">           1 :                 out-&gt;keywords=strdup(keywords);</span></span>
+<span id="L146"><span class="lineNum">     146</span>              :         }</span>
+<span id="L147"><span class="lineNum">     147</span> <span class="tlaGNC">           7 :         return out;</span></span>
+<span id="L148"><span class="lineNum">     148</span>              : }</span>
+<span id="L149"><span class="lineNum">     149</span>              : /**</span>
+<span id="L150"><span class="lineNum">     150</span>              :    Map the file to memory in read only, shared mode.</span>
+<span id="L151"><span class="lineNum">     151</span>              : </span>
+<span id="L152"><span class="lineNum">     152</span>              :    @param[in] format printf style format of the file name, followed by its arguments.</span>
+<span id="L153"><span class="lineNum">     153</span>              :    @return The matrix referencing the mapped data, or NULL if mmap failed. Newly allocated; the caller frees it.</span>
+<span id="L154"><span class="lineNum">     154</span>              : */</span>
+<span id="L155"><span class="lineNum">     155</span> <span class="tlaGNC">           1 : X(mat*) X(read_mmap)(const char* format, ...){</span></span>
+<span id="L156"><span class="lineNum">     156</span> <span class="tlaGNC">           1 :         format2fn;</span></span>
+<span id="L157"><span class="lineNum">     157</span> <span class="tlaGNC">           1 :         mem_t* mem=mmap_open(fn, 0, 0);</span></span>
+<span id="L158"><span class="lineNum">     158</span> <span class="tlaGNC">           1 :         if(!mem){</span></span>
+<span id="L159"><span class="lineNum">     159</span> <span class="tlaUNC">           0 :                 dbg(&quot;mmap_open failed\n&quot;);</span></span>
+<span id="L160"><span class="lineNum">     160</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L161"><span class="lineNum">     161</span>              :         }</span>
+<span id="L162"><span class="lineNum">     162</span> <span class="tlaGNC">           1 :         char* map=(char*)mem_p(mem);</span></span>
+<span id="L163"><span class="lineNum">     163</span> <span class="tlaGNC">           1 :         X(mat)* out=X(readdata_mmap)(&amp;map, mem);</span></span>
+<span id="L164"><span class="lineNum">     164</span> <span class="tlaGNC">           1 :         return out;</span></span>
+<span id="L165"><span class="lineNum">     165</span>              : }</span>
+<span id="L166"><span class="lineNum">     166</span>              : </span>
+<span id="L167"><span class="lineNum">     167</span>              : /**</span>
+<span id="L168"><span class="lineNum">     168</span>              :    Map the file to memory in read only, shared mode.</span>
+<span id="L169"><span class="lineNum">     169</span>              : </span>
+<span id="L170"><span class="lineNum">     170</span>              :    @param[in] format printf style format of the file name, followed by its arguments.</span>
+<span id="L171"><span class="lineNum">     171</span>              :    @return The cell array with blocks referencing the mapped data, or NULL if mmap failed. Newly allocated; the</span>
+<span id="L172"><span class="lineNum">     172</span>              :    caller frees it.</span>
+<span id="L173"><span class="lineNum">     173</span>              : */</span>
+<span id="L174"><span class="lineNum">     174</span> <span class="tlaGNC">           1 : X(cell)* X(cellread_mmap)(const char* format, ...){</span></span>
+<span id="L175"><span class="lineNum">     175</span> <span class="tlaGNC">           1 :         format2fn;</span></span>
+<span id="L176"><span class="lineNum">     176</span> <span class="tlaGNC">           1 :         mem_t* mem=mmap_open(fn, 0, 0);</span></span>
+<span id="L177"><span class="lineNum">     177</span> <span class="tlaGNC">           1 :         if(!mem){</span></span>
+<span id="L178"><span class="lineNum">     178</span> <span class="tlaUNC">           0 :                 dbg(&quot;mmap_open failed\n&quot;);</span></span>
+<span id="L179"><span class="lineNum">     179</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L180"><span class="lineNum">     180</span>              :         }</span>
+<span id="L181"><span class="lineNum">     181</span> <span class="tlaGNC">           1 :         char* map=(char*)mem_p(mem);</span></span>
+<span id="L182"><span class="lineNum">     182</span>              :         long nx, ny;</span>
+<span id="L183"><span class="lineNum">     183</span>              :         uint32_t magic;</span>
+<span id="L184"><span class="lineNum">     184</span>              :         const char* keywords;</span>
+<span id="L185"><span class="lineNum">     185</span> <span class="tlaGNC">           1 :         mmap_read_header(&amp;map, &amp;magic, &amp;nx, &amp;ny, &amp;keywords);</span></span>
+<span id="L186"><span class="lineNum">     186</span> <span class="tlaGNC">           1 :         if(!iscell(&amp;magic)){</span></span>
+<span id="L187"><span class="lineNum">     187</span> <span class="tlaUNC">           0 :                 error(&quot;We want a cell array, File has %x\n&quot;, (int)magic);</span></span>
+<span id="L188"><span class="lineNum">     188</span> <span class="tlaUNC">           0 :                 mem_unref(&amp;mem);</span></span>
+<span id="L189"><span class="lineNum">     189</span> <span class="tlaUNC">           0 :                 return NULL;</span></span>
+<span id="L190"><span class="lineNum">     190</span>              :         }</span>
+<span id="L191"><span class="lineNum">     191</span> <span class="tlaGNC">           1 :         X(cell)* out=X(cellnew)(nx, ny);</span></span>
+<span id="L192"><span class="lineNum">     192</span> <span class="tlaGNC">           1 :         if(keywords) out-&gt;keywords=strdup(keywords);</span></span>
+<span id="L193"><span class="lineNum">     193</span> <span class="tlaGNC">           7 :         for(long ix=0; ix&lt;nx*ny; ix++){</span></span>
+<span id="L194"><span class="lineNum">     194</span> <span class="tlaGNC">           6 :                 P(out,ix)=X(readdata_mmap)(&amp;map, mem);</span></span>
+<span id="L195"><span class="lineNum">     195</span>              :         }</span>
+<span id="L196"><span class="lineNum">     196</span> <span class="tlaGNC">           1 :         return out;</span></span>
+<span id="L197"><span class="lineNum">     197</span>              : }</span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

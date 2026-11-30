@@ -1,0 +1,693 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - lib/turbulence.c</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory lib">lib</a> - turbulence.c<span style="font-size: 80%;"> (source / <a href="turbulence.c.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryMed">87.3&nbsp;%</td>
+            <td class="headerCovTableEntry">307</td>
+            <td class="headerCovTableEntry">268</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryHi">93.8&nbsp;%</td>
+            <td class="headerCovTableEntry">16</td>
+            <td class="headerCovTableEntry">15</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : #include &lt;unistd.h&gt;</span>
+<span id="L19"><span class="lineNum">      19</span>              : #include &lt;sys/file.h&gt;</span>
+<span id="L20"><span class="lineNum">      20</span>              : #include &lt;sys/types.h&gt;</span>
+<span id="L21"><span class="lineNum">      21</span>              : #include &lt;sys/stat.h&gt;</span>
+<span id="L22"><span class="lineNum">      22</span>              : </span>
+<span id="L23"><span class="lineNum">      23</span>              : #include &lt;dirent.h&gt;</span>
+<span id="L24"><span class="lineNum">      24</span>              : #include &quot;loc.h&quot;</span>
+<span id="L25"><span class="lineNum">      25</span>              : #include &quot;turbulence.h&quot;</span>
+<span id="L26"><span class="lineNum">      26</span>              : #include &quot;fractal.h&quot;</span>
+<span id="L27"><span class="lineNum">      27</span>              : #include &quot;accphi.h&quot;</span>
+<span id="L28"><span class="lineNum">      28</span>              : #include &quot;zernike.h&quot;</span>
+<span id="L29"><span class="lineNum">      29</span>              : #include &quot;petal.h&quot;</span>
+<span id="L30"><span class="lineNum">      30</span>              : </span>
+<span id="L31"><span class="lineNum">      31</span>              : /**</span>
+<span id="L32"><span class="lineNum">      32</span>              :    hash the data to get a unique file name</span>
+<span id="L33"><span class="lineNum">      33</span>              : </span>
+<span id="L34"><span class="lineNum">      34</span>              :    @param[in] data Atmosphere generation parameters.</span>
+<span id="L35"><span class="lineNum">      35</span>              :    @return Newly allocated file name (relative to the cache directory). The caller frees it.</span>
+<span id="L36"><span class="lineNum">      36</span>              : */</span>
+<span id="L37"><span class="lineNum">      37</span> <span class="tlaUNC">           0 : static char* create_fnatm(genatm_t* data){</span></span>
+<span id="L38"><span class="lineNum">      38</span>              :         uint32_t key;</span>
+<span id="L39"><span class="lineNum">      39</span> <span class="tlaUNC">           0 :         key=hashlittle(data-&gt;rstat, sizeof(rand_t), 0);/*contains seed */</span></span>
+<span id="L40"><span class="lineNum">      40</span> <span class="tlaUNC">           0 :         key=hashlittle(data-&gt;wt, sizeof(real)*data-&gt;nlayer, key);</span></span>
+<span id="L41"><span class="lineNum">      41</span> <span class="tlaUNC">           0 :         key=hashlittle(&amp;data-&gt;r0, sizeof(real), key);</span></span>
+<span id="L42"><span class="lineNum">      42</span> <span class="tlaUNC">           0 :         key=hashlittle(data-&gt;L0, sizeof(real)*data-&gt;nlayer, key);</span></span>
+<span id="L43"><span class="lineNum">      43</span> <span class="tlaUNC">           0 :         key=hashlittle(&amp;data-&gt;dx, sizeof(real), key);</span></span>
+<span id="L44"><span class="lineNum">      44</span> <span class="tlaUNC">           0 :         key=hashlittle(&amp;data-&gt;fmin, sizeof(real), key);</span></span>
+<span id="L45"><span class="lineNum">      45</span> <span class="tlaUNC">           0 :         key=hashlittle(&amp;data-&gt;fmax, sizeof(real), key);</span></span>
+<span id="L46"><span class="lineNum">      46</span> <span class="tlaUNC">           0 :         key=hashlittle(&amp;data-&gt;nx, sizeof(long), key);</span></span>
+<span id="L47"><span class="lineNum">      47</span> <span class="tlaUNC">           0 :         key=hashlittle(&amp;data-&gt;ny, sizeof(long), key);</span></span>
+<span id="L48"><span class="lineNum">      48</span> <span class="tlaUNC">           0 :         key=hashlittle(&amp;data-&gt;nlayer, sizeof(long), key);</span></span>
+<span id="L49"><span class="lineNum">      49</span> <span class="tlaUNC">           0 :         key=hashlittle(&amp;data-&gt;ninit, sizeof(long), key);</span></span>
+<span id="L50"><span class="lineNum">      50</span> <span class="tlaUNC">           0 :         key=hashlittle(&amp;data-&gt;slope, sizeof(real), key);</span></span>
+<span id="L51"><span class="lineNum">      51</span> <span class="tlaUNC">           0 :         if(data-&gt;r0logpsds){</span></span>
+<span id="L52"><span class="lineNum">      52</span> <span class="tlaUNC">           0 :                 key=hashlittle(P(data-&gt;r0logpsds), sizeof(real)*NX(data-&gt;r0logpsds), key);</span></span>
+<span id="L53"><span class="lineNum">      53</span>              :         }</span>
+<span id="L54"><span class="lineNum">      54</span>              :         char fnatm[PATH_MAX];</span>
+<span id="L55"><span class="lineNum">      55</span> <span class="tlaUNC">           0 :         const char* prefix=NULL;</span></span>
+<span id="L56"><span class="lineNum">      56</span> <span class="tlaUNC">           0 :         if(fabs(data-&gt;slope+11./3.)&lt;EPS){</span></span>
+<span id="L57"><span class="lineNum">      57</span> <span class="tlaUNC">           0 :                 prefix=&quot;vonkarman&quot;;</span></span>
+<span id="L58"><span class="lineNum">      58</span> <span class="tlaUNC">           0 :         } else if(fabs(data-&gt;slope+4.)&lt;EPS){</span></span>
+<span id="L59"><span class="lineNum">      59</span> <span class="tlaUNC">           0 :                 prefix=&quot;biharmonic&quot;;</span></span>
+<span id="L60"><span class="lineNum">      60</span> <span class="tlaUNC">           0 :         } else if(data-&gt;slope==0){</span></span>
+<span id="L61"><span class="lineNum">      61</span> <span class="tlaUNC">           0 :                 prefix=&quot;fractal&quot;;</span></span>
+<span id="L62"><span class="lineNum">      62</span>              :         } else{</span>
+<span id="L63"><span class="lineNum">      63</span> <span class="tlaUNC">           0 :                 prefix=&quot;spect&quot;;</span></span>
+<span id="L64"><span class="lineNum">      64</span>              :         }</span>
+<span id="L65"><span class="lineNum">      65</span> <span class="tlaUNC">           0 :         snprintf(fnatm, sizeof(fnatm), &quot;atm/%s_%ld_%ldx%ld_%g_%ud.bin&quot;,</span></span>
+<span id="L66"><span class="lineNum">      66</span>              :                 prefix, data-&gt;nlayer, NX(data), NY(data), data-&gt;dx, key);</span>
+<span id="L67"><span class="lineNum">      67</span> <span class="tlaUNC">           0 :         return strdup(fnatm);</span></span>
+<span id="L68"><span class="lineNum">      68</span>              : }</span>
+<span id="L69"><span class="lineNum">      69</span>              : </span>
+<span id="L70"><span class="lineNum">      70</span>              : /**</span>
+<span id="L71"><span class="lineNum">      71</span>              :    Geneate the screens two layer at a time and appends to file if fc is not</span>
+<span id="L72"><span class="lineNum">      72</span>              :    NULL. Handles large screens well without using the full storage.</span>
+<span id="L73"><span class="lineNum">      73</span>              : </span>
+<span id="L74"><span class="lineNum">      74</span>              :    @param[in,out] fc File to append the screens to. If NULL, screens are stored in data-&gt;screen.</span>
+<span id="L75"><span class="lineNum">      75</span>              :    @param[in,out] data Atmosphere generation parameters. The random stream is consumed, slope is set to -11/3 if 0, and</span>
+<span id="L76"><span class="lineNum">      76</span>              :    data-&gt;screen is allocated if fc is NULL.</span>
+<span id="L77"><span class="lineNum">      77</span>              : */</span>
+<span id="L78"><span class="lineNum">      78</span> <span class="tlaGNC">         184 : static void spect_screen_do(zfarr* fc, genatm_t* data){</span></span>
+<span id="L79"><span class="lineNum">      79</span> <span class="tlaGNC">         184 :         real slope=data-&gt;slope;</span></span>
+<span id="L80"><span class="lineNum">      80</span> <span class="tlaGNC">         184 :         if(!slope) slope=data-&gt;slope=-11./3.;</span></span>
+<span id="L81"><span class="lineNum">      81</span> <span class="tlaGNC">         184 :         rand_t* rstat=data-&gt;rstat;</span></span>
+<span id="L82"><span class="lineNum">      82</span> <span class="tlaGNC">         184 :         real* wt=data-&gt;wt;</span></span>
+<span id="L83"><span class="lineNum">      83</span> <span class="tlaGNC">         184 :         int nlayer=(int)data-&gt;nlayer;</span></span>
+<span id="L84"><span class="lineNum">      84</span> <span class="tlaGNC">         184 :         long nx=data-&gt;nx;</span></span>
+<span id="L85"><span class="lineNum">      85</span> <span class="tlaGNC">         184 :         long ny=data-&gt;ny;</span></span>
+<span id="L86"><span class="lineNum">      86</span> <span class="tlaGNC">         184 :         real dx=data-&gt;dx;</span></span>
+<span id="L87"><span class="lineNum">      87</span> <span class="tlaGNC">         184 :         mapcell* dc=mapcellnew(2,1);</span></span>
+<span id="L88"><span class="lineNum">      88</span> <span class="tlaGNC">         184 :         P(dc,0)=mapnew(nx,ny,dx,dx);</span></span>
+<span id="L89"><span class="lineNum">      89</span> <span class="tlaGNC">         184 :         P(dc,1)=mapnew(nx,ny,dx,dx);</span></span>
+<span id="L90"><span class="lineNum">      90</span> <span class="tlaGNC">         184 :         real* restrict p1=P(P(dc, 0));</span></span>
+<span id="L91"><span class="lineNum">      91</span> <span class="tlaGNC">         184 :         real* restrict p2=P(P(dc, 1));</span></span>
+<span id="L92"><span class="lineNum">      92</span>              :         //For create spatially varying r0</span>
+<span id="L93"><span class="lineNum">      93</span> <span class="tlaGNC">         184 :         dmat* spect2=0;</span></span>
+<span id="L94"><span class="lineNum">      94</span> <span class="tlaGNC">         184 :         dcell* dc2=0;//for scaling.</span></span>
+<span id="L95"><span class="lineNum">      95</span>              :         rand_t rstat2;//don't consume rstat</span>
+<span id="L96"><span class="lineNum">      96</span> <span class="tlaGNC">         184 :         if(data-&gt;r0logpsds){//Scale r0 across the screen.</span></span>
+<span id="L97"><span class="lineNum">      97</span> <span class="tlaGNC">           3 :                 real slope2=P(data-&gt;r0logpsds, 0);</span></span>
+<span id="L98"><span class="lineNum">      98</span> <span class="tlaGNC">           3 :                 real strength=P(data-&gt;r0logpsds, 1)*(5./3.);//strength of log(wt)</span></span>
+<span id="L99"><span class="lineNum">      99</span> <span class="tlaGNC">           3 :                 real minfreq=0, maxfreq=0;</span></span>
+<span id="L100"><span class="lineNum">     100</span> <span class="tlaGNC">           3 :                 if(NX(data-&gt;r0logpsds)&gt;2){//low frequency end is converted to outscale</span></span>
+<span id="L101"><span class="lineNum">     101</span> <span class="tlaGNC">           1 :                         minfreq=P(data-&gt;r0logpsds, 2);</span></span>
+<span id="L102"><span class="lineNum">     102</span>              :                 }</span>
+<span id="L103"><span class="lineNum">     103</span> <span class="tlaGNC">           3 :                 if(NX(data-&gt;r0logpsds)&gt;3){</span></span>
+<span id="L104"><span class="lineNum">     104</span> <span class="tlaGNC">           1 :                         maxfreq=P(data-&gt;r0logpsds, 3);</span></span>
+<span id="L105"><span class="lineNum">     105</span>              :                 }</span>
+<span id="L106"><span class="lineNum">     106</span> <span class="tlaGNC">           3 :                 spatial_psd(&amp;spect2, nx, ny, dx, strength, INFINITY, minfreq, maxfreq, slope2, 0.5);</span></span>
+<span id="L107"><span class="lineNum">     107</span> <span class="tlaGNC">           3 :                 dc2=dcellnew(2, 1);</span></span>
+<span id="L108"><span class="lineNum">     108</span> <span class="tlaGNC">           3 :                 P(dc2, 0)=dnew(nx, ny);</span></span>
+<span id="L109"><span class="lineNum">     109</span> <span class="tlaGNC">           3 :                 P(dc2, 1)=dnew(nx, ny);</span></span>
+<span id="L110"><span class="lineNum">     110</span> <span class="tlaGNC">           3 :                 seed_rand(&amp;rstat2, rstat-&gt;statevec[0]);</span></span>
+<span id="L111"><span class="lineNum">     111</span>              :                 //writebin(spect2, &quot;spect_r0log&quot;);</span>
+<span id="L112"><span class="lineNum">     112</span>              :         }</span>
+<span id="L113"><span class="lineNum">     113</span> <span class="tlaGNC">         184 :         map_t* prev_screen=0;</span></span>
+<span id="L114"><span class="lineNum">     114</span> <span class="tlaGNC">         184 :         map_t* this_screen=0;</span></span>
+<span id="L115"><span class="lineNum">     115</span> <span class="tlaGNC">         184 :         dmat* prev_scale=0;</span></span>
+<span id="L116"><span class="lineNum">     116</span> <span class="tlaGNC">         184 :         dmat* this_scale=0;</span></span>
+<span id="L117"><span class="lineNum">     117</span> <span class="tlaGNC">         184 :         dmat* spect=0;</span></span>
+<span id="L118"><span class="lineNum">     118</span> <span class="tlaGNC">         184 :         if(!fc){//output to screen</span></span>
+<span id="L119"><span class="lineNum">     119</span> <span class="tlaGNC">         184 :                 data-&gt;screen=mapcellnew(nlayer,1);</span></span>
+<span id="L120"><span class="lineNum">     120</span>              :         }</span>
+<span id="L121"><span class="lineNum">     121</span> <span class="tlaGNC">         184 :         real L0=0;</span></span>
+<span id="L122"><span class="lineNum">     122</span> <span class="tlaGNC">         395 :         for(int ilayer=0; ilayer&lt;nlayer; ilayer++){</span></span>
+<span id="L123"><span class="lineNum">     123</span> <span class="tlaGNC">         211 :                 real tk1=myclockd();</span></span>
+<span id="L124"><span class="lineNum">     124</span> <span class="tlaGNC">         211 :                 real tk2=tk1;</span></span>
+<span id="L125"><span class="lineNum">     125</span> <span class="tlaGNC">         211 :                 if(!prev_screen){</span></span>
+<span id="L126"><span class="lineNum">     126</span> <span class="tlaGNC">         194 :                         real strength=0.0229*pow(data-&gt;r0, -5./3.)*pow((0.5e-6)/(2.*M_PI), 2);;</span></span>
+<span id="L127"><span class="lineNum">     127</span> <span class="tlaGNC">         194 :                         if(!spect||fabs(data-&gt;L0[ilayer]-L0)&gt;EPS){</span></span>
+<span id="L128"><span class="lineNum">     128</span> <span class="tlaGNC">         185 :                                 L0=data-&gt;L0[ilayer];</span></span>
+<span id="L129"><span class="lineNum">     129</span> <span class="tlaGNC">         185 :                                 spatial_psd(&amp;spect, NX(data), NY(data), data-&gt;dx, strength, L0, data-&gt;fmin, data-&gt;fmax, slope, 0.5);</span></span>
+<span id="L130"><span class="lineNum">     130</span>              :                         }</span>
+<span id="L131"><span class="lineNum">     131</span> <span class="tlaGNC">     2908107 :                         for(long i=0; i&lt;nx*ny; i++){//don't parallelize this one</span></span>
+<span id="L132"><span class="lineNum">     132</span> <span class="tlaGNC">     2907913 :                                 p1[i]=randn(rstat)*P(spect, i);/*real */</span></span>
+<span id="L133"><span class="lineNum">     133</span> <span class="tlaGNC">     2907913 :                                 p2[i]=randn(rstat)*P(spect, i);/*imag */</span></span>
+<span id="L134"><span class="lineNum">     134</span>              :                         }</span>
+<span id="L135"><span class="lineNum">     135</span> <span class="tlaGNC">         194 :                         tk2=myclockd();</span></span>
+<span id="L136"><span class="lineNum">     136</span> <span class="tlaGNC">         194 :                         dcell_fft2((dcell*)dc, -1);</span></span>
+<span id="L137"><span class="lineNum">     137</span> <span class="tlaGNC">         194 :                         this_screen=P(dc, 0);</span></span>
+<span id="L138"><span class="lineNum">     138</span> <span class="tlaGNC">         194 :                         if(ilayer+1&lt;nlayer&amp;&amp;fabs(data-&gt;L0[ilayer+1]-L0)&lt;EPS){//matched L0.</span></span>
+<span id="L139"><span class="lineNum">     139</span> <span class="tlaGNC">          17 :                                 prev_screen=P(dc, 1);</span></span>
+<span id="L140"><span class="lineNum">     140</span>              :                         }</span>
+<span id="L141"><span class="lineNum">     141</span>              :                 } else{</span>
+<span id="L142"><span class="lineNum">     142</span> <span class="tlaGNC">          17 :                         this_screen=prev_screen; prev_screen=0;</span></span>
+<span id="L143"><span class="lineNum">     143</span>              :                 }</span>
+<span id="L144"><span class="lineNum">     144</span> <span class="tlaGNC">         211 :                 dscale(this_screen-&gt;dmat, sqrt(wt[ilayer]));</span></span>
+<span id="L145"><span class="lineNum">     145</span>              : </span>
+<span id="L146"><span class="lineNum">     146</span> <span class="tlaGNC">         211 :                 if(dc2){</span></span>
+<span id="L147"><span class="lineNum">     147</span> <span class="tlaGNC">           4 :                         if(!prev_scale){</span></span>
+<span id="L148"><span class="lineNum">     148</span> <span class="tlaGNC">       12291 :                                 for(long i=0; i&lt;nx*ny; i++){</span></span>
+<span id="L149"><span class="lineNum">     149</span> <span class="tlaGNC">       12288 :                                         P(P(dc2, 0), i)=randn(&amp;rstat2)*P(spect2, i);/*real */</span></span>
+<span id="L150"><span class="lineNum">     150</span> <span class="tlaGNC">       12288 :                                         P(P(dc2, 1), i)=randn(&amp;rstat2)*P(spect2, i);/*imag */</span></span>
+<span id="L151"><span class="lineNum">     151</span>              :                                 }</span>
+<span id="L152"><span class="lineNum">     152</span> <span class="tlaGNC">           3 :                                 dcell_fft2(dc2, -1);</span></span>
+<span id="L153"><span class="lineNum">     153</span> <span class="tlaGNC">           3 :                                 dcwexp(P(dc2, 0), 1);</span></span>
+<span id="L154"><span class="lineNum">     154</span> <span class="tlaGNC">           3 :                                 dcwexp(P(dc2, 1), 1);</span></span>
+<span id="L155"><span class="lineNum">     155</span> <span class="tlaGNC">           3 :                                 this_scale=dref(P(dc2, 0));</span></span>
+<span id="L156"><span class="lineNum">     156</span> <span class="tlaGNC">           3 :                                 prev_scale=dref(P(dc2, 1));</span></span>
+<span id="L157"><span class="lineNum">     157</span>              :                         } else{</span>
+<span id="L158"><span class="lineNum">     158</span> <span class="tlaGNC">           1 :                                 this_scale=prev_scale; prev_scale=0;</span></span>
+<span id="L159"><span class="lineNum">     159</span>              :                         }</span>
+<span id="L160"><span class="lineNum">     160</span> <span class="tlaGNC">           4 :                         dcwm(this_screen-&gt;dmat, this_scale);</span></span>
+<span id="L161"><span class="lineNum">     161</span> <span class="tlaGNC">           4 :                         dfree(this_scale);//drop the reference</span></span>
+<span id="L162"><span class="lineNum">     162</span>              :                 }</span>
+<span id="L163"><span class="lineNum">     163</span> <span class="tlaGNC">         211 :                 real tk3=myclockd();</span></span>
+<span id="L164"><span class="lineNum">     164</span> <span class="tlaGNC">         211 :                 if(fc){/*save to file. */</span></span>
+<span id="L165"><span class="lineNum">     165</span> <span class="tlaUNC">           0 :                         zfarr_push(fc, ilayer, this_screen);</span></span>
+<span id="L166"><span class="lineNum">     166</span>              :                 } else{</span>
+<span id="L167"><span class="lineNum">     167</span> <span class="tlaGNC">         211 :                         P(data-&gt;screen, ilayer)=mapdup(this_screen);</span></span>
+<span id="L168"><span class="lineNum">     168</span>              :                 }</span>
+<span id="L169"><span class="lineNum">     169</span> <span class="tlaGNC">         211 :                 real tk4=myclockd();</span></span>
+<span id="L170"><span class="lineNum">     170</span> <span class="tlaGNC">         211 :                 dbg(&quot;Layer %d: Randn: %.2f FFT: %.2f %s: %.2f seconds.\n&quot;,</span></span>
+<span id="L171"><span class="lineNum">     171</span>              :                         ilayer, tk2-tk1, tk3-tk2, fc?&quot;Save&quot;:&quot;Copy&quot;, tk4-tk3);</span>
+<span id="L172"><span class="lineNum">     172</span>              :         }</span>
+<span id="L173"><span class="lineNum">     173</span> <span class="tlaGNC">         184 :         cellfree(dc);</span></span>
+<span id="L174"><span class="lineNum">     174</span> <span class="tlaGNC">         184 :         dfree(prev_scale);</span></span>
+<span id="L175"><span class="lineNum">     175</span> <span class="tlaGNC">         184 :         cellfree(dc2);</span></span>
+<span id="L176"><span class="lineNum">     176</span> <span class="tlaGNC">         184 :         dfree(spect2);</span></span>
+<span id="L177"><span class="lineNum">     177</span> <span class="tlaGNC">         184 :         dfree(spect);</span></span>
+<span id="L178"><span class="lineNum">     178</span> <span class="tlaGNC">         184 : }</span></span>
+<span id="L179"><span class="lineNum">     179</span>              : </span>
+<span id="L180"><span class="lineNum">     180</span>              : /**</span>
+<span id="L181"><span class="lineNum">     181</span>              :    Generate fractal screens. Save one screen at a time to file if fc is not NULL.</span>
+<span id="L182"><span class="lineNum">     182</span>              : </span>
+<span id="L183"><span class="lineNum">     183</span>              :    @param[in,out] fc File to append the screens to. If NULL, screens are stored in data-&gt;screen.</span>
+<span id="L184"><span class="lineNum">     184</span>              :    @param[in,out] data Atmosphere generation parameters. The random stream is consumed and data-&gt;screen is allocated if</span>
+<span id="L185"><span class="lineNum">     185</span>              :    fc is NULL.</span>
+<span id="L186"><span class="lineNum">     186</span>              : */</span>
+<span id="L187"><span class="lineNum">     187</span> <span class="tlaGNC">           6 : static void fractal_screen_do(zfarr* fc, genatm_t* data){</span></span>
+<span id="L188"><span class="lineNum">     188</span> <span class="tlaGNC">           6 :         const long nx=NX(data);</span></span>
+<span id="L189"><span class="lineNum">     189</span> <span class="tlaGNC">           6 :         const long ny=NY(data);</span></span>
+<span id="L190"><span class="lineNum">     190</span> <span class="tlaGNC">           6 :         if(fc){</span></span>
+<span id="L191"><span class="lineNum">     191</span> <span class="tlaUNC">           0 :                 map_t* screen=mapnew(data-&gt;nx, data-&gt;ny, data-&gt;dx, data-&gt;dx);</span></span>
+<span id="L192"><span class="lineNum">     192</span> <span class="tlaUNC">           0 :                 for(int ilayer=0; ilayer&lt;data-&gt;nlayer; ilayer++){</span></span>
+<span id="L193"><span class="lineNum">     193</span> <span class="tlaUNC">           0 :                         drandn(screen-&gt;dmat, 1, data-&gt;rstat);</span></span>
+<span id="L194"><span class="lineNum">     194</span> <span class="tlaUNC">           0 :                         real r0i=data-&gt;r0*pow(data-&gt;wt[ilayer], -3./5.);</span></span>
+<span id="L195"><span class="lineNum">     195</span> <span class="tlaUNC">           0 :                         fractal_do(screen-&gt;dmat, data-&gt;dx, r0i, data-&gt;L0[ilayer], data-&gt;ninit);</span></span>
+<span id="L196"><span class="lineNum">     196</span>              :                         //remove_piston(P(screen), nx*ny);</span>
+<span id="L197"><span class="lineNum">     197</span> <span class="tlaUNC">           0 :                         dadds(screen-&gt;dmat, -dsum(screen-&gt;dmat)/(nx*ny));</span></span>
+<span id="L198"><span class="lineNum">     198</span> <span class="tlaUNC">           0 :                         zfarr_push(fc, ilayer, screen);</span></span>
+<span id="L199"><span class="lineNum">     199</span>              :                 }</span>
+<span id="L200"><span class="lineNum">     200</span> <span class="tlaUNC">           0 :                 cellfree(screen);</span></span>
+<span id="L201"><span class="lineNum">     201</span>              :         } else{</span>
+<span id="L202"><span class="lineNum">     202</span> <span class="tlaGNC">           6 :                 data-&gt;screen=mapcellnew(data-&gt;nlayer, 1);</span></span>
+<span id="L203"><span class="lineNum">     203</span> <span class="tlaGNC">          46 :                 for(int ilayer=0; ilayer&lt;data-&gt;nlayer; ilayer++){</span></span>
+<span id="L204"><span class="lineNum">     204</span> <span class="tlaGNC">          40 :                         P(data-&gt;screen, ilayer)=mapnew(data-&gt;nx, data-&gt;ny, data-&gt;dx, data-&gt;dx);</span></span>
+<span id="L205"><span class="lineNum">     205</span> <span class="tlaGNC">          40 :                         drandn(P(data-&gt;screen, ilayer)-&gt;dmat, 1, data-&gt;rstat);</span></span>
+<span id="L206"><span class="lineNum">     206</span>              :                 }</span>
+<span id="L207"><span class="lineNum">     207</span> <span class="tlaGNC">           6 : OMP_FOR(NTHREAD)</span></span>
+<span id="L208"><span class="lineNum">     208</span>              :                 for(long ilayer=0; ilayer&lt;data-&gt;nlayer; ilayer++){</span>
+<span id="L209"><span class="lineNum">     209</span>              :                         real r0i=data-&gt;r0*pow(data-&gt;wt[ilayer], -3./5.);</span>
+<span id="L210"><span class="lineNum">     210</span>              :                         fractal_do(P(data-&gt;screen, ilayer)-&gt;dmat, data-&gt;dx, r0i, data-&gt;L0[ilayer], data-&gt;ninit);</span>
+<span id="L211"><span class="lineNum">     211</span>              :                         //remove_piston(P(P(screen, ilayer)), nx*ny);</span>
+<span id="L212"><span class="lineNum">     212</span>              :                         dadds(P(data-&gt;screen, ilayer)-&gt;dmat, -dsum(P(data-&gt;screen, ilayer)-&gt;dmat)/(nx*ny));</span>
+<span id="L213"><span class="lineNum">     213</span>              :                 }</span>
+<span id="L214"><span class="lineNum">     214</span>              :         }</span>
+<span id="L215"><span class="lineNum">     215</span> <span class="tlaGNC">           6 : }</span></span>
+<span id="L216"><span class="lineNum">     216</span>              : /**</span>
+<span id="L217"><span class="lineNum">     217</span>              :    Generate screens using fractal method if slope is -1, otherwise using FFT of the spectrum.</span>
+<span id="L218"><span class="lineNum">     218</span>              : </span>
+<span id="L219"><span class="lineNum">     219</span>              :    @param[in,out] fc File to append the screens to. If NULL, screens are stored in data-&gt;screen.</span>
+<span id="L220"><span class="lineNum">     220</span>              :    @param[in,out] data Atmosphere generation parameters.</span>
+<span id="L221"><span class="lineNum">     221</span>              : */</span>
+<span id="L222"><span class="lineNum">     222</span> <span class="tlaGNC">         190 : static void genscreen_do(zfarr* fc, genatm_t* data){</span></span>
+<span id="L223"><span class="lineNum">     223</span> <span class="tlaGNC">         190 :         if(fabs(data-&gt;slope+1)&lt;EPS){</span></span>
+<span id="L224"><span class="lineNum">     224</span> <span class="tlaGNC">           6 :                 fractal_screen_do(fc, data);</span></span>
+<span id="L225"><span class="lineNum">     225</span>              :         } else{</span>
+<span id="L226"><span class="lineNum">     226</span> <span class="tlaGNC">         184 :                 spect_screen_do(fc, data);</span></span>
+<span id="L227"><span class="lineNum">     227</span>              :         }</span>
+<span id="L228"><span class="lineNum">     228</span> <span class="tlaGNC">         190 : }</span></span>
+<span id="L229"><span class="lineNum">     229</span>              : /**</span>
+<span id="L230"><span class="lineNum">     230</span>              :    Generates multiple screens from spectrum. Note that if data-&gt;share=1, the</span>
+<span id="L231"><span class="lineNum">     231</span>              :    atmosphere will be different from data-&gt;share=0 due to different algorithms</span>
+<span id="L232"><span class="lineNum">     232</span>              :    used.</span>
+<span id="L233"><span class="lineNum">     233</span>              : </span>
+<span id="L234"><span class="lineNum">     234</span>              :    @param[in,out] data Atmosphere generation parameters. The random stream is consumed.</span>
+<span id="L235"><span class="lineNum">     235</span>              :    @return Newly allocated screens, one per layer. If data-&gt;share is set, they are memory mapped from the cache file. The</span>
+<span id="L236"><span class="lineNum">     236</span>              :    caller frees it.</span>
+<span id="L237"><span class="lineNum">     237</span>              : */</span>
+<span id="L238"><span class="lineNum">     238</span> <span class="tlaGNC">         190 : mapcell* genscreen(genatm_t* data){</span></span>
+<span id="L239"><span class="lineNum">     239</span> <span class="tlaGNC">         190 :         mapcell *screen=NULL;</span></span>
+<span id="L240"><span class="lineNum">     240</span> <span class="tlaGNC">         190 :         long nlayer=data-&gt;nlayer;</span></span>
+<span id="L241"><span class="lineNum">     241</span> <span class="tlaGNC">         190 :         char* fnatm=NULL;</span></span>
+<span id="L242"><span class="lineNum">     242</span> <span class="tlaGNC">         190 :         if(data-&gt;share){/*shared with file */</span></span>
+<span id="L243"><span class="lineNum">     243</span> <span class="tlaUNC">           0 :                 fnatm=create_fnatm(data);</span></span>
+<span id="L244"><span class="lineNum">     244</span>              :         }</span>
+<span id="L245"><span class="lineNum">     245</span> <span class="tlaGNC">         190 :         if(fnatm){</span></span>
+<span id="L246"><span class="lineNum">     246</span> <span class="tlaUNC">           0 :                 CACHE_FILE(screen, fnatm, mapcellread_mmap,</span></span>
+<span id="L247"><span class="lineNum">     247</span>              :                                         ({zfarr*fc=zfarr_init(nlayer, 1, &quot;%s/%s&quot;, DIRCACHE,fnatm);</span>
+<span id="L248"><span class="lineNum">     248</span>              :                                                 genscreen_do(fc, data);</span>
+<span id="L249"><span class="lineNum">     249</span>              :                                                 zfarr_close(fc);</span>
+<span id="L250"><span class="lineNum">     250</span>              :                                         }),</span>
+<span id="L251"><span class="lineNum">     251</span>              :                                         dummyfun);</span>
+<span id="L252"><span class="lineNum">     252</span>              :         }else{</span>
+<span id="L253"><span class="lineNum">     253</span> <span class="tlaGNC">         190 :                 genscreen_do(NULL, data);</span></span>
+<span id="L254"><span class="lineNum">     254</span> <span class="tlaGNC">         190 :                 screen=data-&gt;screen; data-&gt;screen=0;</span></span>
+<span id="L255"><span class="lineNum">     255</span>              :         }</span>
+<span id="L256"><span class="lineNum">     256</span> <span class="tlaGNC">         190 :         free(fnatm);fnatm=0;</span></span>
+<span id="L257"><span class="lineNum">     257</span> <span class="tlaGNC">         190 :         return screen;</span></span>
+<span id="L258"><span class="lineNum">     258</span>              : }</span>
+<span id="L259"><span class="lineNum">     259</span>              : /**</span>
+<span id="L260"><span class="lineNum">     260</span>              :    Calculate RMS WFE in m from r0 and L0</span>
+<span id="L261"><span class="lineNum">     261</span>              : </span>
+<span id="L262"><span class="lineNum">     262</span>              :    @param[in] r0 Fried parameter (m) at 0.5 micron.</span>
+<span id="L263"><span class="lineNum">     263</span>              :    @param[in] L0 Outer scale (m).</span>
+<span id="L264"><span class="lineNum">     264</span>              :    @param[in] slope PSD slope. 0 means -11/3.</span>
+<span id="L265"><span class="lineNum">     265</span>              :    @return RMS wavefront error (m).</span>
+<span id="L266"><span class="lineNum">     266</span>              : */</span>
+<span id="L267"><span class="lineNum">     267</span> <span class="tlaGNC">           2 : static real calc_rms(real r0, real L0, real slope){</span></span>
+<span id="L268"><span class="lineNum">     268</span> <span class="tlaGNC">           2 :         real kn2=pow(2*M_PI/0.5e-6, -2);</span></span>
+<span id="L269"><span class="lineNum">     269</span> <span class="tlaGNC">           2 :         if(slope==0) slope=-11./3.;</span></span>
+<span id="L270"><span class="lineNum">     270</span> <span class="tlaGNC">           2 :         real coeff=(slope==-4)?0.0229:0.02748;</span></span>
+<span id="L271"><span class="lineNum">     271</span> <span class="tlaGNC">           2 :         return sqrt(coeff*M_PI*kn2*pow(r0, -5./3.)*pow(L0, -slope-2));</span></span>
+<span id="L272"><span class="lineNum">     272</span>              : }</span>
+<span id="L273"><span class="lineNum">     273</span>              : /**</span>
+<span id="L274"><span class="lineNum">     274</span>              :    Calculate r0 from RMS WFE in m and L0</span>
+<span id="L275"><span class="lineNum">     275</span>              : </span>
+<span id="L276"><span class="lineNum">     276</span>              :    @param[in] rms RMS wavefront error (m).</span>
+<span id="L277"><span class="lineNum">     277</span>              :    @param[in] L0 Outer scale (m).</span>
+<span id="L278"><span class="lineNum">     278</span>              :    @param[in] slope PSD slope. 0 means -11/3.</span>
+<span id="L279"><span class="lineNum">     279</span>              :    @return Fried parameter (m) at 0.5 micron.</span>
+<span id="L280"><span class="lineNum">     280</span>              : */</span>
+<span id="L281"><span class="lineNum">     281</span> <span class="tlaGNC">           1 : static real calc_r0(real rms, real L0, real slope){</span></span>
+<span id="L282"><span class="lineNum">     282</span> <span class="tlaGNC">           1 :         real kn2=pow(2*M_PI/0.5e-6, -2);</span></span>
+<span id="L283"><span class="lineNum">     283</span> <span class="tlaGNC">           1 :         if(slope==0) slope=-11./3.;</span></span>
+<span id="L284"><span class="lineNum">     284</span> <span class="tlaGNC">           1 :         real coeff=(slope==-4)?0.0229:0.02748;</span></span>
+<span id="L285"><span class="lineNum">     285</span> <span class="tlaGNC">           1 :         return pow(rms*rms/(coeff*M_PI*kn2*pow(L0, -slope-2)), -3./5.);</span></span>
+<span id="L286"><span class="lineNum">     286</span>              : }</span>
+<span id="L287"><span class="lineNum">     287</span>              : /**</span>
+<span id="L288"><span class="lineNum">     288</span>              :  * Generate screen according to a header. It has multiple possible options.</span>
+<span id="L289"><span class="lineNum">     289</span>              :  * 1) If is a filename. load from file</span>
+<span id="L290"><span class="lineNum">     290</span>              :  * 2) if mode and petal is not set. generate screen from PSD with the following keys</span>
+<span id="L291"><span class="lineNum">     291</span>              :         * L0 (Outer scale)</span>
+<span id="L292"><span class="lineNum">     292</span>              :         * slope (optional, default is -11/3)</span>
+<span id="L293"><span class="lineNum">     293</span>              :         * seed (optional)</span>
+<span id="L294"><span class="lineNum">     294</span>              :  * 3) If mode is set. generate from a zernike mode with the following keys</span>
+<span id="L295"><span class="lineNum">     295</span>              :         * mode (zernike mode)</span>
+<span id="L296"><span class="lineNum">     296</span>              :  * 4) If petal is set. generate randomized petal modes each with rms value.</span>
+<span id="L297"><span class="lineNum">     297</span>              :         * petal sets total number of petals</span>
+<span id="L298"><span class="lineNum">     298</span>              :         * theta0 sets petal gap orientation angular offset in radian. 0 means a gap is along y axis.</span>
+<span id="L299"><span class="lineNum">     299</span>              :         * seed</span>
+<span id="L300"><span class="lineNum">     300</span>              :         * piston: generates piston mode if set</span>
+<span id="L301"><span class="lineNum">     301</span>              :         * tip: generate tip mode if set</span>
+<span id="L302"><span class="lineNum">     302</span>              :         * tilt: generates tilt mode if set</span>
+<span id="L303"><span class="lineNum">     303</span>              :  The following common parameters are used:</span>
+<span id="L304"><span class="lineNum">     304</span>              :         * r0 (Fried parameter in m) or rms (in nm)</span>
+<span id="L305"><span class="lineNum">     305</span>              :         * dx (sampling)</span>
+<span id="L306"><span class="lineNum">     306</span>              :         * nx (number of points)</span>
+<span id="L307"><span class="lineNum">     307</span>              : </span>
+<span id="L308"><span class="lineNum">     308</span>              :    @param[in] keywords File name or a string of key=value pairs as described above.</span>
+<span id="L309"><span class="lineNum">     309</span>              :    @return Newly allocated screens. The caller frees it.</span>
+<span id="L310"><span class="lineNum">     310</span>              : */</span>
+<span id="L311"><span class="lineNum">     311</span> <span class="tlaGNC">           5 : mapcell* genscreen_str(const char* keywords){</span></span>
+<span id="L312"><span class="lineNum">     312</span> <span class="tlaGNC">           5 :         mapcell* surfs=NULL;</span></span>
+<span id="L313"><span class="lineNum">     313</span> <span class="tlaGNC">           5 :         if(zfexist(&quot;%s&quot;,keywords)){</span></span>
+<span id="L314"><span class="lineNum">     314</span> <span class="tlaUNC">           0 :                 dbg(&quot;Loading surface OPD from %s\n&quot;, keywords);</span></span>
+<span id="L315"><span class="lineNum">     315</span> <span class="tlaUNC">           0 :                 surfs=mapcellread(&quot;%s&quot;, keywords);</span></span>
+<span id="L316"><span class="lineNum">     316</span>              :         } else{</span>
+<span id="L317"><span class="lineNum">     317</span> <span class="tlaGNC">           5 :                 dbg(&quot;Generating surface OPD from %s\n&quot;, keywords);</span></span>
+<span id="L318"><span class="lineNum">     318</span> <span class="tlaGNC">           5 :                 real r0=search_keyword_num(keywords, &quot;r0&quot;);</span></span>
+<span id="L319"><span class="lineNum">     319</span> <span class="tlaGNC">           5 :                 real rmsnm=search_keyword_num(keywords, &quot;rms&quot;);//in nm.</span></span>
+<span id="L320"><span class="lineNum">     320</span> <span class="tlaGNC">           5 :                 real mode=search_keyword_num(keywords, &quot;mode&quot;);</span></span>
+<span id="L321"><span class="lineNum">     321</span> <span class="tlaGNC">           5 :                 real dx=search_keyword_num_default(keywords, &quot;dx&quot;, 1./64.);</span></span>
+<span id="L322"><span class="lineNum">     322</span> <span class="tlaGNC">           5 :                 real nx=search_keyword_num_default(keywords, &quot;nx&quot;, 2048);</span></span>
+<span id="L323"><span class="lineNum">     323</span> <span class="tlaGNC">           5 :                 real ny=search_keyword_num_default(keywords, &quot;ny&quot;, nx);</span></span>
+<span id="L324"><span class="lineNum">     324</span> <span class="tlaGNC">           5 :                 real ht=search_keyword_num_default(keywords, &quot;ht&quot;, 0);</span></span>
+<span id="L325"><span class="lineNum">     325</span> <span class="tlaGNC">           5 :                 real vx=search_keyword_num_default(keywords, &quot;vx&quot;, 0);</span></span>
+<span id="L326"><span class="lineNum">     326</span> <span class="tlaGNC">           5 :                 real vy=search_keyword_num_default(keywords, &quot;vy&quot;, 0);</span></span>
+<span id="L327"><span class="lineNum">     327</span> <span class="tlaGNC">           5 :                 real L0=search_keyword_num_default(keywords, &quot;L0&quot;, nx*dx);</span></span>
+<span id="L328"><span class="lineNum">     328</span> <span class="tlaGNC">           5 :                 real slope=search_keyword_num_default(keywords, &quot;slope&quot;, -11./3.);</span></span>
+<span id="L329"><span class="lineNum">     329</span>              : </span>
+<span id="L330"><span class="lineNum">     330</span>              :                 static real seed=0;//avoid using the same seed</span>
+<span id="L331"><span class="lineNum">     331</span> <span class="tlaGNC">           5 :                 seed=search_keyword_num_default(keywords, &quot;seed&quot;, seed+1);</span></span>
+<span id="L332"><span class="lineNum">     332</span> <span class="tlaGNC">           5 :                 if(isnan(search_keyword_num(keywords, &quot;seed&quot;))){//the result depends on the previous calls</span></span>
+<span id="L333"><span class="lineNum">     333</span> <span class="tlaGNC">           2 :                         info(&quot;seed is not specified. Use seed=%g. Specify seed to get the same surface in every run.\n&quot;, seed);</span></span>
+<span id="L334"><span class="lineNum">     334</span>              :                 }</span>
+<span id="L335"><span class="lineNum">     335</span> <span class="tlaGNC">           5 :                 real petal=search_keyword_num(keywords, &quot;petal&quot;);</span></span>
+<span id="L336"><span class="lineNum">     336</span>              : </span>
+<span id="L337"><span class="lineNum">     337</span> <span class="tlaGNC">           5 :                 if(isnan(r0) &amp;&amp; isnan(rmsnm)){</span></span>
+<span id="L338"><span class="lineNum">     338</span> <span class="tlaUNC">           0 :                         error(&quot;Either r0 or rms should be specified\n&quot;);</span></span>
+<span id="L339"><span class="lineNum">     339</span> <span class="tlaGNC">           7 :                 }else if(isnan(mode)&amp;&amp;isnan(petal)){//mode is not specified</span></span>
+<span id="L340"><span class="lineNum">     340</span> <span class="tlaGNC">           2 :                         if(isnan(r0)){</span></span>
+<span id="L341"><span class="lineNum">     341</span> <span class="tlaGNC">           1 :                                 r0=calc_r0(rmsnm*1e-9, L0, slope);</span></span>
+<span id="L342"><span class="lineNum">     342</span> <span class="tlaGNC">           1 :                                 dbg(&quot;r0=%g is computed from rms=%g nm\n&quot;, r0, rmsnm);</span></span>
+<span id="L343"><span class="lineNum">     343</span>              :                         }</span>
+<span id="L344"><span class="lineNum">     344</span> <span class="tlaGNC">           2 :                         dbg(&quot;Generating screen with r0=%g, L0=%g, dx=%g, slope=%g, nx=%g, seed=%g\n&quot;,</span></span>
+<span id="L345"><span class="lineNum">     345</span>              :                                 r0, L0, dx, slope, nx, seed);</span>
+<span id="L346"><span class="lineNum">     346</span>              :                         rand_t rstat;</span>
+<span id="L347"><span class="lineNum">     347</span> <span class="tlaGNC">           2 :                         seed_rand(&amp;rstat, (int)seed);</span></span>
+<span id="L348"><span class="lineNum">     348</span> <span class="tlaGNC">           2 :                         real wt=1;</span></span>
+<span id="L349"><span class="lineNum">     349</span> <span class="tlaGNC">           2 :                         genatm_t cfg={&amp;rstat, &amp;wt, r0, &amp;L0, dx, 0, 0, slope, (long)nx, (long)ny, 1, 0, 0, 0, 0};</span></span>
+<span id="L350"><span class="lineNum">     350</span> <span class="tlaGNC">           2 :                         surfs=genscreen(&amp;cfg);</span></span>
+<span id="L351"><span class="lineNum">     351</span>              :                 }else{</span>
+<span id="L352"><span class="lineNum">     352</span> <span class="tlaGNC">           3 :                         if(isnan(rmsnm)){</span></span>
+<span id="L353"><span class="lineNum">     353</span> <span class="tlaGNC">           1 :                                 rmsnm=calc_rms(r0, L0, slope)*1e9;</span></span>
+<span id="L354"><span class="lineNum">     354</span> <span class="tlaGNC">           1 :                                 dbg(&quot;rms=%g nm is computed from r0=%g m\n&quot;, rmsnm, r0);</span></span>
+<span id="L355"><span class="lineNum">     355</span>              :                         }</span>
+<span id="L356"><span class="lineNum">     356</span> <span class="tlaGNC">           3 :                         surfs=mapcellnew(1, 1);</span></span>
+<span id="L357"><span class="lineNum">     357</span> <span class="tlaGNC">           3 :                         P(surfs, 0)=mapnew(nx, ny, dx, dx);</span></span>
+<span id="L358"><span class="lineNum">     358</span> <span class="tlaGNC">           3 :                         if(!isnan(mode)){</span></span>
+<span id="L359"><span class="lineNum">     359</span> <span class="tlaGNC">           1 :                                 dbg(&quot;Generating screen with zernike mode %d for %g nm RMS.\n&quot;, (int)mode, rmsnm);</span></span>
+<span id="L360"><span class="lineNum">     360</span> <span class="tlaGNC">           1 :                                 loc_t *loc=mksqloc_auto(nx, ny, dx, dx);</span></span>
+<span id="L361"><span class="lineNum">     361</span> <span class="tlaGNC">           1 :                                 dmat *opd=zernike(loc, nx*dx, 0, 0, -(int)mode);</span></span>
+<span id="L362"><span class="lineNum">     362</span> <span class="tlaGNC">           1 :                                 dscale(opd, rmsnm*1e-9);</span></span>
+<span id="L363"><span class="lineNum">     363</span> <span class="tlaGNC">           1 :                                 reshape(opd, nx, ny);</span></span>
+<span id="L364"><span class="lineNum">     364</span> <span class="tlaGNC">           1 :                                 dcp((dmat**)&amp;P(surfs,0), opd);</span></span>
+<span id="L365"><span class="lineNum">     365</span> <span class="tlaGNC">           1 :                                 dfree(opd);</span></span>
+<span id="L366"><span class="lineNum">     366</span> <span class="tlaGNC">           1 :                                 locfree(loc);</span></span>
+<span id="L367"><span class="lineNum">     367</span> <span class="tlaGNC">           2 :                         }else if(!isnan(petal)){</span></span>
+<span id="L368"><span class="lineNum">     368</span> <span class="tlaGNC">           2 :                                 int npetal=(int)search_keyword_num_default(keywords, &quot;npetal&quot;, 6);</span></span>
+<span id="L369"><span class="lineNum">     369</span> <span class="tlaGNC">           2 :                                 dbg(&quot;Generating petal modes for %g nm RMS.\n&quot;, rmsnm);</span></span>
+<span id="L370"><span class="lineNum">     370</span>              :                                 </span>
+<span id="L371"><span class="lineNum">     371</span>              :                                 //real dtheta=TWOPI/nseg;</span>
+<span id="L372"><span class="lineNum">     372</span> <span class="tlaGNC">           2 :                                 real theta0=search_keyword_num_default(keywords, &quot;rotdeg&quot;, 0)*M_PI/180;</span></span>
+<span id="L373"><span class="lineNum">     373</span> <span class="tlaGNC">           2 :                                 real cx=search_keyword_num_default(keywords, &quot;cx&quot;, nx/2);</span></span>
+<span id="L374"><span class="lineNum">     374</span> <span class="tlaGNC">           2 :                                 real cy=search_keyword_num_default(keywords, &quot;cy&quot;, ny/2);</span></span>
+<span id="L375"><span class="lineNum">     375</span> <span class="tlaGNC">           2 :                                 dmat *mod=dnew(npetal, 1);</span></span>
+<span id="L376"><span class="lineNum">     376</span> <span class="tlaGNC">           2 :                                 if(petal&lt;0 &amp;&amp; petal+npetal&gt;0){</span></span>
+<span id="L377"><span class="lineNum">     377</span> <span class="tlaGNC">           1 :                                         P(mod,-(int)petal,0)=1;//a single petal</span></span>
+<span id="L378"><span class="lineNum">     378</span>              :                                 }else{//randomized</span>
+<span id="L379"><span class="lineNum">     379</span>              :                                         rand_t rstat;</span>
+<span id="L380"><span class="lineNum">     380</span> <span class="tlaGNC">           1 :                                         seed_rand(&amp;rstat, (int)seed);</span></span>
+<span id="L381"><span class="lineNum">     381</span> <span class="tlaGNC">           1 :                                         drandn(mod, 1, &amp;rstat);</span></span>
+<span id="L382"><span class="lineNum">     382</span>              :                                 }</span>
+<span id="L383"><span class="lineNum">     383</span> <span class="tlaGNC">           2 :                                 dadds(mod, -dmean(mod));//remove average piston</span></span>
+<span id="L384"><span class="lineNum">     384</span> <span class="tlaGNC">           2 :                                 dshow(mod,&quot;petal mode&quot;);</span></span>
+<span id="L385"><span class="lineNum">     385</span> <span class="tlaGNC">           2 :                                 dscale(mod, rmsnm*1e-9);</span></span>
+<span id="L386"><span class="lineNum">     386</span> <span class="tlaGNC">           2 :                                 petal_opd(P(surfs, 0), cx, cy, npetal, theta0, mod);</span></span>
+<span id="L387"><span class="lineNum">     387</span> <span class="tlaGNC">           2 :                                 dfree(mod);</span></span>
+<span id="L388"><span class="lineNum">     388</span>              :                         }</span>
+<span id="L389"><span class="lineNum">     389</span>              :                 }</span>
+<span id="L390"><span class="lineNum">     390</span> <span class="tlaGNC">          10 :                 for(int i=0; i&lt;PN(surfs); i++){</span></span>
+<span id="L391"><span class="lineNum">     391</span> <span class="tlaGNC">           5 :                         if(P(surfs,i)){</span></span>
+<span id="L392"><span class="lineNum">     392</span> <span class="tlaGNC">           5 :                                 char* old=P(surfs, i)-&gt;keywords;</span></span>
+<span id="L393"><span class="lineNum">     393</span> <span class="tlaGNC">           5 :                                 P(surfs, i)-&gt;keywords=stradd(keywords, old, NULL);</span></span>
+<span id="L394"><span class="lineNum">     394</span> <span class="tlaGNC">           5 :                                 P(surfs,i)-&gt;ht=ht;</span></span>
+<span id="L395"><span class="lineNum">     395</span> <span class="tlaGNC">           5 :                                 P(surfs, i)-&gt;vx=vx;</span></span>
+<span id="L396"><span class="lineNum">     396</span> <span class="tlaGNC">           5 :                                 P(surfs, i)-&gt;vy=vy;</span></span>
+<span id="L397"><span class="lineNum">     397</span> <span class="tlaGNC">           5 :                                 if(old) free(old);</span></span>
+<span id="L398"><span class="lineNum">     398</span> <span class="tlaGNC">           5 :                                 real rmsnmi=sqrt(dsumsq(DMAT(P(surfs,i)))/PN(surfs,i))*1e9;</span></span>
+<span id="L399"><span class="lineNum">     399</span> <span class="tlaGNC">           5 :                                 if(isnan(rmsnm)){</span></span>
+<span id="L400"><span class="lineNum">     400</span> <span class="tlaGNC">           1 :                                         rmsnm=calc_rms(r0, L0, slope)*1e9;</span></span>
+<span id="L401"><span class="lineNum">     401</span>              :                                 }</span>
+<span id="L402"><span class="lineNum">     402</span> <span class="tlaGNC">           5 :                                 dbg(&quot;Layer %d has %g nm rms wfe, expected %g nm.\n&quot;, i, rmsnmi, rmsnm);</span></span>
+<span id="L403"><span class="lineNum">     403</span>              :                         }</span>
+<span id="L404"><span class="lineNum">     404</span>              :                 }</span>
+<span id="L405"><span class="lineNum">     405</span>              :         }</span>
+<span id="L406"><span class="lineNum">     406</span> <span class="tlaGNC">           5 :         return surfs;</span></span>
+<span id="L407"><span class="lineNum">     407</span>              : }</span>
+<span id="L408"><span class="lineNum">     408</span>              : /**</span>
+<span id="L409"><span class="lineNum">     409</span>              :    A simpler interface to gerate a single screen.</span>
+<span id="L410"><span class="lineNum">     410</span>              : </span>
+<span id="L411"><span class="lineNum">     411</span>              :    @param[in] r0 Fried parameter (m) at 0.5 micron.</span>
+<span id="L412"><span class="lineNum">     412</span>              :    @param[in] L0 Outer scale (m).</span>
+<span id="L413"><span class="lineNum">     413</span>              :    @param[in] slope PSD slope. 0 means -11/3.</span>
+<span id="L414"><span class="lineNum">     414</span>              :    @param[in] dx Sampling (m).</span>
+<span id="L415"><span class="lineNum">     415</span>              :    @param[in] nx Number of points along x and y.</span>
+<span id="L416"><span class="lineNum">     416</span>              :    @param[in] seed Random seed.</span>
+<span id="L417"><span class="lineNum">     417</span>              :    @return Newly allocated screen. The caller frees it.</span>
+<span id="L418"><span class="lineNum">     418</span>              : */</span>
+<span id="L419"><span class="lineNum">     419</span> <span class="tlaGNC">         168 : map_t* genatm_simple(real r0, real L0, real slope, real dx, long nx, int seed){</span></span>
+<span id="L420"><span class="lineNum">     420</span>              :         rand_t rstat;</span>
+<span id="L421"><span class="lineNum">     421</span> <span class="tlaGNC">         168 :         seed_rand(&amp;rstat, seed);</span></span>
+<span id="L422"><span class="lineNum">     422</span> <span class="tlaGNC">         168 :         real wt=1.;</span></span>
+<span id="L423"><span class="lineNum">     423</span> <span class="tlaGNC">         168 :         if(slope==0) slope=-11./3.;</span></span>
+<span id="L424"><span class="lineNum">     424</span> <span class="tlaGNC">         168 :         genatm_t cfg={&amp;rstat, &amp;wt, r0, &amp;L0, dx, 0, 0, slope, nx, nx, 1, 0, 0, 0, 0};</span></span>
+<span id="L425"><span class="lineNum">     425</span> <span class="tlaGNC">         168 :         mapcell* screens=genscreen(&amp;cfg);</span></span>
+<span id="L426"><span class="lineNum">     426</span> <span class="tlaGNC">         168 :         map_t* out=mapref(P(screens, 0));</span></span>
+<span id="L427"><span class="lineNum">     427</span> <span class="tlaGNC">         168 :         cellfree(screens);</span></span>
+<span id="L428"><span class="lineNum">     428</span> <span class="tlaGNC">         168 :         return out;</span></span>
+<span id="L429"><span class="lineNum">     429</span>              : }</span>
+<span id="L430"><span class="lineNum">     430</span>              : /**</span>
+<span id="L431"><span class="lineNum">     431</span>              :    Generate atmosphere and map onto loc.</span>
+<span id="L432"><span class="lineNum">     432</span>              : </span>
+<span id="L433"><span class="lineNum">     433</span>              :    @param[in] loc Grid coordinate.</span>
+<span id="L434"><span class="lineNum">     434</span>              :    @param[in] r0 Fried parameter (m) at 0.5 micron.</span>
+<span id="L435"><span class="lineNum">     435</span>              :    @param[in] dsa Outer scale (m) of the generated screen.</span>
+<span id="L436"><span class="lineNum">     436</span>              :    @param[in] slope PSD slope. 0 means -11/3.</span>
+<span id="L437"><span class="lineNum">     437</span>              :    @param[in] seed Random seed.</span>
+<span id="L438"><span class="lineNum">     438</span>              :    @return Newly allocated OPD (m) defined on loc. The caller frees it.</span>
+<span id="L439"><span class="lineNum">     439</span>              : */</span>
+<span id="L440"><span class="lineNum">     440</span> <span class="tlaGNC">           2 : dmat* genatm_loc(loc_t* loc, real r0, real dsa, real slope, int seed){</span></span>
+<span id="L441"><span class="lineNum">     441</span> <span class="tlaGNC">           2 :         real D=loc_diam(loc);</span></span>
+<span id="L442"><span class="lineNum">     442</span> <span class="tlaGNC">           2 :         dmat* opd=dnew(loc-&gt;nloc, 1);</span></span>
+<span id="L443"><span class="lineNum">     443</span> <span class="tlaGNC">           2 :         map_t* atm=genatm_simple(r0, dsa, slope, loc-&gt;dx, ceil(D/loc-&gt;dx)*2, seed);</span></span>
+<span id="L444"><span class="lineNum">     444</span> <span class="tlaGNC">           2 :         prop(ADDR((propdata_t){.mapin=atm, .locout=loc, .phiout=P(opd), .alpha=1, .wrap=1}));</span></span>
+<span id="L445"><span class="lineNum">     445</span> <span class="tlaGNC">           2 :         mapfree(atm);</span></span>
+<span id="L446"><span class="lineNum">     446</span> <span class="tlaGNC">           2 :         return opd;</span></span>
+<span id="L447"><span class="lineNum">     447</span>              : }</span>
+<span id="L448"><span class="lineNum">     448</span>              : </span>
+<span id="L449"><span class="lineNum">     449</span>              : /**</span>
+<span id="L450"><span class="lineNum">     450</span>              :    Compute the covariance for separation of r, and put the values in cov. In</span>
+<span id="L451"><span class="lineNum">     451</span>              :    kolmogorov spectrum, the variance are defined as half of the structure</span>
+<span id="L452"><span class="lineNum">     452</span>              :    function between two points separated by rmax.</span>
+<span id="L453"><span class="lineNum">     453</span>              : </span>
+<span id="L454"><span class="lineNum">     454</span>              :    @param[in] r Separation (m).</span>
+<span id="L455"><span class="lineNum">     455</span>              :    @param[in] rmax Maximum separation (m). Only used for kolmogorov spectrum.</span>
+<span id="L456"><span class="lineNum">     456</span>              :    @param[in] r0 Fried parameter (m) at 0.5 micron.</span>
+<span id="L457"><span class="lineNum">     457</span>              :    @param[in] L0 Outer scale (m). Infinity means kolmogorov spectrum.</span>
+<span id="L458"><span class="lineNum">     458</span>              :    @return Newly allocated OPD covariance (m^2) with the same size as r. The caller frees it.</span>
+<span id="L459"><span class="lineNum">     459</span>              : */</span>
+<span id="L460"><span class="lineNum">     460</span> <span class="tlaGNC">          81 : dmat* turbcov(dmat* r, real rmax, real r0, real L0){</span></span>
+<span id="L461"><span class="lineNum">     461</span> <span class="tlaGNC">          81 :         real tg1=tgamma(11./6)*pow(24./5*tgamma(6./5.), 5./6.)</span></span>
+<span id="L462"><span class="lineNum">     462</span>              :                 *pow(2*M_PI/0.5e-6, -2)/pow(M_PI, 8./3.);</span>
+<span id="L463"><span class="lineNum">     463</span> <span class="tlaGNC">          81 :         real vkcoeff=tg1/pow(2, 5./6.);</span></span>
+<span id="L464"><span class="lineNum">     464</span> <span class="tlaGNC">          81 :         real vkcoeff0=tg1*tgamma(5./6.)/2;/*for variance */</span></span>
+<span id="L465"><span class="lineNum">     465</span> <span class="tlaGNC">          81 :         dmat* cov=dnew(NX(r), NY(r));</span></span>
+<span id="L466"><span class="lineNum">     466</span> <span class="tlaGNC">          81 :         long n=NX(r)*NY(r);</span></span>
+<span id="L467"><span class="lineNum">     467</span> <span class="tlaGNC">          81 :         if(isinf(L0)){/*kolmogorov. */</span></span>
+<span id="L468"><span class="lineNum">     468</span> <span class="tlaGNC">          37 :                 const real power=5./3.;</span></span>
+<span id="L469"><span class="lineNum">     469</span> <span class="tlaGNC">          37 :                 real coeff=0.5*6.88*pow(2*M_PI/0.5e-6, -2)*pow(r0, -power);</span></span>
+<span id="L470"><span class="lineNum">     470</span> <span class="tlaGNC">          37 :                 real sigma2=coeff*pow(rmax, power);</span></span>
+<span id="L471"><span class="lineNum">     471</span> <span class="tlaGNC">         364 :                 for(long i=0; i&lt;n; i++){</span></span>
+<span id="L472"><span class="lineNum">     472</span> <span class="tlaGNC">         327 :                         P(cov, i)=sigma2-coeff*pow(P(r, i), power);</span></span>
+<span id="L473"><span class="lineNum">     473</span>              :                 }</span>
+<span id="L474"><span class="lineNum">     474</span>              :         } else{/*von karman. */</span>
+<span id="L475"><span class="lineNum">     475</span> <span class="tlaGNC">          44 :                 const real f0=1./L0;</span></span>
+<span id="L476"><span class="lineNum">     476</span> <span class="tlaGNC">          44 :                 const real r0f0p=pow(r0*f0, -5./3.);</span></span>
+<span id="L477"><span class="lineNum">     477</span>              :                 real ri, rk, rip, rkp;</span>
+<span id="L478"><span class="lineNum">     478</span>              :                 real r2pif0;</span>
+<span id="L479"><span class="lineNum">     479</span> <span class="tlaGNC">         965 :                 for(long i=0; i&lt;n; i++){</span></span>
+<span id="L480"><span class="lineNum">     480</span> <span class="tlaGNC">         921 :                         if(fabs(P(r, i))&lt;EPS){</span></span>
+<span id="L481"><span class="lineNum">     481</span> <span class="tlaGNC">         104 :                                 P(cov, i)=vkcoeff0*r0f0p;</span></span>
+<span id="L482"><span class="lineNum">     482</span>              :                         } else{</span>
+<span id="L483"><span class="lineNum">     483</span> <span class="tlaGNC">         817 :                                 r2pif0=P(r, i)*2*M_PI*f0;</span></span>
+<span id="L484"><span class="lineNum">     484</span> <span class="tlaGNC">         817 :                                 dbessik(r2pif0, 5./6., &amp;ri, &amp;rk, &amp;rip, &amp;rkp);</span></span>
+<span id="L485"><span class="lineNum">     485</span> <span class="tlaGNC">         817 :                                 P(cov, i)=vkcoeff*r0f0p*pow(r2pif0, 5./6.)*rk;</span></span>
+<span id="L486"><span class="lineNum">     486</span>              :                         }</span>
+<span id="L487"><span class="lineNum">     487</span>              :                 }</span>
+<span id="L488"><span class="lineNum">     488</span>              :         }</span>
+<span id="L489"><span class="lineNum">     489</span> <span class="tlaGNC">          81 :         return cov;</span></span>
+<span id="L490"><span class="lineNum">     490</span>              : }</span>
+<span id="L491"><span class="lineNum">     491</span>              : </span>
+<span id="L492"><span class="lineNum">     492</span>              : /**</span>
+<span id="L493"><span class="lineNum">     493</span>              :    Creates 2-d PSD at size nx*ny: psd=(strength*(f^2+L0^-2)^(slope/2))^power.</span>
+<span id="L494"><span class="lineNum">     494</span>              :    Zero frequency component is in the corner P(psd,0).</span>
+<span id="L495"><span class="lineNum">     495</span>              : </span>
+<span id="L496"><span class="lineNum">     496</span>              :    @param[in,out] pout Output. Reused if the size matches, otherwise (re)allocated.</span>
+<span id="L497"><span class="lineNum">     497</span>              :    @param[in] nx The size along x.</span>
+<span id="L498"><span class="lineNum">     498</span>              :    @param[in] ny The size along y.</span>
+<span id="L499"><span class="lineNum">     499</span>              :    @param[in] dx The sampling of spatial coordinate (m).</span>
+<span id="L500"><span class="lineNum">     500</span>              :    @param[in] strength Strength coefficient.</span>
+<span id="L501"><span class="lineNum">     501</span>              :    @param[in] outerscale Outerscale (m). 0 means infinity.</span>
+<span id="L502"><span class="lineNum">     502</span>              :    @param[in] minfreq Low end frequency cut off (1/m).</span>
+<span id="L503"><span class="lineNum">     503</span>              :    @param[in] maxfreq High end frequency cut off (1/m). 0 means infinity.</span>
+<span id="L504"><span class="lineNum">     504</span>              :    @param[in] slope should be -11/3 for von karman or kolmogorov screens, or -4 for biharmonic screen (just testing</span>
+<span id="L505"><span class="lineNum">     505</span>              :    only). 0 means -11/3.</span>
+<span id="L506"><span class="lineNum">     506</span>              :    @param[in] power optionally do a power of psd.</span>
+<span id="L507"><span class="lineNum">     507</span>              : */</span>
+<span id="L508"><span class="lineNum">     508</span> <span class="tlaGNC">         210 : void spatial_psd(dmat** pout, long nx, long ny, real dx, real strength, real outerscale, real minfreq, real maxfreq,</span></span>
+<span id="L509"><span class="lineNum">     509</span>              :         real slope, real power){</span>
+<span id="L510"><span class="lineNum">     510</span> <span class="tlaGNC">         210 :         if(slope==0) slope=-11./3.;//Kolmogorov</span></span>
+<span id="L511"><span class="lineNum">     511</span> <span class="tlaGNC">         210 :         slope*=power/2.;</span></span>
+<span id="L512"><span class="lineNum">     512</span> <span class="tlaGNC">         210 :         if(maxfreq==0) maxfreq=INFINITY;</span></span>
+<span id="L513"><span class="lineNum">     513</span> <span class="tlaGNC">         210 :         const real dfx=1./(nx*dx);</span></span>
+<span id="L514"><span class="lineNum">     514</span> <span class="tlaGNC">         210 :         const real dfy=1./(ny*dx);</span></span>
+<span id="L515"><span class="lineNum">     515</span> <span class="tlaGNC">         210 :         const real zerofreq2=outerscale==0?0:pow(outerscale, -2);</span></span>
+<span id="L516"><span class="lineNum">     516</span> <span class="tlaGNC">         210 :         const real minfreq2=minfreq*minfreq;</span></span>
+<span id="L517"><span class="lineNum">     517</span> <span class="tlaGNC">         210 :         const real maxfreq2=(maxfreq==0?INFINITY:(maxfreq*maxfreq));</span></span>
+<span id="L518"><span class="lineNum">     518</span> <span class="tlaGNC">         210 :         const real scrnstr=pow(strength*(dfx*dfy), power);</span></span>
+<span id="L519"><span class="lineNum">     519</span> <span class="tlaGNC">         210 :         const long nx2=nx/2;</span></span>
+<span id="L520"><span class="lineNum">     520</span> <span class="tlaGNC">         210 :         const long ny2=ny/2;</span></span>
+<span id="L521"><span class="lineNum">     521</span> <span class="tlaGNC">         210 :         if(*pout&amp;&amp;((*pout)-&gt;nx!=nx||(*pout)-&gt;ny!=ny)){</span></span>
+<span id="L522"><span class="lineNum">     522</span> <span class="tlaGNC">           1 :                 dfree(*pout);</span></span>
+<span id="L523"><span class="lineNum">     523</span>              :         }</span>
+<span id="L524"><span class="lineNum">     524</span> <span class="tlaGNC">         210 :         if(!*pout){</span></span>
+<span id="L525"><span class="lineNum">     525</span> <span class="tlaGNC">         207 :                 *pout=dnew(nx, ny);</span></span>
+<span id="L526"><span class="lineNum">     526</span>              :         }</span>
+<span id="L527"><span class="lineNum">     527</span> <span class="tlaGNC">         210 :         dmat* psd=*pout;</span></span>
+<span id="L528"><span class="lineNum">     528</span> <span class="tlaGNC">         210 :         dzero(psd);//reused output may contain stale values outside of the frequency range.</span></span>
+<span id="L529"><span class="lineNum">     529</span> <span class="tlaGNC">         210 :         OMP_FOR(NTHREAD)</span></span>
+<span id="L530"><span class="lineNum">     530</span>              :         for(long iy=0;iy&lt;ny;iy++){</span>
+<span id="L531"><span class="lineNum">     531</span>              :                 real r2y=pow((iy&lt;ny2?iy:iy-ny)*dfy, 2);/* to avoid fft shifting. */</span>
+<span id="L532"><span class="lineNum">     532</span>              :                 for(long ix=0;ix&lt;nx;ix++){</span>
+<span id="L533"><span class="lineNum">     533</span>              :                         real r2=pow((ix&lt;nx2?ix:ix-nx)*dfx, 2)+r2y;</span>
+<span id="L534"><span class="lineNum">     534</span>              :                         if(r2&lt;=maxfreq2&amp;&amp;r2&gt;=minfreq2){</span>
+<span id="L535"><span class="lineNum">     535</span>              :                                 P(psd, ix, iy)=pow(r2+zerofreq2, slope)*scrnstr;</span>
+<span id="L536"><span class="lineNum">     536</span>              :                         }</span>
+<span id="L537"><span class="lineNum">     537</span>              :                 }</span>
+<span id="L538"><span class="lineNum">     538</span>              :         }</span>
+<span id="L539"><span class="lineNum">     539</span> <span class="tlaGNC">         210 :         if(minfreq==0) P(psd, 0)=0;  //remove infinite piston mode if minfreq is zero (L0 is inf).</span></span>
+<span id="L540"><span class="lineNum">     540</span> <span class="tlaGNC">         210 : }</span></span>
+<span id="L541"><span class="lineNum">     541</span>              : /**</span>
+<span id="L542"><span class="lineNum">     542</span>              :    Compute spatial PSD of turbulence spectrum.</span>
+<span id="L543"><span class="lineNum">     543</span>              : </span>
+<span id="L544"><span class="lineNum">     544</span>              :    @param[in] nx The size along x.</span>
+<span id="L545"><span class="lineNum">     545</span>              :    @param[in] ny The size along y.</span>
+<span id="L546"><span class="lineNum">     546</span>              :    @param[in] dx The sampling (m).</span>
+<span id="L547"><span class="lineNum">     547</span>              :    @param[in] r0 Fried parameter (m) at 0.5 micron.</span>
+<span id="L548"><span class="lineNum">     548</span>              :    @param[in] L0 Outer scale (m).</span>
+<span id="L549"><span class="lineNum">     549</span>              :    @param[in] slope PSD slope. 0 means -11/3.</span>
+<span id="L550"><span class="lineNum">     550</span>              :    @param[in] power Power to apply to the PSD (e.g., 0.5 for the amplitude spectrum).</span>
+<span id="L551"><span class="lineNum">     551</span>              :    @return Newly allocated PSD with zero frequency at the corner. The caller frees it.</span>
+<span id="L552"><span class="lineNum">     552</span>              : */</span>
+<span id="L553"><span class="lineNum">     553</span> <span class="tlaGNC">          19 : dmat* turbpsd(long nx, long ny, real dx, real r0, real L0, real slope, real power){</span></span>
+<span id="L554"><span class="lineNum">     554</span> <span class="tlaGNC">          19 :         real strength=0.0229*pow(r0, -5./3.)*pow((0.5e-6)/(2.*M_PI), 2);</span></span>
+<span id="L555"><span class="lineNum">     555</span> <span class="tlaGNC">          19 :         dmat* out=0;</span></span>
+<span id="L556"><span class="lineNum">     556</span> <span class="tlaGNC">          19 :         spatial_psd(&amp;out, nx, ny, dx, strength, L0, 0, INFINITY, slope, power);</span></span>
+<span id="L557"><span class="lineNum">     557</span> <span class="tlaGNC">          19 :         return out;</span></span>
+<span id="L558"><span class="lineNum">     558</span>              : }</span>
+<span id="L559"><span class="lineNum">     559</span>              : /**</span>
+<span id="L560"><span class="lineNum">     560</span>              :    Estimate anisoplanatic angle theta0 from Fried parameter r0, layer height and</span>
+<span id="L561"><span class="lineNum">     561</span>              :    weights.</span>
+<span id="L562"><span class="lineNum">     562</span>              : </span>
+<span id="L563"><span class="lineNum">     563</span>              :    @param[in] r0 Fried parameter (m).</span>
+<span id="L564"><span class="lineNum">     564</span>              :    @param[in] nps Number of layers.</span>
+<span id="L565"><span class="lineNum">     565</span>              :    @param[in] ht Layer heights (m).</span>
+<span id="L566"><span class="lineNum">     566</span>              :    @param[in] wt Layer weights. Layers with weight below 0.01 are ignored.</span>
+<span id="L567"><span class="lineNum">     567</span>              :    @return Isoplanatic angle (radian).</span>
+<span id="L568"><span class="lineNum">     568</span>              : */</span>
+<span id="L569"><span class="lineNum">     569</span> <span class="tlaGNC">           2 : real calc_aniso(real r0, int nps, real* ht, real* wt){</span></span>
+<span id="L570"><span class="lineNum">     570</span> <span class="tlaGNC">           2 :         real wh=0;</span></span>
+<span id="L571"><span class="lineNum">     571</span> <span class="tlaGNC">           5 :         for(int ips=0; ips&lt;nps; ips++){</span></span>
+<span id="L572"><span class="lineNum">     572</span> <span class="tlaGNC">           3 :                 if(wt[ips]&gt;0.01){//only account for positive and significant layers, slodar may give negative results.</span></span>
+<span id="L573"><span class="lineNum">     573</span> <span class="tlaGNC">           2 :                         wh+=pow(fabs(ht[ips]), 5./3.)*wt[ips];</span></span>
+<span id="L574"><span class="lineNum">     574</span>              :                 }</span>
+<span id="L575"><span class="lineNum">     575</span>              :         }</span>
+<span id="L576"><span class="lineNum">     576</span> <span class="tlaGNC">           2 :         return 0.3144*r0*pow(wh, -3./5.);</span></span>
+<span id="L577"><span class="lineNum">     577</span>              : }</span>
+<span id="L578"><span class="lineNum">     578</span>              : /**</span>
+<span id="L579"><span class="lineNum">     579</span>              :    Estimate Green wood frequency</span>
+<span id="L580"><span class="lineNum">     580</span>              : </span>
+<span id="L581"><span class="lineNum">     581</span>              :    @param[in] r0 Fried parameter (m).</span>
+<span id="L582"><span class="lineNum">     582</span>              :    @param[in] nps Number of layers.</span>
+<span id="L583"><span class="lineNum">     583</span>              :    @param[in] ws Layer wind speeds (m/s).</span>
+<span id="L584"><span class="lineNum">     584</span>              :    @param[in] wt Layer weights.</span>
+<span id="L585"><span class="lineNum">     585</span>              :    @return Greenwood frequency (Hz).</span>
+<span id="L586"><span class="lineNum">     586</span>              : */</span>
+<span id="L587"><span class="lineNum">     587</span> <span class="tlaGNC">           2 : real calc_greenwood(real r0, int nps, real* ws, real* wt){</span></span>
+<span id="L588"><span class="lineNum">     588</span> <span class="tlaGNC">           2 :         real wv=0;</span></span>
+<span id="L589"><span class="lineNum">     589</span> <span class="tlaGNC">           5 :         for(int ips=0; ips&lt;nps; ips++){</span></span>
+<span id="L590"><span class="lineNum">     590</span> <span class="tlaGNC">           3 :                 wv+=pow(fabs(ws[ips]), 5./3.)*wt[ips];</span></span>
+<span id="L591"><span class="lineNum">     591</span>              :         }</span>
+<span id="L592"><span class="lineNum">     592</span> <span class="tlaGNC">           2 :         return 0.426/r0*pow(wv, 3./5.);</span></span>
+<span id="L593"><span class="lineNum">     593</span>              : }</span>
+<span id="L594"><span class="lineNum">     594</span>              : /**</span>
+<span id="L595"><span class="lineNum">     595</span>              :    Estimate generalized aniso angle theta2 from Fried parameter r0, and layer</span>
+<span id="L596"><span class="lineNum">     596</span>              :    height and weights, and deformable mirror conjugation heights hc1 hc2 of the</span>
+<span id="L597"><span class="lineNum">     597</span>              :    ground and altitude DMs.</span>
+<span id="L598"><span class="lineNum">     598</span>              : </span>
+<span id="L599"><span class="lineNum">     599</span>              :    @param[in] r0 Fried parameter (m).</span>
+<span id="L600"><span class="lineNum">     600</span>              :    @param[in] nps Number of layers.</span>
+<span id="L601"><span class="lineNum">     601</span>              :    @param[in] ht Layer heights (m).</span>
+<span id="L602"><span class="lineNum">     602</span>              :    @param[in] wt Layer weights.</span>
+<span id="L603"><span class="lineNum">     603</span>              :    @param[in] hc1 Conjugation height (m) of the ground DM.</span>
+<span id="L604"><span class="lineNum">     604</span>              :    @param[in] hc2 Conjugation height (m) of the altitude DM.</span>
+<span id="L605"><span class="lineNum">     605</span>              :    @return Generalized isoplanatic angle (radian).</span>
+<span id="L606"><span class="lineNum">     606</span>              : */</span>
+<span id="L607"><span class="lineNum">     607</span> <span class="tlaGNC">           4 : real calc_aniso2(real r0, int nps, real* ht, real* wt, real hc1, real hc2){</span></span>
+<span id="L608"><span class="lineNum">     608</span> <span class="tlaGNC">           4 :         real wh=0;</span></span>
+<span id="L609"><span class="lineNum">     609</span> <span class="tlaGNC">           4 :         real hh=pow(fabs(hc2-hc1), 5./3.);//symmetric in hc1 and hc2</span></span>
+<span id="L610"><span class="lineNum">     610</span> <span class="tlaGNC">           9 :         for(int ips=0; ips&lt;nps; ips++){</span></span>
+<span id="L611"><span class="lineNum">     611</span> <span class="tlaGNC">           5 :                 real t1=0.5*pow(fabs(ht[ips]-hc1), 5./3.)+0.5*pow(fabs(ht[ips]-hc2), 5./3.);</span></span>
+<span id="L612"><span class="lineNum">     612</span> <span class="tlaGNC">           5 :                 real t2=-0.25*hh-0.25/hh*pow(pow(fabs(ht[ips]-hc1), 5./3.)-pow(fabs(ht[ips]-hc2), 5./3.), 2);</span></span>
+<span id="L613"><span class="lineNum">     613</span> <span class="tlaGNC">           5 :                 wh+=wt[ips]*(t1+t2);</span></span>
+<span id="L614"><span class="lineNum">     614</span>              :         }</span>
+<span id="L615"><span class="lineNum">     615</span> <span class="tlaGNC">           4 :         return 0.3144*r0*pow(wh, -3./5.);</span></span>
+<span id="L616"><span class="lineNum">     616</span>              : }</span>
+<span id="L617"><span class="lineNum">     617</span>              : </span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

@@ -1,0 +1,383 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - lib/cure.c</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory lib">lib</a> - cure.c<span style="font-size: 80%;"> (source / <a href="cure.c.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryHi">98.3&nbsp;%</td>
+            <td class="headerCovTableEntry">173</td>
+            <td class="headerCovTableEntry">170</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
+            <td class="headerCovTableEntry">4</td>
+            <td class="headerCovTableEntry">4</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : #include &quot;cure.h&quot;</span>
+<span id="L19"><span class="lineNum">      19</span>              : /**</span>
+<span id="L20"><span class="lineNum">      20</span>              :    Cumulative Reconstructor</span>
+<span id="L21"><span class="lineNum">      21</span>              : </span>
+<span id="L22"><span class="lineNum">      22</span>              :    Implementation is based on M.Rosensteiner, J. Opt. Soc. Am. A28, 2132-2138 (2011)</span>
+<span id="L23"><span class="lineNum">      23</span>              : </span>
+<span id="L24"><span class="lineNum">      24</span>              :    Integrates x gradients along x chains and connects the chains using y gradients.</span>
+<span id="L25"><span class="lineNum">      25</span>              : </span>
+<span id="L26"><span class="lineNum">      26</span>              :    @param[in,out] pphix Output OPD of (nx+1)*(ny+1) on the subaperture corners. Allocated if NULL;</span>
+<span id="L27"><span class="lineNum">      27</span>              :    otherwise resized if too small and overwritten.</span>
+<span id="L28"><span class="lineNum">      28</span>              :    @param[in] gx x gradients, dimension is nx*ny. Invalid subapertures set to NaN</span>
+<span id="L29"><span class="lineNum">      29</span>              :    @param[in] gy y gradients, dimension is nx*ny.</span>
+<span id="L30"><span class="lineNum">      30</span>              :    @param[in] dx Size of subaperture</span>
+<span id="L31"><span class="lineNum">      31</span>              : */</span>
+<span id="L32"><span class="lineNum">      32</span> <span class="tlaGNC">          38 : void cure1d(dmat** pphix, const dmat* gx, const dmat* gy, real dx){</span></span>
+<span id="L33"><span class="lineNum">      33</span> <span class="tlaGNC">          38 :         const long nx=NX(gx);</span></span>
+<span id="L34"><span class="lineNum">      34</span> <span class="tlaGNC">          38 :         const long ny=NY(gy);</span></span>
+<span id="L35"><span class="lineNum">      35</span> <span class="tlaGNC">          38 :         const long maxseg=(nx+1)/2;</span></span>
+<span id="L36"><span class="lineNum">      36</span> <span class="tlaGNC">          38 :         dmat* lx=dnew(nx+1, ny);</span></span>
+<span id="L37"><span class="lineNum">      37</span> <span class="tlaGNC">          38 :         dset(lx, NAN);//points not in any x-chain are invalid</span></span>
+<span id="L38"><span class="lineNum">      38</span> <span class="tlaGNC">          38 :         lmat* flag=lnew(1+maxseg*2, ny);//nseg, iseg[0].start, iseg[0].end, ...</span></span>
+<span id="L39"><span class="lineNum">      39</span> <span class="tlaGNC">         534 :         for(long iy=0; iy&lt;ny; iy++){</span></span>
+<span id="L40"><span class="lineNum">      40</span>              :         //Sum along first dimension (x)</span>
+<span id="L41"><span class="lineNum">      41</span> <span class="tlaGNC">         496 :                 int on=0; long iseg=0;</span></span>
+<span id="L42"><span class="lineNum">      42</span> <span class="tlaGNC">       12144 :                 for(long ix=0; ix&lt;nx; ix++){</span></span>
+<span id="L43"><span class="lineNum">      43</span> <span class="tlaGNC">       11648 :                         int invalid=isnan(P(gx, ix, iy));</span></span>
+<span id="L44"><span class="lineNum">      44</span> <span class="tlaGNC">       11648 :                         if(!on&amp;&amp;!invalid){ //beginning of a segment</span></span>
+<span id="L45"><span class="lineNum">      45</span> <span class="tlaGNC">         500 :                                 on=1;</span></span>
+<span id="L46"><span class="lineNum">      46</span> <span class="tlaGNC">         500 :                                 iseg=P(flag, 0, iy);</span></span>
+<span id="L47"><span class="lineNum">      47</span> <span class="tlaGNC">         500 :                                 P(flag, 0, iy)++;</span></span>
+<span id="L48"><span class="lineNum">      48</span> <span class="tlaGNC">         500 :                                 if(P(flag, 0, iy)&gt;maxseg){</span></span>
+<span id="L49"><span class="lineNum">      49</span> <span class="tlaUNC">           0 :                                         error(&quot;nseg=%ld &gt; maxseg=%ld\n&quot;, P(flag, 0, iy), maxseg);</span></span>
+<span id="L50"><span class="lineNum">      50</span>              :                                 }</span>
+<span id="L51"><span class="lineNum">      51</span> <span class="tlaGNC">         500 :                                 P(flag, iseg*2+1, iy)=ix;//mark beginning</span></span>
+<span id="L52"><span class="lineNum">      52</span> <span class="tlaGNC">         500 :                                 P(lx, ix, iy)=0;//set value at beginning of segment to 0</span></span>
+<span id="L53"><span class="lineNum">      53</span> <span class="tlaGNC">       11148 :                         } else if(on&amp;&amp;invalid){ //end of a segment</span></span>
+<span id="L54"><span class="lineNum">      54</span> <span class="tlaGNC">          60 :                                 on=0;</span></span>
+<span id="L55"><span class="lineNum">      55</span> <span class="tlaGNC">          60 :                                 P(flag, iseg*2+2, iy)=ix;//mark end (exclusive)</span></span>
+<span id="L56"><span class="lineNum">      56</span>              :                         }//else: continuation</span>
+<span id="L57"><span class="lineNum">      57</span>              :                         //integrating. Invalid subapertures set lx to NAN</span>
+<span id="L58"><span class="lineNum">      58</span> <span class="tlaGNC">       11648 :                         P(lx, ix+1, iy)=P(lx, ix, iy)+dx*P(gx, ix, iy);</span></span>
+<span id="L59"><span class="lineNum">      59</span>              :                 }</span>
+<span id="L60"><span class="lineNum">      60</span> <span class="tlaGNC">         496 :                 if(on){//end of last segment (exclusive)</span></span>
+<span id="L61"><span class="lineNum">      61</span> <span class="tlaGNC">         440 :                         P(flag, iseg*2+2, iy)=nx;</span></span>
+<span id="L62"><span class="lineNum">      62</span>              :                 }</span>
+<span id="L63"><span class="lineNum">      63</span>              : </span>
+<span id="L64"><span class="lineNum">      64</span>              :                 //Remove piston</span>
+<span id="L65"><span class="lineNum">      65</span> <span class="tlaGNC">         496 :                 long nseg=P(flag, 0, iy);</span></span>
+<span id="L66"><span class="lineNum">      66</span> <span class="tlaGNC">         996 :                 for(iseg=0; iseg&lt;nseg; iseg++){</span></span>
+<span id="L67"><span class="lineNum">      67</span> <span class="tlaGNC">         500 :                         long ix0=P(flag, iseg*2+1, iy);</span></span>
+<span id="L68"><span class="lineNum">      68</span> <span class="tlaGNC">         500 :                         long ix1=P(flag, iseg*2+2, iy)+1;</span></span>
+<span id="L69"><span class="lineNum">      69</span> <span class="tlaGNC">         500 :                         real lxs=0;</span></span>
+<span id="L70"><span class="lineNum">      70</span>              :                         //remove mean of each x-chain</span>
+<span id="L71"><span class="lineNum">      71</span> <span class="tlaGNC">       12492 :                         for(long ix=ix0; ix&lt;ix1; ix++){</span></span>
+<span id="L72"><span class="lineNum">      72</span> <span class="tlaGNC">       11992 :                                 lxs+=P(lx, ix, iy);</span></span>
+<span id="L73"><span class="lineNum">      73</span>              :                         }</span>
+<span id="L74"><span class="lineNum">      74</span> <span class="tlaGNC">         500 :                         lxs/=-(ix1-ix0);</span></span>
+<span id="L75"><span class="lineNum">      75</span>              :                         //connect x-chains along y direction</span>
+<span id="L76"><span class="lineNum">      76</span> <span class="tlaGNC">       12492 :                         for(long ix=ix0; ix&lt;ix1; ix++){</span></span>
+<span id="L77"><span class="lineNum">      77</span> <span class="tlaGNC">       11992 :                                 P(lx, ix, iy)+=lxs;</span></span>
+<span id="L78"><span class="lineNum">      78</span>              :                         }</span>
+<span id="L79"><span class="lineNum">      79</span>              :                 }</span>
+<span id="L80"><span class="lineNum">      80</span>              :         }</span>
+<span id="L81"><span class="lineNum">      81</span>              :         //writebin(flag, &quot;flag&quot;);</span>
+<span id="L82"><span class="lineNum">      82</span>              :         //writebin(lx, &quot;lx_1&quot;);</span>
+<span id="L83"><span class="lineNum">      83</span>              : </span>
+<span id="L84"><span class="lineNum">      84</span>              :         //Connecting chains</span>
+<span id="L85"><span class="lineNum">      85</span> <span class="tlaGNC">          38 :         dmat* ty=dnew(maxseg, ny);</span></span>
+<span id="L86"><span class="lineNum">      86</span> <span class="tlaGNC">          38 :         long nseglast=P(flag, 0, 0);</span></span>
+<span id="L87"><span class="lineNum">      87</span> <span class="tlaGNC">          38 :         real piston=0; long pcount=0;</span></span>
+<span id="L88"><span class="lineNum">      88</span>              :         //Include #elemenets in first chain in pcount</span>
+<span id="L89"><span class="lineNum">      89</span> <span class="tlaGNC">          76 :         for(long iy=0; iy&lt;1; iy++){</span></span>
+<span id="L90"><span class="lineNum">      90</span> <span class="tlaGNC">          76 :                 for(long iseg=0; iseg&lt;nseglast; iseg++){</span></span>
+<span id="L91"><span class="lineNum">      91</span> <span class="tlaGNC">          38 :                         pcount+=P(flag, iseg*2+2, iy)-P(flag, iseg*2+1, iy)+1;</span></span>
+<span id="L92"><span class="lineNum">      92</span>              :                 }</span>
+<span id="L93"><span class="lineNum">      93</span>              :         }</span>
+<span id="L94"><span class="lineNum">      94</span>              :         //Start alignment from second chain to previous chain</span>
+<span id="L95"><span class="lineNum">      95</span> <span class="tlaGNC">         496 :         for(long iy=1; iy&lt;ny; iy++){</span></span>
+<span id="L96"><span class="lineNum">      96</span> <span class="tlaGNC">         458 :                 long nseg=P(flag, 0, iy);</span></span>
+<span id="L97"><span class="lineNum">      97</span> <span class="tlaGNC">         920 :                 for(long iseg=0; iseg&lt;nseg; iseg++){</span></span>
+<span id="L98"><span class="lineNum">      98</span> <span class="tlaGNC">         462 :                         const long ig0=P(flag, iseg*2+1, iy);</span></span>
+<span id="L99"><span class="lineNum">      99</span> <span class="tlaGNC">         462 :                         const long ig1=P(flag, iseg*2+2, iy);</span></span>
+<span id="L100"><span class="lineNum">     100</span> <span class="tlaGNC">         462 :                         real gym=0;</span></span>
+<span id="L101"><span class="lineNum">     101</span> <span class="tlaGNC">         462 :                         long gyc=0;</span></span>
+<span id="L102"><span class="lineNum">     102</span>              :                         //compute mean gy along common boundary</span>
+<span id="L103"><span class="lineNum">     103</span> <span class="tlaGNC">       11474 :                         for(long ig=ig0; ig&lt;ig1; ig++){</span></span>
+<span id="L104"><span class="lineNum">     104</span> <span class="tlaGNC">       11012 :                                 real gyi=P(gy, ig, iy)+P(gy, ig, iy-1);</span></span>
+<span id="L105"><span class="lineNum">     105</span> <span class="tlaGNC">       11012 :                                 if(!isnan(gyi)){//both valid</span></span>
+<span id="L106"><span class="lineNum">     106</span> <span class="tlaGNC">       10992 :                                         gym+=gyi;</span></span>
+<span id="L107"><span class="lineNum">     107</span> <span class="tlaGNC">       10992 :                                         gyc++;</span></span>
+<span id="L108"><span class="lineNum">     108</span>              :                                 }</span>
+<span id="L109"><span class="lineNum">     109</span>              :                         }</span>
+<span id="L110"><span class="lineNum">     110</span> <span class="tlaGNC">         462 :                         real lxm=0;</span></span>
+<span id="L111"><span class="lineNum">     111</span> <span class="tlaGNC">         462 :                         long lxc=0;</span></span>
+<span id="L112"><span class="lineNum">     112</span>              :                         //compute x-chain mean difference along common boundary</span>
+<span id="L113"><span class="lineNum">     113</span> <span class="tlaGNC">       11936 :                         for(long ix=ig0; ix&lt;=ig1; ix++){</span></span>
+<span id="L114"><span class="lineNum">     114</span> <span class="tlaGNC">       11474 :                                 real lxd=P(lx, ix, iy)-P(lx, ix, iy-1);</span></span>
+<span id="L115"><span class="lineNum">     115</span> <span class="tlaGNC">       11474 :                                 if(!isnan(lxd)){</span></span>
+<span id="L116"><span class="lineNum">     116</span> <span class="tlaGNC">       11456 :                                         lxm+=lxd;</span></span>
+<span id="L117"><span class="lineNum">     117</span> <span class="tlaGNC">       11456 :                                         lxc++;</span></span>
+<span id="L118"><span class="lineNum">     118</span>              :                                 }</span>
+<span id="L119"><span class="lineNum">     119</span>              :                         }</span>
+<span id="L120"><span class="lineNum">     120</span>              :                         //skip if no common boundary</span>
+<span id="L121"><span class="lineNum">     121</span> <span class="tlaGNC">         462 :                         if(!lxc||!gyc||isnan(gym)||isnan(lxm)){</span></span>
+<span id="L122"><span class="lineNum">     122</span> <span class="tlaUNC">           0 :                                 continue;</span></span>
+<span id="L123"><span class="lineNum">     123</span>              :                         }</span>
+<span id="L124"><span class="lineNum">     124</span> <span class="tlaGNC">         462 :                         real tylast=0;</span></span>
+<span id="L125"><span class="lineNum">     125</span>              :                         //Handle mismatch in #segment</span>
+<span id="L126"><span class="lineNum">     126</span> <span class="tlaGNC">         462 :                         if(nseglast!=nseg){//combine</span></span>
+<span id="L127"><span class="lineNum">     127</span> <span class="tlaGNC">           6 :                                 if(nseglast==1){//break up</span></span>
+<span id="L128"><span class="lineNum">     128</span> <span class="tlaGNC">           4 :                                         tylast=P(ty, 0, iy-1);</span></span>
+<span id="L129"><span class="lineNum">     129</span>              :                                 } else{//combine</span>
+<span id="L130"><span class="lineNum">     130</span> <span class="tlaGNC">           2 :                                         tylast=0;</span></span>
+<span id="L131"><span class="lineNum">     131</span> <span class="tlaGNC">           6 :                                         for(long jseg=0; jseg&lt;nseglast; jseg++){</span></span>
+<span id="L132"><span class="lineNum">     132</span> <span class="tlaGNC">           4 :                                                 tylast+=P(ty, jseg, iy-1);</span></span>
+<span id="L133"><span class="lineNum">     133</span>              :                                         }</span>
+<span id="L134"><span class="lineNum">     134</span> <span class="tlaGNC">           2 :                                         tylast/=nseglast;</span></span>
+<span id="L135"><span class="lineNum">     135</span>              :                                 }</span>
+<span id="L136"><span class="lineNum">     136</span>              :                         } else{</span>
+<span id="L137"><span class="lineNum">     137</span> <span class="tlaGNC">         456 :                                 tylast=P(ty, iseg, iy-1);</span></span>
+<span id="L138"><span class="lineNum">     138</span>              :                         }</span>
+<span id="L139"><span class="lineNum">     139</span> <span class="tlaGNC">         462 :                         P(ty, iseg, iy)=tylast+0.5*dx*(gym/gyc)-lxm/lxc;</span></span>
+<span id="L140"><span class="lineNum">     140</span>              : </span>
+<span id="L141"><span class="lineNum">     141</span> <span class="tlaGNC">         462 :                         piston+=(ig1-ig0+1)*P(ty, iseg, iy);</span></span>
+<span id="L142"><span class="lineNum">     142</span> <span class="tlaGNC">         462 :                         pcount+=(ig1-ig0+1);</span></span>
+<span id="L143"><span class="lineNum">     143</span>              :                 }</span>
+<span id="L144"><span class="lineNum">     144</span> <span class="tlaGNC">         458 :                 nseglast=nseg;</span></span>
+<span id="L145"><span class="lineNum">     145</span>              :         }</span>
+<span id="L146"><span class="lineNum">     146</span> <span class="tlaGNC">          38 :         piston/=pcount;</span></span>
+<span id="L147"><span class="lineNum">     147</span>              :         //Adjust x chains. Separate from previous loop as lxd needs previous lx.</span>
+<span id="L148"><span class="lineNum">     148</span> <span class="tlaGNC">         534 :         for(long iy=0; iy&lt;ny; iy++){</span></span>
+<span id="L149"><span class="lineNum">     149</span> <span class="tlaGNC">         496 :                 long nseg=P(flag, 0, iy);</span></span>
+<span id="L150"><span class="lineNum">     150</span> <span class="tlaGNC">         996 :                 for(long iseg=0; iseg&lt;nseg; iseg++){</span></span>
+<span id="L151"><span class="lineNum">     151</span> <span class="tlaGNC">         500 :                         long ix0=P(flag, iseg*2+1, iy);</span></span>
+<span id="L152"><span class="lineNum">     152</span> <span class="tlaGNC">         500 :                         long ix1=P(flag, iseg*2+2, iy)+1;</span></span>
+<span id="L153"><span class="lineNum">     153</span>              : </span>
+<span id="L154"><span class="lineNum">     154</span>              :                         //connect x-chains along y direction and remove piston</span>
+<span id="L155"><span class="lineNum">     155</span> <span class="tlaGNC">       12492 :                         for(long ix=ix0; ix&lt;ix1; ix++){</span></span>
+<span id="L156"><span class="lineNum">     156</span> <span class="tlaGNC">       11992 :                                 P(lx, ix, iy)+=P(ty, iseg, iy)-piston;</span></span>
+<span id="L157"><span class="lineNum">     157</span>              :                         }</span>
+<span id="L158"><span class="lineNum">     158</span>              :                 }</span>
+<span id="L159"><span class="lineNum">     159</span>              :         }</span>
+<span id="L160"><span class="lineNum">     160</span>              : </span>
+<span id="L161"><span class="lineNum">     161</span>              : </span>
+<span id="L162"><span class="lineNum">     162</span>              :         //writebin(ty, &quot;ty_1&quot;);</span>
+<span id="L163"><span class="lineNum">     163</span>              :         // writebin(lx, &quot;lx_2&quot;);</span>
+<span id="L164"><span class="lineNum">     164</span>              :         //Extrapolate from x chain defined on edge to corner points</span>
+<span id="L165"><span class="lineNum">     165</span> <span class="tlaGNC">          38 :         if(*pphix){</span></span>
+<span id="L166"><span class="lineNum">     166</span> <span class="tlaGNC">           8 :                 if((*pphix)-&gt;nx&lt;nx+1||(*pphix)-&gt;ny&lt;ny+1){</span></span>
+<span id="L167"><span class="lineNum">     167</span> <span class="tlaGNC">           1 :                         warning(&quot;Output array is too small, resize\n&quot;);</span></span>
+<span id="L168"><span class="lineNum">     168</span> <span class="tlaGNC">           1 :                         dresize(*pphix, nx+1, ny+1);</span></span>
+<span id="L169"><span class="lineNum">     169</span>              :                 }</span>
+<span id="L170"><span class="lineNum">     170</span> <span class="tlaGNC">           8 :                 dzero(*pphix);</span></span>
+<span id="L171"><span class="lineNum">     171</span>              :         } else{</span>
+<span id="L172"><span class="lineNum">     172</span> <span class="tlaGNC">          30 :                 *pphix=dnew(nx+1, ny+1);//x chains: integration of gx along x</span></span>
+<span id="L173"><span class="lineNum">     173</span>              :         }</span>
+<span id="L174"><span class="lineNum">     174</span> <span class="tlaGNC">          38 :         dmat* phix=*pphix;</span></span>
+<span id="L175"><span class="lineNum">     175</span>              : </span>
+<span id="L176"><span class="lineNum">     176</span>              :         //Interpolate inner points first</span>
+<span id="L177"><span class="lineNum">     177</span> <span class="tlaGNC">         572 :         for(long iy=0; iy&lt;=ny; iy++){</span></span>
+<span id="L178"><span class="lineNum">     178</span> <span class="tlaGNC">       13212 :                 for(long ix=0; ix&lt;=nx; ix++){</span></span>
+<span id="L179"><span class="lineNum">     179</span> <span class="tlaGNC">       12678 :                         real val=0;</span></span>
+<span id="L180"><span class="lineNum">     180</span> <span class="tlaGNC">       12678 :                         long count=0;</span></span>
+<span id="L181"><span class="lineNum">     181</span> <span class="tlaGNC">       12678 :                         if(ix&gt;0&amp;&amp;iy&gt;0&amp;&amp;!isnan(P(gy, ix-1, iy-1))){//BL</span></span>
+<span id="L182"><span class="lineNum">     182</span> <span class="tlaGNC">       11492 :                                 val+=P(lx, ix, iy-1)+P(gy, ix-1, iy-1)*dx*0.5;</span></span>
+<span id="L183"><span class="lineNum">     183</span> <span class="tlaGNC">       11492 :                                 count++;</span></span>
+<span id="L184"><span class="lineNum">     184</span>              :                         }</span>
+<span id="L185"><span class="lineNum">     185</span> <span class="tlaGNC">       12678 :                         if(iy&gt;0&amp;&amp;ix&lt;nx&amp;&amp;!isnan(P(gy, ix, iy-1))){//BR</span></span>
+<span id="L186"><span class="lineNum">     186</span> <span class="tlaGNC">       11492 :                                 val+=P(lx, ix, iy-1)+P(gy, ix, iy-1)*dx*0.5;</span></span>
+<span id="L187"><span class="lineNum">     187</span> <span class="tlaGNC">       11492 :                                 count++;</span></span>
+<span id="L188"><span class="lineNum">     188</span>              :                         }</span>
+<span id="L189"><span class="lineNum">     189</span> <span class="tlaGNC">       12678 :                         if(ix&gt;0&amp;&amp;iy&lt;ny&amp;&amp;!isnan(P(gy, ix-1, iy))){//TL</span></span>
+<span id="L190"><span class="lineNum">     190</span> <span class="tlaGNC">       11492 :                                 val+=P(lx, ix, iy)-P(gy, ix-1, iy)*dx*0.5;</span></span>
+<span id="L191"><span class="lineNum">     191</span> <span class="tlaGNC">       11492 :                                 count++;</span></span>
+<span id="L192"><span class="lineNum">     192</span>              :                         }</span>
+<span id="L193"><span class="lineNum">     193</span> <span class="tlaGNC">       12678 :                         if(ix&lt;nx&amp;&amp;iy&lt;ny&amp;&amp;!isnan(P(gy, ix, iy))){//TR</span></span>
+<span id="L194"><span class="lineNum">     194</span> <span class="tlaGNC">       11492 :                                 val+=P(lx, ix, iy)-P(gy, ix, iy)*dx*0.5;</span></span>
+<span id="L195"><span class="lineNum">     195</span> <span class="tlaGNC">       11492 :                                 count++;</span></span>
+<span id="L196"><span class="lineNum">     196</span>              :                         }</span>
+<span id="L197"><span class="lineNum">     197</span>              : </span>
+<span id="L198"><span class="lineNum">     198</span> <span class="tlaGNC">       12678 :                         if(count){</span></span>
+<span id="L199"><span class="lineNum">     199</span> <span class="tlaGNC">       12528 :                                 P(phix, ix, iy)+=(val/count);</span></span>
+<span id="L200"><span class="lineNum">     200</span>              :                         }</span>
+<span id="L201"><span class="lineNum">     201</span>              :                 }</span>
+<span id="L202"><span class="lineNum">     202</span>              :         }</span>
+<span id="L203"><span class="lineNum">     203</span>              : </span>
+<span id="L204"><span class="lineNum">     204</span> <span class="tlaGNC">          38 :         dfree(lx);</span></span>
+<span id="L205"><span class="lineNum">     205</span> <span class="tlaGNC">          38 :         dfree(ty);</span></span>
+<span id="L206"><span class="lineNum">     206</span> <span class="tlaGNC">          38 :         lfree(flag);</span></span>
+<span id="L207"><span class="lineNum">     207</span> <span class="tlaGNC">          38 : }</span></span>
+<span id="L208"><span class="lineNum">     208</span>              : /**</span>
+<span id="L209"><span class="lineNum">     209</span>              :    Implements 2d cure by calling cure1d twice (along x and along y) and averaging the results.</span>
+<span id="L210"><span class="lineNum">     210</span>              : </span>
+<span id="L211"><span class="lineNum">     211</span>              :    @param[in,out] phi Output OPD of (nx+1)*(ny+1) on the subaperture corners. Allocated if NULL; otherwise overwritten.</span>
+<span id="L212"><span class="lineNum">     212</span>              :    @param[in] gx x gradients, dimension is nx*ny. Invalid subapertures set to NaN.</span>
+<span id="L213"><span class="lineNum">     213</span>              :    @param[in] gy y gradients, dimension is nx*ny.</span>
+<span id="L214"><span class="lineNum">     214</span>              :    @param[in] dx Size of subaperture.</span>
+<span id="L215"><span class="lineNum">     215</span>              : */</span>
+<span id="L216"><span class="lineNum">     216</span> <span class="tlaGNC">          18 : void cure(dmat** phi, const dmat* gx, const dmat* gy, real dx){</span></span>
+<span id="L217"><span class="lineNum">     217</span> <span class="tlaGNC">          18 :         dmat* gxt=dtrans(gx);</span></span>
+<span id="L218"><span class="lineNum">     218</span> <span class="tlaGNC">          18 :         dmat* gyt=dtrans(gy);</span></span>
+<span id="L219"><span class="lineNum">     219</span> <span class="tlaGNC">          18 :         dmat* phi2t=0;</span></span>
+<span id="L220"><span class="lineNum">     220</span> <span class="tlaGNC">          18 :         cure1d(phi, gx, gy, dx);</span></span>
+<span id="L221"><span class="lineNum">     221</span> <span class="tlaGNC">          18 :         cure1d(&amp;phi2t, gyt, gxt, dx);</span></span>
+<span id="L222"><span class="lineNum">     222</span> <span class="tlaGNC">          18 :         dmat* phi2=dtrans(phi2t);</span></span>
+<span id="L223"><span class="lineNum">     223</span> <span class="tlaGNC">          18 :         dadd(phi, 0.5, phi2, 0.5);</span></span>
+<span id="L224"><span class="lineNum">     224</span> <span class="tlaGNC">          18 :         dfree(phi2);</span></span>
+<span id="L225"><span class="lineNum">     225</span> <span class="tlaGNC">          18 :         dfree(phi2t);</span></span>
+<span id="L226"><span class="lineNum">     226</span> <span class="tlaGNC">          18 :         dfree(gxt);</span></span>
+<span id="L227"><span class="lineNum">     227</span> <span class="tlaGNC">          18 :         dfree(gyt);</span></span>
+<span id="L228"><span class="lineNum">     228</span> <span class="tlaGNC">          18 : }</span></span>
+<span id="L229"><span class="lineNum">     229</span>              : /**</span>
+<span id="L230"><span class="lineNum">     230</span>              :    An alternative interface. grad is nsa*2 defined on saloc, instead of on square grid. phix is on square grid.</span>
+<span id="L231"><span class="lineNum">     231</span>              : </span>
+<span id="L232"><span class="lineNum">     232</span>              :    @param[in,out] phix Output OPD on the square grid of subaperture corners, with keywords for its</span>
+<span id="L233"><span class="lineNum">     233</span>              :    geometry. Allocated if NULL; otherwise overwritten.</span>
+<span id="L234"><span class="lineNum">     234</span>              :    @param[in] grad0 Gradients, nsa*2 (or 2*nsa) with all x gradients first.</span>
+<span id="L235"><span class="lineNum">     235</span>              :    @param[in] saloc Subaperture locations. Its map is created if not yet.</span>
+<span id="L236"><span class="lineNum">     236</span>              : */</span>
+<span id="L237"><span class="lineNum">     237</span> <span class="tlaGNC">          14 : void cure_loc(dmat** phix, const dmat* grad0, const loc_t* saloc){</span></span>
+<span id="L238"><span class="lineNum">     238</span> <span class="tlaGNC">          14 :         dmat *grad=0;</span></span>
+<span id="L239"><span class="lineNum">     239</span> <span class="tlaGNC">          14 :         long nsa=saloc-&gt;nloc;</span></span>
+<span id="L240"><span class="lineNum">     240</span> <span class="tlaGNC">          14 :         if(NX(grad0)==2){</span></span>
+<span id="L241"><span class="lineNum">     241</span> <span class="tlaGNC">           1 :                 grad=dtrans(grad0);</span></span>
+<span id="L242"><span class="lineNum">     242</span>              :         }else{</span>
+<span id="L243"><span class="lineNum">     243</span> <span class="tlaGNC">          13 :                 grad=dref(grad0);</span></span>
+<span id="L244"><span class="lineNum">     244</span>              :         }</span>
+<span id="L245"><span class="lineNum">     245</span> <span class="tlaGNC">          14 :         if(NX(grad)*NY(grad)!=nsa*2){</span></span>
+<span id="L246"><span class="lineNum">     246</span> <span class="tlaGNC">           1 :                 error(&quot;Invalid dimension of grad: %ldx%ld. nsa=%ld\n&quot;, NX(grad0), NY(grad0), nsa);</span></span>
+<span id="L247"><span class="lineNum">     247</span> <span class="tlaGNC">           1 :                 dfree(grad);</span></span>
+<span id="L248"><span class="lineNum">     248</span> <span class="tlaGNC">           1 :                 return;</span></span>
+<span id="L249"><span class="lineNum">     249</span>              :         }</span>
+<span id="L250"><span class="lineNum">     250</span> <span class="tlaGNC">          13 :         loc_create_map(saloc);</span></span>
+<span id="L251"><span class="lineNum">     251</span> <span class="tlaGNC">          13 :         int npad=saloc-&gt;npad;</span></span>
+<span id="L252"><span class="lineNum">     252</span> <span class="tlaGNC">          13 :         long nx=saloc-&gt;map-&gt;nx-npad*2;</span></span>
+<span id="L253"><span class="lineNum">     253</span> <span class="tlaGNC">          13 :         long ny=saloc-&gt;map-&gt;ny-npad*2;</span></span>
+<span id="L254"><span class="lineNum">     254</span> <span class="tlaGNC">          13 :         dmat* gx=dnew(nx, ny);</span></span>
+<span id="L255"><span class="lineNum">     255</span> <span class="tlaGNC">          13 :         dmat* gy=dnew(nx, ny);</span></span>
+<span id="L256"><span class="lineNum">     256</span> <span class="tlaGNC">         213 :         for(long iy=0; iy&lt;ny; iy++){</span></span>
+<span id="L257"><span class="lineNum">     257</span> <span class="tlaGNC">        5640 :                 for(long ix=0; ix&lt;nx; ix++){</span></span>
+<span id="L258"><span class="lineNum">     258</span> <span class="tlaGNC">        5440 :                         long ii=P(saloc-&gt;map,(ix+npad),(iy+npad));</span></span>
+<span id="L259"><span class="lineNum">     259</span> <span class="tlaGNC">        5440 :                         if(ii&gt;0){</span></span>
+<span id="L260"><span class="lineNum">     260</span> <span class="tlaGNC">        5400 :                                 P(gx,ix,iy)=P(grad, ii-1);</span></span>
+<span id="L261"><span class="lineNum">     261</span> <span class="tlaGNC">        5400 :                                 P(gy,ix,iy)=P(grad, ii-1+nsa);</span></span>
+<span id="L262"><span class="lineNum">     262</span>              :                         } else{</span>
+<span id="L263"><span class="lineNum">     263</span> <span class="tlaGNC">          40 :                                 P(gx,ix,iy)=NAN;</span></span>
+<span id="L264"><span class="lineNum">     264</span> <span class="tlaGNC">          40 :                                 P(gy,ix,iy)=NAN;</span></span>
+<span id="L265"><span class="lineNum">     265</span>              :                         }</span>
+<span id="L266"><span class="lineNum">     266</span>              :                 }</span>
+<span id="L267"><span class="lineNum">     267</span>              :         }</span>
+<span id="L268"><span class="lineNum">     268</span> <span class="tlaGNC">          13 :         cure(phix, gx, gy, saloc-&gt;dx);</span></span>
+<span id="L269"><span class="lineNum">     269</span> <span class="tlaGNC">          13 :         if(!(*phix)-&gt;keywords){</span></span>
+<span id="L270"><span class="lineNum">     270</span>              :                 char keywords[1024];</span>
+<span id="L271"><span class="lineNum">     271</span> <span class="tlaGNC">           9 :                 snprintf(keywords, sizeof(keywords), &quot;dx=%g;dy=%g;ox=%g;oy=%g;&quot;, </span></span>
+<span id="L272"><span class="lineNum">     272</span> <span class="tlaGNC">           9 :                         saloc-&gt;dx, saloc-&gt;dy, saloc-&gt;map-&gt;ox+saloc-&gt;dx*npad, saloc-&gt;map-&gt;oy+saloc-&gt;dy*npad);</span></span>
+<span id="L273"><span class="lineNum">     273</span> <span class="tlaGNC">           9 :                 (*phix)-&gt;keywords=strdup(keywords);</span></span>
+<span id="L274"><span class="lineNum">     274</span>              :         }</span>
+<span id="L275"><span class="lineNum">     275</span> <span class="tlaGNC">          13 :         dfree(gx);</span></span>
+<span id="L276"><span class="lineNum">     276</span> <span class="tlaGNC">          13 :         dfree(gy);</span></span>
+<span id="L277"><span class="lineNum">     277</span> <span class="tlaGNC">          13 :         dfree(grad);</span></span>
+<span id="L278"><span class="lineNum">     278</span>              : }</span>
+<span id="L279"><span class="lineNum">     279</span>              : /**</span>
+<span id="L280"><span class="lineNum">     280</span>              :    An alternative interface. grad is nsa*2 defined on saloc, instead of on</span>
+<span id="L281"><span class="lineNum">     281</span>              :    square grid. Return phix also on saloc grid.</span>
+<span id="L282"><span class="lineNum">     282</span>              : </span>
+<span id="L283"><span class="lineNum">     283</span>              :    @param[in,out] phix Output OPD on saloc. Allocated if NULL; otherwise must have saloc-&gt;nloc</span>
+<span id="L284"><span class="lineNum">     284</span>              :    rows and only the values are overwritten.</span>
+<span id="L285"><span class="lineNum">     285</span>              :    @param[in] grad Gradients, nsa*2 with all x gradients first.</span>
+<span id="L286"><span class="lineNum">     286</span>              :    @param[in] saloc Subaperture locations.</span>
+<span id="L287"><span class="lineNum">     287</span>              : */</span>
+<span id="L288"><span class="lineNum">     288</span> <span class="tlaGNC">           2 : void cure_loc2(dmat** phix, const dmat* grad, const loc_t* saloc){</span></span>
+<span id="L289"><span class="lineNum">     289</span> <span class="tlaGNC">           2 :         dmat* phi2d=0;</span></span>
+<span id="L290"><span class="lineNum">     290</span> <span class="tlaGNC">           2 :         cure_loc(&amp;phi2d, grad, saloc);</span></span>
+<span id="L291"><span class="lineNum">     291</span> <span class="tlaGNC">           2 :         if(!*phix){</span></span>
+<span id="L292"><span class="lineNum">     292</span> <span class="tlaGNC">           1 :                 *phix=dnew(saloc-&gt;nloc, 1);</span></span>
+<span id="L293"><span class="lineNum">     293</span> <span class="tlaGNC">           1 :         } else if((*phix)-&gt;nx!=saloc-&gt;nloc){</span></span>
+<span id="L294"><span class="lineNum">     294</span> <span class="tlaUNC">           0 :                 error(&quot;Mismatch: %ld vs %ld\n&quot;, (*phix)-&gt;nx, saloc-&gt;nloc);</span></span>
+<span id="L295"><span class="lineNum">     295</span>              :         }</span>
+<span id="L296"><span class="lineNum">     296</span> <span class="tlaGNC">           2 :         dmat* phi=*phix;</span></span>
+<span id="L297"><span class="lineNum">     297</span> <span class="tlaGNC">           2 :         int npad=saloc-&gt;npad;</span></span>
+<span id="L298"><span class="lineNum">     298</span> <span class="tlaGNC">          18 :         for(int iy=0; iy&lt;phi2d-&gt;ny-1; iy++){</span></span>
+<span id="L299"><span class="lineNum">     299</span> <span class="tlaGNC">         144 :                 for(int ix=0; ix&lt;phi2d-&gt;nx-1; ix++){</span></span>
+<span id="L300"><span class="lineNum">     300</span> <span class="tlaGNC">         128 :                         long ii=P(saloc-&gt;map,(ix+npad),(iy+npad));</span></span>
+<span id="L301"><span class="lineNum">     301</span> <span class="tlaGNC">         128 :                         if(ii&gt;0){</span></span>
+<span id="L302"><span class="lineNum">     302</span> <span class="tlaGNC">         108 :                                 P(phi, ii-1)=P(phi2d, ix, iy);</span></span>
+<span id="L303"><span class="lineNum">     303</span>              :                         }</span>
+<span id="L304"><span class="lineNum">     304</span>              :                 }</span>
+<span id="L305"><span class="lineNum">     305</span>              :         }</span>
+<span id="L306"><span class="lineNum">     306</span> <span class="tlaGNC">           2 :         dfree(phi2d);</span></span>
+<span id="L307"><span class="lineNum">     307</span> <span class="tlaGNC">           2 : }</span></span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

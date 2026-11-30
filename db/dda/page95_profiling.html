@@ -128,8 +128,10 @@ Code Coverage</h1>
 <p>Configure with <code>--enable-gcov</code> (which also enables <code>--enable-debug</code>) to compile with gcov instrumentation. Then:</p>
 <ul>
 <li><code>make</code> <code>check</code> runs the unit tests. If <code>lcov</code> and <code>genhtml</code> are installed, the <code>check-local</code> target in <code>test/Makefile.am</code> collects the coverage of the whole build and writes an HTML report to <code>test/coverage/</code> in the build directory.</li>
-<li><code>make</code> <code>doc</code> runs the unit tests from a clean coverage state, and <code>test/unittest_coverage.sh</code> summarizes the line coverage of <code>sys</code>, <code>math</code>, and <code>lib</code> using <code>gcov</code>. The summary is included in the unit test page of the manual (<a class="el" href="../../d9/d6e/page96_unittest.html">Unit Test Status</a>).</li>
-<li>To measure the coverage of a <code>maos</code> run instead, run <code>maos</code> and then <code>scripts/gcov.sh</code> at the root of the build directory, which uses <code>lcov</code> and <code>genhtml</code> to write the report to <code>out/index.html</code>.</li>
+<li><code>make</code> <code>doc</code> runs the unit tests from a clean coverage state, and <code>test/unittest_coverage.sh</code> summarizes the line coverage of <code>sys</code>, <code>math</code>, and <code>lib</code> using <code>gcov</code>. The summary is included in the unit test page of the manual (<a class="el" href="../../d9/d6e/page96_unittest.html">Unit Test Status</a>). If <code>lcov</code> and <code>genhtml</code> are installed, <code>scripts/gcov.sh</code> also generates the line by line HTML report of these folders, which is copied to <code>coverage/</code> of the HTML manual and linked from the unit test page.</li>
+<li><p class="startli">To measure the coverage of a <code>maos</code> run instead, run <code>maos</code> and then <code>scripts/gcov.sh</code> at the root of the build directory, which uses <code>lcov</code> and <code>genhtml</code> to write the report to <code>out/index.html</code>. In general, </p><pre class="fragment">scripts/gcov.sh [BUILDDIR [OUTDIR [SRCDIR ...]]]
+</pre><p class="startli">writes the report of the build in <code>BUILDDIR</code> (default: the current folder) to <code>OUTDIR</code> (default: <code>out</code>), limited to the source folders <code>SRCDIR</code> (absolute paths) if given.</p>
+</li>
 </ul>
 <h1 class="doxsection"><a class="anchor" id="debug-profiling"></a>
 Profiling</h1>
@@ -138,6 +140,7 @@ Profiling</h1>
 opreport -cgf -l maos | gprof2dot.py -f oprofile | dot -Tpng -o output.png
 </pre><p><code>gprof2dot.py</code> can be found in the <code>scripts</code> folder. With <code>perf</code>, use </p><pre class="fragment">perf record -g ./maos [options]
 perf report
+</pre><p>or draw the call graph with <code>gprof2dot.py</code> (requires <code>graphviz</code>): </p><pre class="fragment">perf script | c++filt | scripts/gprof2dot.py -f perf | dot -Tpng -o output.png
 </pre> </div></div><!-- contents -->
 </div><!-- PageDoc -->
 </div><!-- doc-content -->

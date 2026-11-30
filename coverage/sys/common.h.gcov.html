@@ -1,0 +1,311 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - sys/common.h</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory sys">sys</a> - common.h<span style="font-size: 80%;"> (source / <a href="common.h.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryHi">90.0&nbsp;%</td>
+            <td class="headerCovTableEntry">10</td>
+            <td class="headerCovTableEntry">9</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
+            <td class="headerCovTableEntry">2</td>
+            <td class="headerCovTableEntry">2</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : /**</span>
+<span id="L19"><span class="lineNum">      19</span>              :    \file sys/common.h</span>
+<span id="L20"><span class="lineNum">      20</span>              :    Every source file in this folder should include this file</span>
+<span id="L21"><span class="lineNum">      21</span>              : */</span>
+<span id="L22"><span class="lineNum">      22</span>              : </span>
+<span id="L23"><span class="lineNum">      23</span>              : #ifndef AOS_COMMON_H</span>
+<span id="L24"><span class="lineNum">      24</span>              : #define AOS_COMMON_H</span>
+<span id="L25"><span class="lineNum">      25</span>              : //C standard headers</span>
+<span id="L26"><span class="lineNum">      26</span>              : </span>
+<span id="L27"><span class="lineNum">      27</span>              : #ifdef HAVE_CONFIG_H</span>
+<span id="L28"><span class="lineNum">      28</span>              : #include &quot;config.h&quot;</span>
+<span id="L29"><span class="lineNum">      29</span>              : #endif</span>
+<span id="L30"><span class="lineNum">      30</span>              : </span>
+<span id="L31"><span class="lineNum">      31</span>              : #include &lt;stdarg.h&gt; //for va_start</span>
+<span id="L32"><span class="lineNum">      32</span>              : #include &lt;stdlib.h&gt;</span>
+<span id="L33"><span class="lineNum">      33</span>              : #include &lt;stdio.h&gt;</span>
+<span id="L34"><span class="lineNum">      34</span>              : #include &lt;string.h&gt;</span>
+<span id="L35"><span class="lineNum">      35</span>              : #include &lt;errno.h&gt;</span>
+<span id="L36"><span class="lineNum">      36</span>              : #include &lt;math.h&gt; //don't use tgmath here. it is included in math/numtype.h</span>
+<span id="L37"><span class="lineNum">      37</span>              : /*#if defined(__cplusplus)</span>
+<span id="L38"><span class="lineNum">      38</span>              : #define __auto_type auto</span>
+<span id="L39"><span class="lineNum">      39</span>              : #endif*/</span>
+<span id="L40"><span class="lineNum">      40</span>              : #undef  MAX</span>
+<span id="L41"><span class="lineNum">      41</span>              : #define MAX(a,b) ({__typeof__(a) _M1=(a); __typeof__(b) _M2=(b); (_M1)&gt;(_M2)?(_M1):(_M2);})</span>
+<span id="L42"><span class="lineNum">      42</span>              : #undef  MIN</span>
+<span id="L43"><span class="lineNum">      43</span>              : #define MIN(a,b) ({__typeof__(a) _m1=(a); __typeof__(b) _m2=(b); (_m1)&lt;(_m2)?(_m1):(_m2);})</span>
+<span id="L44"><span class="lineNum">      44</span>              : #define RSS(a,b) ({__typeof__(a) _M1=(a); __typeof__(b) _M2=(b); sqrt(_M1*_M1+_M2*_M2);})</span>
+<span id="L45"><span class="lineNum">      45</span>              : #define CLIP(x,d_,u_) ({__typeof__(d_) d=(d_); __typeof__(u_) u=(u_);x=x&lt;d?d:(x&gt;u?u:x);})</span>
+<span id="L46"><span class="lineNum">      46</span>              : /*Address of a compound literal, e.g., prop(ADDR((propdata_t){...})). In C++ a</span>
+<span id="L47"><span class="lineNum">      47</span>              :   compound literal is a temporary and taking its address directly is an error</span>
+<span id="L48"><span class="lineNum">      48</span>              :   without -fpermissive. The temporary is valid until the end of the full</span>
+<span id="L49"><span class="lineNum">      49</span>              :   expression.*/</span>
+<span id="L50"><span class="lineNum">      50</span>              : #ifdef __cplusplus</span>
+<span id="L51"><span class="lineNum">      51</span>              : extern &quot;C++&quot;{ //may be included inside extern &quot;C&quot;</span>
+<span id="L52"><span class="lineNum">      52</span>              : template&lt;typename T&gt; static inline T* addr_of(T&amp;&amp; x){ return &amp;x; }</span>
+<span id="L53"><span class="lineNum">      53</span>              : }</span>
+<span id="L54"><span class="lineNum">      54</span>              : #define ADDR(...) addr_of(__VA_ARGS__)</span>
+<span id="L55"><span class="lineNum">      55</span>              : #else</span>
+<span id="L56"><span class="lineNum">      56</span>              : #define ADDR(...) (&amp;(__VA_ARGS__))</span>
+<span id="L57"><span class="lineNum">      57</span>              : #endif</span>
+<span id="L58"><span class="lineNum">      58</span>              : #ifdef __linux__</span>
+<span id="L59"><span class="lineNum">      59</span>              : #include &lt;linux/limits.h&gt; /*includes definition of PATH_MAX */</span>
+<span id="L60"><span class="lineNum">      60</span>              : #else</span>
+<span id="L61"><span class="lineNum">      61</span>              : #include &lt;limits.h&gt;</span>
+<span id="L62"><span class="lineNum">      62</span>              : #endif/*__linux__ */</span>
+<span id="L63"><span class="lineNum">      63</span>              : #include &lt;signal.h&gt;</span>
+<span id="L64"><span class="lineNum">      64</span>              : #include &quot;mem.h&quot;</span>
+<span id="L65"><span class="lineNum">      65</span>              : </span>
+<span id="L66"><span class="lineNum">      66</span>              : #ifndef restrict</span>
+<span id="L67"><span class="lineNum">      67</span>              : #define restrict __restrict</span>
+<span id="L68"><span class="lineNum">      68</span>              : #endif</span>
+<span id="L69"><span class="lineNum">      69</span>              : </span>
+<span id="L70"><span class="lineNum">      70</span>              : #undef EPS</span>
+<span id="L71"><span class="lineNum">      71</span>              : #if CPU_SINGLE</span>
+<span id="L72"><span class="lineNum">      72</span>              : #define EPS 1.e-6</span>
+<span id="L73"><span class="lineNum">      73</span>              : #else</span>
+<span id="L74"><span class="lineNum">      74</span>              : #define EPS 1.e-15</span>
+<span id="L75"><span class="lineNum">      75</span>              : #endif</span>
+<span id="L76"><span class="lineNum">      76</span>              : /**</span>
+<span id="L77"><span class="lineNum">      77</span>              :    Obtain the basename of a file. Has the GNU basename behavior.</span>
+<span id="L78"><span class="lineNum">      78</span>              : </span>
+<span id="L79"><span class="lineNum">      79</span>              :    @param[in] fn File path. May be NULL.</span>
+<span id="L80"><span class="lineNum">      80</span>              :    @return Pointer into fn after the last slash, fn itself if there is no slash,</span>
+<span id="L81"><span class="lineNum">      81</span>              :    or &quot;&quot; if fn is NULL or ends with a slash. Not allocated; do not free.</span>
+<span id="L82"><span class="lineNum">      82</span>              : */</span>
+<span id="L83"><span class="lineNum">      83</span> <span class="tlaGNC">           4 : static inline const char *mybasename(const char *fn){</span></span>
+<span id="L84"><span class="lineNum">      84</span> <span class="tlaGNC">           4 :   if(fn){</span></span>
+<span id="L85"><span class="lineNum">      85</span> <span class="tlaGNC">           4 :     const char *slash=strrchr(fn, '/');</span></span>
+<span id="L86"><span class="lineNum">      86</span> <span class="tlaGNC">           4 :     if(slash){</span></span>
+<span id="L87"><span class="lineNum">      87</span> <span class="tlaGNC">           1 :       if(slash[1]=='\0') return &quot;&quot;;else return slash+1;</span></span>
+<span id="L88"><span class="lineNum">      88</span> <span class="tlaGNC">           3 :     } else return fn;</span></span>
+<span id="L89"><span class="lineNum">      89</span> <span class="tlaUNC">           0 :   } else return &quot;&quot;;</span></span>
+<span id="L90"><span class="lineNum">      90</span>              : }</span>
+<span id="L91"><span class="lineNum">      91</span>              : #define BASEFILE mybasename(__FILE__) //(strrchr(__FILE__, '/') ?strrchr(__FILE__, '/')+1  : __FILE__)</span>
+<span id="L92"><span class="lineNum">      92</span>              : </span>
+<span id="L93"><span class="lineNum">      93</span>              : /*</span>
+<span id="L94"><span class="lineNum">      94</span>              :   use () to make the statements a single statement.</span>
+<span id="L95"><span class="lineNum">      95</span>              : */</span>
+<span id="L96"><span class="lineNum">      96</span>              : extern int detached;</span>
+<span id="L97"><span class="lineNum">      97</span>              : #define BLACK &quot;\033[00;00m&quot;</span>
+<span id="L98"><span class="lineNum">      98</span>              : #define RED &quot;\033[01;31m&quot;</span>
+<span id="L99"><span class="lineNum">      99</span>              : #define GREEN &quot;\033[0;32m&quot;</span>
+<span id="L100"><span class="lineNum">     100</span>              : #define YELLOW &quot;\033[0;33m&quot;</span>
+<span id="L101"><span class="lineNum">     101</span>              : #define BLUE &quot;\033[0;34m&quot;</span>
+<span id="L102"><span class="lineNum">     102</span>              : #define MAGENTA &quot;\033[0;35m&quot;</span>
+<span id="L103"><span class="lineNum">     103</span>              : #define CYAN &quot;\033[0;36m&quot;</span>
+<span id="L104"><span class="lineNum">     104</span>              : </span>
+<span id="L105"><span class="lineNum">     105</span>              : extern int LOG_LEVEL;</span>
+<span id="L106"><span class="lineNum">     106</span>              : extern int signal_caught;</span>
+<span id="L107"><span class="lineNum">     107</span>              : extern FILE* fplog;</span>
+<span id="L108"><span class="lineNum">     108</span>              : #define logstd(level, A...)                   ({if(LOG_LEVEL&gt;level){if(!detached)fprintf(stdout, A); if(fplog){fprintf(fplog, A);}}})</span>
+<span id="L109"><span class="lineNum">     109</span>              : #define logerr(level, COLOR, format, ...) ({if(LOG_LEVEL&gt;level){if(!detached)fprintf(stderr, COLOR format BLACK, ##__VA_ARGS__); if(fplog){fprintf(fplog, format, ##__VA_ARGS__);}}})</span>
+<span id="L110"><span class="lineNum">     110</span>              : #define logdbg(level, COLOR, format, ...) ({if(LOG_LEVEL&gt;level){if(!detached)fprintf(stdout, COLOR format BLACK, ##__VA_ARGS__); if(fplog){fprintf(fplog, format, ##__VA_ARGS__);}}})</span>
+<span id="L111"><span class="lineNum">     111</span>              : </span>
+<span id="L112"><span class="lineNum">     112</span>              : #define error(format,...)      ({logerr(-4, RED,         &quot;Error(%s:%d): &quot; format, BASEFILE,__LINE__, ##__VA_ARGS__); raise(SIGUSR2);})</span>
+<span id="L113"><span class="lineNum">     113</span>              : #define warning(format,...)      logerr(-4, CYAN,      &quot;Warning(%s:%d): &quot; format, BASEFILE,__LINE__, ##__VA_ARGS__)</span>
+<span id="L114"><span class="lineNum">     114</span>              : #define warning_time(format,...) logerr(-4, CYAN, &quot;[%s] Warning(%s:%d): &quot; format, myasctime(0),BASEFILE,__LINE__, ##__VA_ARGS__)</span>
+<span id="L115"><span class="lineNum">     115</span>              : #define warning_once(A...)  ({static int done=0; if(!done){done=1; warning(A);}})</span>
+<span id="L116"><span class="lineNum">     116</span>              : //all info are shown at default log level</span>
+<span id="L117"><span class="lineNum">     117</span>              : #define info_line(format,...) logstd(-4,      &quot;Info(%s:%d): &quot; format, BASEFILE,__LINE__,##__VA_ARGS__)</span>
+<span id="L118"><span class="lineNum">     118</span>              : #define info_time(format,...) logstd(-1, &quot;[%s] Info(%s:%d): &quot; format, myasctime(0), BASEFILE,__LINE__,##__VA_ARGS__)</span>
+<span id="L119"><span class="lineNum">     119</span>              : #define info_green(A...) logdbg(-2, GREEN, A)</span>
+<span id="L120"><span class="lineNum">     120</span>              : #define info(A...)  logstd(-1, A) //least important info</span>
+<span id="L121"><span class="lineNum">     121</span>              : #define info2(A...) logstd(-2, A)</span>
+<span id="L122"><span class="lineNum">     122</span>              : #define info3(A...) logstd(-3, A) //most important info</span>
+<span id="L123"><span class="lineNum">     123</span>              : #define info_once(A...) ({static int done=0; if(!done){done=1; info(A);}})</span>
+<span id="L124"><span class="lineNum">     124</span>              : #define info_progress(i,n) if((i)%(((n)&gt;&gt;4)+1)==0) fprintf(stderr,&quot;&gt;&quot;) //;/*if((i)+1==(n)) fprintf(stderr,&quot;\n&quot;);*/})</span>
+<span id="L125"><span class="lineNum">     125</span>              : #define info_errno(A) if(errno) info(A &quot; failed (%d): %s\n&quot;, errno, strerror(errno))</span>
+<span id="L126"><span class="lineNum">     126</span>              : //dbg are not shown at default log level</span>
+<span id="L127"><span class="lineNum">     127</span>              : #define dbg( A...) logdbg(0, YELLOW, A)//most important dbg</span>
+<span id="L128"><span class="lineNum">     128</span>              : #define dbg2(A...) logdbg(1, YELLOW, A)</span>
+<span id="L129"><span class="lineNum">     129</span>              : #define dbg3(A...) logdbg(2, YELLOW, A)//least important dbg</span>
+<span id="L130"><span class="lineNum">     130</span>              : #define logdbg_time(level, format, ...) logdbg(level, YELLOW, &quot;[%s] %s: &quot; format, myasctime(0), __func__, ##__VA_ARGS__)</span>
+<span id="L131"><span class="lineNum">     131</span>              : #define dbg_line(format,...) logdbg(0, YELLOW, &quot;Debug(%s:%d): &quot; format,BASEFILE,__LINE__,##__VA_ARGS__)</span>
+<span id="L132"><span class="lineNum">     132</span>              : #define dbg_time( A...) logdbg_time(0, A)</span>
+<span id="L133"><span class="lineNum">     133</span>              : #define dbg2_time(A...) logdbg_time(1, A)</span>
+<span id="L134"><span class="lineNum">     134</span>              : #define dbg3_time(A...) logdbg_time(2, A)</span>
+<span id="L135"><span class="lineNum">     135</span>              : #define dbg_once(A...) ({static int done=0; if(!done){done=1; dbg_line(A);}})</span>
+<span id="L136"><span class="lineNum">     136</span>              : #ifndef assert</span>
+<span id="L137"><span class="lineNum">     137</span>              : #if DEBUG</span>
+<span id="L138"><span class="lineNum">     138</span>              : #define assert(A) if(!(A)) error(&quot;assertion failed: %s\n&quot;, #A)</span>
+<span id="L139"><span class="lineNum">     139</span>              : #else</span>
+<span id="L140"><span class="lineNum">     140</span>              : #define assert(A)</span>
+<span id="L141"><span class="lineNum">     141</span>              : #endif</span>
+<span id="L142"><span class="lineNum">     142</span>              : #endif</span>
+<span id="L143"><span class="lineNum">     143</span>              : #if DEBUG</span>
+<span id="L144"><span class="lineNum">     144</span>              : #define check(A) ((A)?1:(error(&quot;check failed: %s\n&quot;, #A),0))</span>
+<span id="L145"><span class="lineNum">     145</span>              : #else</span>
+<span id="L146"><span class="lineNum">     146</span>              : #define check(A) (A)</span>
+<span id="L147"><span class="lineNum">     147</span>              : #endif</span>
+<span id="L148"><span class="lineNum">     148</span>              : /*</span>
+<span id="L149"><span class="lineNum">     149</span>              :    Functions that return realtime:</span>
+<span id="L150"><span class="lineNum">     150</span>              :    time(): resolution is in integer second. not enough resolution.</span>
+<span id="L151"><span class="lineNum">     151</span>              :    gettimeofday(): must use struct as input argument.</span>
+<span id="L152"><span class="lineNum">     152</span>              :    Functions that return tics:</span>
+<span id="L153"><span class="lineNum">     153</span>              :    times(): the argument can not be NULL in Mac. obsolete by gettimeofday in Mac</span>
+<span id="L154"><span class="lineNum">     154</span>              :    clock(): returns processor time, not real time.</span>
+<span id="L155"><span class="lineNum">     155</span>              : </span>
+<span id="L156"><span class="lineNum">     156</span>              :    Decision: use customize function myclockd() in utils.c which returns a double for second.</span>
+<span id="L157"><span class="lineNum">     157</span>              : */</span>
+<span id="L158"><span class="lineNum">     158</span>              : #ifdef tk</span>
+<span id="L159"><span class="lineNum">     159</span>              : #undef tk</span>
+<span id="L160"><span class="lineNum">     160</span>              : #endif</span>
+<span id="L161"><span class="lineNum">     161</span>              : #define TIC double tk</span>
+<span id="L162"><span class="lineNum">     162</span>              : #define tic tk=myclockd()</span>
+<span id="L163"><span class="lineNum">     163</span>              : #define toc(format,...) logstd(-1, format &quot; takes %.6f seconds.\n&quot;, ##__VA_ARGS__, myclockd()-tk)</span>
+<span id="L164"><span class="lineNum">     164</span>              : #define toc2(format,...) dbg(format &quot; takes %.6f seconds.\n&quot;, ##__VA_ARGS__, myclockd()-tk)</span>
+<span id="L165"><span class="lineNum">     165</span>              : #define toc3 (myclockd()-tk)</span>
+<span id="L166"><span class="lineNum">     166</span>              : </span>
+<span id="L167"><span class="lineNum">     167</span>              : #define format2fn                                       \</span>
+<span id="L168"><span class="lineNum">     168</span>              :     char fnstore[PATH_MAX]; char *fn=fnstore;           \</span>
+<span id="L169"><span class="lineNum">     169</span>              :     va_list ap;                                         \</span>
+<span id="L170"><span class="lineNum">     170</span>              :     va_start(ap,format);                                \</span>
+<span id="L171"><span class="lineNum">     171</span>              :     if(format) vsnprintf(fnstore,PATH_MAX, format, ap); else fnstore[0]='\0';\</span>
+<span id="L172"><span class="lineNum">     172</span>              :     va_end(ap);                                         \</span>
+<span id="L173"><span class="lineNum">     173</span>              :     if(strlen(fnstore)==0) fn=NULL</span>
+<span id="L174"><span class="lineNum">     174</span>              : </span>
+<span id="L175"><span class="lineNum">     175</span>              : </span>
+<span id="L176"><span class="lineNum">     176</span>              : #if    ( __GNUC__ &gt; 2 || (__GNUC__ == 2 &amp;&amp; __GNUC_MINOR__ &gt; 4) ) &amp;&amp; !defined(MATLAB_MEX_FILE)</span>
+<span id="L177"><span class="lineNum">     177</span>              : #define CHECK_ARG(n) __attribute__ ((format (printf, n, n+1)))</span>
+<span id="L178"><span class="lineNum">     178</span>              : #else</span>
+<span id="L179"><span class="lineNum">     179</span>              : #define CHECK_ARG(n)</span>
+<span id="L180"><span class="lineNum">     180</span>              : #endif /* __GNUC__ */</span>
+<span id="L181"><span class="lineNum">     181</span>              : </span>
+<span id="L182"><span class="lineNum">     182</span>              : #if defined(__GNUC__) &amp;&amp; (__GNUC__ &gt; 2) &amp;&amp; defined(__OPTIMIZE__)</span>
+<span id="L183"><span class="lineNum">     183</span>              : #define LIKELY(A)   (__builtin_expect (A,1))</span>
+<span id="L184"><span class="lineNum">     184</span>              : #define UNLIKELY(A) (__builtin_expect (A,0))</span>
+<span id="L185"><span class="lineNum">     185</span>              : #else</span>
+<span id="L186"><span class="lineNum">     186</span>              : #define LIKELY(A)   A</span>
+<span id="L187"><span class="lineNum">     187</span>              : #define UNLIKELY(A) A</span>
+<span id="L188"><span class="lineNum">     188</span>              : #endif /* __GNUC__ */</span>
+<span id="L189"><span class="lineNum">     189</span>              : </span>
+<span id="L190"><span class="lineNum">     190</span>              : #if    __GNUC__ &gt; 3 || (__GNUC__ == 3 &amp;&amp; __GNUC_MINOR__ &gt;= 4) &amp;&amp; !defined(__INTEL_COMPILER)</span>
+<span id="L191"><span class="lineNum">     191</span>              : #define CHECK_UNUSED_RESULT __attribute__((warn_unused_result))</span>
+<span id="L192"><span class="lineNum">     192</span>              : #else</span>
+<span id="L193"><span class="lineNum">     193</span>              : #define CHECK_UNUSED_RESULT</span>
+<span id="L194"><span class="lineNum">     194</span>              : #endif /* __GNUC__ */</span>
+<span id="L195"><span class="lineNum">     195</span>              : </span>
+<span id="L196"><span class="lineNum">     196</span>              : #if     __GNUC__ &gt;= 4</span>
+<span id="L197"><span class="lineNum">     197</span>              : #define CHECK_NULL_TERMINATED __attribute__((__sentinel__))</span>
+<span id="L198"><span class="lineNum">     198</span>              : #else</span>
+<span id="L199"><span class="lineNum">     199</span>              : #define CHECK_NULL_TERMINATED</span>
+<span id="L200"><span class="lineNum">     200</span>              : #endif</span>
+<span id="L201"><span class="lineNum">     201</span>              : /**</span>
+<span id="L202"><span class="lineNum">     202</span>              :    Check whether endptr only contains space up to endstr, which marks the end of</span>
+<span id="L203"><span class="lineNum">     203</span>              :    the string (\0).</span>
+<span id="L204"><span class="lineNum">     204</span>              : </span>
+<span id="L205"><span class="lineNum">     205</span>              :    @param[in] endptr Start of the remaining string to check.</span>
+<span id="L206"><span class="lineNum">     206</span>              :    @param[in] endstr End of the string (position of the terminating \0).</span>
+<span id="L207"><span class="lineNum">     207</span>              :    @return 0 if only space remains and 1 otherwise.</span>
+<span id="L208"><span class="lineNum">     208</span>              : */</span>
+<span id="L209"><span class="lineNum">     209</span> <span class="tlaGNC">           1 : static inline int check_space(const char *endptr, const char *endstr){</span></span>
+<span id="L210"><span class="lineNum">     210</span> <span class="tlaGNC">           1 :    while(endptr&lt;endstr &amp;&amp; endptr[0]==' ') endptr++;</span></span>
+<span id="L211"><span class="lineNum">     211</span> <span class="tlaGNC">           1 :    return endptr!=endstr;</span></span>
+<span id="L212"><span class="lineNum">     212</span>              : }</span>
+<span id="L213"><span class="lineNum">     213</span>              : #define STR_TO_INT(A,B) strtol(A,B,10)</span>
+<span id="L214"><span class="lineNum">     214</span>              : #define STR_TO_DBL(A,B) strtod(A,B)</span>
+<span id="L215"><span class="lineNum">     215</span>              : #define READ_ENV_NUM(A,min,max,T,FUN)\</span>
+<span id="L216"><span class="lineNum">     216</span>              :     if(getenv(&quot;MAOS_&quot;#A)){\</span>
+<span id="L217"><span class="lineNum">     217</span>              :       char *endptr=0; \</span>
+<span id="L218"><span class="lineNum">     218</span>              :       const char *str=getenv(&quot;MAOS_&quot;#A);\</span>
+<span id="L219"><span class="lineNum">     219</span>              :       const char *endstr=str+strlen(str);\</span>
+<span id="L220"><span class="lineNum">     220</span>              :                 T B=(T)FUN(str,&amp;endptr); \</span>
+<span id="L221"><span class="lineNum">     221</span>              :       if(endptr==str || check_space(endptr, endstr) || (max&gt;min &amp;&amp; B&gt;max) || B&lt;min){  \</span>
+<span id="L222"><span class="lineNum">     222</span>              :         error(&quot;MAOS_&quot;#A&quot;={%s} is invalid. Must be within [%g, %g].\n&quot;, str, (double) min, (double) max);\</span>
+<span id="L223"><span class="lineNum">     223</span>              :       }else if(A!=B){dbg(#A&quot; changed to %g\n&quot;, (double)B); A=B; } }</span>
+<span id="L224"><span class="lineNum">     224</span>              : </span>
+<span id="L225"><span class="lineNum">     225</span>              : #define READ_ENV_INT(A,min,max) READ_ENV_NUM(A,min,max,int,   STR_TO_INT)</span>
+<span id="L226"><span class="lineNum">     226</span>              : #define READ_ENV_DBL(A,min,max) READ_ENV_NUM(A,min,max,double,STR_TO_DBL)</span>
+<span id="L227"><span class="lineNum">     227</span>              : </span>
+<span id="L228"><span class="lineNum">     228</span>              : #define DEF_ENV_FLAG(A,default_val)                     \</span>
+<span id="L229"><span class="lineNum">     229</span>              :     static int A=default_val;                           \</span>
+<span id="L230"><span class="lineNum">     230</span>              :     static __attribute__((constructor)) void init(){\</span>
+<span id="L231"><span class="lineNum">     231</span>              :                 READ_ENV_INT(A, 0, INT_MAX);\</span>
+<span id="L232"><span class="lineNum">     232</span>              :     }</span>
+<span id="L233"><span class="lineNum">     233</span>              : </span>
+<span id="L234"><span class="lineNum">     234</span>              : #define FREE(A) if(A){free(A); A=NULL;}</span>
+<span id="L235"><span class="lineNum">     235</span>              : #endif</span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

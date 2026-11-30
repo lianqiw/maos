@@ -93,6 +93,7 @@ var NAVTREE =
         [ "WFS Configuration", "da/dc3/page30_run.html#sect-wfs", null ],
         [ "Point Spread Function", "da/dc3/page30_run.html#sect-perfevl", null ],
         [ "Actuator Slaving", "da/dc3/page30_run.html#sect-act", null ],
+        [ "Segment and petal errors", "da/dc3/page30_run.html#sect-segment", null ],
         [ "Sodium range variation", "da/dc3/page30_run.html#sect-sodium", null ],
         [ "Rayleigh backscatter", "da/dc3/page30_run.html#pixel-background", null ]
       ] ],
@@ -175,23 +176,24 @@ var NAVTREE =
 var NAVTREEINDEX =
 [
 "annotated.html",
-"d1/d83/loc_8h.html#ae3ff7dce2c0f49a6e1afb12d559fa4a3",
-"d3/d36/zmath_8h.html#a4ec8d6287c393bf17360a5f53f04c762",
-"d3/dbe/evl_x.html",
-"d4/d38/parms_8h.html#a1310f644d109168bdc986832854290e2",
-"d4/d38/parms_8h.html#a7bf4ca9968bca8ce8b4bbb3aa41d7565",
-"d4/d38/parms_8h.html#adf33bd76b9ccf6fbb5cdaa7d6ae6641a",
-"d5/d85/surf_8h.html#ab9d628f58bc2c7aa07274f9f00462107",
-"d6/d94/maos_2types_8h.html#a5d0b1fa0a3a88bb8532ccd7631b3291f",
-"d6/d94/maos_2types_8h.html#aeb5b9028e45fb2109c6d262675a1ea93",
-"d9/d6e/page96_unittest.html",
-"da/dfb/dmath_8h.html#a7ff47722a9401a5bf0e98b3be7493920",
-"dc/d59/cn2est_8h.html#a742aa5a993650df584a3c505336266d5",
-"dd/dc1/lmath_8h.html#a5b9920077ade8f512d7c91820a5c1872",
-"de/d07/cmath_8h.html#aeb46f604c51f21d2ae0de2f764f3f14a",
-"de/de7/smath_8h.html#a9fec2042f28f1838095d50941f1e7e43",
-"df/def/type_8h.html#a42e2503f68240fc7269809cf7e7400cf",
-"df/def/type_8h.html#d6/de5/structcccell"
+"d1/d83/loc_8h.html#ad414bd9281d336c4db72de1373a3f4d3",
+"d3/d36/zmath_8h.html#a4dc73e0868b522217b5bad5876c23e7d",
+"d3/db8/structdir__t.html#a326f2c7b1bdf45242df02ff0a26ab349",
+"d4/d38/parms_8h.html#a10d2a925f103335e9f3b578035a0f8f5",
+"d4/d38/parms_8h.html#a7788fc730ebe6ad481d33c7f9a8e14dd",
+"d4/d38/parms_8h.html#ad7c3d57edb63a934d807e5092a72924d",
+"d5/d79/atm_mk13n80p.html",
+"d6/d94/maos_2types_8h.html#a4b03d64abfe458e6fd0ae0cad11b4387",
+"d6/d94/maos_2types_8h.html#ad0ef0f50270d939ef09f85b7b11a22b0",
+"d9/d19/pywfs_8h.html#a8ccc1fa8060ae14a0aeb0c098b7f559d",
+"da/dfb/dmath_8h.html#a2bc5998e492b6e39092af54480355c00",
+"db/d5f/classcudata__t.html#ab56d20869aa555e020b977ead367629b",
+"dd/d2b/libmisc_8h.html#a93a8624cf7001f14a994471ba095d4b5",
+"de/d07/cmath_8h.html#a8bae6b315a59ab56fc667b6c769e1804",
+"de/de7/smath_8h.html#a4214592ff704173e74df017ece0085fc",
+"df/d69/cure_8h.html#a61e8386aa92ebbf793b21b38a31ea26f",
+"df/def/type_8h.html#ac4e4ecaea2c9e6849b7304df57dd3569",
+"index.html"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronization';

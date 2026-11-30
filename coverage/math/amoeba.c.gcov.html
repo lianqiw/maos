@@ -1,0 +1,279 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - math/amoeba.c</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory math">math</a> - amoeba.c<span style="font-size: 80%;"> (source / <a href="amoeba.c.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryMed">83.1&nbsp;%</td>
+            <td class="headerCovTableEntry">83</td>
+            <td class="headerCovTableEntry">69</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryMed">75.0&nbsp;%</td>
+            <td class="headerCovTableEntry">4</td>
+            <td class="headerCovTableEntry">3</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : #include &quot;defs.h&quot;</span>
+<span id="L19"><span class="lineNum">      19</span>              : #include &quot;mathdef.h&quot;</span>
+<span id="L20"><span class="lineNum">      20</span>              : #define NRANSI</span>
+<span id="L21"><span class="lineNum">      21</span>              : #define NR_END 1</span>
+<span id="L22"><span class="lineNum">      22</span>              : #define FREE_ARG char*</span>
+<span id="L23"><span class="lineNum">      23</span>              : #ifdef COMP_COMPLEX</span>
+<span id="L24"><span class="lineNum">      24</span>              : #error &quot;Do not use for complex numbers&quot;</span>
+<span id="L25"><span class="lineNum">      25</span>              : #endif</span>
+<span id="L26"><span class="lineNum">      26</span>              : /**</span>
+<span id="L27"><span class="lineNum">      27</span>              :    2-D mininum search using downhill simplex method.</span>
+<span id="L28"><span class="lineNum">      28</span>              :  */</span>
+<span id="L29"><span class="lineNum">      29</span>              : </span>
+<span id="L30"><span class="lineNum">      30</span>              : /* (C) Copr. 1986-92 Numerical Recipes Software ?421.1-9. */</span>
+<span id="L31"><span class="lineNum">      31</span>              : </span>
+<span id="L32"><span class="lineNum">      32</span>              : /**</span>
+<span id="L33"><span class="lineNum">      33</span>              :    Extrapolates by a factor fac through the face of the simplex across from the</span>
+<span id="L34"><span class="lineNum">      34</span>              :    high point, tries it, and replaces the high point if the new point is better.</span>
+<span id="L35"><span class="lineNum">      35</span>              : </span>
+<span id="L36"><span class="lineNum">      36</span>              :    @param[in,out] p Vertices of the simplex, (ndim+1) rows of ndim values.</span>
+<span id="L37"><span class="lineNum">      37</span>              :    @param[in,out] y Function values at the vertices.</span>
+<span id="L38"><span class="lineNum">      38</span>              :    @param[in,out] psum Sum of the vertices along each dimension.</span>
+<span id="L39"><span class="lineNum">      39</span>              :    @param[in] ndim Number of dimensions.</span>
+<span id="L40"><span class="lineNum">      40</span>              :    @param[in] funk The function to minimize.</span>
+<span id="L41"><span class="lineNum">      41</span>              :    @param[in] data Data passed to funk.</span>
+<span id="L42"><span class="lineNum">      42</span>              :    @param[in] ihi Index of the highest point.</span>
+<span id="L43"><span class="lineNum">      43</span>              :    @param[in] fac Extrapolation factor.</span>
+<span id="L44"><span class="lineNum">      44</span>              :    @return Function value at the trial point.</span>
+<span id="L45"><span class="lineNum">      45</span>              : */</span>
+<span id="L46"><span class="lineNum">      46</span> <span class="tlaGNC">       29710 : static T amotry(T** p, T y[], T psum[], int ndim,</span></span>
+<span id="L47"><span class="lineNum">      47</span> <span class="tlaGNC">       29710 :         T(*funk)(const T[], void* data), void* data, int ihi, T fac){</span></span>
+<span id="L48"><span class="lineNum">      48</span>              :         T fac1, fac2, ytry;</span>
+<span id="L49"><span class="lineNum">      49</span> <span class="tlaGNC">       29710 :         fac1=(1.0-fac)/ndim;</span></span>
+<span id="L50"><span class="lineNum">      50</span> <span class="tlaGNC">       29710 :         fac2=fac1-fac;</span></span>
+<span id="L51"><span class="lineNum">      51</span> <span class="tlaGNC">       29710 :         T ptry[ndim];</span></span>
+<span id="L52"><span class="lineNum">      52</span> <span class="tlaGNC">       29710 :         ptry[0]=0;//avoids gcc11 maybe unitialized error</span></span>
+<span id="L53"><span class="lineNum">      53</span> <span class="tlaGNC">      118840 :         for(int j=0;j&lt;ndim;j++){</span></span>
+<span id="L54"><span class="lineNum">      54</span> <span class="tlaGNC">       89130 :                 ptry[j]=psum[j]*fac1-p[ihi][j]*fac2;</span></span>
+<span id="L55"><span class="lineNum">      55</span>              :         }</span>
+<span id="L56"><span class="lineNum">      56</span> <span class="tlaGNC">       29710 :         ytry=funk(ptry, data);</span></span>
+<span id="L57"><span class="lineNum">      57</span> <span class="tlaGNC">       29710 :         if(ytry&lt;y[ihi]){</span></span>
+<span id="L58"><span class="lineNum">      58</span> <span class="tlaGNC">       22994 :                 y[ihi]=ytry;</span></span>
+<span id="L59"><span class="lineNum">      59</span> <span class="tlaGNC">       91976 :                 for(int j=0;j&lt;ndim;j++){</span></span>
+<span id="L60"><span class="lineNum">      60</span> <span class="tlaGNC">       68982 :                         psum[j]+=ptry[j]-p[ihi][j];</span></span>
+<span id="L61"><span class="lineNum">      61</span> <span class="tlaGNC">       68982 :                         p[ihi][j]=ptry[j];</span></span>
+<span id="L62"><span class="lineNum">      62</span>              :                 }</span>
+<span id="L63"><span class="lineNum">      63</span>              :         }</span>
+<span id="L64"><span class="lineNum">      64</span> <span class="tlaGNC">       29710 :         return ytry;</span></span>
+<span id="L65"><span class="lineNum">      65</span>              : }</span>
+<span id="L66"><span class="lineNum">      66</span>              : </span>
+<span id="L67"><span class="lineNum">      67</span>              : #define GET_PSUM                                        \</span>
+<span id="L68"><span class="lineNum">      68</span>              :     for (j=0;j&lt;ndim;j++) {                           \</span>
+<span id="L69"><span class="lineNum">      69</span>              :                 for (sum=0.0,i=0;i&lt;mpts;i++) sum += p[i][j]; \</span>
+<span id="L70"><span class="lineNum">      70</span>              :                 psum[j]=sum;                                    \</span>
+<span id="L71"><span class="lineNum">      71</span>              :     }</span>
+<span id="L72"><span class="lineNum">      72</span>              : #define SWAP(a,b) {swap=(a);(a)=(b);(b)=swap;}</span>
+<span id="L73"><span class="lineNum">      73</span>              : </span>
+<span id="L74"><span class="lineNum">      74</span>              : /**</span>
+<span id="L75"><span class="lineNum">      75</span>              :    Multidimensional minimization of the function funk(x) where x[0..ndim-1] is a</span>
+<span id="L76"><span class="lineNum">      76</span>              :    vector in ndim dimensions, by the downhill simplex method of Nelder and</span>
+<span id="L77"><span class="lineNum">      77</span>              :    Mead.</span>
+<span id="L78"><span class="lineNum">      78</span>              : </span>
+<span id="L79"><span class="lineNum">      79</span>              :    The matrix p[0..ndim] [0..ndim-1] is input. Its ndim+1 rows are</span>
+<span id="L80"><span class="lineNum">      80</span>              :    ndim-dimensional vectors which are the vertices of the starting simplex. Also</span>
+<span id="L81"><span class="lineNum">      81</span>              :    input is the vector y[0..ndim], whose components must be preinitialized to</span>
+<span id="L82"><span class="lineNum">      82</span>              :    the values of funk evaluated at the ndim+1 vertices (rows) of p; and ftol the</span>
+<span id="L83"><span class="lineNum">      83</span>              :    absolute convergence tolerance to be achieved in the function value.</span>
+<span id="L84"><span class="lineNum">      84</span>              : </span>
+<span id="L85"><span class="lineNum">      85</span>              :    On output, p and y will have been reset to ndim+1 new points all within ftol</span>
+<span id="L86"><span class="lineNum">      86</span>              :    of a minimum function value, with the best point in p[0] and y[0], and nfunk</span>
+<span id="L87"><span class="lineNum">      87</span>              :    gives the number of function evaluations taken.</span>
+<span id="L88"><span class="lineNum">      88</span>              : </span>
+<span id="L89"><span class="lineNum">      89</span>              :    @param[in,out] p Vertices of the simplex.</span>
+<span id="L90"><span class="lineNum">      90</span>              :    @param[in,out] y Function values at the vertices.</span>
+<span id="L91"><span class="lineNum">      91</span>              :    @param[in] ndim Number of dimensions.</span>
+<span id="L92"><span class="lineNum">      92</span>              :    @param[in] ftol Absolute convergence tolerance of the function value.</span>
+<span id="L93"><span class="lineNum">      93</span>              :    @param[in] funk The function to minimize.</span>
+<span id="L94"><span class="lineNum">      94</span>              :    @param[in] data Data passed to funk.</span>
+<span id="L95"><span class="lineNum">      95</span>              :    @param[in,out] nfunk On input, maximum number of function evaluations (5000 if not positive). On output,</span>
+<span id="L96"><span class="lineNum">      96</span>              :    number of function evaluations taken.</span>
+<span id="L97"><span class="lineNum">      97</span>              : */</span>
+<span id="L98"><span class="lineNum">      98</span> <span class="tlaGNC">          84 : static void amoeba(T** p, T y[], int ndim, T ftol,</span></span>
+<span id="L99"><span class="lineNum">      99</span> <span class="tlaGNC">          84 :         T(*funk)(const T[], void* data), void* data, int* nfunk){</span></span>
+<span id="L100"><span class="lineNum">     100</span> <span class="tlaGNC">          84 :         int i, ihi, ilo, inhi, j, mpts=ndim+1;</span></span>
+<span id="L101"><span class="lineNum">     101</span>              :         T rtol, sum, swap, ysave, ytry;</span>
+<span id="L102"><span class="lineNum">     102</span> <span class="tlaGNC">          84 :         int nmax=*nfunk; if(nmax&lt;=0) nmax=5000;</span></span>
+<span id="L103"><span class="lineNum">     103</span> <span class="tlaGNC">          84 :         *nfunk=0;</span></span>
+<span id="L104"><span class="lineNum">     104</span> <span class="tlaGNC">          84 :         T psum[ndim];</span></span>
+<span id="L105"><span class="lineNum">     105</span> <span class="tlaGNC">        1344 :         GET_PSUM;</span></span>
+<span id="L106"><span class="lineNum">     106</span>              :         for(;;){</span>
+<span id="L107"><span class="lineNum">     107</span> <span class="tlaGNC">       17120 :                 ilo=0;</span></span>
+<span id="L108"><span class="lineNum">     108</span> <span class="tlaGNC">       17120 :                 ihi=y[0]&gt;y[1]?(inhi=1, 0):(inhi=0, 1);</span></span>
+<span id="L109"><span class="lineNum">     109</span> <span class="tlaGNC">       85600 :                 for(i=0;i&lt;mpts;i++){</span></span>
+<span id="L110"><span class="lineNum">     110</span> <span class="tlaGNC">       68480 :                         if(y[i]&lt;=y[ilo]){</span></span>
+<span id="L111"><span class="lineNum">     111</span> <span class="tlaGNC">       35023 :                                 ilo=i;</span></span>
+<span id="L112"><span class="lineNum">     112</span>              :                         }</span>
+<span id="L113"><span class="lineNum">     113</span> <span class="tlaGNC">       68480 :                         if(y[i]&gt;y[ihi]){</span></span>
+<span id="L114"><span class="lineNum">     114</span> <span class="tlaGNC">       10104 :                                 inhi=ihi;</span></span>
+<span id="L115"><span class="lineNum">     115</span> <span class="tlaGNC">       10104 :                                 ihi=i;</span></span>
+<span id="L116"><span class="lineNum">     116</span> <span class="tlaGNC">       58376 :                         } else if(y[i]&gt;y[inhi]&amp;&amp;i!=ihi){</span></span>
+<span id="L117"><span class="lineNum">     117</span> <span class="tlaGNC">       10110 :                                 inhi=i;</span></span>
+<span id="L118"><span class="lineNum">     118</span>              :                         }</span>
+<span id="L119"><span class="lineNum">     119</span>              :                 }</span>
+<span id="L120"><span class="lineNum">     120</span>              :                 /* We use ftol as absolute instead of relative tolerance. relative tol does not work near zero.*/</span>
+<span id="L121"><span class="lineNum">     121</span>              :                 /*rtol=2.0*fabs(y[ihi]-y[ilo])/(fabs(y[ihi])+fabs(y[ilo]));*/</span>
+<span id="L122"><span class="lineNum">     122</span> <span class="tlaGNC">       17120 :                 rtol=2.0*fabs(y[ihi]-y[ilo]);</span></span>
+<span id="L123"><span class="lineNum">     123</span> <span class="tlaGNC">       17120 :                 if(rtol&lt;ftol){//solution found at ilo.</span></span>
+<span id="L124"><span class="lineNum">     124</span> <span class="tlaGNC">          84 :                         SWAP(y[0], y[ilo]);</span></span>
+<span id="L125"><span class="lineNum">     125</span> <span class="tlaGNC">         336 :                         for(i=0;i&lt;ndim;i++){</span></span>
+<span id="L126"><span class="lineNum">     126</span> <span class="tlaGNC">         252 :                                 SWAP(p[0][i], p[ilo][i]);</span></span>
+<span id="L127"><span class="lineNum">     127</span>              :                         }</span>
+<span id="L128"><span class="lineNum">     128</span> <span class="tlaGNC">          84 :                         break;</span></span>
+<span id="L129"><span class="lineNum">     129</span>              :                 }</span>
+<span id="L130"><span class="lineNum">     130</span> <span class="tlaGNC">       17036 :                 if(*nfunk&gt;=nmax){</span></span>
+<span id="L131"><span class="lineNum">     131</span> <span class="tlaUNC">           0 :                         warning(&quot;NMAX exceeded\n&quot;);</span></span>
+<span id="L132"><span class="lineNum">     132</span> <span class="tlaUNC">           0 :                         SWAP(y[0], y[ilo]);</span></span>
+<span id="L133"><span class="lineNum">     133</span> <span class="tlaUNC">           0 :                         for(i=0;i&lt;ndim;i++){</span></span>
+<span id="L134"><span class="lineNum">     134</span> <span class="tlaUNC">           0 :                                 SWAP(p[0][i], p[ilo][i]);</span></span>
+<span id="L135"><span class="lineNum">     135</span>              :                         }</span>
+<span id="L136"><span class="lineNum">     136</span> <span class="tlaUNC">           0 :                         break;</span></span>
+<span id="L137"><span class="lineNum">     137</span>              :                 }</span>
+<span id="L138"><span class="lineNum">     138</span> <span class="tlaGNC">       17036 :                 *nfunk+=2;</span></span>
+<span id="L139"><span class="lineNum">     139</span> <span class="tlaGNC">       17036 :                 ytry=amotry(p, y, psum, ndim, funk, data, ihi, -1.0);</span></span>
+<span id="L140"><span class="lineNum">     140</span> <span class="tlaGNC">       17036 :                 if(ytry&lt;=y[ilo])</span></span>
+<span id="L141"><span class="lineNum">     141</span> <span class="tlaGNC">        7026 :                         ytry=amotry(p, y, psum, ndim, funk, data, ihi, 2.0);</span></span>
+<span id="L142"><span class="lineNum">     142</span> <span class="tlaGNC">       10010 :                 else if(ytry&gt;=y[inhi]){</span></span>
+<span id="L143"><span class="lineNum">     143</span> <span class="tlaGNC">        5648 :                         ysave=y[ihi];</span></span>
+<span id="L144"><span class="lineNum">     144</span> <span class="tlaGNC">        5648 :                         ytry=amotry(p, y, psum, ndim, funk, data, ihi, 0.5);</span></span>
+<span id="L145"><span class="lineNum">     145</span> <span class="tlaGNC">        5648 :                         if(ytry&gt;=ysave){</span></span>
+<span id="L146"><span class="lineNum">     146</span> <span class="tlaUNC">           0 :                                 for(i=0;i&lt;mpts;i++){</span></span>
+<span id="L147"><span class="lineNum">     147</span> <span class="tlaUNC">           0 :                                         if(i!=ilo){</span></span>
+<span id="L148"><span class="lineNum">     148</span> <span class="tlaUNC">           0 :                                                 for(j=0;j&lt;ndim;j++)</span></span>
+<span id="L149"><span class="lineNum">     149</span> <span class="tlaUNC">           0 :                                                         p[i][j]=psum[j]=0.5*(p[i][j]+p[ilo][j]);</span></span>
+<span id="L150"><span class="lineNum">     150</span> <span class="tlaUNC">           0 :                                                 y[i]=(*funk)(psum, data);</span></span>
+<span id="L151"><span class="lineNum">     151</span>              :                                         }</span>
+<span id="L152"><span class="lineNum">     152</span>              :                                 }</span>
+<span id="L153"><span class="lineNum">     153</span> <span class="tlaUNC">           0 :                                 *nfunk+=ndim;</span></span>
+<span id="L154"><span class="lineNum">     154</span> <span class="tlaUNC">           0 :                                 GET_PSUM;</span></span>
+<span id="L155"><span class="lineNum">     155</span>              :                         }</span>
+<span id="L156"><span class="lineNum">     156</span> <span class="tlaGNC">        4362 :                 } else --(*nfunk);</span></span>
+<span id="L157"><span class="lineNum">     157</span>              :         }</span>
+<span id="L158"><span class="lineNum">     158</span> <span class="tlaGNC">          84 : }</span></span>
+<span id="L159"><span class="lineNum">     159</span>              : #undef SWAP</span>
+<span id="L160"><span class="lineNum">     160</span>              : #undef GET_PSUM</span>
+<span id="L161"><span class="lineNum">     161</span>              : #undef NRANSI</span>
+<span id="L162"><span class="lineNum">     162</span>              : /**</span>
+<span id="L163"><span class="lineNum">     163</span>              :    Search minimum along multiple dimenstions using the downhill simplex method. The initial simplex is</span>
+<span id="L164"><span class="lineNum">     164</span>              :    created by perturbing each dimension of x by 5%.</span>
+<span id="L165"><span class="lineNum">     165</span>              : </span>
+<span id="L166"><span class="lineNum">     166</span>              :    @param[in,out] x Initial (warm restart) values on input and the minimum location on output.</span>
+<span id="L167"><span class="lineNum">     167</span>              :    @param[in] nmod Number of dimensions.</span>
+<span id="L168"><span class="lineNum">     168</span>              :    @param[in] ftol Absolute convergence tolerance of the function value.</span>
+<span id="L169"><span class="lineNum">     169</span>              :    @param[in] nmax Maximum number of function evaluations (5000 if not positive).</span>
+<span id="L170"><span class="lineNum">     170</span>              :    @param[in] fun The function to minimize.</span>
+<span id="L171"><span class="lineNum">     171</span>              :    @param[in] info Data passed to fun.</span>
+<span id="L172"><span class="lineNum">     172</span>              :    @return Number of function evaluations taken. 0 if x or info is NULL.</span>
+<span id="L173"><span class="lineNum">     173</span>              : */</span>
+<span id="L174"><span class="lineNum">     174</span> <span class="tlaGNC">          84 : int X(minsearch)(T* x, int nmod, T ftol, int nmax, X(minsearch_fun) fun, void* info){</span></span>
+<span id="L175"><span class="lineNum">     175</span> <span class="tlaGNC">          84 :         if(!x||!info) return 0;</span></span>
+<span id="L176"><span class="lineNum">     176</span> <span class="tlaGNC">          84 :         T pinit[nmod+1][nmod];</span></span>
+<span id="L177"><span class="lineNum">     177</span> <span class="tlaGNC">          84 :         T* pinit2[nmod+1];</span></span>
+<span id="L178"><span class="lineNum">     178</span> <span class="tlaGNC">          84 :         T yinit[nmod+1];</span></span>
+<span id="L179"><span class="lineNum">     179</span> <span class="tlaGNC">         336 :         for(int j=0; j&lt;nmod; j++){</span></span>
+<span id="L180"><span class="lineNum">     180</span> <span class="tlaGNC">         252 :                 if(x[j]==0){</span></span>
+<span id="L181"><span class="lineNum">     181</span> <span class="tlaUNC">           0 :                         warning(&quot;x[%d]=0 may create unexpected result.\n&quot;, j);</span></span>
+<span id="L182"><span class="lineNum">     182</span>              :                 }</span>
+<span id="L183"><span class="lineNum">     183</span>              :         }</span>
+<span id="L184"><span class="lineNum">     184</span> <span class="tlaGNC">         420 :         for(int i=0; i&lt;nmod+1; i++){</span></span>
+<span id="L185"><span class="lineNum">     185</span> <span class="tlaGNC">         336 :                 pinit2[i]=pinit[i];</span></span>
+<span id="L186"><span class="lineNum">     186</span> <span class="tlaGNC">        1344 :                 for(int j=0; j&lt;nmod; j++){</span></span>
+<span id="L187"><span class="lineNum">     187</span> <span class="tlaGNC">        1008 :                         pinit[i][j]=x[j];</span></span>
+<span id="L188"><span class="lineNum">     188</span>              :                 }</span>
+<span id="L189"><span class="lineNum">     189</span> <span class="tlaGNC">         336 :                 if(i&lt;nmod){</span></span>
+<span id="L190"><span class="lineNum">     190</span> <span class="tlaGNC">         252 :                         pinit[i][i]*=1.05;//5% perturbation (was 15%, 2017-07-19)</span></span>
+<span id="L191"><span class="lineNum">     191</span>              :                 }</span>
+<span id="L192"><span class="lineNum">     192</span> <span class="tlaGNC">         336 :                 yinit[i]=fun(pinit[i], info);</span></span>
+<span id="L193"><span class="lineNum">     193</span> <span class="tlaGNC">         336 :                 if(isinf(yinit[i])){</span></span>
+<span id="L194"><span class="lineNum">     194</span> <span class="tlaUNC">           0 :                         warning(&quot;yinit[%d]=%g\n&quot;, i, yinit[i]);</span></span>
+<span id="L195"><span class="lineNum">     195</span>              :                 }</span>
+<span id="L196"><span class="lineNum">     196</span>              :         }</span>
+<span id="L197"><span class="lineNum">     197</span> <span class="tlaGNC">          84 :         int ncall=nmax&gt;0?nmax:0;</span></span>
+<span id="L198"><span class="lineNum">     198</span> <span class="tlaGNC">          84 :         amoeba(pinit2, yinit, nmod, ftol, fun, info, &amp;ncall);</span></span>
+<span id="L199"><span class="lineNum">     199</span> <span class="tlaGNC">         336 :         for(int j=0; j&lt;nmod; j++){</span></span>
+<span id="L200"><span class="lineNum">     200</span> <span class="tlaGNC">         252 :                 x[j]=pinit[0][j];</span></span>
+<span id="L201"><span class="lineNum">     201</span>              :         }</span>
+<span id="L202"><span class="lineNum">     202</span> <span class="tlaGNC">          84 :         return ncall;</span></span>
+<span id="L203"><span class="lineNum">     203</span>              : }</span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>

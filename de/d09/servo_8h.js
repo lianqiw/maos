@@ -6,7 +6,8 @@ var servo_8h =
       [ "merrhist", "de/d09/servo_8h.html#ab3fa88fbdec72f0aa3fe0ebd740d5236", null ],
       [ "initialized", "de/d09/servo_8h.html#a116a456fe82429ab3403b3f115cfa4f6", null ],
       [ "alint", "de/d09/servo_8h.html#a0620b1820afdc91b6b6f3e2adeec3615", null ],
-      [ "alfrac", "de/d09/servo_8h.html#a61f95b9c42cb12c783f000b13a4838f8", null ]
+      [ "alfrac", "de/d09/servo_8h.html#a61f95b9c42cb12c783f000b13a4838f8", null ],
+      [ "dt", "de/d09/servo_8h.html#ad258c848ab89eae4e3cd7d67cc08f17e", null ]
     ] ],
     [ "sho_t", "de/d09/servo_8h.html#d7/d37/structsho__t", null ],
     [ "servo_t.__unnamed0__", "de/d09/servo_8h.html#de/d56/unionservo__t_8____unnamed0____", [
@@ -21,7 +22,7 @@ var servo_8h =
     [ "servo_residual", "de/d09/servo_8h.html#a6c1610b9a8a5bf2d2e260a4ce8ca5633", null ],
     [ "servo_new", "de/d09/servo_8h.html#a0a57457c914de4ed140634b4f825370a", null ],
     [ "servo_new_scalar", "de/d09/servo_8h.html#a2ee21f638a6bf1bd04a5359e4476ad3e", null ],
-    [ "servo_new_sho", "de/d09/servo_8h.html#a4c461278ead264769bfe031427dcd72d", null ],
+    [ "servo_new_sho", "de/d09/servo_8h.html#ab9c9f6f7be1f5187f98f1888089851f2", null ],
     [ "servo_filter", "de/d09/servo_8h.html#ae3ff6963b445d781269d7879da3860ba", null ],
     [ "servo_add", "de/d09/servo_8h.html#ae0309df72afb245a714d00f4f558f1b9", null ],
     [ "servo_output", "de/d09/servo_8h.html#a3e09be57529df7d38033edba386a7810", null ],

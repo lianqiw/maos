@@ -1,0 +1,406 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+
+<html lang="en">
+
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>LCOV - coverage.info - sys/thread.h</title>
+  <link rel="stylesheet" type="text/css" href="../gcov.css">
+</head>
+
+<body>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="title">LCOV - code coverage report</td></tr>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+
+            <tr>
+              <td width="100%">
+                <table cellpadding=1 border=0 width="100%">
+          <tr>
+            <td width="10%" class="headerItem">Current view:</td>
+            <td width="10%" class="headerValue"><a href="../index.html" title="Click to go to top-level">top level</a> - <a href="index.html" title="Click to go to directory sys">sys</a> - thread.h<span style="font-size: 80%;"> (source / <a href="thread.h.func-c.html" title="Click to go to function table">functions</a>)</span></td>
+            <td width="5%"></td>
+            <td width="5%"></td>
+            <td width="5%" class="headerCovTableHead">Coverage</td>
+            <td width="5%" class="headerCovTableHead" title="Covered + Uncovered code">Total</td>
+            <td width="5%" class="headerCovTableHead" title="Exercised code only">Hit</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test:</td>
+            <td class="headerValue">coverage.info</td>
+            <td></td>
+            <td class="headerItem">Lines:</td>
+            <td class="headerCovTableEntryHi">93.3&nbsp;%</td>
+            <td class="headerCovTableEntry">15</td>
+            <td class="headerCovTableEntry">14</td>
+          </tr>
+          <tr>
+            <td class="headerItem">Test Date:</td>
+            <td class="headerValue">2026-11-30 23:29:57</td>
+            <td></td>
+            <td class="headerItem">Functions:</td>
+            <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
+            <td class="headerCovTableEntry">5</td>
+            <td class="headerCovTableEntry">5</td>
+          </tr>
+                  <tr><td><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+          </table>
+
+          <table cellpadding=0 cellspacing=0 border=0>
+            <tr>
+              <td><br></td>
+            </tr>
+            <tr>
+              <td>
+<pre class="sourceHeading">            Line data    Source code</pre>
+<pre class="source">
+<span id="L1"><span class="lineNum">       1</span>              : /*</span>
+<span id="L2"><span class="lineNum">       2</span>              :   Copyright 2009-2026 Lianqi Wang</span>
+<span id="L3"><span class="lineNum">       3</span>              :   </span>
+<span id="L4"><span class="lineNum">       4</span>              :   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).</span>
+<span id="L5"><span class="lineNum">       5</span>              : </span>
+<span id="L6"><span class="lineNum">       6</span>              :   MAOS is free software: you can redistribute it and/or modify it under the</span>
+<span id="L7"><span class="lineNum">       7</span>              :   terms of the GNU General Public License as published by the Free Software</span>
+<span id="L8"><span class="lineNum">       8</span>              :   Foundation, either version 3 of the License, or (at your option) any later</span>
+<span id="L9"><span class="lineNum">       9</span>              :   version.</span>
+<span id="L10"><span class="lineNum">      10</span>              : </span>
+<span id="L11"><span class="lineNum">      11</span>              :   MAOS is distributed in the hope that it will be useful, but WITHOUT ANY</span>
+<span id="L12"><span class="lineNum">      12</span>              :   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR</span>
+<span id="L13"><span class="lineNum">      13</span>              :   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.</span>
+<span id="L14"><span class="lineNum">      14</span>              : </span>
+<span id="L15"><span class="lineNum">      15</span>              :   You should have received a copy of the GNU General Public License along with</span>
+<span id="L16"><span class="lineNum">      16</span>              :   MAOS.  If not, see &lt;http://www.gnu.org/licenses/&gt;.</span>
+<span id="L17"><span class="lineNum">      17</span>              : */</span>
+<span id="L18"><span class="lineNum">      18</span>              : #ifndef AOS_LIB_THREAD_H</span>
+<span id="L19"><span class="lineNum">      19</span>              : #define AOS_LIB_THREAD_H</span>
+<span id="L20"><span class="lineNum">      20</span>              : /**</span>
+<span id="L21"><span class="lineNum">      21</span>              :    \file thread.h</span>
+<span id="L22"><span class="lineNum">      22</span>              :    Functions regarding to threading.</span>
+<span id="L23"><span class="lineNum">      23</span>              : </span>
+<span id="L24"><span class="lineNum">      24</span>              :    Openmp version:</span>
+<span id="L25"><span class="lineNum">      25</span>              :    3.0 (200805): Introduced task</span>
+<span id="L26"><span class="lineNum">      26</span>              :    4.0 (201307): Introduced taskgroup.</span>
+<span id="L27"><span class="lineNum">      27</span>              :    4.5 (201511): Introduced taskloop and priority. Taskloop has implicit taskgroup.</span>
+<span id="L28"><span class="lineNum">      28</span>              : */</span>
+<span id="L29"><span class="lineNum">      29</span>              : //#include &lt;stdatomic.h&gt; //_Atomic with OPENMP is not supported in compilares &lt;=6. We use builtin atomic functions instead.</span>
+<span id="L30"><span class="lineNum">      30</span>              : #include &quot;common.h&quot;</span>
+<span id="L31"><span class="lineNum">      31</span>              : #include &lt;pthread.h&gt;</span>
+<span id="L32"><span class="lineNum">      32</span>              : #if defined(__cplusplus) &amp;&amp; !USE_CPP</span>
+<span id="L33"><span class="lineNum">      33</span>              : extern &quot;C&quot;{</span>
+<span id="L34"><span class="lineNum">      34</span>              : #endif</span>
+<span id="L35"><span class="lineNum">      35</span>              : #if _OPENMP </span>
+<span id="L36"><span class="lineNum">      36</span>              : #ifdef __cplusplus</span>
+<span id="L37"><span class="lineNum">      37</span>              : extern &quot;C&quot;{ //the OpenMP runtime has C linkage</span>
+<span id="L38"><span class="lineNum">      38</span>              : #endif</span>
+<span id="L39"><span class="lineNum">      39</span>              : void omp_set_num_threads(int nthread);</span>
+<span id="L40"><span class="lineNum">      40</span>              : int omp_get_max_threads(void);</span>
+<span id="L41"><span class="lineNum">      41</span>              : int omp_in_parallel(void);</span>
+<span id="L42"><span class="lineNum">      42</span>              : int omp_get_level(void);</span>
+<span id="L43"><span class="lineNum">      43</span>              : int omp_get_active_level(void);</span>
+<span id="L44"><span class="lineNum">      44</span>              : int omp_get_thread_num(void);</span>
+<span id="L45"><span class="lineNum">      45</span>              : #ifdef __cplusplus</span>
+<span id="L46"><span class="lineNum">      46</span>              : }</span>
+<span id="L47"><span class="lineNum">      47</span>              : #endif</span>
+<span id="L48"><span class="lineNum">      48</span>              : #endif</span>
+<span id="L49"><span class="lineNum">      49</span>              : typedef struct thread_t thread_t;</span>
+<span id="L50"><span class="lineNum">      50</span>              : typedef void *(*thread_fun)(void *);</span>
+<span id="L51"><span class="lineNum">      51</span>              : typedef void *(*thread_wrapfun)(thread_t *);</span>
+<span id="L52"><span class="lineNum">      52</span>              : #include &quot;thread_pool.h&quot;</span>
+<span id="L53"><span class="lineNum">      53</span>              : #define DO_PRAGMA(A...) _Pragma(#A)</span>
+<span id="L54"><span class="lineNum">      54</span>              : #define PRINT_MACRO(x) DO_PRAGMA(message #x &quot; is &quot; STR(x))</span>
+<span id="L55"><span class="lineNum">      55</span>              : #define STR(x) #x</span>
+<span id="L56"><span class="lineNum">      56</span>              : //The following are common to OPENMP or PTHREADS </span>
+<span id="L57"><span class="lineNum">      57</span>              : </span>
+<span id="L58"><span class="lineNum">      58</span>              : #define LOCK(A) pthread_mutex_lock(&amp;A)</span>
+<span id="L59"><span class="lineNum">      59</span>              : #define TRYLOCK(A) pthread_mutex_trylock(&amp;A)</span>
+<span id="L60"><span class="lineNum">      60</span>              : #define UNLOCK(A) pthread_mutex_unlock(&amp;A)</span>
+<span id="L61"><span class="lineNum">      61</span>              : #define PINIT(A) pthread_mutex_init(&amp;A,NULL)</span>
+<span id="L62"><span class="lineNum">      62</span>              : #define PDEINIT(A) pthread_mutex_destroy(&amp;A)</span>
+<span id="L63"><span class="lineNum">      63</span>              : #define PNEW(A) static pthread_mutex_t A=PTHREAD_MUTEX_INITIALIZER</span>
+<span id="L64"><span class="lineNum">      64</span>              : #define PNEW2(A) pthread_mutex_t A=PTHREAD_MUTEX_INITIALIZER</span>
+<span id="L65"><span class="lineNum">      65</span>              : /**</span>
+<span id="L66"><span class="lineNum">      66</span>              :    Block or unblock SIGINT and SIGTERM in the calling thread.</span>
+<span id="L67"><span class="lineNum">      67</span>              : </span>
+<span id="L68"><span class="lineNum">      68</span>              :    @param[in] block Nonzero to block, 0 to unblock.</span>
+<span id="L69"><span class="lineNum">      69</span>              : */</span>
+<span id="L70"><span class="lineNum">      70</span> <span class="tlaGNC">           2 : static inline void block_signal(int block){</span></span>
+<span id="L71"><span class="lineNum">      71</span>              :         sigset_t signal_mask;</span>
+<span id="L72"><span class="lineNum">      72</span> <span class="tlaGNC">           2 :         sigemptyset (&amp;signal_mask);</span></span>
+<span id="L73"><span class="lineNum">      73</span> <span class="tlaGNC">           2 :     sigaddset (&amp;signal_mask, SIGINT);</span></span>
+<span id="L74"><span class="lineNum">      74</span> <span class="tlaGNC">           2 :     sigaddset (&amp;signal_mask, SIGTERM);</span></span>
+<span id="L75"><span class="lineNum">      75</span>              :         </span>
+<span id="L76"><span class="lineNum">      76</span> <span class="tlaGNC">           2 :     if(pthread_sigmask (block?SIG_BLOCK:SIG_UNBLOCK, &amp;signal_mask, NULL)){</span></span>
+<span id="L77"><span class="lineNum">      77</span> <span class="tlaUNC">           0 :                 warning(&quot;masking/unmasking signal failed\n&quot;);</span></span>
+<span id="L78"><span class="lineNum">      78</span>              :         }</span>
+<span id="L79"><span class="lineNum">      79</span> <span class="tlaGNC">           2 : }</span></span>
+<span id="L80"><span class="lineNum">      80</span>              : extern pthread_mutex_t mutex_fftw;</span>
+<span id="L81"><span class="lineNum">      81</span>              : #define LOCK_FFT LOCK(mutex_fftw)</span>
+<span id="L82"><span class="lineNum">      82</span>              : #define UNLOCK_FFT UNLOCK(mutex_fftw)</span>
+<span id="L83"><span class="lineNum">      83</span>              : </span>
+<span id="L84"><span class="lineNum">      84</span>              : /**</span>
+<span id="L85"><span class="lineNum">      85</span>              :    Information about job to launch for each thread. start and end are the two indices.</span>
+<span id="L86"><span class="lineNum">      86</span>              : */</span>
+<span id="L87"><span class="lineNum">      87</span>              : </span>
+<span id="L88"><span class="lineNum">      88</span>              : struct thread_t{</span>
+<span id="L89"><span class="lineNum">      89</span>              :     long start;</span>
+<span id="L90"><span class="lineNum">      90</span>              :     long end;</span>
+<span id="L91"><span class="lineNum">      91</span>              :     long ithread;/*which thread this is. */</span>
+<span id="L92"><span class="lineNum">      92</span>              :     long nthread;/*max number of threads*/</span>
+<span id="L93"><span class="lineNum">      93</span>              :     thread_wrapfun fun;/*the function, takes data as argument */</span>
+<span id="L94"><span class="lineNum">      94</span>              :     void *data;/*shared data between threads*/</span>
+<span id="L95"><span class="lineNum">      95</span>              :     void *thread_data; /*private data for each thread*/</span>
+<span id="L96"><span class="lineNum">      96</span>              : };</span>
+<span id="L97"><span class="lineNum">      97</span>              : long thread_id(void);</span>
+<span id="L98"><span class="lineNum">      98</span>              : thread_t *thread_prep(long start, long end, long nthread, thread_wrapfun fun, void *data);</span>
+<span id="L99"><span class="lineNum">      99</span>              : pthread_t thread_new(thread_fun fun, void *arg);</span>
+<span id="L100"><span class="lineNum">     100</span>              : void thread_block_signal();</span>
+<span id="L101"><span class="lineNum">     101</span>              : //Becareful about memory order. It determines the optimization constraints of other operations around the atomic operation</span>
+<span id="L102"><span class="lineNum">     102</span>              : //For example, if the store before atomic store must be visible after atomic load, memory acquire/release or sequential has to be used</span>
+<span id="L103"><span class="lineNum">     103</span>              : #define MEM_ORDER __ATOMIC_SEQ_CST</span>
+<span id="L104"><span class="lineNum">     104</span>              : //The build in functions assume pointer is of type unsigned int</span>
+<span id="L105"><span class="lineNum">     105</span>              : //We use functions instead of defines to enforce type</span>
+<span id="L106"><span class="lineNum">     106</span>              : /**</span>
+<span id="L107"><span class="lineNum">     107</span>              :    Atomically subtract val from *ptr and return the new value.</span>
+<span id="L108"><span class="lineNum">     108</span>              : </span>
+<span id="L109"><span class="lineNum">     109</span>              :    @param[in,out] ptr Value to update.</span>
+<span id="L110"><span class="lineNum">     110</span>              :    @param[in] val Amount to subtract.</span>
+<span id="L111"><span class="lineNum">     111</span>              :    @return New value of *ptr.</span>
+<span id="L112"><span class="lineNum">     112</span>              : */</span>
+<span id="L113"><span class="lineNum">     113</span> <span class="tlaGNC">     1041999 : static inline unsigned int atomic_sub_fetch(unsigned int *ptr, unsigned int val){</span></span>
+<span id="L114"><span class="lineNum">     114</span> <span class="tlaGNC">     1041999 :     return __atomic_sub_fetch(ptr, val, MEM_ORDER);</span></span>
+<span id="L115"><span class="lineNum">     115</span>              : }</span>
+<span id="L116"><span class="lineNum">     116</span>              : /**</span>
+<span id="L117"><span class="lineNum">     117</span>              :    Atomically add val to *ptr and return the new value.</span>
+<span id="L118"><span class="lineNum">     118</span>              : </span>
+<span id="L119"><span class="lineNum">     119</span>              :    @param[in,out] ptr Value to update.</span>
+<span id="L120"><span class="lineNum">     120</span>              :    @param[in] val Amount to add.</span>
+<span id="L121"><span class="lineNum">     121</span>              :    @return New value of *ptr.</span>
+<span id="L122"><span class="lineNum">     122</span>              : */</span>
+<span id="L123"><span class="lineNum">     123</span> <span class="tlaGNC">      941214 : static inline unsigned int atomic_add_fetch(unsigned int *ptr, unsigned int val){</span></span>
+<span id="L124"><span class="lineNum">     124</span> <span class="tlaGNC">      941214 :     return __atomic_add_fetch(ptr, val, MEM_ORDER);</span></span>
+<span id="L125"><span class="lineNum">     125</span>              : }</span>
+<span id="L126"><span class="lineNum">     126</span>              : /**</span>
+<span id="L127"><span class="lineNum">     127</span>              :    Atomically add val to *ptr and return the old value.</span>
+<span id="L128"><span class="lineNum">     128</span>              : </span>
+<span id="L129"><span class="lineNum">     129</span>              :    @param[in,out] ptr Value to update.</span>
+<span id="L130"><span class="lineNum">     130</span>              :    @param[in] val Amount to add.</span>
+<span id="L131"><span class="lineNum">     131</span>              :    @return Old value of *ptr.</span>
+<span id="L132"><span class="lineNum">     132</span>              : */</span>
+<span id="L133"><span class="lineNum">     133</span> <span class="tlaGNC">      460534 : static inline unsigned int atomic_fetch_add(unsigned int *ptr, unsigned int val){</span></span>
+<span id="L134"><span class="lineNum">     134</span> <span class="tlaGNC">      460534 :     return __atomic_fetch_add(ptr, val, MEM_ORDER);</span></span>
+<span id="L135"><span class="lineNum">     135</span>              : }</span>
+<span id="L136"><span class="lineNum">     136</span>              : /**</span>
+<span id="L137"><span class="lineNum">     137</span>              :    Atomically subtract val from *ptr and return the old value.</span>
+<span id="L138"><span class="lineNum">     138</span>              : </span>
+<span id="L139"><span class="lineNum">     139</span>              :    @param[in,out] ptr Value to update.</span>
+<span id="L140"><span class="lineNum">     140</span>              :    @param[in] val Amount to subtract.</span>
+<span id="L141"><span class="lineNum">     141</span>              :    @return Old value of *ptr.</span>
+<span id="L142"><span class="lineNum">     142</span>              : */</span>
+<span id="L143"><span class="lineNum">     143</span> <span class="tlaGNC">           1 : static inline unsigned int atomic_fetch_sub(unsigned int *ptr, unsigned int val){</span></span>
+<span id="L144"><span class="lineNum">     144</span> <span class="tlaGNC">           1 :     return __atomic_fetch_sub(ptr, val, MEM_ORDER);</span></span>
+<span id="L145"><span class="lineNum">     145</span>              : }</span>
+<span id="L146"><span class="lineNum">     146</span>              : //weak is ok since we do while</span>
+<span id="L147"><span class="lineNum">     147</span>              : #define atomic_compare_exchange_n(ptr, pexpected, desired) __atomic_compare_exchange_n(ptr, pexpected, desired, 0, MEM_ORDER, MEM_ORDER)</span>
+<span id="L148"><span class="lineNum">     148</span>              : #define atomic_compare_exchange(ptr, pexpected, pdesired) __atomic_compare_exchange(ptr, pexpected, pdesired, 0, MEM_ORDER, MEM_ORDER) </span>
+<span id="L149"><span class="lineNum">     149</span>              : </span>
+<span id="L150"><span class="lineNum">     150</span>              : #if _OPENMP &gt;= 201511</span>
+<span id="L151"><span class="lineNum">     151</span>              : #define OMPTASK_SINGLE  \</span>
+<span id="L152"><span class="lineNum">     152</span>              :     DO_PRAGMA(omp parallel)\</span>
+<span id="L153"><span class="lineNum">     153</span>              :     DO_PRAGMA(omp single)                       </span>
+<span id="L154"><span class="lineNum">     154</span>              : #define OMP_IN_PARALLEL omp_in_parallel()</span>
+<span id="L155"><span class="lineNum">     155</span>              : #if DEBUG</span>
+<span id="L156"><span class="lineNum">     156</span>              : #define expect_level(n) if(omp_get_level()!=n) {dbg_once(&quot;omp_get_level=%d, want %d, omp_get_active_level=%d, omp_in_parallel=%d\n&quot;, omp_get_level(), n, omp_get_active_level(), omp_in_parallel());}</span>
+<span id="L157"><span class="lineNum">     157</span>              : #else</span>
+<span id="L158"><span class="lineNum">     158</span>              : #define expect_level(n)</span>
+<span id="L159"><span class="lineNum">     159</span>              : #endif</span>
+<span id="L160"><span class="lineNum">     160</span>              : /*The number of threads is limited to NTHREAD (maos -n). Inside a parallel region with</span>
+<span id="L161"><span class="lineNum">     161</span>              :   one thread (-n 1), which is not active, the loop would otherwise create a team of</span>
+<span id="L162"><span class="lineNum">     162</span>              :   nthread threads at every call.*/</span>
+<span id="L163"><span class="lineNum">     163</span>              : extern int NTHREAD;</span>
+<span id="L164"><span class="lineNum">     164</span>              : #define OMP_NTHREAD(nthread) ((NTHREAD&gt;0&amp;&amp;NTHREAD&lt;(nthread))?NTHREAD:(nthread))</span>
+<span id="L165"><span class="lineNum">     165</span>              : #define OMP_FOR(nthread)    expect_level(0);DO_PRAGMA(omp parallel for default(shared) num_threads(OMP_NTHREAD(nthread)))</span>
+<span id="L166"><span class="lineNum">     166</span>              : #define OMP_FOR_COLLAPSE(n, nthread) expect_level(0);DO_PRAGMA(omp parallel for default(shared) collapse(n) num_threads(OMP_NTHREAD(nthread)))</span>
+<span id="L167"><span class="lineNum">     167</span>              : #define OMP(A) DO_PRAGMA(omp A)</span>
+<span id="L168"><span class="lineNum">     168</span>              : #define OMP_TASK_FOR(ntask)      expect_level(1);DO_PRAGMA(omp taskloop default(shared) num_tasks(ntask) priority(1))</span>
+<span id="L169"><span class="lineNum">     169</span>              : #define OMP_TASK_FOR_COLLAPSE(n, ntask) expect_level(1);DO_PRAGMA(omp taskloop default(shared) num_tasks(ntask) collapse(n) priority(1))</span>
+<span id="L170"><span class="lineNum">     170</span>              : #define OMP_CRITICAL DO_PRAGMA(omp critical)</span>
+<span id="L171"><span class="lineNum">     171</span>              : #else</span>
+<span id="L172"><span class="lineNum">     172</span>              : #define OMPTASK_SINGLE</span>
+<span id="L173"><span class="lineNum">     173</span>              : #define OMP_IN_PARALLEL 0</span>
+<span id="L174"><span class="lineNum">     174</span>              : #define OMP_FOR(n)</span>
+<span id="L175"><span class="lineNum">     175</span>              : #define OMP_FOR_COLLAPSE(n, nthread)</span>
+<span id="L176"><span class="lineNum">     176</span>              : #define OMP(A)</span>
+<span id="L177"><span class="lineNum">     177</span>              : #define OMP_TASK_FOR(ntask)</span>
+<span id="L178"><span class="lineNum">     178</span>              : #define OMP_TASK_FOR_COLLAPSE(n, ntask)</span>
+<span id="L179"><span class="lineNum">     179</span>              : #define OMP_CRITICAL</span>
+<span id="L180"><span class="lineNum">     180</span>              : #endif</span>
+<span id="L181"><span class="lineNum">     181</span>              : </span>
+<span id="L182"><span class="lineNum">     182</span>              : /*</span>
+<span id="L183"><span class="lineNum">     183</span>              :   For all the following calls, if urgent is 1, the job is queued in the front, otherwise in the end.</span>
+<span id="L184"><span class="lineNum">     184</span>              : </span>
+<span id="L185"><span class="lineNum">     185</span>              :   CALL(fun,arg,nthread,urgent) executes &quot;nthread&quot; instances of fun with argument arg.</span>
+<span id="L186"><span class="lineNum">     186</span>              :   QUEUE is like CALL, but need an explicit WAIT</span>
+<span id="L187"><span class="lineNum">     187</span>              : </span>
+<span id="L188"><span class="lineNum">     188</span>              :   The following use thread_t to manage the index</span>
+<span id="L189"><span class="lineNum">     189</span>              :   QUEUE_THREAD(counter, A, nthread, urgent) will queue arrays of thread_t (A)</span>
+<span id="L190"><span class="lineNum">     190</span>              :   CALL_THREAD(A, urgent) calls QUEUE_THREAD and waits for all to finish.</span>
+<span id="L191"><span class="lineNum">     191</span>              : */</span>
+<span id="L192"><span class="lineNum">     192</span>              : </span>
+<span id="L193"><span class="lineNum">     193</span>              : #if _OPENMP &gt;= 201511 //minimum openmp version supported for taskloop</span>
+<span id="L194"><span class="lineNum">     194</span>              : /**</span>
+<span id="L195"><span class="lineNum">     195</span>              :    Set the number of OpenMP threads.</span>
+<span id="L196"><span class="lineNum">     196</span>              :    Notice it is not effective to set the environment variables here.</span>
+<span id="L197"><span class="lineNum">     197</span>              : </span>
+<span id="L198"><span class="lineNum">     198</span>              :    @param[in] nthread Number of threads.</span>
+<span id="L199"><span class="lineNum">     199</span>              : */</span>
+<span id="L200"><span class="lineNum">     200</span>              : static inline void THREAD_POOL_INIT(int nthread){</span>
+<span id="L201"><span class="lineNum">     201</span>              :     info(&quot;Using OpenMP version %d with %d threads\n&quot;, _OPENMP, nthread);</span>
+<span id="L202"><span class="lineNum">     202</span>              :     omp_set_num_threads(nthread);</span>
+<span id="L203"><span class="lineNum">     203</span>              : }</span>
+<span id="L204"><span class="lineNum">     204</span>              : //static inline void QUEUE(tp_counter_t *counter, thread_wrapfun fun, void *arg, int nthread, int urgent){</span>
+<span id="L205"><span class="lineNum">     205</span>              : #define QUEUE(counter, fun, arg, nthread, urgent) \</span>
+<span id="L206"><span class="lineNum">     206</span>              :     (void)counter; \</span>
+<span id="L207"><span class="lineNum">     207</span>              : if(omp_in_parallel()){\</span>
+<span id="L208"><span class="lineNum">     208</span>              :     DO_PRAGMA(omp taskloop default(shared) priority(urgent) nogroup)\</span>
+<span id="L209"><span class="lineNum">     209</span>              :     for(long it=0; it&lt;nthread; it++){\</span>
+<span id="L210"><span class="lineNum">     210</span>              :         fun(arg);\</span>
+<span id="L211"><span class="lineNum">     211</span>              :     }\</span>
+<span id="L212"><span class="lineNum">     212</span>              : }else{\</span>
+<span id="L213"><span class="lineNum">     213</span>              :     DO_PRAGMA(omp parallel for default(shared))\</span>
+<span id="L214"><span class="lineNum">     214</span>              :     for(long it=0; it&lt;nthread; it++){\</span>
+<span id="L215"><span class="lineNum">     215</span>              :         fun(arg);\</span>
+<span id="L216"><span class="lineNum">     216</span>              :     }\</span>
+<span id="L217"><span class="lineNum">     217</span>              : }</span>
+<span id="L218"><span class="lineNum">     218</span>              : </span>
+<span id="L219"><span class="lineNum">     219</span>              : //static inline void CALL(thread_wrapfun fun, void *arg, int nthread, int urgent){</span>
+<span id="L220"><span class="lineNum">     220</span>              : #define CALL(fun, arg, nthread, urgent) \</span>
+<span id="L221"><span class="lineNum">     221</span>              : if(omp_in_parallel()){\</span>
+<span id="L222"><span class="lineNum">     222</span>              :     DO_PRAGMA(omp taskloop default(shared) priority(urgent))\</span>
+<span id="L223"><span class="lineNum">     223</span>              :     for(long it=0; it&lt;nthread; it++){\</span>
+<span id="L224"><span class="lineNum">     224</span>              :         fun(arg);\</span>
+<span id="L225"><span class="lineNum">     225</span>              :     }\</span>
+<span id="L226"><span class="lineNum">     226</span>              : }else{\</span>
+<span id="L227"><span class="lineNum">     227</span>              :     DO_PRAGMA(omp parallel for default(shared))\</span>
+<span id="L228"><span class="lineNum">     228</span>              :     for(long it=0; it&lt;nthread; it++){\</span>
+<span id="L229"><span class="lineNum">     229</span>              :         fun(arg);\</span>
+<span id="L230"><span class="lineNum">     230</span>              :     }\</span>
+<span id="L231"><span class="lineNum">     231</span>              : }</span>
+<span id="L232"><span class="lineNum">     232</span>              : </span>
+<span id="L233"><span class="lineNum">     233</span>              : #define WAIT(pcounter, urgent) DO_PRAGMA(omp taskwait)</span>
+<span id="L234"><span class="lineNum">     234</span>              : /*Turn to static inline function because nvcc concatenates _Pragma to } */</span>
+<span id="L235"><span class="lineNum">     235</span>              : //Define causes _Pragma to appear in sameline in gcc4.9</span>
+<span id="L236"><span class="lineNum">     236</span>              : </span>
+<span id="L237"><span class="lineNum">     237</span>              : #define QUEUE_THREAD(pcounter, A, urgent) \</span>
+<span id="L238"><span class="lineNum">     238</span>              : if(omp_in_parallel()){\</span>
+<span id="L239"><span class="lineNum">     239</span>              :     DO_PRAGMA(omp taskloop default(shared) priority(urgent) nogroup)\</span>
+<span id="L240"><span class="lineNum">     240</span>              :     for(long it=0; it&lt;(A)-&gt;nthread; it++){\</span>
+<span id="L241"><span class="lineNum">     241</span>              :         if((A)[it].fun) (A)[it].fun((&amp;(A)[it]));\</span>
+<span id="L242"><span class="lineNum">     242</span>              :     }\</span>
+<span id="L243"><span class="lineNum">     243</span>              : }else{\</span>
+<span id="L244"><span class="lineNum">     244</span>              :         DO_PRAGMA(omp parallel for default(shared))\</span>
+<span id="L245"><span class="lineNum">     245</span>              :         for(long it=0; it&lt;(A)-&gt;nthread; it++){\</span>
+<span id="L246"><span class="lineNum">     246</span>              :                 if((A)[it].fun) (A)[it].fun((&amp;(A)[it]));\</span>
+<span id="L247"><span class="lineNum">     247</span>              :         }\</span>
+<span id="L248"><span class="lineNum">     248</span>              : }</span>
+<span id="L249"><span class="lineNum">     249</span>              : </span>
+<span id="L250"><span class="lineNum">     250</span>              : #define CALL_THREAD(A, urgent)\</span>
+<span id="L251"><span class="lineNum">     251</span>              : if(omp_in_parallel()){\</span>
+<span id="L252"><span class="lineNum">     252</span>              :     DO_PRAGMA(omp taskloop default(shared) priority(urgent))\</span>
+<span id="L253"><span class="lineNum">     253</span>              :     for(long it=0; it&lt;(A)-&gt;nthread; it++){\</span>
+<span id="L254"><span class="lineNum">     254</span>              :         if((A)[it].fun) (A)[it].fun((A)+it);\</span>
+<span id="L255"><span class="lineNum">     255</span>              :     }\</span>
+<span id="L256"><span class="lineNum">     256</span>              : }else{\</span>
+<span id="L257"><span class="lineNum">     257</span>              :         DO_PRAGMA(omp parallel for default(shared))\</span>
+<span id="L258"><span class="lineNum">     258</span>              :     for(long it=0; it&lt;(A)-&gt;nthread; it++){\</span>
+<span id="L259"><span class="lineNum">     259</span>              :         if((A)[it].fun) (A)[it].fun((A)+it);\</span>
+<span id="L260"><span class="lineNum">     260</span>              :     }\</span>
+<span id="L261"><span class="lineNum">     261</span>              : }</span>
+<span id="L262"><span class="lineNum">     262</span>              : #define CALL_THREAD_ARR(A, nA, urgent)\</span>
+<span id="L263"><span class="lineNum">     263</span>              : if(omp_in_parallel()){\</span>
+<span id="L264"><span class="lineNum">     264</span>              :     DO_PRAGMA(omp taskloop collapse(2) default(shared) priority(urgent))\</span>
+<span id="L265"><span class="lineNum">     265</span>              :         for(long iA=0; iA&lt;nA; iA++){\</span>
+<span id="L266"><span class="lineNum">     266</span>              :         for(long it=0; it&lt;A[0]-&gt;nthread; it++){\</span>
+<span id="L267"><span class="lineNum">     267</span>              :                 if(A[iA][it].fun) (A[iA])[it].fun(A[iA]+it);\</span>
+<span id="L268"><span class="lineNum">     268</span>              :         }\</span>
+<span id="L269"><span class="lineNum">     269</span>              :         }\</span>
+<span id="L270"><span class="lineNum">     270</span>              : }else{\</span>
+<span id="L271"><span class="lineNum">     271</span>              :         DO_PRAGMA(omp parallel for collapse(2) default(shared))\</span>
+<span id="L272"><span class="lineNum">     272</span>              :     for(long iA=0; iA&lt;nA; iA++){\</span>
+<span id="L273"><span class="lineNum">     273</span>              :         for(long it=0; it&lt;A[0]-&gt;nthread; it++){\</span>
+<span id="L274"><span class="lineNum">     274</span>              :                 if(A[iA][it].fun) (A[iA])[it].fun(A[iA]+it);\</span>
+<span id="L275"><span class="lineNum">     275</span>              :         }\</span>
+<span id="L276"><span class="lineNum">     276</span>              :         }\</span>
+<span id="L277"><span class="lineNum">     277</span>              : }</span>
+<span id="L278"><span class="lineNum">     278</span>              : </span>
+<span id="L279"><span class="lineNum">     279</span>              : #else //using our thread_pool</span>
+<span id="L280"><span class="lineNum">     280</span>              : </span>
+<span id="L281"><span class="lineNum">     281</span>              : #define THREAD_POOL_INIT(A) ({thread_pool_init(A);info(&quot;Using thread pool with %d threads\n&quot;, A);})</span>
+<span id="L282"><span class="lineNum">     282</span>              : </span>
+<span id="L283"><span class="lineNum">     283</span>              : /// Queue jobs to counter. Do not wait</span>
+<span id="L284"><span class="lineNum">     284</span>              : #define QUEUE(counter, fun, arg, njob, urgent) thread_pool_queue(counter, fun, arg, njob, urgent)</span>
+<span id="L285"><span class="lineNum">     285</span>              : #define QUEUE_THREAD(counter, A, urgent) thread_pool_queue(counter, NULL, A, A[0].nthread, urgent)</span>
+<span id="L286"><span class="lineNum">     286</span>              : </span>
+<span id="L287"><span class="lineNum">     287</span>              : //We use define so that we can print the calling line </span>
+<span id="L288"><span class="lineNum">     288</span>              : #if ENABLE_TP_TIMING //defined in thread_pool.h</span>
+<span id="L289"><span class="lineNum">     289</span>              : #define WAIT(counter, urgent) ({thread_pool_wait(counter, urgent);\</span>
+<span id="L290"><span class="lineNum">     290</span>              : dbg(&quot;tmin=%u, tmax=%u ms\n&quot;, (counter)-&gt;tmin, (counter)-&gt;tmax);(counter)-&gt;tmin=0;(counter)-&gt;tmax=0;})</span>
+<span id="L291"><span class="lineNum">     291</span>              : #else</span>
+<span id="L292"><span class="lineNum">     292</span>              : #define WAIT(counter, urgent) thread_pool_wait(counter, urgent)</span>
+<span id="L293"><span class="lineNum">     293</span>              : #endif</span>
+<span id="L294"><span class="lineNum">     294</span>              : </span>
+<span id="L295"><span class="lineNum">     295</span>              : ///Queue jobs to a temp counter, Then wait for it to complete.</span>
+<span id="L296"><span class="lineNum">     296</span>              : #define CALL(fun, arg, nthread, urgent) \</span>
+<span id="L297"><span class="lineNum">     297</span>              : ({\</span>
+<span id="L298"><span class="lineNum">     298</span>              :     if(nthread&gt;1){\</span>
+<span id="L299"><span class="lineNum">     299</span>              :         tp_counter_t counter={0};\</span>
+<span id="L300"><span class="lineNum">     300</span>              :         QUEUE(&amp;counter, fun, arg, nthread, urgent);\</span>
+<span id="L301"><span class="lineNum">     301</span>              :         WAIT(&amp;counter, urgent);\</span>
+<span id="L302"><span class="lineNum">     302</span>              :     } else{\</span>
+<span id="L303"><span class="lineNum">     303</span>              :         fun(arg);\</span>
+<span id="L304"><span class="lineNum">     304</span>              :     }\</span>
+<span id="L305"><span class="lineNum">     305</span>              : })\</span>
+<span id="L306"><span class="lineNum">     306</span>              : </span>
+<span id="L307"><span class="lineNum">     307</span>              : #define CALL_THREAD(A, urgent)\</span>
+<span id="L308"><span class="lineNum">     308</span>              :     if((A[0].nthread)&gt;1){\</span>
+<span id="L309"><span class="lineNum">     309</span>              :         tp_counter_t counter={0};\</span>
+<span id="L310"><span class="lineNum">     310</span>              :         QUEUE_THREAD(&amp;counter, A, urgent);\</span>
+<span id="L311"><span class="lineNum">     311</span>              :         WAIT(&amp;counter, urgent);\</span>
+<span id="L312"><span class="lineNum">     312</span>              :     } else{\</span>
+<span id="L313"><span class="lineNum">     313</span>              :         (A)-&gt;fun(A);\</span>
+<span id="L314"><span class="lineNum">     314</span>              :     }\</span>
+<span id="L315"><span class="lineNum">     315</span>              : </span>
+<span id="L316"><span class="lineNum">     316</span>              : #define CALL_THREAD_ARR(A, nA, urgent)\</span>
+<span id="L317"><span class="lineNum">     317</span>              :         for(long iA=0; iA&lt;nA; iA++){\</span>
+<span id="L318"><span class="lineNum">     318</span>              :                 if((A[iA][0].nthread)&gt;1){\</span>
+<span id="L319"><span class="lineNum">     319</span>              :                         tp_counter_t counter={0};\</span>
+<span id="L320"><span class="lineNum">     320</span>              :                         QUEUE_THREAD(&amp;counter, A[iA], urgent);\</span>
+<span id="L321"><span class="lineNum">     321</span>              :                         WAIT(&amp;counter, urgent);\</span>
+<span id="L322"><span class="lineNum">     322</span>              :                 } else{\</span>
+<span id="L323"><span class="lineNum">     323</span>              :                         (A[iA])-&gt;fun(A[iA]);\</span>
+<span id="L324"><span class="lineNum">     324</span>              :                 }\</span>
+<span id="L325"><span class="lineNum">     325</span>              :         }</span>
+<span id="L326"><span class="lineNum">     326</span>              : #endif //#if _OPENMP</span>
+<span id="L327"><span class="lineNum">     327</span>              : #if defined(__cplusplus) &amp;&amp; !USE_CPP</span>
+<span id="L328"><span class="lineNum">     328</span>              : }</span>
+<span id="L329"><span class="lineNum">     329</span>              : #endif</span>
+<span id="L330"><span class="lineNum">     330</span>              : #endif //ifndef AOS_LIB_THREAD_H</span>
+        </pre>
+              </td>
+            </tr>
+          </table>
+          <br>
+
+          <table width="100%" border=0 cellspacing=0 cellpadding=0>
+            <tr><td class="ruler"><img src="../glass.png" width=3 height=3 alt=""></td></tr>
+            <tr><td class="versionInfo">Generated by: <a href="https://github.com//linux-test-project/lcov" target="_parent">LCOV version 2.0-1</a></td></tr>
+          </table>
+          <br>
+
+</body>
+</html>
