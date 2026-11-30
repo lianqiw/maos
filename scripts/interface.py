@@ -191,6 +191,25 @@ spdtype2id={#Conversion from sparse type to maos id. maos uses 64 bit index (DLO
     np.complex128:0x6400, #M_CSP64
 }
 np_long=np.dtype('i{}'.format(sizeof(c_long))) #numpy type of C long
+def header2str(header):
+    '''Convert the header attribute of an array to a string, or None if empty.
+
+    The header may be a string (libaos read), a numpy array or list of lines
+    (multi-line .bin header from readbin), or a dict of FITS keywords (readbin),
+    which becomes key=value lines with COMMENT and HISTORY values as plain lines.
+    '''
+    if header is None:
+        return None
+    if isinstance(header, dict):
+        header='\n'.join(str(val) if key in ('COMMENT', 'HISTORY') else f'{key}={val}' for key, val in header.items())
+    elif isinstance(header, (np.ndarray, list, tuple)):
+        header='\n'.join(str(line) for line in np.ravel(np.asarray(header, dtype=object)))
+    elif isinstance(header, bytes):
+        header=header.decode('utf-8', errors='replace')
+    else:
+        header=str(header)
+    return header if header else None
+
 def py2cell(arr, tid=0):
     '''Convert numpy array to C array adaptively (based on its type).
 
@@ -352,7 +371,8 @@ class cell_csr_array(sp.csr_array):
 
     cell_csr_array(ctypes_pointer) returns a csr_array of shape (ny, nx) as the
     C sparse array (CSC of nx*ny) is the transpose of CSR. A dense C array is
-    returned as cell_ndarray. The C memory is not freed.
+    returned as cell_ndarray. The C memory is not freed. The keywords of the C
+    array are kept in the header attribute (string, may be empty).
     '''
     def __new__(cls, ctypes_pointer):
         #print(f'cell_csr_array __new__ {ctypes_pointer}')
@@ -378,9 +398,11 @@ class cell_csr_array(sp.csr_array):
                 elif kind==3:
                     ip=np.ctypeslib.as_array(cast(ctypes_array.i, POINTER(c_int)), shape=(ctypes_array.nzmax,))
                     pp=np.ctypeslib.as_array(cast(ctypes_array.p, POINTER(c_int)), shape=(ctypes_array.ny+1,))
-                return sp.csr_array((xp, ip, pp), shape=(ctypes_array.ny, ctypes_array.nx), copy=True)
+                res=sp.csr_array((xp, ip, pp), shape=(ctypes_array.ny, ctypes_array.nx), copy=True)
             else:
-                return sp.csr_array((ctypes_array.ny,ctypes_array.nx))
+                res=sp.csr_array((ctypes_array.ny,ctypes_array.nx))
+            res.header=ctypes_array.header.decode('utf-8', errors='replace') if ctypes_array.header else ''
+            return res
         else:
             raise(TypeError(f"Unsupported CSR data kind: {kind}"))
     def __array_finalize__(self, obj):
@@ -518,18 +540,16 @@ class cell(Structure):
                     self.ny=1
                 else:
                     self.ny=0
+            header=header2str(getattr(arr, 'header', None)) #for both dense and cell arrays
+            if header:
+                self.header_bytes=header.encode("utf-8") #keep a reference
+                self.header=c_char_p(self.header_bytes)
             if self.nx==0:
                 self.p=0
             elif arr.dtype.kind != 'O':
                 if arr.flags['C']==False:
                     arr=arr.copy(order='C')
                 self.p=arr.ctypes.data_as(c_void_p)
-                header=getattr(arr, 'header', None)
-                if isinstance(header, (np.ndarray, list)): #readbin gives an array of lines for multi-line header
-                    header='\n'.join(str(line) for line in np.ravel(header))
-                if isinstance(header, str):
-                    self.header_bytes=header.encode("utf-8") #keep a reference
-                    self.header=c_char_p(self.header_bytes)
             else:
                 self.qarr=np.zeros(self.shape(1), dtype=object) #stores objects
                 self.parr=np.zeros(self.shape(1), dtype=c_void_p) #store pointer of objects
@@ -602,6 +622,7 @@ class loc(Structure):
     def __init__(self, arr=None): #convert from numpy to C. Memory is borrowed
         self.id= 0x36402 #M_LOC64
         if arr is not None:
+            header=header2str(getattr(arr, 'header', None))
             arr=np.asarray(arr)
             if len(arr.shape)!=2 or arr.shape[0] !=2 :
                 raise(ValueError(f'loc: array has to be of shape 2xn, got {arr.shape}'))
@@ -614,7 +635,11 @@ class loc(Structure):
                 self.locx=arr[0,].ctypes.data_as(c_void_p)
                 self.nloc=arr.shape[1]
                 self.two=2;
-                self.header=None
+                if header:
+                    self.header_bytes=header.encode("utf-8") #keep a reference
+                    self.header=cast(c_char_p(self.header_bytes), c_void_p).value
+                else:
+                    self.header=None
                 self.dummy_fp=None
                 self.dummy_fft=None
                 self.dummy_mem=None
@@ -688,6 +713,10 @@ class csr(Structure):#CSR sparse matrix. We convert C CSC to Python CSR just lik
             self.i=self.ip.ctypes.data_as(c_void_p) #row index
             self.p=self.pp.ctypes.data_as(c_void_p)
             self.nzmax=self.pp[-1]
+            header=header2str(getattr(arr, 'header', None))
+            if header:
+                self.header_bytes=header.encode("utf-8") #keep a reference
+                self.header=c_char_p(self.header_bytes)
             self.python=True
         else:
             raise(TypeError(f'csr: invalid conversion from {type(arr)}'))

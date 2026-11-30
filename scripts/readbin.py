@@ -22,7 +22,8 @@ Conventions:
     - Each returned dense or sparse array carries the header in its ``header``
       attribute: a string (or numpy array of strings, one per line) for .bin
       files, a dict of keyword/value strings for .fits files.
-    - A FITS file with several images (HDUs) is returned as an array of them.
+    - A FITS file with several images (HDUs) is returned as an object array of
+      them, each with its own header.
 
 Supported compression: gzip (detected from the content, regardless of the file
 name). zstd compressed files (.zst), which MAOS can also write, are detected but
@@ -190,7 +191,7 @@ def readbin(file):
         The data: numpy array (cell_ndarray with a ``header`` attribute),
         scipy.sparse.csr_matrix, or numpy object array for cell arrays (see the
         module docstring for the shape conventions). A FITS file with several
-        images returns an array of them.
+        images returns an object array of them, each with its own header.
 
         If the file does not exist, is zstd compressed, or cannot be parsed, a
         warning is issued and an empty array is returned (the file may not be
@@ -252,8 +253,8 @@ def readbin_auto(fp, isfits, scan=0):
         (out, err): the data and the error code of readbin_do (0: success,
         1: end of data, -1: error). When scanning, err is 1 after all the data
         is read successfully. A single array is returned
-        as is; several arrays are returned as an array of them (a numeric
-        array if they have the same shape, otherwise an object array).
+        as is; several arrays are returned as an object array of them, so
+        that each keeps its own header (like a cell array).
     '''
     err=0
     if scan or isfits:
@@ -264,14 +265,11 @@ def readbin_auto(fp, isfits, scan=0):
                 out.append(out_i)
         if len(out)==1:
             out=out[0]
-        else:
-            try:
-                out=np.array(out)
-            except ValueError: #arrays of different shapes. Build the object array element by element.
-                out2=np.empty(len(out), dtype=object)
-                for i, out_i in enumerate(out):
-                    out2[i]=out_i
-                out=out2
+        else: #object array, built element by element, keeps the header of each array
+            out2=np.empty(len(out), dtype=object)
+            for i, out_i in enumerate(out):
+                out2[i]=out_i
+            out=out2
     else:
         [out, err]=readbin_do(fp, isfits)
 

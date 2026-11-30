@@ -190,30 +190,35 @@ def auto_crop_roi(img, fraction=0.9, total=None):
     Parameters
     ----------
     img : 2-D array
-        The image, indexed as img[y, x].
+        The image, indexed as img[y, x]. A cell_ndarray from libaos read()
+        keeps its header and keywords in the output.
     fraction : float
         Fraction of the total energy to enclose, in (0, 1].
     total : float, optional
-        The total energy, e.g., the SUM keyword of a MAOS PSF, which includes
-        the energy outside of the image. Defaults to the sum of img.
+        The total energy, which includes the energy outside of the image.
+        Defaults to the SUM keyword of the header of img (a MAOS PSF), or the
+        sum of img if there is none.
 
     Returns
     -------
     sub : 2-D array
-        The cropped n*n image, a C-contiguous copy so that it can be modified
-        in place, e.g. by libaos dshift2center(). If the image is smaller than
-        2 pixels along either dimension, a copy of the whole image.
+        The cropped n*n image, a C-contiguous copy of the same type and
+        header as img so that it can be modified in place, e.g. by libaos
+        dshift2center(). If the image is smaller than 2 pixels along either
+        dimension, a copy of the whole image.
     (x0, y0) : tuple of int
         Position of sub[0, 0] in img.
     """
     ny, nx = img.shape
     if min(nx, ny) < 2:
-        return np.array(img, order='C'), (0, 0)
+        return img.copy(order='C'), (0, 0)
     cy, cx = ny // 2, nx // 2
     #largest even half-size-symmetric square around (cy, cx) that fits
     nmax = 2 * min(cy, cx, ny - cy, nx - cx)
     if total is None:
-        total = np.sum(img)
+        total = getattr(img, 'SUM', None)
+        if not isinstance(total, float):
+            total = np.sum(img)
     #integral image: cs[i, j] is the sum of img[:i, :j]
     cs = np.zeros((ny + 1, nx + 1))
     cs[1:, 1:] = np.cumsum(np.cumsum(img, axis=0), axis=1)
@@ -226,7 +231,7 @@ def auto_crop_roi(img, fraction=0.9, total=None):
         n = fft_size(nmax, larger=False)
     y0, x0 = cy - n // 2, cx - n // 2
 
-    return np.array(img[y0:y0+n, x0:x0+n], order='C'), (x0, y0)
+    return img[y0:y0+n, x0:x0+n].copy(order='C'), (x0, y0)
 
 class EllipticalMoffat2D(Fittable2DModel):
     """
