@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-11-30 23:42:48</td>
+            <td class="headerValue">2026-11-30 23:53:39</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
@@ -178,21 +178,21 @@
 <span id="L116"><span class="lineNum">     116</span>              :    @param[out] nthread Number of threads.</span>
 <span id="L117"><span class="lineNum">     117</span>              :    @return 0 on success, -1 on failure.</span>
 <span id="L118"><span class="lineNum">     118</span>              : */</span>
-<span id="L119"><span class="lineNum">     119</span> <span class="tlaGNC">         342 : static int proc_read_status(char* fnjob, char* exename, char* cstat, long* nthread){</span></span>
-<span id="L120"><span class="lineNum">     120</span> <span class="tlaGNC">         342 :         FILE* fp=fopen(fnjob, &quot;r&quot;);</span></span>
-<span id="L121"><span class="lineNum">     121</span> <span class="tlaGNC">         342 :         if(!fp){</span></span>
+<span id="L119"><span class="lineNum">     119</span> <span class="tlaGNC">         350 : static int proc_read_status(char* fnjob, char* exename, char* cstat, long* nthread){</span></span>
+<span id="L120"><span class="lineNum">     120</span> <span class="tlaGNC">         350 :         FILE* fp=fopen(fnjob, &quot;r&quot;);</span></span>
+<span id="L121"><span class="lineNum">     121</span> <span class="tlaGNC">         350 :         if(!fp){</span></span>
 <span id="L122"><span class="lineNum">     122</span>              :         /*warning(&quot;Unable to open file %s\n&quot;,fnjob);//job exited */</span>
 <span id="L123"><span class="lineNum">     123</span> <span class="tlaUNC">           0 :                 return -1;</span></span>
 <span id="L124"><span class="lineNum">     124</span>              :         }</span>
-<span id="L125"><span class="lineNum">     125</span> <span class="tlaGNC">         342 :         int nread=fscanf(fp, &quot;%*d %255s %c %*d %*d %*d %*d %*d &quot;/*tpgid */</span></span>
+<span id="L125"><span class="lineNum">     125</span> <span class="tlaGNC">         350 :         int nread=fscanf(fp, &quot;%*d %255s %c %*d %*d %*d %*d %*d &quot;/*tpgid */</span></span>
 <span id="L126"><span class="lineNum">     126</span>              :                 &quot;%*u %*u %*u %*u %*u %*u %*u &quot;/*stime */</span>
 <span id="L127"><span class="lineNum">     127</span>              :                 &quot;%*d %*d %*d %*d %ld&quot;, exename, cstat, nthread);</span>
-<span id="L128"><span class="lineNum">     128</span> <span class="tlaGNC">         342 :         fclose(fp);</span></span>
-<span id="L129"><span class="lineNum">     129</span> <span class="tlaGNC">         342 :         if(nread&lt;0){</span></span>
+<span id="L128"><span class="lineNum">     128</span> <span class="tlaGNC">         350 :         fclose(fp);</span></span>
+<span id="L129"><span class="lineNum">     129</span> <span class="tlaGNC">         350 :         if(nread&lt;0){</span></span>
 <span id="L130"><span class="lineNum">     130</span>              :         /*warning(&quot;Unable to read %s, nread=%d\n&quot;, fnjob,nread); */</span>
 <span id="L131"><span class="lineNum">     131</span> <span class="tlaUNC">           0 :                 return -1;</span></span>
 <span id="L132"><span class="lineNum">     132</span>              :         } else{</span>
-<span id="L133"><span class="lineNum">     133</span> <span class="tlaGNC">         342 :                 return 0;</span></span>
+<span id="L133"><span class="lineNum">     133</span> <span class="tlaGNC">         350 :                 return 0;</span></span>
 <span id="L134"><span class="lineNum">     134</span>              :         }</span>
 <span id="L135"><span class="lineNum">     135</span>              : }</span>
 <span id="L136"><span class="lineNum">     136</span>              : /**</span>
@@ -217,16 +217,16 @@
 <span id="L155"><span class="lineNum">     155</span>              :         }</span>
 <span id="L156"><span class="lineNum">     156</span>              :         char mypid[32];</span>
 <span id="L157"><span class="lineNum">     157</span> <span class="tlaGNC">           2 :         snprintf(mypid, 32, &quot;%d&quot;, (int)getpid());</span></span>
-<span id="L158"><span class="lineNum">     158</span> <span class="tlaGNC">         474 :         while((dp=readdir(dir))){</span></span>
-<span id="L159"><span class="lineNum">     159</span> <span class="tlaGNC">         472 :                 if(dp-&gt;d_name[0]&gt;'9'||dp-&gt;d_name[0]&lt;'0'||!strcmp(dp-&gt;d_name, mypid)){</span></span>
+<span id="L158"><span class="lineNum">     158</span> <span class="tlaGNC">         482 :         while((dp=readdir(dir))){</span></span>
+<span id="L159"><span class="lineNum">     159</span> <span class="tlaGNC">         480 :                 if(dp-&gt;d_name[0]&gt;'9'||dp-&gt;d_name[0]&lt;'0'||!strcmp(dp-&gt;d_name, mypid)){</span></span>
 <span id="L160"><span class="lineNum">     160</span> <span class="tlaGNC">         130 :                         continue;</span></span>
 <span id="L161"><span class="lineNum">     161</span>              :                 }</span>
-<span id="L162"><span class="lineNum">     162</span> <span class="tlaGNC">         342 :                 snprintf(fnjob, sizeof(fnjob), &quot;/proc/%s/stat&quot;, dp-&gt;d_name);</span></span>
-<span id="L163"><span class="lineNum">     163</span> <span class="tlaGNC">         342 :                 if(proc_read_status(fnjob, exename, &amp;cstat, &amp;nthread)){</span></span>
+<span id="L162"><span class="lineNum">     162</span> <span class="tlaGNC">         350 :                 snprintf(fnjob, sizeof(fnjob), &quot;/proc/%s/stat&quot;, dp-&gt;d_name);</span></span>
+<span id="L163"><span class="lineNum">     163</span> <span class="tlaGNC">         350 :                 if(proc_read_status(fnjob, exename, &amp;cstat, &amp;nthread)){</span></span>
 <span id="L164"><span class="lineNum">     164</span> <span class="tlaUNC">           0 :                         continue;</span></span>
 <span id="L165"><span class="lineNum">     165</span>              :                 }</span>
-<span id="L166"><span class="lineNum">     166</span> <span class="tlaGNC">         342 :                 if(strcmp(exename, &quot;(maos)&quot;)&amp;&amp;strcmp(exename, &quot;(skyc)&quot;)&amp;&amp;strcmp(exename, &quot;(MATLAB)&quot;)){</span></span>
-<span id="L167"><span class="lineNum">     167</span> <span class="tlaGNC">         342 :                         continue;/*we only count maos or MATLAB. */</span></span>
+<span id="L166"><span class="lineNum">     166</span> <span class="tlaGNC">         350 :                 if(strcmp(exename, &quot;(maos)&quot;)&amp;&amp;strcmp(exename, &quot;(skyc)&quot;)&amp;&amp;strcmp(exename, &quot;(MATLAB)&quot;)){</span></span>
+<span id="L167"><span class="lineNum">     167</span> <span class="tlaGNC">         350 :                         continue;/*we only count maos or MATLAB. */</span></span>
 <span id="L168"><span class="lineNum">     168</span>              :                 }</span>
 <span id="L169"><span class="lineNum">     169</span> <span class="tlaUNC">           0 :                 if(cstat!='R'&amp;&amp;nthread==1){</span></span>
 <span id="L170"><span class="lineNum">     170</span> <span class="tlaUNC">           0 :                         continue;/*Job is not running; */</span></span>

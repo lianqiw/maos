@@ -303,73 +303,46 @@ Organization</h2>
 <li><span class="tt">wfs_*.conf</span>: the set of WFS types. Each is composed of <span class="tt">powfs_*.conf</span> files. <a class="el" href="../../d6/dab/powfs_none.html">powfs_none.conf</a> (included first) clears the WFS list, and each <span class="tt">powfs_*.conf</span> appends one WFS type with <span class="tt">+=</span>.</li>
 <li><span class="tt">examples/*.conf</span>: telescope apertures (<span class="tt">keck.conf</span>, <span class="tt">tmt.conf</span>, <span class="tt">gemini.conf</span>, <span class="tt">elt.conf</span>) and complete configurations of existing or planned AO systems.</li>
 </ul>
-<p>For example, the default configuration <a class="el" href="../../dd/d10/mcao_lgs.html">mcao_lgs.conf</a> includes <a class="el" href="../../d2/d76/mcao_base.html">mcao_base.conf</a> and <a class="el" href="../../da/d9b/wfs_lgs_ttf_tt.html">wfs_lgs_ttf_tt.conf</a>. <a class="el" href="../../d2/d76/mcao_base.html">mcao_base.conf</a> includes <a class="el" href="../../d8/db3/sim.html">sim.conf</a>, <a class="el" href="../../d5/d78/dm_dual.html">dm_dual.conf</a> for a dual DM system, <a class="el" href="../../d1/ddc/atm_mk13n50p.html">atm/atm_mk13n50p.conf</a> for the Maunakea 13N median seeing turbulence profile, <a class="el" href="../../d9/d9a/fov_sq34.html">fov_sq34.conf</a> for the science FoV (<a class="el" href="../../d7/db9/evl_sq34.html">evl_sq34.conf</a>, Simpson weighting on 3x3 points in the square 34x34" FoV) and the DM fitting FoV (\ref fit_sq34, the same
-points), \ref recon, and \ref dbg. \ref wfs_lgs_ttf_tt defines six LGS WFS, one
-tip/tilt/focus NGS WFS, and two tip/tilt NGS WFS.
-
-For an MCAO configuration, the DM fitting FoV can be larger than the science FoV
-in order to sharpen diffraction limited TTF NGS. For an LTAO configuration, use
-\ref fit_oa to set only on axis DM fitting FoV. A GLAO system can be simulated
-by having a single DM but with a wide DM fitting FoV, as an alternative to
-setting &lt;tt&gt;recon.glao=1&lt;/tt&gt; which averages WFS measurements before reconstruction.
-
-See \ref page33_example for more detailed explanations.
-
-@subsection sect-config-params Guide to the main parameters
-
-The table below lists the most frequently changed keys in each group. The
-defaults are in the listed file; the comment next to each key in that file
-describes it.
-
-&lt;table class="markdownTable"&gt;
-  &lt;tr class="markdownTableHead"&gt;    &lt;th class="markdownTableHeadNone"&gt; Group  </p>
-<p>File  </p>
-<p>Main keys  </p>
-<p><span class="tt">aper</span>  </p>
-<p><a class="el" href="../../d8/db3/sim.html">sim.conf</a>, <span class="tt">examples/keck.conf</span>  </p>
-<p><span class="tt">aper.d</span> (outer and inner diameter, <span class="tt">[11.0 2.4]</span> from <span class="tt">keck.conf</span>), <span class="tt">aper.fnamp</span> (pupil amplitude map), <span class="tt">aper.rotdeg</span>  </p>
-<p><span class="tt">sim</span>  </p>
-<p><a class="el" href="../../d8/db3/sim.html">sim.conf</a>  </p>
-<p><span class="tt">sim.seeds</span>, <span class="tt">sim.end</span> (500), <span class="tt">sim.dt</span> (1/600), <span class="tt">sim.zadeg</span> (30), <span class="tt">sim.closeloop</span> (1), <span class="tt">sim.ephi</span> (0.5, high order integrator gain), <span class="tt">sim.alhi</span> (extra latency), <span class="tt">sim.eplo</span>, <span class="tt">sim.fcfocus</span>, <span class="tt">sim.idealtomo</span>, <span class="tt">sim.evlol</span>, <span class="tt">sim.skysim</span>  </p>
-<p><span class="tt">atm</span>  </p>
-<p><a class="el" href="../../d8/db3/sim.html">sim.conf</a>, <span class="tt">atm/atm_*.conf</span>  </p>
-<p><span class="tt">atm.r0z</span> (0.186 m in <a class="el" href="../../d1/ddc/atm_mk13n50p.html">atm/atm_mk13n50p.conf</a>), <span class="tt">atm.L0</span> (30 m), <span class="tt">atm.ht</span>, <span class="tt">atm.wt</span>, <span class="tt">atm.ws</span>, <span class="tt">atm.wddeg</span>, <span class="tt">atm.frozenflow</span>, <span class="tt">atm.size</span>, <span class="tt">atm.dx</span> (1/64 m)  </p>
-<p><span class="tt">atmr</span>  </p>
-<p><a class="el" href="../../d8/db3/sim.html">sim.conf</a>  </p>
-<p><span class="tt">atmr.ht</span>, <span class="tt">atmr.wt</span> (reconstructed layers, default follow <span class="tt">atm</span>), <span class="tt">atmr.os</span>  </p>
-<p><span class="tt">dm</span>  </p>
-<p><a class="el" href="../../d8/db3/sim.html">sim.conf</a>, <span class="tt">dm_*.conf</span>  </p>
-<p><span class="tt">dm.ht</span>, <span class="tt">dm.dx</span> (0.5 m actuator pitch), <span class="tt">dm.offset</span>, <span class="tt">dm.iac</span>, <span class="tt">dm.stroke</span>, <span class="tt">dm.actstuck</span>, <span class="tt">dm.actfloat</span>  </p>
-<p><span class="tt">powfs</span>  </p>
-<p><span class="tt">powfs_*.conf</span>, <a class="el" href="../../df/d16/powfs_common.html">powfs_common.conf</a>  </p>
-<p>per WFS type: <span class="tt">powfs.type</span> (0: SHWFS, 1: pyramid), <span class="tt">powfs.dsa</span>, <span class="tt">powfs.nwfs</span>, <span class="tt">powfs.hs</span>, <span class="tt">powfs.wvl</span>, <span class="tt">powfs.dtrat</span>, <span class="tt">powfs.siglev</span>, <span class="tt">powfs.bkgrnd</span>, <span class="tt">powfs.rne</span>, <span class="tt">powfs.noisy</span>, <span class="tt">powfs.phystep</span>, <span class="tt">powfs.phytype_recon</span>, <span class="tt">powfs.pixtheta</span>, <span class="tt">powfs.pixpsa</span>, <span class="tt">powfs.nearecon</span>, <span class="tt">powfs.neasim</span>, <span class="tt">powfs.fnllt</span>  </p>
-<p><span class="tt">wfs</span>  </p>
-<p><span class="tt">powfs_*.conf</span>  </p>
-<p>per WFS: <span class="tt">wfs.thetax</span>, <span class="tt">wfs.thetay</span> (arcsec, concatenated for all WFS types), <span class="tt">wfs.siglev</span>  </p>
-<p><span class="tt">llt</span>  </p>
-<p><a class="el" href="../../d3/d3d/llt__c_l.html">llt_CL.conf</a>, <a class="el" href="../../df/db7/llt__s_l.html">llt_SL.conf</a>  </p>
-<p>laser launch telescope and sodium layer: <span class="tt">llt.d</span>, <span class="tt">llt.ox</span>, <span class="tt">llt.oy</span>, <span class="tt">llt.fnprof</span>, <span class="tt">llt.fnrange</span>  </p>
-<p><span class="tt">evl</span>  </p>
-<p><a class="el" href="../../d8/db3/sim.html">sim.conf</a>, <span class="tt">evl_*.conf</span>  </p>
-<p><span class="tt">evl.thetax</span>, <span class="tt">evl.thetay</span>, <span class="tt">evl.wt</span>, <span class="tt">evl.fov</span>, <span class="tt">evl.wvl</span>, <span class="tt">evl.psfmean</span>, <span class="tt">evl.psfisim</span>, <span class="tt">evl.psfsize</span>, <span class="tt">evl.psfcrop</span>, <span class="tt">evl.psfgridsize</span>  </p>
-<p><span class="tt">fit</span>  </p>
-<p><a class="el" href="../../d8/d1c/recon.html">recon.conf</a>, <span class="tt">fit_*.conf</span>  </p>
-<p><span class="tt">fit.thetax</span>, <span class="tt">fit.thetay</span>, <span class="tt">fit.wt</span>, <span class="tt">fit.fov</span>, <span class="tt">fit.alg</span>, <span class="tt">fit.actslave</span>  </p>
-<p><span class="tt">recon</span>, <span class="tt">tomo</span>, <span class="tt">lsr</span>  </p>
-<p><a class="el" href="../../d8/d1c/recon.html">recon.conf</a>  </p>
-<p><span class="tt">recon.alg</span> (0: MVR, 1: LSR), <span class="tt">recon.split</span> (1), <span class="tt">recon.glao</span>, <span class="tt">recon.mvm</span>, <span class="tt">recon.modal</span>, <span class="tt">recon.psd</span>, <span class="tt">tomo.alg</span>, <span class="tt">tomo.precond</span>, <span class="tt">tomo.maxit</span>, <span class="tt">lsr.alg</span>, <span class="tt">lsr.actslave</span>  </p>
-<p><span class="tt">ncpa</span>  </p>
-<p><a class="el" href="../../d8/db3/sim.html">sim.conf</a>  </p>
-<p><span class="tt">ncpa.surf</span>, <span class="tt">ncpa.calib</span> (1), <span class="tt">ncpa.thetax</span>, <span class="tt">ncpa.thetay</span>  </p>
-<p><span class="tt">moao</span>  </p>
-<p><a class="el" href="../../d8/db3/sim.html">sim.conf</a>  </p>
-<p><span class="tt">moao.dx</span>, <span class="tt">moao.gdm</span>, <span class="tt">evl.moao</span>, <span class="tt">powfs.moao</span>  </p>
-<p><span class="tt">gpu</span>  </p>
-<p><a class="el" href="../../d8/db3/sim.html">sim.conf</a>  </p>
-<p><span class="tt">gpu.wfs</span>, <span class="tt">gpu.evl</span>, <span class="tt">gpu.tomo</span>, <span class="tt">gpu.fit</span>, <span class="tt">gpu.lsr</span>, <span class="tt">gpu.psf</span>, <span class="tt">gpu.moao</span> (see <a class="el" href="#sect-run-gpu">GPU selection</a>)  </p>
-<p><span class="tt">save</span>, <span class="tt">plot</span>, <span class="tt">load</span>, <span class="tt">dbg</span>  </p>
-<p><a class="el" href="../../d8/ddb/dbg.html">dbg.conf</a>  </p>
-<p><span class="tt">save.setup</span>, <span class="tt">save.run</span>, <span class="tt">save.all</span>, <span class="tt">save.extra</span>, <span class="tt">plot.all</span>, <span class="tt">plot.setup</span>, <span class="tt">plot.run</span>, <span class="tt">load.*</span>  </p>
+<p>For example, the default configuration <a class="el" href="../../dd/d10/mcao_lgs.html">mcao_lgs.conf</a> includes <a class="el" href="../../d2/d76/mcao_base.html">mcao_base.conf</a> and <a class="el" href="../../da/d9b/wfs_lgs_ttf_tt.html">wfs_lgs_ttf_tt.conf</a>. <a class="el" href="../../d2/d76/mcao_base.html">mcao_base.conf</a> includes <a class="el" href="../../d8/db3/sim.html">sim.conf</a>, <a class="el" href="../../d5/d78/dm_dual.html">dm_dual.conf</a> for a dual DM system, <a class="el" href="../../d1/ddc/atm_mk13n50p.html">atm/atm_mk13n50p.conf</a> for the Maunakea 13N median seeing turbulence profile, <a class="el" href="../../d9/d9a/fov_sq34.html">fov_sq34.conf</a> for the science FoV (<a class="el" href="../../d7/db9/evl_sq34.html">evl_sq34.conf</a>, Simpson weighting on 3x3 points in the square 34x34 arcsec FoV) and the DM fitting FoV (<a class="el" href="../../d0/d2d/fit_sq34.html">fit_sq34.conf</a>, the same points), <a class="el" href="../../d8/d1c/recon.html">recon.conf</a>, and <a class="el" href="../../d8/ddb/dbg.html">dbg.conf</a>. <a class="el" href="../../da/d9b/wfs_lgs_ttf_tt.html">wfs_lgs_ttf_tt.conf</a> defines six LGS WFS, one tip/tilt/focus NGS WFS, and two tip/tilt NGS WFS.</p>
+<p>For an MCAO configuration, the DM fitting FoV can be larger than the science FoV in order to sharpen diffraction limited TTF NGS. For an LTAO configuration, use <a class="el" href="../../da/d97/fit_oa.html">fit_oa.conf</a> to set only on axis DM fitting FoV. A GLAO system can be simulated by having a single DM but with a wide DM fitting FoV, as an alternative to setting <span class="tt">recon.glao=1</span> which averages WFS measurements before reconstruction.</p>
+<p>See <a class="el" href="../../d5/d29/page33_example.html">Examples</a> for more detailed explanations.</p>
+<h2 class="doxsection"><a class="anchor" id="sect-config-params"></a>
+Guide to the main parameters</h2>
+<p>The table below lists the most frequently changed keys in each group. The defaults are in the listed file; the comment next to each key in that file describes it.</p>
+<table class="markdownTable">
+<tr class="markdownTableHead">
+<th class="markdownTableHeadNone">Group  </th><th class="markdownTableHeadNone">File  </th><th class="markdownTableHeadNone">Main keys  </th></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">aper</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/db3/sim.html">sim.conf</a>, <span class="tt">examples/keck.conf</span>  </td><td class="markdownTableBodyNone"><span class="tt">aper.d</span> (outer and inner diameter, <span class="tt">[11.0 2.4]</span> from <span class="tt">keck.conf</span>), <span class="tt">aper.fnamp</span> (pupil amplitude map), <span class="tt">aper.rotdeg</span>  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">sim</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/db3/sim.html">sim.conf</a>  </td><td class="markdownTableBodyNone"><span class="tt">sim.seeds</span>, <span class="tt">sim.end</span> (500), <span class="tt">sim.dt</span> (1/600), <span class="tt">sim.zadeg</span> (30), <span class="tt">sim.closeloop</span> (1), <span class="tt">sim.ephi</span> (0.5, high order integrator gain), <span class="tt">sim.alhi</span> (extra latency), <span class="tt">sim.eplo</span>, <span class="tt">sim.fcfocus</span>, <span class="tt">sim.idealtomo</span>, <span class="tt">sim.evlol</span>, <span class="tt">sim.skysim</span>  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">atm</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/db3/sim.html">sim.conf</a>, <span class="tt">atm/atm_*.conf</span>  </td><td class="markdownTableBodyNone"><span class="tt">atm.r0z</span> (0.186 m in <a class="el" href="../../d1/ddc/atm_mk13n50p.html">atm/atm_mk13n50p.conf</a>), <span class="tt">atm.L0</span> (30 m), <span class="tt">atm.ht</span>, <span class="tt">atm.wt</span>, <span class="tt">atm.ws</span>, <span class="tt">atm.wddeg</span>, <span class="tt">atm.frozenflow</span>, <span class="tt">atm.size</span>, <span class="tt">atm.dx</span> (1/64 m)  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">atmr</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/db3/sim.html">sim.conf</a>  </td><td class="markdownTableBodyNone"><span class="tt">atmr.ht</span>, <span class="tt">atmr.wt</span> (reconstructed layers, default follow <span class="tt">atm</span>), <span class="tt">atmr.os</span>  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">dm</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/db3/sim.html">sim.conf</a>, <span class="tt">dm_*.conf</span>  </td><td class="markdownTableBodyNone"><span class="tt">dm.ht</span>, <span class="tt">dm.dx</span> (0.5 m actuator pitch), <span class="tt">dm.offset</span>, <span class="tt">dm.iac</span>, <span class="tt">dm.stroke</span>, <span class="tt">dm.actstuck</span>, <span class="tt">dm.actfloat</span>  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">powfs</span>  </td><td class="markdownTableBodyNone"><span class="tt">powfs_*.conf</span>, <a class="el" href="../../df/d16/powfs_common.html">powfs_common.conf</a>  </td><td class="markdownTableBodyNone">per WFS type: <span class="tt">powfs.type</span> (0: SHWFS, 1: pyramid), <span class="tt">powfs.dsa</span>, <span class="tt">powfs.nwfs</span>, <span class="tt">powfs.hs</span>, <span class="tt">powfs.wvl</span>, <span class="tt">powfs.dtrat</span>, <span class="tt">powfs.siglev</span>, <span class="tt">powfs.bkgrnd</span>, <span class="tt">powfs.rne</span>, <span class="tt">powfs.noisy</span>, <span class="tt">powfs.phystep</span>, <span class="tt">powfs.phytype_recon</span>, <span class="tt">powfs.pixtheta</span>, <span class="tt">powfs.pixpsa</span>, <span class="tt">powfs.nearecon</span>, <span class="tt">powfs.neasim</span>, <span class="tt">powfs.fnllt</span>  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">wfs</span>  </td><td class="markdownTableBodyNone"><span class="tt">powfs_*.conf</span>  </td><td class="markdownTableBodyNone">per WFS: <span class="tt">wfs.thetax</span>, <span class="tt">wfs.thetay</span> (arcsec, concatenated for all WFS types), <span class="tt">wfs.siglev</span>  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">llt</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d3/d3d/llt__c_l.html">llt_CL.conf</a>, <a class="el" href="../../df/db7/llt__s_l.html">llt_SL.conf</a>  </td><td class="markdownTableBodyNone">laser launch telescope and sodium layer: <span class="tt">llt.d</span>, <span class="tt">llt.ox</span>, <span class="tt">llt.oy</span>, <span class="tt">llt.fnprof</span>, <span class="tt">llt.fnrange</span>  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">evl</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/db3/sim.html">sim.conf</a>, <span class="tt">evl_*.conf</span>  </td><td class="markdownTableBodyNone"><span class="tt">evl.thetax</span>, <span class="tt">evl.thetay</span>, <span class="tt">evl.wt</span>, <span class="tt">evl.fov</span>, <span class="tt">evl.wvl</span>, <span class="tt">evl.psfmean</span>, <span class="tt">evl.psfisim</span>, <span class="tt">evl.psfsize</span>, <span class="tt">evl.psfcrop</span>, <span class="tt">evl.psfgridsize</span>  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">fit</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/d1c/recon.html">recon.conf</a>, <span class="tt">fit_*.conf</span>  </td><td class="markdownTableBodyNone"><span class="tt">fit.thetax</span>, <span class="tt">fit.thetay</span>, <span class="tt">fit.wt</span>, <span class="tt">fit.fov</span>, <span class="tt">fit.alg</span>, <span class="tt">fit.actslave</span>  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">recon</span>, <span class="tt">tomo</span>, <span class="tt">lsr</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/d1c/recon.html">recon.conf</a>  </td><td class="markdownTableBodyNone"><span class="tt">recon.alg</span> (0: MVR, 1: LSR), <span class="tt">recon.split</span> (1), <span class="tt">recon.glao</span>, <span class="tt">recon.mvm</span>, <span class="tt">recon.modal</span>, <span class="tt">recon.psd</span>, <span class="tt">tomo.alg</span>, <span class="tt">tomo.precond</span>, <span class="tt">tomo.maxit</span>, <span class="tt">lsr.alg</span>, <span class="tt">lsr.actslave</span>  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">ncpa</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/db3/sim.html">sim.conf</a>  </td><td class="markdownTableBodyNone"><span class="tt">ncpa.surf</span>, <span class="tt">ncpa.calib</span> (1), <span class="tt">ncpa.thetax</span>, <span class="tt">ncpa.thetay</span>  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">moao</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/db3/sim.html">sim.conf</a>  </td><td class="markdownTableBodyNone"><span class="tt">moao.dx</span>, <span class="tt">moao.gdm</span>, <span class="tt">evl.moao</span>, <span class="tt">powfs.moao</span>  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">gpu</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/db3/sim.html">sim.conf</a>  </td><td class="markdownTableBodyNone"><span class="tt">gpu.wfs</span>, <span class="tt">gpu.evl</span>, <span class="tt">gpu.tomo</span>, <span class="tt">gpu.fit</span>, <span class="tt">gpu.lsr</span>, <span class="tt">gpu.psf</span>, <span class="tt">gpu.moao</span> (see <a class="el" href="#sect-run-gpu">GPU selection</a>)  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">save</span>, <span class="tt">plot</span>, <span class="tt">load</span>, <span class="tt">dbg</span>  </td><td class="markdownTableBodyNone"><a class="el" href="../../d8/ddb/dbg.html">dbg.conf</a>  </td><td class="markdownTableBodyNone"><span class="tt">save.setup</span>, <span class="tt">save.run</span>, <span class="tt">save.all</span>, <span class="tt">save.extra</span>, <span class="tt">plot.all</span>, <span class="tt">plot.setup</span>, <span class="tt">plot.run</span>, <span class="tt">load.*</span>  </td></tr>
+</table>
 <p>Values that have physical units use SI units unless noted otherwise. Angles such as <span class="tt">wfs.thetax</span> and <span class="tt">evl.thetax</span> are in arcsec. When <span class="tt">evl.fov</span> (or <span class="tt">fit.fov</span>) is not 0 or 1, <span class="tt">evl.thetax</span> and <span class="tt">evl.thetay</span> are given in units of <span class="tt">evl.fov</span> (the full width in arcsec) and scaled by it. Similarly, when <span class="tt">powfs.astscale</span> is not 0 or 1, <span class="tt">wfs.thetax</span> and <span class="tt">wfs.thetay</span> of that powfs are multiplied by it, so the asterism is given with a radius of 0.5 and <span class="tt">powfs.astscale</span> is its diameter in arcsec (maos checks the radius unless all WFS of the powfs are on axis).</p>
 <h1 class="doxsection"><a class="anchor" id="sect-exe"></a>
 Sample Runs</h1>
