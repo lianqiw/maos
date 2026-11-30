@@ -229,7 +229,7 @@ case "$host_os" in
 				libsuffix="${host_cpu}"
 			;;
 		esac
-		
+
 		system="linux"
 		ldsuffix="so"
 		LDSO="-Wl,--no-undefined" #force an error if symbols are not resolved.
@@ -295,9 +295,9 @@ MY_CHECK_LAPACK(
 	[AC_MSG_ERROR([Please install blas/lapack])]
 )
 AX_CHECK_OPENSSL(
-	[AC_DEFINE([HAVE_OPENSSL], [1], [Define if OpenSSL is available]) 
+	[AC_DEFINE([HAVE_OPENSSL], [1], [Define if OpenSSL is available])
 		has_ssl=1],
-	[AC_MSG_NOTICE([OpenSSL library not found]) 
+	[AC_MSG_NOTICE([OpenSSL library not found])
 		has_ssl=0]
 )
 MY_CHECK_FFT([:],[AC_MSG_ERROR([FFTW library is not found])]) #must be before CHECK_MEX
@@ -349,7 +349,7 @@ if test "x$enable_werror" = "xyes" ;then
 fi
 #put rpath here to avoid using it when compiling 3rd party library
 LDFLAGS+=" $LDOPTS -Wl,-rpath,${libdir}" #to run artifacts from github workflow avoid using rpath
-CFLAGS+=" $FFTW_CFLAGS $OPTS $OPENMP_CFLAGS" #do not replace 
+CFLAGS+=" $FFTW_CFLAGS $OPTS $OPENMP_CFLAGS" #do not replace
 EXE_LIBS+=" $OPENMP_LIBS -lz -lm -ldl "
 EXEFULL_LIBS="$FFTW_LIBS $LAPACK $EXE_LIBS" #Make sure FFTW_LIBS is before LAPACK to avoid MKL providing FFTW functions.
 #echo LIBS=$LIBS

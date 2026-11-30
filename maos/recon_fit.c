@@ -1,6 +1,6 @@
 /*
   Copyright 2009-2026 Lianqi Wang
-  
+
   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).
 
   MAOS is free software: you can redistribute it and/or modify it under the
@@ -41,8 +41,8 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
 	for(int ifit=0; ifit<nfit; ifit++){
 		for(int ips=0; ips<npsr; ips++){
 			P(HXF, ifit, ips)=mkh(ADDR((propdata_t){
-				.locin=P(fit->xloc,ips), 
-				.locout=fit->floc, 
+				.locin=P(fit->xloc,ips),
+				.locout=fit->floc,
 				.hs=P(fit->hs,ifit),
 				.thetax=P(fit->thetax,ifit),
 				.thetay=P(fit->thetay,ifit)}));
@@ -74,8 +74,8 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
 				loc=loctransform(loc, fit->misreg[ifit+idm*nfit]);
 			}
 			dsp *ha=mkh(ADDR((propdata_t){
-				.locin=P(fit->aloc,idm), 
-				.locout=loc, 
+				.locin=P(fit->aloc,idm),
+				.locout=loc,
 				.hs=P(fit->hs,ifit),
 				.thetax=P(fit->thetax,ifit),
 				.thetay=P(fit->thetay,ifit)
@@ -106,7 +106,7 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
 				DM fitting output a is extrapolated to edge actuators by
 				actextrap*a. The corresponding ray tracing from DM would be
 				HA*actextrap*a. We replace HA by HA*actextrap to take this into
-				account during DM fitting. 
+				account during DM fitting.
 				This needs to be used with extrapolation on dmpsol.
 			*/
 			fit->actextrap=act_extrap(fit->aloc, fit->actcpl, fit->flag.actthres, 0);
@@ -155,7 +155,7 @@ setup_fit_lrt(fit_t* fit){
 	}
 	int inw=0;/*current column */
 	if(fit->flag.lrt_piston){
-		info("Adding piston constraint to fit matrix\n");
+		dbg("Adding piston constraint to fit matrix\n");
 		for(int idm=0; idm<ndm; idm++){
 			long nloc=P(fit->aloc,idm)->nloc;
 			real* p=P(P(fit->NW,idm))+(inw+idm)*nloc;
@@ -169,7 +169,7 @@ setup_fit_lrt(fit_t* fit){
 		inw+=ndm;
 	}
 	if(fit->flag.lrt_tt){
-		info("Adding TT constraint on upper DMs to fit matrix.\n");
+		dbg("Adding TT constraint on upper DMs to fit matrix.\n");
 		const real factor=fitscl*2./loc_diam(P(fit->aloc,0));
 		for(int idm=1; idm<ndm; idm++){
 			long nloc=P(fit->aloc,idm)->nloc;
@@ -594,7 +594,7 @@ void FitR(dcell** xout, const void* A,
 			for(int ips=0; ips<parms->atm.nps; ips++){
 				prop(ADDR((propdata_t){.mapin=P(simu->atm, ips), .locout=fit->floc, .phiout=P(P(xp, ifit)),
 					.alpha=atmscale, .hs=hs, .thetax=P(fit->thetax, ifit), .thetay=P(fit->thetay, ifit),
-					.shiftx=-P(simu->atm, ips)->vx*isim*parms->sim.dt, 
+					.shiftx=-P(simu->atm, ips)->vx*isim*parms->sim.dt,
 					.shifty=-P(simu->atm, ips)->vy*isim*parms->sim.dt, .wrap=1}));
 			}
 			/*if(simu->telws){//Wind shake. Enable after cuda code also has it.

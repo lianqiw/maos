@@ -1,6 +1,6 @@
 /*
   Copyright 2009-2026 Lianqi Wang
-  
+
   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).
 
   MAOS is free software: you can redistribute it and/or modify it under the
@@ -118,7 +118,7 @@ static void calc_gradol(sim_t* simu){
 			if((simu->reconisim+1)%parms->powfs[ipowfs].dtrat==0){/*Has output. */
 				int nindwfs=parms->recon.glao?1:parms->powfs[ipowfs].nwfs;
 OMP_TASK_FOR(4)
-				for(long indwfs=0; indwfs<nindwfs; indwfs++){			
+				for(long indwfs=0; indwfs<nindwfs; indwfs++){
 					int iwfs=parms->recon.glao?ipowfs:(int)P(parms->powfs[ipowfs].wfs,indwfs);
 					dcp(&P(simu->gradlastol,iwfs), P(simu->gradlastcl,iwfs));
 					dcell *dmpsol=P(simu->wfspsol,ipowfs);
@@ -139,7 +139,7 @@ OMP_TASK_FOR(4)
 		dbg("gradol TTF: %g %g %g\n", P(P(junk, 0, 0), 0), P(P(junk, 0, 0), 1), P(P(junk, 0, 0), 2));
 		cellfree(junk);
 	}*/
-	save_gradol(simu);//must be here since gradol is only calculated in this file. 
+	save_gradol(simu);//must be here since gradol is only calculated in this file.
 }
 /**
    Low order reconstruction in split tomography: compute the low order (NGS mode)
@@ -226,7 +226,7 @@ static void recon_split_lo(sim_t* simu){
 				simu->Mngs_hi_nacc=0;
 				//dshow(P(simu->Mbias, 0),   "Mbias");
 			}
-		}//else: there is ideal NGS correction done in perfevl. 
+		}//else: there is ideal NGS correction done in perfevl.
 		break;
 		case 2:{
 			/*A separate integrator for low order is required. Use it to form error signal*/
@@ -285,7 +285,7 @@ dmat *combine_ngs_psd(const dmat *psdall){
    @param[in,out] save_cl If not NULL, the closed loop PSD of each mode is appended.
    @param[in,out] save_ol If not NULL, the open loop PSD of each mode is appended.
 */
-static void plot_psd(const dmat *psdall, double dt, int dtrat, 
+static void plot_psd(const dmat *psdall, double dt, int dtrat,
 	double al, const dmat *ep, const char *label, const char*modes[], int doplot, zfarr *save_cl, zfarr *save_ol){
 	if(!ep || NX(ep)!=1){
 		error("Please implement\n");
@@ -296,18 +296,18 @@ static void plot_psd(const dmat *psdall, double dt, int dtrat,
 	dcell *cumol=dcellnew(nmod, 1);//only integrate OL PSD to indicate residual with correction bandwidth
 	char **legs=mycalloc(nmod*2, char*);
 	int32_t *style=mycalloc(nmod*2, int32_t);
-	
+
 	for(int imod=0; imod<nmod; imod++){
 		dmat *psd=psd_select(psdall, imod, 1, 0, 1);
 		dmat *psdol=servo_cl2ol(psd, dt, dtrat, al, PR(ep, 0, imod), 0);
 		if(save_cl) zfarr_push(save_cl, -1, psd);
 		if(save_ol) zfarr_push(save_ol, -1, psdol);
-		P(psds, imod)=dref(psd);//dsub(psd,  1,-1,0,-1); 
+		P(psds, imod)=dref(psd);//dsub(psd,  1,-1,0,-1);
 		P(psds, imod+nmod)=dref(psdol);//dsub(psdol, 1, -1, 0, -1);
 		P(cumol, imod)=psd_reverse_cumu(psdol, 1e9);
 		dfree(psdol);
 		dfree(psd);
-		char temp[1024]; 
+		char temp[1024];
 		snprintf(temp, sizeof(temp), "CL %s", modes?modes[imod]:""); legs[imod]=strdup(temp);
 		snprintf(temp, sizeof(temp), "OL %s", modes?modes[imod]:""); legs[imod+nmod]=strdup(temp);
 		style[imod]=default_color(imod)<<8;   //solid  line
@@ -365,7 +365,7 @@ void recon_servo_update(sim_t* simu){
 	const parms_t* parms=simu->parms;
 	recon_t* recon=simu->recon;
 	if(!parms->recon.psd) return;
-	if(simu->dmerr&&parms->recon.psddtrat_hi>0 
+	if(simu->dmerr&&parms->recon.psddtrat_hi>0
 		&& (simu->reconisim+1)%parms->sim.dtrat_hi==0){//compute PSD on dmerr.
 		const int dtrat=parms->recon.psddtrat_hi;
 		const int iacc=(simu->reconisim/parms->sim.dtrat_hi);//reconstruction steps
@@ -394,7 +394,7 @@ void recon_servo_update(sim_t* simu){
 			//plot psd ol and cl before updating the gain
 			plot_psd(psd, parms->sim.dt, parms->sim.dtrat_hi, parms->sim.alhi, simu->dmint->ep, "High", NULL,
 				parms->plot.run, simu->save->psdcl, simu->save->psdol);
-			
+
 			if(NX(simu->dmint->ep)==1&&NY(simu->dmint->ep)==1){
 				dmat* psdol=servo_cl2ol(psd, parms->sim.dt, parms->sim.dtrat_hi, parms->sim.alhi, P(simu->dmint->ep,0), 0);
 				dcell* coeff=servo_optim(parms->sim.dt, parms->sim.dtrat_hi, parms->sim.alhi, M_PI*0.25,
@@ -402,11 +402,11 @@ void recon_servo_update(sim_t* simu){
 				const real g=parms->recon.psdservo_gain;
 				const real oldep=P(simu->dmint->ep, 0);
 				P(simu->dmint->ep,0)=oldep*(1-g)+P(P(coeff,0),0)*g;
-				dbg("Step %5d updated HO loop gain: %5.3f->%5.3f (%ld points)\n", 
+				dbg2("Step %5d updated HO loop gain: %5.3f->%5.3f (%ld points)\n",
 					simu->reconisim, oldep, P(simu->dmint->ep,0), NY(P(simu->dmerrts,0)));
 				if(simu->save->gain) P(P(simu->save->gain,0),(iacc/dtrat))=P(simu->dmint->ep,0);
 				plot_gain(simu);
-				
+
 				dcellfree(coeff);
 				dfree(psdol);
 			} else{
@@ -461,7 +461,7 @@ void recon_servo_update(sim_t* simu){
 						const real g=parms->recon.psdservo_gain;
 						const real oldep=P(simu->Mint_lo->ep, 0, icol);
 						P(simu->Mint_lo->ep,0,icol)=oldep*(1.-g)+P(P(coeff,0),0)*g;
-						dbg("Step %5d updated LO loop gain: %5.3f->%5.3f (%ld points)\n", simu->reconisim, oldep, P(simu->Mint_lo->ep,0,icol), NY(simu->Merrts));
+						dbg2("Step %5d updated LO loop gain: %5.3f->%5.3f (%ld points)\n", simu->reconisim, oldep, P(simu->Mint_lo->ep,0,icol), NY(simu->Merrts));
 						if(simu->save->gain && icol<NY(P(simu->save->gain,1))){
 							P(P(simu->save->gain,1),(iacc/dtrat),icol)=P(simu->Mint_lo->ep,0,icol);
 						}
@@ -529,9 +529,9 @@ void* reconstruct(sim_t* simu){
 			}
 			if(recon->cn2est){
 				cn2est_isim(simu->cn2res, recon, parms, parms->cn2.psol?simu->gradlastol:simu->gradlastcl, &simu->tomo_update);
-			}//if cn2est 
+			}//if cn2est
 		}
-	
+
 		simu->dmerr=simu->dmerr_store;
 		dcell* dmout=simu->dmrecon;//always output to dmrecon to enable warm restart.
 		dcell* gradin;
@@ -550,7 +550,7 @@ void* reconstruct(sim_t* simu){
 				if((parms->gpu.tomo&&parms->gpu.fit)||parms->gpu.lsr){
 					gpu_recon_mvm(&dmout, gradin);
 				} else
-#endif		
+#endif
 				{
 					dzero(dmout->m);
 					dmulvec(P(dmout->m), recon->MVM, P(gradin->m), 1);
@@ -558,7 +558,7 @@ void* reconstruct(sim_t* simu){
 		} else{
 			switch(parms->recon.alg){
 			case 0://MVR
-				tomofit(&dmout, simu, gradin);//tomography and fitting. 
+				tomofit(&dmout, simu, gradin);//tomography and fitting.
 				break;
 			case 1://LSR
 				if(simu->gradlastcl){
@@ -614,18 +614,18 @@ void* reconstruct(sim_t* simu){
 					int print=simu->wfsflags[ipowfs].ogout?1:0;
 					for(int idm=0; idm<parms->ndm; idm++){
 						//long nmod=parms->powfs[ipowfs].dither_mode2>1?parms->powfs[ipowfs].dither_mode2:PN(simu->dmrecon, idm);
-						const dmat *gs2=P(simu->gradscale2, iwfs);					
+						const dmat *gs2=P(simu->gradscale2, iwfs);
 						const long nd=NX(gs2);//number of dithered modes.
 						const real gs1=P(gs2,0);//do not perturb the gain of low order modes.
 						//const real gs1=sqrt(P(gs2, 0)*P(gs2, PN(gs2)-1));//scaling baseline: don't use gradscale, it is computed differently from gradscale2.
 						//const real gs1=P(gs2, PN(gs2)-1); //testing. when main dithering integrator uses the last loop.
 						const int md=recon->dither_md;
-						
+
 						if(print){
 							info("modal scaling (%d,%ld): ", md, nd);
 						}
 						for(int id=0; id<nd; id++){//index of dithered mode
-							const int jm=md*id;//DM mode of dithered mode. 
+							const int jm=md*id;//DM mode of dithered mode.
 							const int jm2=(id+1==nd&&recon->anmod)?(int)P(recon->anmod, idm):(jm+md);
 							const real scale0=P(gs2, id)/gs1;
 							const real dscale1=scale0-P(gs2, MIN(nd-1, id+1))/gs1;

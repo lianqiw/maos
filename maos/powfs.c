@@ -1403,10 +1403,12 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 						dccell* lltpsf=0;
 						const dmat* wvl=parms->powfs[ipowfs].wvl;
 						gensepsf(&lltpsf, lotf, NULL, NULL, wvl, 0, 0);
+						const pts_t *lpts=powfs[ipowfs].llt->pts;
 						for(int iwvl=0; iwvl<PN(wvl); iwvl++){
+							//PSF sampling is set by the OTF grid (see genseotf)
+							const real dpsf=P(wvl, iwvl)/(lpts->nxsa*lpts->dx*parms->powfs[ipowfs].embfac)*RAD2AS;
 							for(int illt=0; illt<NX(lotf); illt++){
 								dmat* psf=P(P(lltpsf, illt, iwvl), 0);
-								const real dpsf=P(wvl, 0)/(NX(psf)*powfs[ipowfs].llt->pts->dx)*RAD2AS;
 								real fwhm=dfwhm_gauss(psf)*dpsf;
 								info("Uplink FWHM (illt %d, iwvl %d) is %g\"\n", illt, iwvl, fwhm);
 							}
@@ -1425,13 +1427,15 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 					parms->powfs[ipowfs].wvl, powfs[ipowfs].notfx, powfs[ipowfs].notfy);
 				if(print_psf==2){
 					const dmat *wvl=parms->powfs[ipowfs].wvl;
+					const pts_t *pts=powfs[ipowfs].pts;
 					for(int iwvl=0; iwvl<PN(wvl); iwvl++){
+						//PSF sampling is set by the OTF grid (see genseotf), not the size of the PSF, which is padded to notfx.
+						const real dpsf=P(wvl, iwvl)/(pts->nxsa*pts->dx*parms->powfs[ipowfs].embfac)*RAD2AS;
 						for(int illt=0; illt<NX(lotf); illt++){
 							dcell *psfs=P(intstat->sepsf, illt, iwvl);
 							for(int isa=0; isa<PN(psfs); isa++){
 								if(P(powfs[ipowfs].saamin, isa)>0.95){
 									dmat *psf=P(psfs, isa);
-									const real dpsf=P(wvl, 0)/(NX(psf)*powfs[ipowfs].llt->pts->dx)*RAD2AS;
 									real fwhm=dfwhm_gauss(psf)*dpsf;
 									info("Downlink FWHM (illt %d, iwvl %d) is %g\"\n", illt, iwvl, fwhm);
 									break;

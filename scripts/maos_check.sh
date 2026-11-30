@@ -68,6 +68,15 @@ fnerr=${fnpre}.err #log of all failed simulations
 fnlog=${fnpre}.log #log of current simulation
 fnres=${fnpre}.res #result summary
 fnref=maos_check.ref #all ference values
+#Lock the result file so that another run with the same ARCH and D in this
+#folder waits instead of mixing up the output files. A separate lock file is
+#used as $fnres is renamed below. fd 9 is closed for maos (see run_maos) so
+#that a daemon it launches does not inherit the lock.
+exec 9>"${fnres}.lock"
+if command -v flock >/dev/null 2>&1 && ! flock -n 9;then
+	echo "Waiting for another maos_check.sh that is writing $fnres"
+	flock 9
+fi
 if [ -f $fnres ];then
 	mv ${fnres} ${fnres}_$(date +%Y%m%d-%H%M%S)
 fi
@@ -82,7 +91,7 @@ function run_maos(){
 	shift
 	s_start=`date +%s`
 	a=
-    if ../bin/maos sim.end=100 $* $args >$fnlog 2>$fnerr;then
+    if ../bin/maos sim.end=100 $* $args >$fnlog 2>$fnerr 9>&-;then
 		a=`printf %.1f $(grep 'Mean:' $fnlog |tail -n1 |cut -d ' ' -f 2)`
 	else
 		echo Failed to run maos sim.end=100 $* $args 

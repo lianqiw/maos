@@ -1,6 +1,6 @@
 /*
   Copyright 2009-2026 Lianqi Wang
-  
+
   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).
 
   MAOS is free software: you can redistribute it and/or modify it under the
@@ -44,7 +44,7 @@ void prep_GP(Array<short2, Gpu>& GPp, Real* GPscale, cusp& GPf, const dsp* GP, c
 	real pos=saloc->dx/ploc->dx;
 	real xdiff=(ploc->locx[0]-saloc->locx[0])/ploc->dx;
 	real ydiff=(ploc->locy[0]-saloc->locy[0])/ploc->dy;
-	if((fabs(pos-1)<EPS||fabs(pos-2)<EPS) 
+	if((fabs(pos-1)<EPS||fabs(pos-2)<EPS)
 		&& fabs(xdiff-round(xdiff))<EPS && fabs(ydiff-round(ydiff))<EPS){//These well aligned cases are accelerated with matrix-free approach.
 		dbg("GP uses matrix-free approach: pos=%g, xdiff=%g, ydiff=%g.\n", pos, xdiff, ydiff);
 		dsp* GPt=dsptrans(GP);
@@ -298,7 +298,7 @@ cutomo_grid::cutomo_grid(const parms_t* parms, const recon_t* recon, const curec
 				else if(rhs_nttf!=PTTF(iwfs, iwfs).Nx()){
 					error("PTTF for different WFS does not match: %d vs %ld\n", rhs_nttf, PTTF(iwfs, iwfs).Nx());
 				}
-				
+
 				//Match setup_recon_tomo(): LHS uses PTTF if full, otherwise PFF.
 				//In split mode, the modes are not removed in the first wfs of each powfs.
 				const int skiplhs=parms->recon.split && iwfs==P(parms->powfs[ipowfs].wfsr, 0);
@@ -322,7 +322,7 @@ cutomo_grid::cutomo_grid(const parms_t* parms, const recon_t* recon, const curec
 			GPDATA[iwfs].oxp=recon->pmap->ox;
 			GPDATA[iwfs].oyp=recon->pmap->oy;
 		}
-		info("GPU tomography: lhs_nttf=%d, rhs_nttf=%d\n", lhs_nttf, rhs_nttf);
+		dbg("GPU tomography: lhs_nttf=%d, rhs_nttf=%d\n", lhs_nttf, rhs_nttf);
 		gpdata.init(nwfs, 1);
 		DO(cudaMemcpy(gpdata(), GPDATA(), sizeof(gpu_gp_t)*nwfs, H2D));
 	}
@@ -731,7 +731,7 @@ void cutomo_grid::R(curcell& xout, Real beta, curcell& _grad, Real alpha, stream
 	cuwrite(ttf, stream, "tomo_R_gp_ttf_%d", count);
 	cuwrite(opdwfs, stream, "tomo_R_opdwfs_%d", count);
 	cuwrite(xout, stream, "tomo_R_xout_%d", count);
-#endif	
+#endif
 }
 
 /**
@@ -796,7 +796,7 @@ void cutomo_grid::L(curcell& xout, Real beta, const curcell& xin, Real alpha, st
 #if SAVE_TOMO
 	cuwrite(grad, stream, "tomo_L_grad_%d", count);
 	cuwrite(ttf, stream, "tomo_L_ttf_%d", count);
-#endif	
+#endif
 	ctoc("Gp");
 	//grad and ttf to opdwfs
 	do_gpt(opdwfs, grad, lhs_nttf, stream);
@@ -818,4 +818,3 @@ void cutomo_grid::L(curcell& xout, Real beta, const curcell& xin, Real alpha, st
 	ctoc_final("TomoL");
 	//overhead of TomoL is 27 micro-seconds (timing without synchornization).
 }
-

@@ -1,6 +1,6 @@
 /*
   Copyright 2009-2026 Lianqi Wang
-  
+
   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).
 
   MAOS is free software: you can redistribute it and/or modify it under the
@@ -93,7 +93,7 @@ static dcell* ngsmod_mcc(const parms_t* parms, recon_t* recon, const aper_t* ape
 				real xx=x[iloc]*x[iloc];
 				real xy=x[iloc]*y[iloc];
 				real yy=y[iloc]*y[iloc];
-				//remove piston in focus 
+				//remove piston in focus
 				if(ngsmod->indps){
 					if(ngsmod->ahst_focus){
 						mod[ngsmod->indps][iloc]=//mod[2] has no focus effect on science
@@ -143,7 +143,7 @@ static dcell* ngsmod_mcc(const parms_t* parms, recon_t* recon, const aper_t* ape
 
 /**
    Convert NGS modes to DM actuator commands using analytical expression. For >2
-   DMs, we only put NGS modes on ground and top-most DM. 
+   DMs, we only put NGS modes on ground and top-most DM.
 
    Used to create ngsmod->Modes.
 
@@ -159,10 +159,10 @@ static void ngsmod_dm(dcell** dmc, const recon_t* recon, const dcell* M, real ga
 	//const int nmod=ngsmod->nmod;
 	assert(NX(M)==1&&NY(M)==1&&P(M,0)->nx==ngsmod->nmod);
 	real scale=ngsmod->scale;
-	//The MCC_fcp depends weakly on the aperture sampling. 
+	//The MCC_fcp depends weakly on the aperture sampling.
 	real MCC_fcp=ngsmod->aper_fcp;
 	loc_t** aloc=P(recon->aloc);
-	//convert mode vector and add to dm commands 
+	//convert mode vector and add to dm commands
 	const int ndm=(int)NX(recon->aloc);
 	if(!*dmc){
 		*dmc=dcellnew(ndm, 1);
@@ -173,7 +173,7 @@ static void ngsmod_dm(dcell** dmc, const recon_t* recon, const dcell* M, real ga
 		}
 	}
 
-	//first dm 
+	//first dm
 	real* pm=P(P(M,0));
 
 	for(int idm=0; idm<ndm; idm++){
@@ -313,7 +313,7 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 		if(ndm>1&&parms->evl.nevl>1){//Plate scale mode for multi-dm with fov
 			ngsmod->indps=ngsmod->nmod;
 			ngsmod->nmod+=3;
-		} 
+		}
 		//Enable focus blending between LGS and NGS.
 		if(nffngs){
 			ngsmod->indfocus=ngsmod->nmod;
@@ -324,7 +324,7 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 			ngsmod->nmod+=2;
 		}
 	}
-	info("Low order modes: nmod=%d, mffocus=%d, ahst_focus=%d, indps=%d, indfocus=%d, indastig=%d\n", 
+	info("Low order modes: nmod=%d, mffocus=%d, ahst_focus=%d, indps=%d, indfocus=%d, indastig=%d\n",
 		ngsmod->nmod, parms->sim.mffocus, parms->tomo.ahst_focus, ngsmod->indps, ngsmod->indfocus, ngsmod->indastig);
 	ngsmod->hs=hs;
 	if(ndm>1){
@@ -380,7 +380,7 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 		ngsmod->GM=dcellnew(parms->nwfsr, 1);
 		for(int iwfs=0; iwfs<parms->nwfsr; iwfs++){
 			int ipowfs=parms->wfsr[iwfs].powfs;
-			if(parms->powfs[ipowfs].skip!=3 
+			if(parms->powfs[ipowfs].skip!=3
 				&&(parms->powfs[ipowfs].lo||(parms->recon.split && !parms->powfs[ipowfs].trs))){
 				for(int idm=0; idm<parms->ndm; idm++){
 					dcellmm(&P(ngsmod->GM, iwfs), P(recon->GAlo, iwfs, idm), P(ngsmod->Modes, idm), "nn", 1);
@@ -450,7 +450,7 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 			P(ngsmod->Mbias, ngsmod->indastig)=1;
 			P(ngsmod->Mbias, ngsmod->indastig+1)=1;
 		}
-		lshow(ngsmod->Mbias, "Mbias");
+		//lshow(ngsmod->Mbias, "Mbias");
 		if(lsum(ngsmod->Mbias)==0){
 			lfree(ngsmod->Mbias);
 		}
@@ -481,7 +481,7 @@ static dcell* inv_gm(const dcell* GM, const dspcell* saneai, const lmat* wfsmask
 	if(NY(GM)!=1){
 		error("To be implemented\n");
 	}
-	info("Low order reconstruction uses wfs ");
+	dbg("Low order reconstruction uses wfs ");
 	dcell* GM2=dcellnew(NX(GM), NY(GM));
 	int nmod=0, ntt=0, nttf=0;
 	for(int iwfs=0; iwfs<NX(GM); iwfs++){
@@ -558,7 +558,7 @@ static dcell* inv_gm(const dcell* GM, const dspcell* saneai, const lmat* wfsmask
 }
 /**
    setup NGS modes reconstructor in ahst mode.
-   
+
     When tomo.ahst_wt=1:
 
 	\f$ Rngs=GM^\dagger=(GM'*W_N*GM)^{-1}*GM'*W_N \f$  where W_N is recon->saneai
@@ -577,7 +577,7 @@ void ngsmod_setup(const parms_t* parms, recon_t* recon){
 		cellfree(ngsmod->Rngs);
 		ngsmod->Rngs=dccellnew(2, 1);
 		P(ngsmod->Rngs,0)=inv_gm(ngsmod->GM, recon->saneai, NULL, ngsmod, 0);
-		
+
 		if(parms->sim.dtrat_lo!=parms->sim.dtrat_lofast){
 			//Reconstructor for the faster loop in Multi-rate control
 			int nwfsr=parms->nwfsr;
@@ -594,7 +594,7 @@ void ngsmod_setup(const parms_t* parms, recon_t* recon){
 	}
 	if(parms->tomo.ahst_wt==1){
 		dcellzero(ngsmod->Pngs);
-		dcellmm((cell **)&ngsmod->Pngs, P(ngsmod->Rngs, 0), recon->GAlo, "nn", 1); 
+		dcellmm((cell **)&ngsmod->Pngs, P(ngsmod->Rngs, 0), recon->GAlo, "nn", 1);
 	}
 	if(parms->save.setup){
 		writebin(ngsmod->Rngs, "ahst_Rngs");
@@ -649,11 +649,11 @@ void ngsmod_dot(real* pttr_out, real* pttrcoeff_out,
 	}
 	const real thetax=P(parms->evl.thetax,ievl);
 	const real thetay=P(parms->evl.thetay,ievl);
-#if CPU_SINGLE	
+#if CPU_SINGLE
 	real coeff2[6]={coeff[0],coeff[1],coeff[2],coeff[3],coeff[4],coeff[5]};
 #else
 	#define coeff2 coeff
-#endif	
+#endif
 	ngsmod_dot_post(pttr_out, pttrcoeff_out, ngsmod_out, tot, coeff2, ngsmod, aper, thetax, thetay);
 }
 /**
@@ -848,7 +848,7 @@ void ngsmod_remove(sim_t* simu, dcell* dmerr){
 	const parms_t* parms=simu->parms;
 	const ngsmod_t* ngsmod=recon->ngsmod;
 	if(!dmerr||!ngsmod->Pngs) return;
-	
+
 	if(parms->tomo.ahst_wt==4){//this is equivalent to ahst_wt=1 for 2 dms.
 		//simu->Mtmp_lo is 1x1 of nmod. Pngs2 output is ndm x 1 of nmod+1 (includes piston).
 		dcell *Mtmp=NULL;
