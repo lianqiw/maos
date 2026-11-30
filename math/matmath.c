@@ -877,6 +877,36 @@ void X(cog)(R* grad, const X(mat)* im, R offsetx, R offsety, R thres, R bkgrnd, 
 
 
 /**
+   Shift the image in A by a (sub)pixel amount using fft. The shift is
+   circular.
+
+   @param[in,out] A The image, shifted in place.
+   @param[in] sx Shift along x (pixel).
+   @param[in] sy Shift along y (pixel).
+*/
+void X(shift_fft)(X(mat)* A, R sx, R sy){
+	if(!A) return;
+	XC(mat)* B=XC(new)(A->nx, A->ny);
+#ifdef COMP_COMPLEX
+	XC(cp)(&B, A);
+#else
+	XC(cpd)(&B, A);
+#endif
+	R scale=1./(A->nx*A->ny);
+	XC(fftshift)(B);
+	XC(fft2)(B, -1);
+	XC(tilt)(B, sx, sy, 0);
+	XC(fft2)(B, 1);
+	XC(fftshift)(B);
+	XC(scale)(B, scale);
+#ifdef COMP_COMPLEX
+	XC(cp)(&A, B);
+#else
+	XC(real2d)(&A, 0, B, 1);
+#endif
+	XC(free)(B);
+}
+/**
    Shift the image in A to center on physical
    center+[offsetx,offsety] using cog and fft.
 
@@ -889,30 +919,7 @@ void X(shift2center)(X(mat)* A, R offsetx, R offsety){
 	R Amax=X(max)(A);
 	X(cog)(grad, A, offsetx, offsety, Amax*0.1, Amax*0.2, 0, NULL);
 	if(fabs(grad[0])>0.1||fabs(grad[1])>0.1){
-	/*dbg("Before shift, residual grad is %g %g\n",grad[0],grad[1]); */
-		XC(mat)* B=XC(new)(A->nx, A->ny);
-		//XC(fft2plan)(B,-1);
-		//XC(fft2plan)(B,1);
-#ifdef COMP_COMPLEX
-		XC(cp)(&B, A);
-#else
-		XC(cpd)(&B, A);
-#endif
-		R scale=1./(A->nx*A->ny);
-		XC(fftshift)(B);
-		XC(fft2)(B, -1);
-		XC(tilt)(B, -grad[0], -grad[1], 0);
-		XC(fft2)(B, 1);
-		XC(fftshift)(B);
-		XC(scale)(B, scale);
-#ifdef COMP_COMPLEX
-		XC(cp)(&A, B);
-#else
-		XC(real2d)(&A, 0, B, 1);
-#endif
-		X(cog)(grad, A, offsetx, offsety, Amax*0.1, Amax*0.2, 0, NULL);
-		/*dbg("After shift, residual grad is %g %g\n",grad[0],grad[1]); */
-		XC(free)(B);
+		X(shift_fft)(A, -grad[0], -grad[1]);
 	}
 }
 

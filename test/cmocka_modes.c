@@ -527,8 +527,8 @@ static dmat *mkpsf(const dmat *amp, const dmat *phi, long npsf){
    petal_setup()/petal_solve(): phase retrieval of differential petal piston
    from the PSF of a single (TT) aperture. The reconstruction with nsa=1 uses
    modes of opposing petal differences. A phase with tip/tilt content needs
-   the tip/tilt modes (the PSF is recentered); a tilt free phase is recovered
-   without them. Pixel blur is deconvolved. Starting from the truth stays
+   the tip/tilt modes (the PSF is not recentered); a tilt free phase is
+   recovered without them. Pixel blur is deconvolved. Starting from the truth stays
    there. petal_solve_wfs() is the same as setup+solve.
 */
 static void modes_petal_solve(void **state){

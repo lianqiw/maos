@@ -425,7 +425,9 @@ void deblur(dmat *psf, const dmat *otf){
    @param[out] phi1 The reconstructed pupil phase in zonal space. Can be NULL.
    @param[out] mphi1 The reconstructed pupil phase (if phi1b is specified, the update from phi1b) in modal space. Can be NULL.
    @param[in] petal The petal reconstruction parameters.
-   @param[in] ints The (subaperture) PSF.
+   @param[in] ints The (subaperture) PSF, centered at pixel (n/2, n/2) like the
+   output of an FFT after fftshift. A Shack-Hartmann WFS image centered
+   between the central pixels must be shifted by half a pixel first.
    @param[in] phi1b The initial pupil phase estimate in zonal or modal (only nsa==1) space. Can be NULL.
    @param[in] nrep Number of gerchberg saxton iterations. 0 means 8.
 */
@@ -436,10 +438,10 @@ void petal_solve_sa(dmat **phi1, dmat **mphi1, const petal_t *petal, const dmat 
 	if(petal->otf){
 		deblur(amp2, petal->otf);
 	}
-	if(1 || !petal->withtt){
-		//dbg_once("shift image to center\n");
-		dshift2center(amp2, .5, .5);//this step helps even if withtt is set
-	}
+	/*The PSF is not recentered on its centroid: the petal steps within a
+	  subaperture tilt its image, so the centroid is part of the signal.
+	  Recentering removes it and biases the estimate toward zero. Tip/tilt
+	  that is not caused by petals is fitted by the tip/tilt modes (withtt).*/
 	real amax=dmax(amp2);
 	if(amax==0){
 		warning("amp2 is zero. cannot proceed\n"); 
@@ -489,7 +491,7 @@ void petal_solve_sa(dmat **phi1, dmat **mphi1, const petal_t *petal, const dmat 
    @param[out] phi1 The reconstructed pupil phase in zonal space, sorted by subapertures. Can be NULL.
    @param[out] mphi1 The reconstructed pupil phase (if zonal phi1b is specified, the update from phi1b) in modal space for the entire pupil. Can be NULL.
    @param[in] petal The petal reconstruction parameters from petal_setup().
-   @param[in] ints The (subaperture) PSFs sorted by subapertures.
+   @param[in] ints The (subaperture) PSFs sorted by subapertures, each centered at pixel (n/2, n/2). See petal_solve_sa().
    @param[in] phi1b The initial pupil phase estimate in zonal or modal (only nsa==1) space. Can be NULL.
    @param[in] nrep Number of gerchberg saxton iterations. 0 means 8.
 */
@@ -552,7 +554,7 @@ void petal_save(petal_t *petal, const char *format, ...){
 
    @param[out] phi1 The reconstructed pupil phase in zonal space, sorted by subapertures. Can be NULL.
    @param[out] mphi1 The reconstructed pupil phase (if phi1b is specified, the update from phi1b) in modal space for the entire pupil. Can be NULL.
-   @param[in] ints The (subaperture) PSFs sorted by subapertures.
+   @param[in] ints The (subaperture) PSFs sorted by subapertures, each centered at pixel (n/2, n/2). See petal_solve_sa().
    @param[in] phi1b The initial pupil phase estimate. Can be NULL.
    @param[in] saloc Coordinate of the lower left point (where amp is defined) of each subaperture, in unit of amp grid spacing.
    @param[in] amp The pupil plane amplitude map. Sorted by subapertures.

@@ -156,8 +156,13 @@ static void *wfsgrad_petal_thread(void *psimu){
 	const int nrep=8;
 	for(int ir=0; ir<2; ir++){
 		if(!simu->recon->petal[ir]) continue;//this step is not configured.
+		dcell *ints=P(simu->petal_i0, ir, 1);
+		//WFS images are centered between the central pixels; petal_solve() expects (n/2, n/2).
+		for(long isa=0; isa<PN(ints); isa++){
+			dshift_fft(P(ints, isa), 0.5, 0.5);
+		}
 		dmat *phib=ir==1?P(simu->petal_m, 0):NULL;//2nd step use first step as input (if available).
-		petal_solve(NULL, &P(simu->petal_m, ir), simu->recon->petal[ir], P(simu->petal_i0, ir, 1), phib, nrep);
+		petal_solve(NULL, &P(simu->petal_m, ir), simu->recon->petal[ir], ints, phib, nrep);
 	}
 	__atomic_store_n(&simu->petal_done, 1, __ATOMIC_RELEASE);
 	return NULL;
