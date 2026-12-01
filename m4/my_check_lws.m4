@@ -6,21 +6,16 @@ AC_DEFUN([MY_CHECK_LWS],[
 		save_CFLAGS="$CFLAGS"
 		LWS_LIBS="-lwebsockets"
 		m4_ifdef([PKG_PROG_PKG_CONFIG], [
-			PKG_CHECK_MODULES([LWS], [libwebsockets], [has_lws="yes" CFLAGS="$CFLAGS $LWS_CFLAGS"],[:])
+			AS_IF([test "$enable_download" != "force"], [PKG_CHECK_MODULES([LWS], [libwebsockets], [has_lws="yes" CFLAGS="$CFLAGS $LWS_CFLAGS"],[:])])
 		])
-		if test "$has_lws" = "no" ;then #then download pre-compiled library and header.
-			AC_CHECK_LIB([websockets], [lws_service], [has_lws="yes"], [has_lws="no"], [])
-			if test "$has_lws" = "no" ;then #then download pre-compiled library and header.
-				if test "$enable_binary" != "no";then
-					MY_DOWNLOAD([LIBWEBSOCKETS], [libwebsockets${libsuffix}.tar.bz2], [${prefix}])
-					unset ac_cv_lib_websockets_lws_service
-					AC_CHECK_LIB([websockets], [lws_service], [has_lws="yes"], [has_lws="no"], [])
-				fi
-				if test "$has_lws" = "no" ;then #try to compile from source. Needs cmake
-					MY_COMPILE([LIBWEBSOCKETS], [libwebsockets.tar.bz2], [-DLWS_WITH_SSL=OFF -DLWS_IPV6=OFF -DLWS_WITHOUT_TESTAPPS=ON -DLWS_WITHOUT_DAEMONIZE=ON -DLWS_WITHOUT_CLIENT=ON -DLWS_WITH_SHARED=ON -DLWS_WITH_STATIC=ON -DLWS_WITH_EXTERNAL_POLL=ON])
-					unset ac_cv_lib_websockets_lws_service
-					AC_CHECK_LIB([websockets], [lws_service], [has_lws="yes"], [has_lws="no"], [])
-				fi
+		if test "$has_lws" = "no" ;then
+			if test "$enable_download" != "force" ;then #skip the system library
+				AC_CHECK_LIB([websockets], [lws_service], [has_lws="yes"], [has_lws="no"], [])
+			fi
+			if test "$has_lws" = "no" ;then #compile from source. Needs cmake
+				MY_COMPILE([LIBWEBSOCKETS], [https://github.com/warmcat/libwebsockets/archive/refs/tags/v5.1.0.tar.gz libwebsockets-5.1.0.tar.xz], [-DLWS_WITH_SSL=OFF -DLWS_IPV6=OFF -DLWS_WITHOUT_TESTAPPS=ON -DLWS_WITHOUT_DAEMONIZE=ON -DLWS_WITHOUT_CLIENT=ON -DLWS_WITH_SHARED=ON -DLWS_WITH_STATIC=ON -DLWS_WITH_EXTERNAL_POLL=ON])
+				unset ac_cv_lib_websockets_lws_service
+				AC_CHECK_LIB([websockets], [lws_service], [has_lws="yes"], [has_lws="no"], [])
 			fi
 		fi
 		CFLAGS="$CFLAGS $OPENSSL_INCLUDES" #system libwebsockets needs OPENSSL

@@ -282,5 +282,6 @@ goes to the terminal (unless detached) and to the log file.
   (\c tools/drawdaemon*.c), which is either launched locally or connected
   through the monitor and the scheduler.
 
-Configure with \c --disable-scheduler (implied by \c --enable-release) to build
-without the scheduler.
+Configure with \c --disable-scheduler (implied by \c --enable-release, and the
+default when a cluster job scheduler such as Slurm is found) to build without
+the scheduler.

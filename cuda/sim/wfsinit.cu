@@ -128,7 +128,7 @@ void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipow
 		const int iwfs0=parms->powfs[ipowfs].wfs->p[0];
 		const int nsa=powfs[ipowfs].saloc->nloc;
 		const int multi=(parms->powfs[ipowfs].phytype_sim==PTYPE_MF&&NY(powfs[ipowfs].intstat->mtche)>1)
-		||parms->powfs[ipowfs].phytype_sim==PTYPE_COG&&NY(powfs[ipowfs].intstat->cogmask)>1;
+		||(parms->powfs[ipowfs].phytype_sim==PTYPE_COG&&NY(powfs[ipowfs].intstat->cogmask)>1);
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 			int iwfs=P(parms->powfs[ipowfs].wfs, jwfs);
 			gpu_set(wfsgpu[iwfs]);/*Only initialize WFS in assigned GPU. */

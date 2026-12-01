@@ -63,9 +63,12 @@ fixlibtool:libtool
 bin/Makefile:Makefile
 	@mkdir -p bin/
 	@printf "all:\n\t@+make --no-print-directory -C .." > bin/Makefile
-.ONESHELL:
 
 CLEANFILES=bin/Makefile
+#docs/unittest_status.md is written by make check (test/unittest_report.sh)
+DISTCLEANFILES=docs/unittest_status.md
+distclean-local:
+	-rm -rf docs/coverage
 
 clean-local:
 	-rm -rf external

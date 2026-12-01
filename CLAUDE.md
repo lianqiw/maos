@@ -14,7 +14,7 @@ mkdir ../optim && cd ../optim && ../src/configure [--enable-debug|--enable-relea
 make -j8                             # executables land in <builddir>/bin (maos, skyc, drawdaemon, monitor, aolib.so, ...)
 ```
 
-Useful configure switches: `--enable-debug`, `--enable-release` (portable build, disables scheduler), `--disable-double` (single precision CPU+GPU), `--disable-scheduler`, `--enable-gcov`, `--with-matlab=DIR` (falls back to Octave's `mkoctfile` when MATLAB is absent; `--with-matlab=octave` forces it), `--disable-gtk-3/4`. Missing deps (FFTW, BLAS/LAPACK, CHOLMOD, libwebsockets) are auto-downloaded by configure unless `--disable-download`.
+Useful configure switches: `--enable-debug`, `--enable-release` (portable build, disables scheduler), `--disable-double` (single precision CPU+GPU), `--disable-scheduler` (the default when `m4/my_check_cluster.m4` detects Slurm/PBS/LSF/SGE/HTCondor/Flux/OAR; `--enable-scheduler` overrides), `--enable-gcov`, `--with-matlab=DIR` (falls back to Octave's `mkoctfile` when MATLAB is absent; `--with-matlab=octave` forces it), `--disable-gtk-3/4`. Missing deps (FFTW, BLAS/LAPACK, CHOLMOD, libwebsockets) are auto-downloaded by configure unless `--disable-download`; they are compiled from source (`cmake` needed for CMocka and libwebsockets), except MKL, BLIS, doxygen, and libomp (macOS), which are downloaded pre-compiled; `--enable-download=force` compiles them even when the system has them.
 
 ## Tests
 

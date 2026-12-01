@@ -15,7 +15,14 @@ code.
 
 The physics and numerical algorithms are described in \ref algorithm.
 
-\section devel-build Build Directories
+This page has two parts. \ref devel-basic covers the everyday cycle of
+changing the code, building, and testing. \ref devel-advanced covers common
+kinds of changes (parameters, math routines, the Python and MATLAB
+bindings, the build system) and continuous integration.
+
+\section devel-basic Basic
+
+\subsection devel-build Build Directories
 
 The code uses autotools and is always built out of the source tree. Several
 build directories configured with different options can coexist next to the
@@ -23,7 +30,7 @@ source directory, for example:
 
 ```
 cd maos            #the source directory
-./autogen.sh       #needed for a fresh clone or after editing configure.ac or Makefile.am
+./autogen.sh       #needed for a fresh clone
 mkdir ../optim && cd ../optim && ../maos/configure                  #optimized build
 mkdir ../debug && cd ../debug && ../maos/configure --enable-debug   #debug build
 make -j8           #executables are placed in bin/ of the build directory
@@ -32,10 +39,34 @@ make -j8           #executables are placed in bin/ of the build directory
 Useful \c configure options for development are \c --enable-debug,
 \c --enable-gcov (code coverage, implies \c --enable-debug),
 \c --disable-double (single precision), \c --enable-release (portable build
-without the scheduler), and \c CC=clang++ (compile the C code as C++). See
+without the scheduler), \c --enable-werror (warnings are errors, as in
+continuous integration), and \c CC=clang++ (compile the C code as C++). See
 \ref page20_compile for all the options.
 
-\section devel-unittest Unit Tests
+\subsection devel-cycle Edit, Build, and Test
+
+A typical change goes through the following steps:
+
+1. Work on the \c dev branch, or a branch made from it.
+2. Edit the source. Run \c make in a build directory (or in its \c bin
+   folder). \c make rebuilds what changed, and reruns the autotools and
+   \c configure when \c configure.ac, a \c Makefile.am, or an \c m4 file
+   changed.
+3. Run the unit tests with \c make \c check, or a single one, see
+   \ref devel-unittest.
+4. Run a short simulation that exercises the change, for example
+   <code>bin/maos -c scao_ngs.conf sim.end=100 -o test</code> (add \c -g-1
+   to test the CPU code when a GPU is present), and compare the result with
+   that of the code before the change.
+5. For changes that can affect the simulation results, run the end-to-end
+   regression test, see \ref devel-regression.
+6. Build in the debug directory too: \c P() then checks array bounds, and
+   memory accounting reports leaks at exit (see \ref page95_profiling).
+
+Temporary debugging code must be marked with a \c warning() call so that it
+is not left in by mistake (see \ref sect-guide).
+
+\subsection devel-unittest Unit Tests
 
 The unit tests are in \c test/cmocka_*.c and use the
 <a href="https://cmocka.org">CMocka</a> framework. Each test includes
@@ -50,7 +81,11 @@ Run the tests from the build directory:
 make check                                  #all tests (requires cmocka)
 make -C test check TESTS=cmocka_mat         #a single test
 test/cmocka_mat                             #run a test program directly
+make -C test check-scheduler                #scheduler protocol tests
 ```
+
+The scheduler tests start a scheduler and use the network, so they are not
+part of \c make \c check (see \ref sched-test).
 
 Each run updates the status report \c docs/unittest_status.md in the build
 directory. \c make \c doc runs the unit tests, generates the report (with the
@@ -58,7 +93,7 @@ line coverage of \c sys, \c math, and \c lib when configured with
 \c --enable-gcov), and builds the manual with doxygen, where the report
 replaces the placeholder \ref page96_unittest.
 
-\section devel-regression End-to-end Regression
+\subsection devel-regression End-to-end Regression
 
 \c scripts/maos_check.sh runs \c maos for 100 steps in many configurations
 (NGS and LGS SCAO, GLAO, LTAO, MOAO, MCAO with various tomography algorithms,
@@ -74,16 +109,96 @@ cd ../optim/bin
 
 The first argument is the telescope diameter: 30 uses \c tmt.conf, 10 uses
 \c keck.conf, and other values set \c aper.d. The remaining arguments are
-passed to \c maos. A configuration fails if the result differs from the
-reference by more than about 10%; the script exits with the number of
-failures. The reference values are the \c REF_GPU and \c REF_CPU arrays in the
-script, one pair per diameter. When a change intentionally alters the results,
-update these arrays: each run appends a line with the new
-\c REF_GPU=(...) or \c REF_CPU=(...) array to \c maos_check.ref in the current
-directory, which can be copied into the script. The results and logs are saved
-to \c maos_check_*.* files.
+passed to \c maos. \c scripts/maos_check_all.sh runs it for 5, 10, and 30 m,
+on GPU and CPU (with \c maos_check.sh in \c PATH). A configuration fails if
+the result differs from the reference by more than about 10%; the script
+exits with the number of failures. The reference values are the \c REF_GPU
+and \c REF_CPU arrays in the script, one pair per diameter. When a change
+intentionally alters the results, update these arrays: each run appends a
+line with the new \c REF_GPU=(...) or \c REF_CPU=(...) array to
+\c maos_check.ref in the current directory, which can be copied into the
+script. The results and logs are saved to \c maos_check_*.* files.
 
-\section devel-ci Continuous Integration
+\subsection devel-workflow Contribution Checklist
+
+- Follow the guidelines in \ref sect-guide.
+- Add or update unit tests for changes in \c sys, \c math, and \c lib, and
+  run \c make \c check.
+- Run \c scripts/maos_check.sh for changes that affect the simulation, and
+  update its reference values if the change is intended to alter the results.
+- Make sure the code also compiles as C++ (\ref compile-cpp) and in single
+  precision (\c --disable-double) if it touches the math or GPU code.
+- Document new parameters in the \c .conf files (see \ref arch-param) and
+  new functions with doxygen comments. \c make \c doc builds the manual.
+- Regenerate the Python bindings if \c lib headers changed (see
+  \ref devel-bindings).
+
+\section devel-advanced Advanced
+
+\subsection devel-changes Common Changes
+
+- A new configuration parameter: see \ref arch-param. A misspelled or unused
+  key in a user \c .conf file is an error, so a parameter must be both read
+  in \c maos/parms.c and given a default in a \c .conf file.
+- A new math routine: write it once in the type generic template sources
+  (see \ref sect-type-generic) so that it is available for all array types.
+- A new physics routine: put reusable code that only takes basic types in
+  \c lib, and the code that uses the maos structs in \c maos (see
+  \ref arch-layers).
+- GPU code: the \c cuda folder mirrors the CPU code paths (see
+  \ref arch-gpu). Keep both in agreement, and compare the results with
+  \c -g-1.
+- A new output: save it with the \c save.* keys and document it in
+  \ref page40_results.
+
+\subsection devel-bindings Python and MATLAB Bindings
+
+The routines in \c lib are exported to Python and MATLAB from their
+declarations, so the format of the doc comments and struct definitions in the
+parsed headers matters.
+
+- \c scripts/libaos.py, the \c ctypes Python bindings of \c bin/aolib.so, is
+  generated by \c scripts/lib2py.py from \c lib/*.h and a few other headers
+  (\c maos/parms.h, \c maos/types.h, ...). It is part of the source tree and
+  is not regenerated by the build: run <code>scripts/lib2py.py</code> after
+  changing the declarations, and commit the result.
+- \c mex/aolib.c, the MATLAB \c aolib() gateway, is generated during the
+  build by \c scripts/lib2mex.py from \c mex/aolib.h, which lists the
+  exported functions as <code>type mexname=cname(args);</code>.
+
+To test the Python bindings with a build, point \c MAOS_AOLIB to its
+\c aolib.so:
+
+```
+export PYTHONPATH=$src_dir/scripts
+MAOS_AOLIB=~/work/maos/optim/bin/aolib.so python3 -c "import libaos; print(libaos.zernike)"
+```
+
+\subsection devel-buildsys Build System
+
+The build system consists of \c configure.ac, the \c Makefile.am in each
+folder, and the macros in \c m4:
+
+- \c m4/my_check_*.m4 check for each dependency (\c MY_CHECK_FFT,
+  \c MY_CHECK_CHOLMOD, \c MY_CHECK_LAPACK, \c MY_CHECK_CUDA, ...). They try
+  the system library first, and then download and compile it.
+- \c MY_DOWNLOAD (\c m4/my_download.m4) downloads and extracts an archive. It
+  takes a list of candidates (URLs, or file names in
+  https://github.com/lianqiw/files), tried in turn, and keeps the downloads
+  in \c external/downloads of the build directory.
+- \c MY_COMPILE (\c m4/my_compile.m4) compiles a downloaded library with its
+  \c configure script, or with \c cmake when the options contain \c -D, and
+  installs it in the prefix (\c ~/.aos).
+- The library versions are fixed so that the build is reproducible. When
+  updating one, also put a trimmed copy (without documentation, examples, and
+  tests) in https://github.com/lianqiw/files and update the fall back name.
+
+After changing these files, \c make regenerates and reruns \c configure in
+each build directory. Test the change in a new, empty build directory with
+\c --enable-download=force, which compiles every library from source instead
+of using the system ones.
+
+\subsection devel-ci Continuous Integration
 
 The GitHub workflows in \c .github/workflows run on pushes to \c master and
 \c dev, on pull requests (check other branches through a pull request), and
@@ -102,13 +217,3 @@ the same branch cancels them (except publishing the manual):
   sanitizer, and runs \c make \c check and the scheduler tests.
 - \c macos.yml, job \c cpp: builds on macOS with \c CC=clang++ and runs
   \c make \c check. The code must therefore also compile as C++.
-
-\section devel-workflow Contribution Checklist
-
-- Follow the guidelines in \ref sect-guide.
-- Add or update unit tests for changes in \c sys, \c math, and \c lib, and
-  run \c make \c check.
-- Run \c scripts/maos_check.sh for changes that affect the simulation, and
-  update its reference values if the change is intended to alter the results.
-- Document new parameters in the \c .conf files (see \ref arch-param) and
-  new functions with doxygen comments. \c make \c doc builds the manual.

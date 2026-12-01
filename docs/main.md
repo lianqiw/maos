@@ -10,10 +10,14 @@ written in C, runs on multi-core CPUs, and can optionally use Nvidia GPUs.
 # User guide
 
 - \ref page10_intro &ndash; what MAOS models and how it is organized.
-- \ref page20_compile &ndash; download, dependencies, configure options, GPU and
-  MATLAB support, the job monitor, and the Python scripts.
-- \ref page30_run &ndash; command line options, configuration files, and environment
-  variables.
+- \ref page20_compile &ndash; basic: prerequisites, download, build, update, the
+  job monitor, plotting, and the Python scripts; advanced: configure options,
+  external libraries and offline builds, GPU and MATLAB support, and
+  monitoring several machines.
+- \ref page30_run &ndash; basic: the first simulation, command line, sample
+  configurations, output, configuration files, and results; advanced: batch
+  runs, GPU selection, environment variables, checking a configuration, error
+  budget, and detailed modeling options.
 - \ref page33_example &ndash; walk-through of the TMT NFIRAOS MCAO and SCAO example
   configurations.
 - \ref page34_conf &ndash; the complete list of configuration files.
@@ -25,8 +29,10 @@ written in C, runs on multi-core CPUs, and can optionally use Nvidia GPUs.
 
 # Developer guide
 
-- \ref page90_devel &ndash; build directories, unit tests, the end-to-end
-  regression test, continuous integration, and the contribution checklist.
+- \ref page90_devel &ndash; basic: build directories, the edit, build, and test
+  cycle, unit tests, the end-to-end regression test, and the contribution
+  checklist; advanced: common changes, the Python and MATLAB bindings, the
+  build system, and continuous integration.
 - \ref page91_basics &ndash; coding conventions and the basic data types.
 - \ref page93_maos &ndash; the structure of the `maos` simulator.
 - \ref page94_scheduler &ndash; the scheduler protocol.

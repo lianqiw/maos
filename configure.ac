@@ -22,13 +22,15 @@ if ! which which >/dev/null 2>&1;then
 fi
 #Discover default download method
 if which curl >/dev/null 2>&1;then
-	wget="curl --retry 1 -L -s "
+	wget="curl --retry 1 -L -s -f " #-f: fail on HTTP errors instead of saving the error page
 	wgetoutput="--output"
 elif which wget >/dev/null 2>&1;then
 	wget="wget -t1 --no-check-certificate"
 	wgetoutput="-O"
 else
-	wget="echo Please install wget or curl && false"
+	AC_MSG_WARN([Neither curl nor wget is found. Libraries cannot be downloaded.])
+	wget="false" #downloads fail
+	wgetoutput=
 fi
 
 #If user does not supply any CFLAGS, set something so that AC_PROG_CC won't put a -g -O2 to CFLAGS
@@ -98,7 +100,7 @@ case `$CC --version 2>&1` in
 	*icpc*|*icc*) #Old intel compiler
 		CN=ICC
 		;;
-	*g++*|*gcc*)
+	*g++*|*gcc*|*GCC*) #cc --version prints "cc (GCC) ..."
 		CN=GCC
 		;;
 	*)
@@ -118,14 +120,22 @@ AC_ARG_ENABLE(debug, AS_HELP_STRING([--enable-debug],[Turn on debug]))
 AC_ARG_ENABLE(gcov, AS_HELP_STRING([--enable-gcov],[Enable gcov for code coverage analysis.]))
 AC_ARG_ENABLE(double, AS_HELP_STRING([--disable-double],[Use single precision for CPU and cuda.]))
 AC_ARG_ENABLE(single, AS_HELP_STRING([--enable-single],[Use single precision for CPU and cuda.]))
-AC_ARG_ENABLE(scheduler, AS_HELP_STRING([--disable-scheduler],[Disable built in scheduler]))
+AC_ARG_ENABLE(scheduler, AS_HELP_STRING([--disable-scheduler],[Disable built in scheduler. Disabled by default if a cluster job scheduler (e.g., Slurm) is found]))
 AC_ARG_ENABLE(release, AS_HELP_STRING([--enable-release], [Compile for enhanced compatibility]))
 AC_ARG_ENABLE(doxygen, AS_HELP_STRING([--enable-doxygen], [Force enable doxygen. It will download doxygen binary if not available in the system]))
-AC_ARG_ENABLE(binary, AS_HELP_STRING([--disable-binary], [Disable downloading precompiled library]))
-AC_ARG_ENABLE(download, AS_HELP_STRING([--disable-download], [Disable downloading library]))
+AC_ARG_ENABLE(binary, AS_HELP_STRING([--disable-binary], [Compile libomp (macOS) from source instead of downloading the pre-compiled library. Other libraries are always compiled from source]))
+AC_ARG_ENABLE(download, AS_HELP_STRING([--disable-download], [Disable downloading library. --enable-download=force compiles the libraries from source (or downloads MKL) instead of using the system ones, e.g., to test them]))
 AC_ARG_ENABLE(threadlib, AS_HELP_STRING([--disable-threadlib], [Do not use the threaded BLAS and FFTW libraries]))
 AC_ARG_ENABLE(werror, AS_HELP_STRING([--enable-werror], [Treat compiler warnings as errors (used by CI)]))
 
+#Check for inconsistent options
+case "$enable_download" in
+	""|yes|no|force) ;;
+	*) AC_MSG_ERROR([--enable-download=$enable_download is invalid. Use yes, no, or force.]);;
+esac
+if test "$enable_double" = "yes" -a "$enable_single" = "yes" -o "$enable_double" = "no" -a "$enable_single" = "no" ;then
+	AC_MSG_ERROR([--enable-double/--disable-double conflicts with --enable-single/--disable-single])
+fi
 if test "$enable_double" = "no" -o "$enable_single" = "yes" ;then
 	enable_single=1
 else
@@ -135,15 +145,31 @@ AC_DEFINE_UNQUOTED(CPU_SINGLE, $enable_single, [Single precision CPU mode])
 AM_CONDITIONAL(GCOV, [ test x$enable_gcov = "xyes" ])
 if test x$enable_gcov = "xyes" ;then
 	OPTSprof+="  -fprofile-arcs -ftest-coverage --coverage"
+	if test "$enable_debug" = "no" ;then
+		AC_MSG_WARN([--enable-gcov implies --enable-debug. --disable-debug is ignored.])
+	fi
 	enable_debug="yes"
 fi
+if test -z "$enable_scheduler" ;then #disable the scheduler by default on clusters with their own job scheduling
+	MY_CHECK_CLUSTER
+	if test -n "$cluster" ;then
+		AC_MSG_NOTICE([$cluster job scheduling is found. The built-in scheduler is disabled. Use --enable-scheduler to enable it.])
+		enable_scheduler="no"
+	fi
+fi
 if test "$enable_release" = "yes" ;then
+	if test "$enable_scheduler" = "yes" ;then
+		AC_MSG_WARN([--enable-release disables the scheduler. --enable-scheduler is ignored.])
+	fi
 	enable_scheduler="no"
 fi
 AM_CONDITIONAL(USE_SCHEDULER, [test "$enable_scheduler" != "no"])
 if test "$enable_scheduler" = "no" ;then
 	AC_DEFINE(MAOS_DISABLE_SCHEDULER, [1], [Disable built-in scheduler])
-	enable_lws="no"
+	if test "$enable_libwebsockets" = "yes" ;then
+		AC_MSG_WARN([libwebsockets serves the scheduler, which is disabled. --enable-libwebsockets is ignored.])
+	fi
+	enable_libwebsockets="no" #used by MY_CHECK_LWS
 fi
 #Specifying both -O3 and -g in mac produces internal error in gcc 4.2
 #-all-static will produce a static exe if all libraries are available in static linking mode.
@@ -216,7 +242,7 @@ case "$host_os" in
 			aarch64|arm64)
 				libsuffix="arm64"
 			;;
-			arm|arm32)
+			arm*) #e.g., armv7l
 				libsuffix="arm32"
 			;;
 			x86_64|amd64)
@@ -262,28 +288,25 @@ case "$host_os" in
 		AC_MSG_ERROR([Unrecognized OS])
 esac
 
-case $host_cpu in
-	*64)
-	;;
-	*86|*32|arm)
-		CPPFLAGS+=" -D_FILE_OFFSET_BITS=64" #to fix error about stat() in 32bit.
-	;;
-	*)
-		AC_MSG_ERROR([Unknown host_cpu])
-	;;
-esac
+AC_CHECK_SIZEOF([void *]) #32 or 64 bit, which the name of host_cpu does not always tell (e.g., armv7l, ppc64le)
+if test "$ac_cv_sizeof_void_p" = 4 ;then
+	CPPFLAGS+=" -D_FILE_OFFSET_BITS=64" #to fix error about stat() in 32bit.
+fi
 
 AC_DEFINE_UNQUOTED(LDSUFFIX, ["$ldsuffix"], [Suffix of dynamic load library])
 libdir="${prefix}/lib${libsuffix}" #external library installation location
 mkdir -p "${libdir}"
-export LD_LIBRARY_PATH+=":${libdir}" #avoid using rpath in configure since it will be hard coded into 3rd library during compilation
+export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}${libdir}" #no empty entry, which means the current folder. avoid using rpath in configure since it will be hard coded into 3rd library during compilation
 LDFLAGS+=" -L${libdir} "
 m4_ifdef([PKG_PROG_PKG_CONFIG], [PKG_PROG_PKG_CONFIG])
 AC_LANG_PUSH([C]) #always use C linkage for checking libraries
 
 #Check for zlib
+if test "$enable_download" = "force" ;then
+	MY_COMPILE([ZLIB], [https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz zlib-1.4.tar.xz]) #a fixed version so that the build is reproducible
+fi
 AC_CHECK_LIB([z],[gzopen],[:],[
-	MY_COMPILE([ZLIB], [https://www.zlib.net/current/zlib.tar.gz])
+	MY_COMPILE([ZLIB], [https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz zlib-1.4.tar.xz]) #a fixed version so that the build is reproducible
 	unset ac_cv_lib_z_gzopen
 	AC_CHECK_LIB([z],[gzopen],[:],[AC_MSG_ERROR([Please install zlib.])])
 ])
@@ -302,7 +325,7 @@ AX_CHECK_OPENSSL(
 )
 MY_CHECK_FFT([:],[AC_MSG_ERROR([FFTW library is not found])]) #must be before CHECK_MEX
 MY_CHECK_CHOLMOD([:],[AC_MSG_ERROR([CHOLMOD library is not found])])
-MY_CHECK_LWS([AC_DEFINE(HAS_LWS, [1], [libwebsockets is not found])],[:])
+MY_CHECK_LWS([AC_DEFINE(HAS_LWS, [1], [libwebsockets is found])],[:])
 MY_CHECK_CMOCKA([AC_DEFINE(HAS_CMOCKA, [1], [Enable unit testing with cmocka])],[:])
 MY_CHECK_MEX()
 MY_CHECK_CUDA()
@@ -314,10 +337,7 @@ if test "$enable_doxygen" = "yes" ;then
 	if ! which doxygen ;then
 		MY_DOWNLOAD([DOXYGEN], [doxygen${libsuffix}.tar.bz2], [${prefix}], [1])
 	fi
-
-	if ! which pdflatex ;then
-		$wget "https://yihui.org/gh/tinytex/tools/install-unx.sh" $wgetoutput - | sh
-	fi
+	#LaTeX is not needed: PDF output is disabled and formulas use MathJax (doxygen.cfg).
 fi
 DX_HTML_FEATURE(ON)
 DX_CHM_FEATURE(OFF)
@@ -387,7 +407,7 @@ echo "host_os:         ${host_os}"
 echo "host_cpu:        ${host_cpu}"
 echo "CC:              ${CN} ($CC_VERSION)"
 echo "Debug:           ${enable_debug:-no}"
-echo "Scheduler:       ${enable_scheduler:-yes} (SSL=$has_ssl)"
+echo "Scheduler:       ${enable_scheduler:-yes}${cluster:+ ($cluster is found)} (SSL=$has_ssl)"
 echo "CMOCKA:          ${has_cmocka}"
 echo "Coverage:        ${enable_gcov:-no}"
 echo "OpenMP:          ${has_omp}"

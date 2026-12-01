@@ -5,21 +5,16 @@ AC_DEFUN([MY_CHECK_CMOCKA],[
 	if test "$enable_cmocka" != "no" ;then
 		save_CFLAGS="$CFLAGS"
 		m4_ifdef([PKG_PROG_PKG_CONFIG], [
-			PKG_CHECK_MODULES([CMOCKA], [cmocka], [has_cmocka="yes" CFLAGS="$CFLAGS $CMOCKA_CFLAGS"],[:])
+			AS_IF([test "$enable_download" != "force"], [PKG_CHECK_MODULES([CMOCKA], [cmocka], [has_cmocka="yes" CFLAGS="$CFLAGS $CMOCKA_CFLAGS"],[:])])
 		])
 		if test $has_cmocka = "no";then
-			AC_CHECK_LIB([cmocka], [mock_assert], [has_cmocka="yes"], [has_cmocka="no"])
-			if test "$has_cmocka" = "no" ;then
-				if test "$enable_binary" != "no";then
-					MY_DOWNLOAD([CMOCKA], [cmocka${libsuffix}.tar.bz2], [${prefix}])
-					unset ac_cv_lib_cmocka_mock_assert
-					AC_CHECK_LIB([cmocka], [mock_assert], [has_cmocka="yes"], [has_cmocka="no"])
-				fi
-				if test "$has_cmocka" = "no" ;then
-					MY_COMPILE([CMOCKA], [cmocka.tar.xz])
-					unset ac_cv_lib_cmocka_mock_assert
-					AC_CHECK_LIB([cmocka], [mock_assert], [has_cmocka="yes"], [has_cmocka="no"])
-				fi
+			if test "$enable_download" != "force" ;then #skip the system library
+				AC_CHECK_LIB([cmocka], [mock_assert], [has_cmocka="yes"], [has_cmocka="no"])
+			fi
+			if test "$has_cmocka" = "no" ;then #compile from source. Needs cmake
+				MY_COMPILE([CMOCKA], [https://cmocka.org/files/2.0/cmocka-2.0.2.tar.xz cmocka-2.0.2.tar.xz])
+				unset ac_cv_lib_cmocka_mock_assert
+				AC_CHECK_LIB([cmocka], [mock_assert], [has_cmocka="yes"], [has_cmocka="no"])
 			fi
 		fi
 		if test -z "$CMOCKA_LIBS" ;then

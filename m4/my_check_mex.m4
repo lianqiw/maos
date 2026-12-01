@@ -1,4 +1,6 @@
-AC_DEFUN([MY_CHECK_MEX], [AS_IF([test $enable_single = 1], [with_matlab=no],[
+AC_DEFUN([MY_CHECK_MEX], [AS_IF([test $enable_single = 1], [
+	AS_IF([test -n "$with_matlab" -a "$with_matlab" != "no"], [AC_MSG_WARN([MATLAB linking is only possible in double precision. --with-matlab is ignored.])])
+	with_matlab=no],[
 	#Compile mex routines if MATLAB (or else octave) is detected and single is not enabled
 	MEXDIR_AUTO=
 	if which matlab >/dev/null 2>&1;then
@@ -37,12 +39,6 @@ AC_DEFUN([MY_CHECK_MEX], [AS_IF([test $enable_single = 1], [with_matlab=no],[
 	else
 		with_matlab=yes
 	fi
-	if test "$enable_single" = 1 ;then
-		if test "$with_matlab" != "no" ;then
-			AC_MSG_WARN([MATLAB linking is only possible without --enable-single. Disabled mex.])
-			with_matlab=no
-		fi
-	fi
 
 	if test "$with_matlab" = "octave" ;then
 		OCT_INCFLAGS="$($MKOCTFILE -p INCFLAGS)"
@@ -58,7 +54,7 @@ AC_DEFUN([MY_CHECK_MEX], [AS_IF([test $enable_single = 1], [with_matlab=no],[
 		CPPFLAGS="$save_CPPFLAGS"
 		if test x$mex_lib = xyes ;then
 			MEXEXT=mex
-			MEXOPT="$OPTS -fPIC -fexceptions $OCT_INCFLAGS -DMATLAB_MEX_FILE $OPENMP_CFLAGS"
+			MEXOPT="-fPIC -fexceptions $OCT_INCFLAGS -DMATLAB_MEX_FILE $OPENMP_CFLAGS"
 			#Read __octave_mex_soversion__ from a mex file built by mkoctfile.
 			AC_MSG_CHECKING([octave mex soversion])
 			mkdir -p conftest_mex
@@ -117,26 +113,30 @@ fclose(fp);]])], [OCT_SOVERSION="$(cat conftest_mex/soversion)"], [:], [:])
 		case $MEXEXT in
 		mexglx)
 			MEXLIB=glnx86
-			MEXOPT="$OPTS -fPIC -m32 -fexceptions -D_FILE_OFFSET_BITS=64"
+			MEXOPT="-fPIC -m32 -fexceptions -D_FILE_OFFSET_BITS=64"
 			#MEXOPT="${MEXOPT} -D_BSD_SOURCE -D_POSIX_C_SOURCE=200809L"
 			mex_cpu=x86
 			;;
 		mexa64)
 			MEXLIB=glnxa64
-			MEXOPT="$OPTS -fPIC -m64 -fexceptions -fno-omit-frame-pointer"
+			MEXOPT="-fPIC -m64 -fexceptions -fno-omit-frame-pointer"
 			#MEXOPT="${MEXOPT} -D_BSD_SOURCE -D_POSIX_C_SOURCE=200809L"
 			mex_cpu=x86_64
 			;;
 		mexmaci)
 			MEXLIB=maci
-			MEXOPT="$OPTS -fPIC -m32 -fexceptions"
+			MEXOPT="-fPIC -m32 -fexceptions"
 			mex_cpu=x86
 			;;
 		mexmaci64)
 			MEXLIB=maci64
-			MEXOPT="$OPTS -fPIC -m64 -fexceptions"
-			MEXOPT="${MEXOPT}"
+			MEXOPT="-fPIC -m64 -fexceptions"
 			mex_cpu=x86_64
+			;;
+		mexmaca64) #Apple silicon
+			MEXLIB=maca64
+			MEXOPT="-fPIC -fexceptions"
+			mex_cpu=aarch64
 			;;
 		mexw64)
 			MEXLIB=win64

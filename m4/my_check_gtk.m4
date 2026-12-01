@@ -23,7 +23,7 @@ AC_DEFUN([MY_CHECK_GTK],[
 			GTK_CFLAGS="$TT $TT/cairo $TT/atk-1.0 $TT/gtk-${gtk_ver}.0 $TT/glib-2.0 $TT/pango-1.0 $TT/gdk-pixbuf-2.0 -I$GTKDIR/lib/glib-2.0/include -I${GTKDIR}/lib/gtk-2.0/include"
 			GTK_LIBS="-L$GTKDIR/lib/ -Wl,-rpath,$GTKDIR/lib/"
 			if test -d "$GTKDIR/bin" ;then
-				GTK_LIBS="$GTK_LIBS -L$GTKDIR/bin -Wl,-rpath,GTKDIR/bin"
+				GTK_LIBS="$GTK_LIBS -L$GTKDIR/bin -Wl,-rpath,$GTKDIR/bin"
 			fi
 		else
 			AS_IF([test "$gtk_ver" = "0" -a "$use_gtk_4" = "yes" ], [PKG_CHECK_MODULES([GTK], gtk4, [gtk_ver="4"], [gtk_ver="0"])])

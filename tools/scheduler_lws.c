@@ -296,7 +296,11 @@ lws_forward_tcp(int fd, int nlen, int mode, void *userdata){
 
 	if(pss->fifo && pss->p_count>10000){//close the client, which reconnects and receives the full status.
 		warning_time("too many messages are pending for the client. close it.\n");
+#if LWS_LIBRARY_VERSION_MAJOR >= 3
 		lws_set_timeout(wsi, PENDING_TIMEOUT_CLOSE_SEND, LWS_TO_KILL_ASYNC);
+#else //e.g., the pre-built 2.1 downloaded by configure: close after 1 second
+		lws_set_timeout(wsi, PENDING_TIMEOUT_CLOSE_ACK, 1);
+#endif
 		return -1;
 	}
 	msg_t *pdata=(msg_t*)pss->ptail;
