@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-12-01 00:30:32</td>
+            <td class="headerValue">2026-12-01 00:39:55</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryMed">80.0&nbsp;%</td>
@@ -365,28 +365,28 @@
 <span id="L303"><span class="lineNum">     303</span>              :    @param[in] jobheadind Index in jobsall of the first job of the list to push.</span>
 <span id="L304"><span class="lineNum">     304</span>              :    @param[in] jobtailind Index in jobsall of the last job of the list to push.</span>
 <span id="L305"><span class="lineNum">     305</span>              : */</span>
-<span id="L306"><span class="lineNum">     306</span> <span class="tlaGNC">      146848 : static void jobs_push(jobshead_t *head, unsigned int jobheadind, unsigned int jobtailind){</span></span>
+<span id="L306"><span class="lineNum">     306</span> <span class="tlaGNC">      137897 : static void jobs_push(jobshead_t *head, unsigned int jobheadind, unsigned int jobtailind){</span></span>
 <span id="L307"><span class="lineNum">     307</span>              :         do{</span>
-<span id="L308"><span class="lineNum">     308</span> <span class="tlaGNC">      151915 :                 jobsall[jobtailind].next=head-&gt;head;</span></span>
-<span id="L309"><span class="lineNum">     309</span> <span class="tlaGNC">      151915 :         }while(!__atomic_compare_exchange_n(&amp;(head-&gt;head), &amp;jobsall[jobtailind].next, jobheadind, </span></span>
+<span id="L308"><span class="lineNum">     308</span> <span class="tlaGNC">      138148 :                 jobsall[jobtailind].next=head-&gt;head;</span></span>
+<span id="L309"><span class="lineNum">     309</span> <span class="tlaGNC">      138148 :         }while(!__atomic_compare_exchange_n(&amp;(head-&gt;head), &amp;jobsall[jobtailind].next, jobheadind, </span></span>
 <span id="L310"><span class="lineNum">     310</span>              :                                                                                 1, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));</span>
-<span id="L311"><span class="lineNum">     311</span> <span class="tlaGNC">      146848 : }</span></span>
+<span id="L311"><span class="lineNum">     311</span> <span class="tlaGNC">      137897 : }</span></span>
 <span id="L312"><span class="lineNum">     312</span>              : /**</span>
 <span id="L313"><span class="lineNum">     313</span>              :    Get a job from the beginning of the list.</span>
 <span id="L314"><span class="lineNum">     314</span>              : </span>
 <span id="L315"><span class="lineNum">     315</span>              :    @param[in,out] head Head of the list.</span>
 <span id="L316"><span class="lineNum">     316</span>              :    @return Index in jobsall of the job removed, or 0 if the list is empty.</span>
 <span id="L317"><span class="lineNum">     317</span>              : */</span>
-<span id="L318"><span class="lineNum">     318</span> <span class="tlaGNC">      282877 : static unsigned int jobs_pop(jobshead_t *head){</span></span>
+<span id="L318"><span class="lineNum">     318</span> <span class="tlaGNC">      273345 : static unsigned int jobs_pop(jobshead_t *head){</span></span>
 <span id="L319"><span class="lineNum">     319</span>              :         jobshead_t job, job2;</span>
-<span id="L320"><span class="lineNum">     320</span> <span class="tlaGNC">      282877 :         job.state=head-&gt;state;</span></span>
+<span id="L320"><span class="lineNum">     320</span> <span class="tlaGNC">      273345 :         job.state=head-&gt;state;</span></span>
 <span id="L321"><span class="lineNum">     321</span>              :         do{</span>
 <span id="L322"><span class="lineNum">     322</span>              :                 //compare both counter and pointer to make sure the node is not changed.</span>
-<span id="L323"><span class="lineNum">     323</span> <span class="tlaGNC">      299936 :                 job2.counter=job.counter+1;//increse the counter</span></span>
-<span id="L324"><span class="lineNum">     324</span> <span class="tlaGNC">      299936 :                 job2.head=jobsall[job.head].next;</span></span>
-<span id="L325"><span class="lineNum">     325</span> <span class="tlaGNC">      299936 :         } while(!__atomic_compare_exchange(&amp;head-&gt;state, &amp;job.state, &amp;job2.state, </span></span>
+<span id="L323"><span class="lineNum">     323</span> <span class="tlaGNC">      279079 :                 job2.counter=job.counter+1;//increse the counter</span></span>
+<span id="L324"><span class="lineNum">     324</span> <span class="tlaGNC">      279079 :                 job2.head=jobsall[job.head].next;</span></span>
+<span id="L325"><span class="lineNum">     325</span> <span class="tlaGNC">      279079 :         } while(!__atomic_compare_exchange(&amp;head-&gt;state, &amp;job.state, &amp;job2.state, </span></span>
 <span id="L326"><span class="lineNum">     326</span>              :                                                                            1, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));</span>
-<span id="L327"><span class="lineNum">     327</span> <span class="tlaGNC">      282877 :         return job.head;</span></span>
+<span id="L327"><span class="lineNum">     327</span> <span class="tlaGNC">      273345 :         return job.head;</span></span>
 <span id="L328"><span class="lineNum">     328</span>              : }</span>
 <span id="L329"><span class="lineNum">     329</span>              : </span>
 <span id="L330"><span class="lineNum">     330</span>              : /**</span>
@@ -395,9 +395,9 @@
 <span id="L333"><span class="lineNum">     333</span>              :    @param[in] urgent Whether to only do urgent jobs.</span>
 <span id="L334"><span class="lineNum">     334</span>              :    @return 1 if a job was done, 0 if no job is available.</span>
 <span id="L335"><span class="lineNum">     335</span>              : */</span>
-<span id="L336"><span class="lineNum">     336</span> <span class="tlaGNC">      120004 : static int do_job(int urgent){</span></span>
-<span id="L337"><span class="lineNum">     337</span> <span class="tlaGNC">      120004 :         unsigned int jobind=0;</span></span>
-<span id="L338"><span class="lineNum">     338</span> <span class="tlaGNC">      120004 :         if((jobind=jobs_pop(&amp;jobsurgent))||(!urgent&amp;&amp;(jobind=jobs_pop(&amp;jobsnormal)))){</span></span>
+<span id="L336"><span class="lineNum">     336</span> <span class="tlaGNC">      120005 : static int do_job(int urgent){</span></span>
+<span id="L337"><span class="lineNum">     337</span> <span class="tlaGNC">      120005 :         unsigned int jobind=0;</span></span>
+<span id="L338"><span class="lineNum">     338</span> <span class="tlaGNC">      120005 :         if((jobind=jobs_pop(&amp;jobsurgent))||(!urgent&amp;&amp;(jobind=jobs_pop(&amp;jobsnormal)))){</span></span>
 <span id="L339"><span class="lineNum">     339</span> <span class="tlaGNC">      120001 :                 jobs_t *job=&amp;jobsall[jobind];</span></span>
 <span id="L340"><span class="lineNum">     340</span>              : #if ENABLE_TP_TIMING</span>
 <span id="L341"><span class="lineNum">     341</span>              :                 double tk0=myclockd();</span>
@@ -422,7 +422,7 @@
 <span id="L360"><span class="lineNum">     360</span> <span class="tlaGNC">      120001 :                 jobs_push(&amp;jobspool, jobind, jobind);//return job to the pool.      </span></span>
 <span id="L361"><span class="lineNum">     361</span> <span class="tlaGNC">      120001 :                 return 1;//more jobs pending</span></span>
 <span id="L362"><span class="lineNum">     362</span>              :         }</span>
-<span id="L363"><span class="lineNum">     363</span> <span class="tlaGNC">           3 :         return 0;//no more job</span></span>
+<span id="L363"><span class="lineNum">     363</span> <span class="tlaGNC">           4 :         return 0;//no more job</span></span>
 <span id="L364"><span class="lineNum">     364</span>              : }</span>
 <span id="L365"><span class="lineNum">     365</span>              : </span>
 <span id="L366"><span class="lineNum">     366</span>              : /**</span>
@@ -445,13 +445,13 @@
 <span id="L383"><span class="lineNum">     383</span>              :                 extern int NTHREAD;</span>
 <span id="L384"><span class="lineNum">     384</span> <span class="tlaUNC">           0 :                 thread_pool_init(NTHREAD);</span></span>
 <span id="L385"><span class="lineNum">     385</span>              :         }</span>
-<span id="L386"><span class="lineNum">     386</span> <span class="tlaGNC">      142990 :         for(int ijob=0; ijob&lt;njob; ijob++){</span></span>
-<span id="L387"><span class="lineNum">     387</span> <span class="tlaGNC">      142869 :                 unsigned int jobind=0;</span></span>
-<span id="L388"><span class="lineNum">     388</span> <span class="tlaGNC">      142869 :                 jobs_t *job=NULL;</span></span>
-<span id="L389"><span class="lineNum">     389</span> <span class="tlaGNC">      142869 :                 if(fun || (arg2[ijob].fun &amp;&amp; arg2[ijob].start &lt; arg2[ijob].end)){//valid job</span></span>
-<span id="L390"><span class="lineNum">     390</span> <span class="tlaGNC">      142869 :                         jobind=jobs_pop(&amp;jobspool);//take idle job from the pool using lock free approach. </span></span>
-<span id="L391"><span class="lineNum">     391</span> <span class="tlaGNC">      142869 :                         if(jobind==0){//no slot is available.</span></span>
-<span id="L392"><span class="lineNum">     392</span> <span class="tlaGNC">       22868 :                                 ijob--;</span></span>
+<span id="L386"><span class="lineNum">     386</span> <span class="tlaGNC">      133456 :         for(int ijob=0; ijob&lt;njob; ijob++){</span></span>
+<span id="L387"><span class="lineNum">     387</span> <span class="tlaGNC">      133335 :                 unsigned int jobind=0;</span></span>
+<span id="L388"><span class="lineNum">     388</span> <span class="tlaGNC">      133335 :                 jobs_t *job=NULL;</span></span>
+<span id="L389"><span class="lineNum">     389</span> <span class="tlaGNC">      133335 :                 if(fun || (arg2[ijob].fun &amp;&amp; arg2[ijob].start &lt; arg2[ijob].end)){//valid job</span></span>
+<span id="L390"><span class="lineNum">     390</span> <span class="tlaGNC">      133335 :                         jobind=jobs_pop(&amp;jobspool);//take idle job from the pool using lock free approach. </span></span>
+<span id="L391"><span class="lineNum">     391</span> <span class="tlaGNC">      133335 :                         if(jobind==0){//no slot is available.</span></span>
+<span id="L392"><span class="lineNum">     392</span> <span class="tlaGNC">       13334 :                                 ijob--;</span></span>
 <span id="L393"><span class="lineNum">     393</span>              :                         }else{</span>
 <span id="L394"><span class="lineNum">     394</span> <span class="tlaGNC">      120001 :                                 job=&amp;jobsall[jobind];</span></span>
 <span id="L395"><span class="lineNum">     395</span> <span class="tlaGNC">      120001 :                                 if(fun){</span></span>
@@ -467,24 +467,24 @@
 <span id="L405"><span class="lineNum">     405</span>              :                                 //_ATOMIC_RELEASE ensures operations before this line is not moved to after.</span>
 <span id="L406"><span class="lineNum">     406</span> <span class="tlaGNC">      120001 :                                 __atomic_add_fetch(&amp;counter-&gt;group, 1, __ATOMIC_RELEASE);</span></span>
 <span id="L407"><span class="lineNum">     407</span> <span class="tlaGNC">      120001 :                                 if(!headind){</span></span>
-<span id="L408"><span class="lineNum">     408</span> <span class="tlaGNC">       22752 :                                         headind=jobind;</span></span>
+<span id="L408"><span class="lineNum">     408</span> <span class="tlaGNC">       13801 :                                         headind=jobind;</span></span>
 <span id="L409"><span class="lineNum">     409</span>              :                                 } else{</span>
-<span id="L410"><span class="lineNum">     410</span> <span class="tlaGNC">       97249 :                                         jobsall[tailind].next=jobind;</span></span>
+<span id="L410"><span class="lineNum">     410</span> <span class="tlaGNC">      106200 :                                         jobsall[tailind].next=jobind;</span></span>
 <span id="L411"><span class="lineNum">     411</span>              :                                 }</span>
 <span id="L412"><span class="lineNum">     412</span> <span class="tlaGNC">      120001 :                                 tailind=jobind;</span></span>
 <span id="L413"><span class="lineNum">     413</span>              :                         }</span>
 <span id="L414"><span class="lineNum">     414</span>              :                 }</span>
-<span id="L415"><span class="lineNum">     415</span> <span class="tlaGNC">      142869 :                 if(((ijob%100==99||ijob+1==njob)&amp;&amp;headind)||!jobind){</span></span>
-<span id="L416"><span class="lineNum">     416</span> <span class="tlaGNC">       24069 :                         if(headind){</span></span>
-<span id="L417"><span class="lineNum">     417</span> <span class="tlaGNC">       22752 :                                 jobs_push(urgent?&amp;jobsurgent:&amp;jobsnormal, headind, tailind);</span></span>
-<span id="L418"><span class="lineNum">     418</span> <span class="tlaGNC">       22752 :                                 headind=0; </span></span>
-<span id="L419"><span class="lineNum">     419</span> <span class="tlaGNC">       22752 :                                 tailind=0;</span></span>
+<span id="L415"><span class="lineNum">     415</span> <span class="tlaGNC">      133335 :                 if(((ijob%100==99||ijob+1==njob)&amp;&amp;headind)||!jobind){</span></span>
+<span id="L416"><span class="lineNum">     416</span> <span class="tlaGNC">       14535 :                         if(headind){</span></span>
+<span id="L417"><span class="lineNum">     417</span> <span class="tlaGNC">       13801 :                                 jobs_push(urgent?&amp;jobsurgent:&amp;jobsnormal, headind, tailind);</span></span>
+<span id="L418"><span class="lineNum">     418</span> <span class="tlaGNC">       13801 :                                 headind=0; </span></span>
+<span id="L419"><span class="lineNum">     419</span> <span class="tlaGNC">       13801 :                                 tailind=0;</span></span>
 <span id="L420"><span class="lineNum">     420</span>              :                         }</span>
-<span id="L421"><span class="lineNum">     421</span> <span class="tlaGNC">       24069 :                         if(pool.nidle){//no need to hold mutex to call cond_signal</span></span>
-<span id="L422"><span class="lineNum">     422</span> <span class="tlaGNC">           3 :                                 pthread_cond_broadcast(&amp;pool.jobwait);</span></span>
+<span id="L421"><span class="lineNum">     421</span> <span class="tlaGNC">       14535 :                         if(pool.nidle){//no need to hold mutex to call cond_signal</span></span>
+<span id="L422"><span class="lineNum">     422</span> <span class="tlaGNC">          53 :                                 pthread_cond_broadcast(&amp;pool.jobwait);</span></span>
 <span id="L423"><span class="lineNum">     423</span>              :                         }</span>
-<span id="L424"><span class="lineNum">     424</span> <span class="tlaGNC">       24069 :                         if(!jobind){</span></span>
-<span id="L425"><span class="lineNum">     425</span> <span class="tlaGNC">       22868 :                                 do_job(urgent);</span></span>
+<span id="L424"><span class="lineNum">     424</span> <span class="tlaGNC">       14535 :                         if(!jobind){</span></span>
+<span id="L425"><span class="lineNum">     425</span> <span class="tlaGNC">       13334 :                                 do_job(urgent);</span></span>
 <span id="L426"><span class="lineNum">     426</span>              :                         }</span>
 <span id="L427"><span class="lineNum">     427</span>              :                 }</span>
 <span id="L428"><span class="lineNum">     428</span>              :         }</span>
@@ -505,13 +505,13 @@
 <span id="L443"><span class="lineNum">     443</span>              :         (void)data;</span>
 <span id="L444"><span class="lineNum">     444</span> <span class="tlaGNC">           1 :         tid=(int)(long)data;</span></span>
 <span id="L445"><span class="lineNum">     445</span>              :         while(1){</span>
-<span id="L446"><span class="lineNum">     446</span> <span class="tlaGNC">         841 :                 while(do_job(0));//do until no jobs are left</span></span>
-<span id="L447"><span class="lineNum">     447</span> <span class="tlaGNC">           3 :                 pthread_mutex_lock(&amp;pool.mutex);//acquire lock before modifying pool and wait.      </span></span>
-<span id="L448"><span class="lineNum">     448</span> <span class="tlaGNC">           3 :                 pool.nidle++;//increment idle counter. no need atomic op. protected by mutex.</span></span>
-<span id="L449"><span class="lineNum">     449</span> <span class="tlaGNC">           3 :                 if(pool.nidle+1==pool.ncur){//at most ncur-1 threads can be idle as the main thread counts as 1.</span></span>
-<span id="L450"><span class="lineNum">     450</span> <span class="tlaGNC">           3 :                         pthread_cond_broadcast(&amp;pool.idle);//all threads are idle </span></span>
+<span id="L446"><span class="lineNum">     446</span> <span class="tlaGNC">        6332 :                 while(do_job(0));//do until no jobs are left</span></span>
+<span id="L447"><span class="lineNum">     447</span> <span class="tlaGNC">           4 :                 pthread_mutex_lock(&amp;pool.mutex);//acquire lock before modifying pool and wait.      </span></span>
+<span id="L448"><span class="lineNum">     448</span> <span class="tlaGNC">           4 :                 pool.nidle++;//increment idle counter. no need atomic op. protected by mutex.</span></span>
+<span id="L449"><span class="lineNum">     449</span> <span class="tlaGNC">           4 :                 if(pool.nidle+1==pool.ncur){//at most ncur-1 threads can be idle as the main thread counts as 1.</span></span>
+<span id="L450"><span class="lineNum">     450</span> <span class="tlaGNC">           4 :                         pthread_cond_broadcast(&amp;pool.idle);//all threads are idle </span></span>
 <span id="L451"><span class="lineNum">     451</span>              :                 }</span>
-<span id="L452"><span class="lineNum">     452</span> <span class="tlaGNC">           3 :                 if(pool.ncur&gt;pool.nmax){//quit this thread</span></span>
+<span id="L452"><span class="lineNum">     452</span> <span class="tlaGNC">           4 :                 if(pool.ncur&gt;pool.nmax){//quit this thread</span></span>
 <span id="L453"><span class="lineNum">     453</span> <span class="tlaGNC">           1 :                         pool.ncur--;</span></span>
 <span id="L454"><span class="lineNum">     454</span> <span class="tlaGNC">           1 :                         pool.nidle--;</span></span>
 <span id="L455"><span class="lineNum">     455</span> <span class="tlaGNC">           1 :                         if(pool.ncur==1){//all thread are exited except the master thread. </span></span>
@@ -520,9 +520,9 @@
 <span id="L458"><span class="lineNum">     458</span> <span class="tlaGNC">           1 :                         pthread_mutex_unlock(&amp;pool.mutex);</span></span>
 <span id="L459"><span class="lineNum">     459</span> <span class="tlaGNC">           1 :                         break;</span></span>
 <span id="L460"><span class="lineNum">     460</span>              :                 }</span>
-<span id="L461"><span class="lineNum">     461</span> <span class="tlaGNC">           2 :                 pthread_cond_wait(&amp;pool.jobwait, &amp;pool.mutex);//lock is released during wait and reacquired after wake</span></span>
-<span id="L462"><span class="lineNum">     462</span> <span class="tlaGNC">           2 :                 pool.nidle--;//no longer idle. </span></span>
-<span id="L463"><span class="lineNum">     463</span> <span class="tlaGNC">           2 :                 pthread_mutex_unlock(&amp;pool.mutex);//release the lock</span></span>
+<span id="L461"><span class="lineNum">     461</span> <span class="tlaGNC">           3 :                 pthread_cond_wait(&amp;pool.jobwait, &amp;pool.mutex);//lock is released during wait and reacquired after wake</span></span>
+<span id="L462"><span class="lineNum">     462</span> <span class="tlaGNC">           3 :                 pool.nidle--;//no longer idle. </span></span>
+<span id="L463"><span class="lineNum">     463</span> <span class="tlaGNC">           3 :                 pthread_mutex_unlock(&amp;pool.mutex);//release the lock</span></span>
 <span id="L464"><span class="lineNum">     464</span>              :         }</span>
 <span id="L465"><span class="lineNum">     465</span> <span class="tlaGNC">           1 :         return NULL;</span></span>
 <span id="L466"><span class="lineNum">     466</span>              : }</span>
@@ -536,9 +536,9 @@
 <span id="L474"><span class="lineNum">     474</span>              :    @param[in] urgent Whether to only do urgent jobs while waiting.</span>
 <span id="L475"><span class="lineNum">     475</span>              : */</span>
 <span id="L476"><span class="lineNum">     476</span> <span class="tlaGNC">         121 : void thread_pool_wait(tp_counter_t *counter, int urgent){</span></span>
-<span id="L477"><span class="lineNum">     477</span> <span class="tlaGNC">       96416 :         while(__atomic_load_n(&amp;counter-&gt;group, __ATOMIC_ACQUIRE)){</span></span>
+<span id="L477"><span class="lineNum">     477</span> <span class="tlaGNC">      100460 :         while(__atomic_load_n(&amp;counter-&gt;group, __ATOMIC_ACQUIRE)){</span></span>
 <span id="L478"><span class="lineNum">     478</span>              :                 //if urgent is true, only do urgent jobs.</span>
-<span id="L479"><span class="lineNum">     479</span> <span class="tlaGNC">       96295 :                 do_job(urgent);</span></span>
+<span id="L479"><span class="lineNum">     479</span> <span class="tlaGNC">      100339 :                 do_job(urgent);</span></span>
 <span id="L480"><span class="lineNum">     480</span>              :                 //do not use cond waiting. The wakeup is not gauranteed.</span>
 <span id="L481"><span class="lineNum">     481</span>              :         }</span>
 <span id="L482"><span class="lineNum">     482</span> <span class="tlaGNC">         121 : }</span></span>
