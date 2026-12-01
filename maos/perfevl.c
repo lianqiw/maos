@@ -212,8 +212,8 @@ void* perfevl_ievl(thread_t* info){
 			zfarr_push(simu->save->evlopdol[ievl], simu->perfisim, iopdevl);
 		}
 		if(parms->plot.run){
-			drawopdamp("Evlol", aper->locs, iopdevl, aper->amp1, parms->plot.opdmax,
-				"Science Open Loop OPD", "x (m)", "y (m)", "OL %d", ievl);
+			drawopdamp("Evlol", aper->locs, iopdevl, aper->amp1,
+				(plot_opts){.zlim=parms->plot.opdmax, .title="Science Open Loop OPD", .xlabel="x (m)", .ylabel="y (m)"}, "OL %d", ievl);
 		}
 		PERFEVL_WFE(polep, polmp, simu->oleNGSmp);
 		/*evaluate time averaged open loop PSF. */
@@ -314,8 +314,8 @@ void* perfevl_ievl(thread_t* info){
 		}
 
 		if(parms->plot.run){
-			drawopdamp("Evlcl", aper->locs, iopdevl, aper->amp1, parms->plot.opdmax,
-				"Science Closed Loop OPD", "x (m)", "y (m)", "CL %d", ievl);
+			drawopdamp("Evlcl", aper->locs, iopdevl, aper->amp1,
+				(plot_opts){.zlim=parms->plot.opdmax, .title="Science Closed Loop OPD", .xlabel="x (m)", .ylabel="y (m)"}, "CL %d", ievl);
 		}
 		if(save_evlopd){
 			zfarr_push(simu->save->evlopdcl[ievl], isim, iopdevl);
@@ -492,8 +492,8 @@ OMP_TASK_FOR(4)
 							P(parms->evl.thetax,ievl), P(parms->evl.thetay,ievl),
 							pcleNGSm, -1);
 						if(parms->plot.run){
-							drawopdamp("Evlcl", aper->locs, iopdevl, aper->amp1, parms->plot.opdmax,
-								"Science Closed loop OPD", "x (m)", "y (m)", "ngsr %ld", ievl);
+							drawopdamp("Evlcl", aper->locs, iopdevl, aper->amp1,
+								(plot_opts){.zlim=parms->plot.opdmax, .title="Science Closed loop OPD", .xlabel="x (m)", .ylabel="y (m)"}, "ngsr %ld", ievl);
 						}
 						if(P(parms->evl.pttr,ievl)){
 							/*we cannot use clmp because the removed ngsmod
@@ -633,15 +633,15 @@ static void perfevl_save(sim_t* simu){
 			if(P(simu->evlopdmean, ievl)){
 				zfarr_push(simu->save->evlopdmean[ievl], isim, P(simu->evlopdmean,ievl));
 				if(parms->plot.run){
-					drawopdamp("Evlclm", simu->aper->locs, P(simu->evlopdmean, ievl), simu->aper->amp1, parms->plot.opdmax,
-						"Science Closed Loop OPD Mean", "x (m)", "y (m)", "CL mean %d", ievl);
+					drawopdamp("Evlclm", simu->aper->locs, P(simu->evlopdmean, ievl), simu->aper->amp1,
+						(plot_opts){.zlim=parms->plot.opdmax, .title="Science Closed Loop OPD Mean", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "CL mean %d", ievl);
 				}
 			}
 			if(P(simu->evlopdmean_ngsr, ievl)){
 				zfarr_push(simu->save->evlopdmean_ngsr[ievl], isim, P(simu->evlopdmean_ngsr,ievl));
 				if(parms->plot.run){
-					drawopdamp("Evlclm", simu->aper->locs, P(simu->evlopdmean_ngsr, ievl), simu->aper->amp1, parms->plot.opdmax,
-						"Science Closed Loop OPD Mean", "x (m)", "y (m)", "CL mean ngsr %d", ievl);
+					drawopdamp("Evlclm", simu->aper->locs, P(simu->evlopdmean_ngsr, ievl), simu->aper->amp1,
+						(plot_opts){.zlim=parms->plot.opdmax, .title="Science Closed Loop OPD Mean", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "CL mean ngsr %d", ievl);
 				}
 			}
 		}
@@ -654,8 +654,8 @@ static void perfevl_save(sim_t* simu){
 			dscale(simu->evlopdmeanol, scaleol);
 			zfarr_push(simu->save->evlopdmeanol, isim, simu->evlopdmeanol);
 			if(parms->plot.run){
-				drawopdamp("Evlol", simu->aper->locs, simu->evlopdmeanol, simu->aper->amp1, parms->plot.opdmax,
-					"Science Open Loop OPD Mean", "x (m)", "y (m)", "OL mean");
+				drawopdamp("Evlol", simu->aper->locs, simu->evlopdmeanol, simu->aper->amp1,
+					(plot_opts){.zlim=parms->plot.opdmax, .title="Science Open Loop OPD Mean", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "OL mean");
 			}
 			dscale(simu->evlopdmeanol, 1./scaleol);
 		}

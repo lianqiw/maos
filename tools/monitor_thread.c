@@ -41,6 +41,8 @@ static int* hsock;
 static int* hsock_new;
 /**last time having signal from each host.*/
 static time_t* htime;
+/**scheduler_version of each host (MON_VERSION). 0 if unknown (older than 55).*/
+static int* hversion;
 /**last time notification for this server.*/
 static time_t* hnotify;
 extern int sock_main[2];
@@ -232,6 +234,7 @@ static int host_from_sock(int sock){
 */
 static void host_added(int ihost, int sock){
 	htime[ihost]=myclocki();
+	hversion[ihost]=0;//until MON_VERSION is received
 	proc_remove_all(ihost);/*remove all entries. */
 	if(sock>-1){
 		hsock[ihost]=sock;
@@ -572,7 +575,10 @@ static int respond(int sock){
 		save_all_jobs();
 	}
 	break;
-	case MON_VERSION://send by scheduler as a dummy message
+	case MON_VERSION://send by scheduler when the monitor connects (scheduler_version 55 or later), or as a dummy message
+		if(ihost>=0){
+			hversion[ihost]=cmd[1];
+		}
 		break;
 	case MON_LOAD:
 	{
@@ -624,6 +630,7 @@ void* listen_host(void* pmsock){
 		hsock_new[i]=-1;
 	}
 	htime=mycalloc(nhost, time_t);
+	hversion=mycalloc(nhost, int);
 	hnotify=mycalloc(nhost, time_t);
 	FD_ZERO(&active_fd_set);
 	FD_SET(msock, &active_fd_set);//listen to monitor itself
@@ -741,6 +748,9 @@ static int scheduler_display(int ihost, int pid){
 */
 static int scheduler_cmd(int ihost, int pid, int command){
 	if(ihost<0) return 0;
+	if(command==CMD_ACTIVE && hversion[ihost]<55){//an older scheduler closes the connection for an unknown command
+		return 0;
+	}
 	dbg2_time("Send %d to %s\n", command, hosts[ihost]);
 	if(command==CMD_DRAWSER){
 		return scheduler_display(ihost, pid);

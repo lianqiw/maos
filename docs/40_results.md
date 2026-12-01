@@ -321,16 +321,20 @@ element per WFS have empty elements for WFS that do not use the feature.
 
 - `Resfsmerr_1.bin` and `Resfsmcmd_1.bin`: For each LGS WFS (or WFS with
   `powfs.dither=1`), the uplink FSM tip/tilt error and command time history in
-  radian.
+  radian. With `plot.run=1`, they are plotted in the `FSM Error` and `FSM
+  Command` pages of the `Res` tab.
 
 - `Resltpm_1.bin`: For each LGS powfs, the common path pointing mirror
   command of the laser launch telescope.
 
 - `Reszoompos_1.bin`: For LGS WFS when `sim.mffocus` is set, the trombone
-  (zoom) position.
+  (zoom) position. It is plotted in the `Trombone` page when the trombone is
+  updated during the simulation (`powfs.zoomdtrat` less than `sim.end` and a
+  nonzero `powfs.zoomgain` or `powfs.zoomgain_drift`).
 
 - `Resfocuserrs_1.bin`: For LGS WFS, the LGS focus error time history (raw
-  and high pass filtered).
+  and, when `sim.mffocus` is set, high pass filtered), as the coefficient of
+  the focus mode \f$x^2+y^2\f$ (1/m). It is plotted in the `LGS Focus` page.
 
 - `Respsdcl_hi_1.bin` and `Respsdol_hi_1.bin`: Closed loop and pseudo open
   loop PSD of the high order control computed from telemetry when
@@ -342,18 +346,23 @@ element per WFS have empty elements for WFS that do not use the feature.
   `Res` tab.
 
 - `ResCG_1.bin`: The conjugate gradient residual time history of the
-  tomography and DM fitting.
+  tomography and DM fitting. It is plotted in the `CG Residual` page when
+  either uses conjugate gradients.
 
 - `Resditheramp_1.bin`: For WFS with `powfs.dither` set, the dithering
   statistics (estimated signal amplitude and gain adjustment) at each update.
   Saved with `save.extra` or `save.dither`, as is `Resdithererr_wfs*_1.bin`,
-  the common path dithering error history.
+  the common path dithering error history. With `plot.run=1`, the ratio of
+  the measured to the applied dithering amplitude and, for CoG or pyramid WFS,
+  the gradient gain of each WFS are plotted in the `Dither N` page (N is the
+  powfs index).
 
 - `Rescn2_1.bin`: The estimated \f$r_0\f$ and \f$C_n^2\f$ profile when the
   \f$C_n^2\f$ estimation (`cn2.pair`) is enabled.
 
 - `Restwfs_1.bin`: The radial mode error measured by the truth WFS at each
-  of its outputs, when there is a truth WFS.
+  of its outputs, when there is a truth WFS. With `plot.run=1`, the RMS of
+  all modes and of spherical aberration are plotted in the `Truth WFS` page.
 
 - `telws_1.bin`: The telescope wind shake tip/tilt time series generated from
   `sim.wspsd`.

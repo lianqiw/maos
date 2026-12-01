@@ -87,53 +87,158 @@ static unsigned int crp(float x, float x0){
 	return (unsigned int)(res*255.);
 }
 
+/*Automatic color limits (also in tools/monitor_draw_utils.js, updateclim). To avoid changing the color bar
+  often, the limits stay fixed while the data fit. They widen at once when a frame exceeds them, and narrow only
+  when the range of the recent frames has become much smaller. They are the recent range with a margin, rounded
+  outwards.*/
+#define CLIM_PLO 0.005f /*lower percentile of the data range*/
+#define CLIM_PHI 0.995f /*upper percentile of the data range. A few outlier pixels are shown saturated.*/
+#define CLIM_NSAMPLE 4096 /*maximum number of pixels sampled to compute the percentiles*/
+#define CLIM_TAU 3. /*the recent range is that of the frames in this time (s)*/
+#define CLIM_PAD 0.1 /*margin added on each side of the recent range, as a fraction of its width*/
+#define CLIM_OVER 0.05 /*the limits widen when a frame exceeds them by more than this fraction of the width*/
+#define CLIM_SHRINK 0.6 /*the limits narrow when the recent range needs less than this fraction of the width*/
+#define CLIM_NMIN 4 /*the recent range covers at least this number of bins (frames, if they are slow)*/
+/**
+   Compare two floats for qsort.
+*/
+static int clim_cmp(const void *a, const void *b){
+	const float x=*(const float*)a, y=*(const float*)b;
+	return x<y?-1:(x>y?1:0);
+}
+/**
+   The CLIM_PLO and CLIM_PHI percentiles of the finite values (log10 of the
+   absolute value if zlog), using up to CLIM_NSAMPLE samples.
+
+   @param[in] p The data.
+   @param[in] n Number of elements.
+   @param[in] zlog Whether to use log10 of the absolute value.
+   @param[out] r The range, with r[0]<r[1].
+   @return 0 on success, -1 if there is no finite value.
+*/
+static int clim_range(const float *p, long n, int zlog, double r[2]){
+	float v[CLIM_NSAMPLE];
+	const long stride=MAX(1, (n+CLIM_NSAMPLE-1)/CLIM_NSAMPLE);
+	int m=0;
+	for(long i=0; i<n && m<CLIM_NSAMPLE; i+=stride){
+		float x=zlog?log10f(fabsf(p[i])):p[i];
+		if(isfinite(x)) v[m++]=x;
+	}
+	if(!m) return -1;
+	qsort(v, m, sizeof(float), clim_cmp);
+	double lo=v[(int)floor(CLIM_PLO*(m-1))];
+	double hi=v[(int)ceil(CLIM_PHI*(m-1))];
+	if(!(hi>lo)){//all equal (or nearly): use the full range, or a small range around the value
+		lo=v[0]; hi=v[m-1];
+		if(!(hi>lo)){
+			double d=fabs(lo)*1e-3;
+			if(!(d>0)) d=1e-6;
+			lo-=d; hi+=d;
+		}
+	}
+	r[0]=lo; r[1]=hi;
+	return 0;
+}
+/**
+   Round the limits outwards to a step that is 1% to 10% of the width.
+*/
+static void clim_round(const double lim[2], double out[2]){
+	const double step=pow(10., floor(log10(lim[1]-lim[0]))-1);
+	out[0]=floor(lim[0]/step)*step;
+	out[1]=ceil(lim[1]/step)*step;
+}
+/**
+   Update the automatic color limits of an image with a new frame and return
+   the limits to display. A frame that is converted again (same frame) does not
+   change the state.
+
+   @param[in,out] cs The state.
+   @param[in] p The data.
+   @param[in] nx Number of elements along x.
+   @param[in] ny Number of elements along y.
+   @param[in] zlog Whether to use log10 of the absolute value.
+   @param[in] frame Frame counter of the data.
+   @param[out] out The limits to display.
+   @return 0 on success, -1 if there is no finite value and no previous limits.
+*/
+static int clim_update(climstate_t *cs, const float *p, long nx, long ny, int zlog, int frame, float out[2]){
+	if(cs->valid && cs->frame==frame && cs->nx==nx && cs->ny==ny){
+		out[0]=(float)cs->display[0]; out[1]=(float)cs->display[1];
+		return 0;
+	}
+	double r[2];
+	if(clim_range(p, nx*ny, zlog, r)){
+		if(!cs->valid) return -1;
+		out[0]=(float)cs->display[0]; out[1]=(float)cs->display[1];
+		return 0;
+	}
+	const double t=myclockd();
+	cs->frame=frame;
+	if(!cs->valid || cs->nx!=nx || cs->ny!=ny){//first frame, or different data: start over
+		cs->nx=nx; cs->ny=ny;
+		cs->nbin=0;
+		cs->valid=0;
+	}
+	//record the range in time bins of CLIM_TAU/(CLIM_NBIN/2)
+	double *last=cs->nbin?cs->bin[cs->nbin-1]:NULL;
+	if(last && t-last[0]<CLIM_TAU*2/CLIM_NBIN){
+		last[1]=t;
+		last[2]=MIN(last[2], r[0]);
+		last[3]=MAX(last[3], r[1]);
+	}else{
+		if(cs->nbin==CLIM_NBIN){
+			memmove(cs->bin[0], cs->bin[1], sizeof(cs->bin[0])*(CLIM_NBIN-1));
+			cs->nbin--;
+		}
+		double *b=cs->bin[cs->nbin++];
+		b[0]=b[1]=t;
+		b[2]=r[0]; b[3]=r[1];
+	}
+	double env[2]={r[0], r[1]};//the recent range
+	for(int i=0; i<cs->nbin; i++){
+		if(t-cs->bin[i][1]<=CLIM_TAU || i>=cs->nbin-CLIM_NMIN){
+			env[0]=MIN(env[0], cs->bin[i][2]);
+			env[1]=MAX(env[1], cs->bin[i][3]);
+		}
+	}
+	const double pad=CLIM_PAD*(env[1]-env[0]);
+	double target[2]={env[0]-pad, env[1]+pad};
+	clim_round(target, target);
+	const double *d=cs->display;
+	const double w=d[1]-d[0];
+	if(!cs->valid || r[0]<d[0]-CLIM_OVER*w || r[1]>d[1]+CLIM_OVER*w || target[1]-target[0]<CLIM_SHRINK*w){
+		cs->display[0]=target[0]; cs->display[1]=target[1];
+		cs->valid=1;
+	}
+	out[0]=(float)cs->display[0]; out[1]=(float)cs->display[1];
+	return 0;
+}
 /**
    Convert float to colored (ARGB32) or gray scale (8 bit) pixels with color
-   map. Updates zlim automatically unless it is set manually.
+   map. Updates zlim automatically (clim_update) unless it is set manually.
 
    @param[in] p Input data of nx*ny elements.
    @param[out] pix Output pixels: nx*ny int for color, or nx*ny unsigned char for gray.
    @param[in] nx Number of elements along x.
    @param[in] ny Number of elements along y.
    @param[in] gray Whether to output gray scale.
-   @param[in,out] zlim Color scale limits (2 elements). Replaced if invalid, or updated if the data range changes a
-   lot and zlim_manual is 0.
+   @param[in,out] zlim Color scale limits (2 elements). Updated automatically unless zlim_manual is set and zlim is valid.
    @param[in] zlim_manual Whether zlim is set manually.
    @param[in] zlog Whether to use log10 of the absolute value.
+   @param[in,out] clim State of the automatic limits for this zlog.
+   @param[in] frame Frame counter of the data, to tell a new frame from a conversion of the same one.
 */
-void flt2pix(const float *restrict p, void *pix, long nx, long ny, int gray, float *zlim, int zlim_manual, int zlog){
+void flt2pix(const float *restrict p, void *pix, long nx, long ny, int gray, float *zlim, int zlim_manual, int zlog, climstate_t *clim, int frame){
 	float max, min;
-	fmaxmin(p, nx*ny, &max, &min);
-	//info("min=%g, max=%g\n", min, max);
-	if(zlog){
-		if(max<0){
-			float max2=max;
-			max=log10(fabs(min));
-			min=log10(fabs(max2));
-		}else if(min<0){
-			max=log10(MAX(fabs(max),fabs(min)));
-			min=max-5;
-		}else{
-			max=log10(max);
-			min=log10(min);
-		}
-		//info("min=%g, max=%g\n", min, max);
-	}
-	round_limit(&min, &max, 0);
-	if(zlim[0]>=zlim[1]||!isfinite(zlim[0])||!isfinite(zlim[1])){//invalid values.
-		//info("zlim=[%g,%g] is invalid. replace with %g, %g\n", zlim[0], zlim[1], min, max);
-		zlim[0]=min;
-		zlim[1]=max;
-	}else if(!zlim_manual){
-		//update if range change by +15%, -30%
-		float thres=(zlim[1]-zlim[0]+max-min)*0.1;
-		if(max>zlim[1]+thres||max<zlim[1]-thres*2){
-			//info("max updated from %g to %g, thres is %g.\n", zlim[1], max, thres);
-			zlim[1]=max;
-		}
-		if(min>zlim[0]+thres*2||min<zlim[0]-thres){
-			//info("min updated from %g to %g, thres is %g.\n", zlim[0], min, thres);
-			zlim[0]=min;
+	const int zlim_valid=zlim[0]<zlim[1]&&isfinite(zlim[0])&&isfinite(zlim[1]);
+	if(!zlim_manual || !zlim_valid){
+		float lim[2];
+		if(!clim_update(clim, p, nx, ny, zlog, frame, lim)){
+			zlim[0]=lim[0];
+			zlim[1]=lim[1];
+		}else if(!zlim_valid){//no finite value
+			zlim[0]=0;
+			zlim[1]=1;
 		}
 	}
 	//round_limit(zlim, zlim+1, 0);

@@ -41,6 +41,32 @@
 static ws_proxy_t *ws_proxy=NULL;
 static int nws_proxy=0;
 /**
+   Find the proxy link that reads from fd.
+
+   @param[in] fd The socket to read from.
+   @return Index into ws_proxy, or -1 if not found.
+*/
+static int ws_proxy_find(int fd){
+	for(int iws=0; iws<nws_proxy; iws++){
+		if(fd>=0 && ws_proxy[iws].fd==fd){
+			return iws;
+		}
+	}
+	return -1;
+}
+/**
+   Discard a partially received message of a proxy link.
+
+   @param[in,out] ws The proxy link.
+*/
+static void ws_proxy_reset_read(ws_proxy_t *ws){
+	free(ws->rbuf);
+	ws->rbuf=NULL;
+	ws->nrbuf=0;
+	ws->rlen=0;
+	ws->nrhead=0;
+}
+/**
    Add a new proxy link, or replace the existing one with the same fd.
 
    @param[in] ws Information for the helper routine. ws.fd is the socket to read from.
@@ -56,7 +82,9 @@ static void ws_proxy_add(ws_proxy_t ws){
 			jws=iws;//save insert location
 		}
 	}
-	if(jws==-1){
+	if(jws!=-1){
+		ws_proxy_reset_read(&ws_proxy[jws]);//a stale entry with the same fd
+	}else{
 		jws=nws_proxy;
 		nws_proxy++;
 		ws_proxy_t *tmp=myrealloc(ws_proxy, nws_proxy, ws_proxy_t);
@@ -85,9 +113,9 @@ static void ws_proxy_remove_do(void *userdata, int toclose, int keep_monitor){
 		if(ws_proxy[iws].userdata==userdata && !(keep_monitor && ws_proxy[iws].ismonitor)){
 			found=1;
 			if(ws_proxy[iws].ismonitor){
-				monitor_remove((int)(long)(ws_proxy[iws].userdata));
+				monitor_remove(ws_proxy[iws].fd);
 			}
-			if(ws_proxy[iws].fd>=0){//-1 if the link is already closed by ws_proxy_read
+			if(ws_proxy[iws].fd>=0 && !ws_proxy[iws].extfd){//-1 if the link is already closed by ws_proxy_read
 				listen_port_del(ws_proxy[iws].fd, toclose, "ws_proxy_remove");
 			}
 			//info_time("ws_proxy_remove: fd=%d for %p\n", ws_proxy[iws].fd, userdata);
@@ -95,7 +123,9 @@ static void ws_proxy_remove_do(void *userdata, int toclose, int keep_monitor){
 			
 			ws_proxy[iws].fd_remote=-1;
 			ws_proxy[iws].fd=-1;
+			ws_proxy_reset_read(&ws_proxy[iws]);
 			ws_proxy[iws].ismonitor=0;
+			ws_proxy[iws].extfd=0;
 			ws_proxy[iws].userdata=NULL;
 		}
 	}
@@ -137,57 +167,89 @@ static int ws_proxy_get_fd(void *userdata){
 */
 static int ws_proxy_read(struct pollfd *pfd, int flag){
 	if(!pfd||pfd->fd==-1) return 0;
-	int iws;
-	for(iws=0; iws<nws_proxy; iws++){
-		if(ws_proxy[iws].fd==pfd->fd){
-			break;
-		}
-	}
-	if(iws==nws_proxy){
+	const int sock=pfd->fd;
+	int iws=ws_proxy_find(sock);
+	if(iws<0){
 		warning("unable to find ws_proxy entry.\n");
 		return -1;
 	}
-	int sock=ws_proxy[iws].fd;
 	int ans=0;
 	if(flag==-1){//ask client to shutdown
 		stwriteint(sock, -1);
+		return 0;
 	}else if(!(pfd->revents&POLLIN)){//POLLERR, POLLNVAL, or POLLHUP without data. poll() would return immediately again.
 		warning_time("revents=%d is received. fd=%d\n", pfd->revents, sock);
 		ans=-1;
-	}else{
-		int cmd[3]={0};
-		int nlen2=(int)recv(sock, cmd, sizeof(cmd), MSG_PEEK);//peek at the command. do not consume it as the proxy needs it
-		if(nlen2>=(int)sizeof(int) && cmd[0]==DRAW_ENTRY && nlen2<(int)sizeof(cmd)){//wait for the full header
-			nlen2=(int)recv(sock, cmd, sizeof(cmd), MSG_PEEK|MSG_WAITALL);
-		}
-		if(nlen2<(int)sizeof(int)){
-			warning_time("failed to peek; nlen2=%d, revents=%d\n", nlen2, pfd->revents);
-			ans=-1;//break the link
-		}else if(cmd[0]==DRAW_HEARTBEAT){//ignored
-			if(stread(sock, cmd, sizeof(int))){
-				warning_time("Unable to read 1 int, close connection.\n");
+	}
+	//Read only what is available (MSG_DONTWAIT) and forward each message once it is complete, so that a
+	//sender that stops in the middle of a message (e.g., maos in a debugger) does not block the scheduler.
+	//A message is DRAW_HEARTBEAT (1 int), or DRAW_ENTRY, payload length, and -1 (text) or the draw
+	//command (binary), followed by the payload. The client wants the header as well for binary data.
+	size_t ntot=0;//limit the amount read in one call so that other sockets are served.
+	while(!ans && ntot<(4<<20)){
+		ws_proxy_t *ws=&ws_proxy[iws];
+		const int nhead=ws->nrhead<(int)sizeof(int)?(int)sizeof(int):(ws->rhead[0]==DRAW_ENTRY?(int)sizeof(ws->rhead):(int)sizeof(int));
+		if(!ws->rbuf && ws->nrhead==nhead){//header is complete
+			if(ws->rhead[0]==DRAW_HEARTBEAT){//ignored
+				ws->nrhead=0;
+				continue;
+			}else if(ws->rhead[0]!=DRAW_ENTRY){
+				warning("cmd=%d is not prefixed by DRAW_ENTRY. close connection.\n", ws->rhead[0]);
 				ans=-1;
+				break;
 			}
-		}else if(cmd[0]==DRAW_ENTRY && nlen2==(int)sizeof(cmd)){
-			//cmd[1] is the payload length. cmd[2] is -1 for text from the scheduler, or the draw command for binary data.
-			int nlen=cmd[1];
-			int mode=cmd[2]==-1?0:1;
-			if(nlen<0 || nlen>INT_MAX-(int)sizeof(cmd)){
+			const int nlen=ws->rhead[1];
+			const int mode=ws->rhead[2]==-1?0:1;
+			if(nlen<0 || nlen>INT_MAX-(int)sizeof(ws->rhead)-1){
 				warning_time("invalid length %d, close connection.\n", nlen);
 				ans=-1;
-			}else if(mode==0){//text data, the client does not need the header. read and drop the header
-				if(stread(sock, cmd, sizeof(cmd))){
-					warning_time("Unable to read 3 int, close connection.\n");
-					ans=-1;
-				}
-			} else{//binary data. the client wants the header as well.
-				nlen+=(int)sizeof(cmd);
+				break;
 			}
-			if(!ans && ws_proxy[iws].forward(sock, nlen, mode, ws_proxy[iws].userdata)){
+			ws->rlen=mode?nlen+(int)sizeof(ws->rhead):nlen;
+			ws->rbuf=mymalloc(ws->rlen+1, char);
+			ws->nrbuf=0;
+			if(mode){//binary data. the client wants the header as well.
+				memcpy(ws->rbuf, ws->rhead, sizeof(ws->rhead));
+				ws->nrbuf=(int)sizeof(ws->rhead);
+			}
+		}
+		if(ws->rbuf && ws->nrbuf==ws->rlen){//message is complete
+			char *buf=ws->rbuf;
+			const int nlen=ws->rlen;
+			const int mode=ws->rhead[2]==-1?0:1;
+			ws->rbuf=NULL; ws->nrbuf=0; ws->rlen=0; ws->nrhead=0;
+			const int fail=ws->forward(buf, nlen, mode, ws->userdata);
+			free(buf);
+			if((iws=ws_proxy_find(sock))<0){//the link is removed, e.g., the client is closed.
+				return 0;
+			}
+			if(fail){
 				ans=-1;
 			}
-		} else{
-			warning("cmd=%d is not prefixed by DRAW_ENTRY. close connection.\n", cmd[0]);
+			continue;
+		}
+		char *dest;
+		size_t nwant;
+		if(!ws->rbuf){
+			dest=(char*)ws->rhead+ws->nrhead;
+			nwant=(size_t)(nhead-ws->nrhead);
+		}else{
+			dest=ws->rbuf+ws->nrbuf;
+			nwant=(size_t)(ws->rlen-ws->nrbuf);
+		}
+		ssize_t nread=recv(sock, dest, nwant, MSG_DONTWAIT);
+		if(nread>0){
+			if(!ws->rbuf){
+				ws->nrhead+=(int)nread;
+			}else{
+				ws->nrbuf+=(int)nread;
+			}
+			ntot+=(size_t)nread;
+		}else if(nread<0 && errno==EINTR){
+			continue;
+		}else if(nread<0 && (errno==EAGAIN || errno==EWOULDBLOCK)){
+			break;//wait for more data
+		}else{//closed by the sender or error
 			ans=-1;
 		}
 	}
@@ -195,6 +257,12 @@ static int ws_proxy_read(struct pollfd *pfd, int flag){
 		if(ws_proxy[iws].fd_remote>0) close(ws_proxy[iws].fd_remote);
 		ws_proxy[iws].fd_remote=-1;
 		ws_proxy[iws].fd=-1;
+		ws_proxy_reset_read(&ws_proxy[iws]);
+		//The link (e.g., drawing from maos) ended. Close the websocket client too, so that
+		//it does not keep a connection without data and opens a new one for the next request.
+		if(ws_proxy[iws].close_client){
+			ws_proxy[iws].close_client(ws_proxy[iws].userdata);
+		}
 	}
 	return ans;
 }
@@ -202,7 +270,7 @@ static int ws_proxy_read(struct pollfd *pfd, int flag){
 /**
    Handle requests (in text format) from websockets client. The format is
    `PID&COMMAND_NAME;` with field separated by & and terminated by ; or \n.
-   Supported commands are REMOVE, KILL, RESTART, MONITOR, DRAW, DRAW_FIGFN,
+   Supported commands are REMOVE, KILL, RESTART, MONITOR, ACTIVE, DRAW, DRAW_FIGFN,
    DRAW_PAUSE, DRAW_RESUME, and DRAW_SINGLE.
 
    @param[in,out] in The command buffer. Modified in place to separate fields.
@@ -261,27 +329,27 @@ void ws_proxy_command(char *in, size_t len, ws_proxy_t ws){
 			dbg_time("HTTP client request restart job %d\n", pid);
 			runned_restart(pid);
 		} else if(pid>0 && !strcmp(sep, "MONITOR")){
-			if(ws.forward){//forward mode
-				if(ws_proxy_get_fd(ws.userdata)>-1){
-					dbg_time("Reopen monitor for %p.\n", ws.userdata);
-					ws_proxy_remove_do(ws.userdata, 1, 1);
+			if(ws.send){//the scheduler writes to the client directly with ws.send.
+				if(!ws.extfd){
+					ws.fd=(int)(long)(ws.userdata);
 				}
-				int sock=scheduler_connect_self(1);
-				int cmd[2]={CMD_MONITOR, INT_MIN|1<<2|1<<1};
-				if(sock==-1 || stwriteintarr(sock, cmd, 2)){
-					warning("Unable to talk to scheduler");
-					if(sock!=-1) close(sock);
-				}else{
-					ws.fd=sock;
-					ws.fd_remote=-1;
-					ws_proxy_add(ws);//add proxy first to have higher priority in poll()
-					listen_port_add(sock, POLLIN, ws_proxy_read, "ws_proxy_read");
-				}
-			} else if(ws.send){
-				monitor_add((int)(long)(ws.userdata), INT_MIN|1<<2|1<<1, ws.send, ws.userdata);
-				ws.fd=(int)(long)(ws.userdata);
+				monitor_add(ws.fd, INT_MIN|1<<2|1<<1, ws.send, ws.userdata);
 				ws.ismonitor=1;
 				ws_proxy_add(ws);//keep reference so that we can disconnect it when browser disconnects
+			}else{//A proxy through a socket to the scheduler itself would block it when the job list does not fit in the socket buffer.
+				warning_time("MONITOR requires a direct send function. Ignored.\n");
+			}
+		} else if(!strcmp(sep, "ACTIVE")){//activity of the user in the browser monitor (ACTIVE_* in pid)
+			int iws;//the monitor link of this client. Its fd identifies the monitor (negative with libwebsockets).
+			for(iws=0; iws<nws_proxy; iws++){
+				if(ws_proxy[iws].userdata==ws.userdata && ws_proxy[iws].ismonitor){
+					break;
+				}
+			}
+			if(iws<nws_proxy){
+				monitor_activity(ws_proxy[iws].fd, pid);
+			}else{
+				dbg_time("ACTIVE from a client that is not a monitor is ignored.\n");
 			}
 		} else if(!strcmp(sep, "DRAW")){
 			int sock=ws_proxy_get_fd(ws.userdata);
@@ -300,11 +368,16 @@ void ws_proxy_command(char *in, size_t len, ws_proxy_t ws){
 				if(!status){
 					ws.fd=sv2[0];
 					ws.fd_remote=-1;//sv2[1] is closed below once passed. Do not close it again in ws_proxy_remove.
+					ws.ismonitor=0;
+					ws.extfd=0;
 					ws_proxy_add(ws);//add proxy first to have higher priority in poll()
 					listen_port_add(sv2[0], POLLIN, ws_proxy_read, "ws_proxy_read");
 				} else{
 					close(sv2[0]);
 					warning_time("Failed to request DRAW to maos pid=%d\n", pid);
+					if(ws.close_client){//the client does not wait for data that will not come
+						ws.close_client(ws.userdata);
+					}
 				}
 				close(sv2[1]);
 			} else{

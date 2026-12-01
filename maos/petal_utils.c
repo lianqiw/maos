@@ -244,10 +244,9 @@ void petal_recon(sim_t *simu){
 			dcellmm(&P(simu->gradoff, jwfs), P(simu->recon->GA, jwfsr, idm), P(simu->petal_dm, idm), "nn", -gain);
 		}
 		if(parms->plot.run){
-			int draw_single_save=draw_single; draw_single=0;
-			drawopd("DM", P(simu->recon->aloc, idm), P(simu->petal_dm, idm), parms->plot.opdmax, "DM Petal Error Signal (Hi)", "x (m)", "y (m)", "Petal %d", idm);
+			drawopd("DM", P(simu->recon->aloc, idm), P(simu->petal_dm, idm),
+				(plot_opts){.zlim=parms->plot.opdmax, .title="DM Petal Error Signal (Hi)", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "Petal %d", idm);
 			plot_gradoff(simu, -1);
-			draw_single=draw_single_save;
 		}
 		//dmint is used by filter_cl() which may run in parallel. filter_cl() adds dmint_add to dmint.
 		pthread_mutex_lock(&simu->dmadd_mutex);

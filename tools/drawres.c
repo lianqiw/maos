@@ -600,8 +600,8 @@ int main(int argc, char* argv[]){
 						cellresize(P(res, ic), 1, nseed+1);
 						P(P(res, ic), nseed)=dref(P(P(resm, ic), 0));
 					}
-					draw(toptab[ic], (plot_opts){.dc=P(res, ic), .dx=dt0, .xylog=xylog, .legend=(const char* const*)legs0},
-						title[ic], xlabel, ylabel, "%s", sidetab[ic]);
+					draw(toptab[ic], (plot_data){.dc=P(res, ic), .dx=dt0},
+						(plot_opts){.xylog=xylog, .legend=(const char* const*)legs0, .title=title[ic], .xlabel=xlabel, .ylabel=ylabel}, "%s", sidetab[ic]);
 					if(nseed>1){//seed average
 						dfree(P(P(res, ic), nseed));
 						cellresize(P(res, ic), 1, nseed);
@@ -620,13 +620,13 @@ int main(int argc, char* argv[]){
 					}
 				}
 				dcell *restmpcl=dcellsub(restmp, 0, 6, 0, 1);
-				draw("CL", (plot_opts){.dc=restmpcl, .dx=dt0, .xylog=xylog, .legend=(const char *const *)sidetab },
-					"Closed loop Wavefront Error", xlabel, ylabel, "All");
+				draw("CL", (plot_data){.dc=restmpcl, .dx=dt0},
+					(plot_opts){.xylog=xylog, .legend=(const char *const *)sidetab, .title="Closed loop Wavefront Error", .xlabel=xlabel, .ylabel=ylabel}, "All");
 				dcellfree(restmpcl);
 				if(restype==1){
 					dcell *restmpol=dcellsub(restmp, 6, 3, 0, 1);
-					draw("OL", (plot_opts){.dc=restmpol, .dx=dt0, .xylog=xylog, .legend=(const char *const *)sidetab },
-						"Open loop Wavefront Error", xlabel, ylabel, "All");
+					draw("OL", (plot_data){.dc=restmpol, .dx=dt0},
+						(plot_opts){.xylog=xylog, .legend=(const char *const *)sidetab, .title="Open loop Wavefront Error", .xlabel=xlabel, .ylabel=ylabel}, "All");
 						dcellfree(restmpol);
 				}
 				
@@ -635,8 +635,8 @@ int main(int argc, char* argv[]){
 		} else{//plot seed average for each mode.
 			for(int ic=0; ic<resm->nx; ic++){
 				if(P(resm, ic)){
-					draw(toptab[ic], (plot_opts){.dc=P(resm, ic), .dxs=dts, .xylog=xylog, .legend=(const char* const*)pathtag0},
-						title[ic], xlabel, ylabel, "%s", sidetab[ic]);
+					draw(toptab[ic], (plot_data){.dc=P(resm, ic), .dxs=dts},
+						(plot_opts){.xylog=xylog, .legend=(const char* const*)pathtag0, .title=title[ic], .xlabel=xlabel, .ylabel=ylabel}, "%s", sidetab[ic]);
 				}
 			}
 		}
@@ -650,13 +650,13 @@ int main(int argc, char* argv[]){
 				}
 			}
 			dcell* restmpcl=dcellsub(restmp, 0, 6, 0, 1);
-			draw("CL", (plot_opts){.dc=restmpcl, .dx=dt0,.xylog=xylog, .legend=(const char *const *)sidetab },
-				"Closed loop Wavefront Error", xlabel, ylabel, "%s:%-4ld", "All", seed[iseed]);
+			draw("CL", (plot_data){.dc=restmpcl, .dx=dt0},
+				(plot_opts){.xylog=xylog, .legend=(const char *const *)sidetab, .title="Closed loop Wavefront Error", .xlabel=xlabel, .ylabel=ylabel}, "%s:%-4ld", "All", seed[iseed]);
 			dcellfree(restmpcl);
 			if(restype==1){
 				dcell *restmpol=dcellsub(restmp, 6, 3, 0, 1);
-				draw("OL", (plot_opts){.dc=restmpol, .dx=dt0, .xylog=xylog, .legend=(const char *const *)sidetab },
-				"Open loop Wavefront Error", xlabel, ylabel, "%s:%-4ld", "All", seed[iseed]);
+				draw("OL", (plot_data){.dc=restmpol, .dx=dt0},
+					(plot_opts){.xylog=xylog, .legend=(const char *const *)sidetab, .title="Open loop Wavefront Error", .xlabel=xlabel, .ylabel=ylabel}, "%s:%-4ld", "All", seed[iseed]);
 				dcellfree(restmpol);
 			}
 			dcellfree(restmp);
@@ -666,18 +666,18 @@ int main(int argc, char* argv[]){
 					dcell* tmp=dcellsub(P(res, ic), 0, 0, iseed, 1);
 					char toptab_seed[64];
 					snprintf(toptab_seed, sizeof(toptab_seed), "%s:%ld ", toptab[ic], seed[iseed]);
-					draw(toptab_seed, (plot_opts){.dc=tmp, .dxs=dts, .xylog=xylog, .legend=(const char* const*)pathtag0},
-						title[ic], xlabel, ylabel, "%s", sidetab[ic]);
+					draw(toptab_seed, (plot_data){.dc=tmp, .dxs=dts},
+						(plot_opts){.xylog=xylog, .legend=(const char* const*)pathtag0, .title=title[ic], .xlabel=xlabel, .ylabel=ylabel}, "%s", sidetab[ic]);
 					dcellfree(tmp);
 				}
 			}
 		}
 	}
 	if(resfov){
-		draw("CL", (plot_opts){.dc=P(resfov, 1), .legend=(const char* const*)pathtag0},
-			"Total Wavefront Error", "Field Angle (as)", "Wavefront Error (nm)", "Total: FoV");
-		draw("CL", (plot_opts){.dc=P(resfov, 2), .legend=(const char* const*)pathtag0},
-			"High Order Wavefront Error", "Field Angle (as)", "Wavefront Error (nm)", "High: FoV");
+		draw("CL", (plot_data){.dc=P(resfov, 1)},
+			(plot_opts){.legend=(const char* const*)pathtag0, .title="Total Wavefront Error", .xlabel="Field Angle (as)", .ylabel="Wavefront Error (nm)"}, "Total: FoV");
+		draw("CL", (plot_data){.dc=P(resfov, 2)},
+			(plot_opts){.legend=(const char* const*)pathtag0, .title="High Order Wavefront Error", .xlabel="Field Angle (as)", .ylabel="Wavefront Error (nm)"}, "High: FoV");
 	}
 	draw_final(1);
 	cellfree(ysky);

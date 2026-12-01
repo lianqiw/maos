@@ -18,6 +18,7 @@
 
 #include "common.h"
 #include "dither_utils.h"
+#include "plot_utils.h"
 #include "powfs_utils.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
@@ -387,6 +388,49 @@ void dither_acc(sim_t* simu, int iwfs){
 }
 
 /**
+   Plot the time history of the ratio of the measured to the applied dithering
+   amplitude of each WFS of a powfs and, for CoG or pyramid WFS, the gradient
+   gain updated from it.
+
+   @param[in,out] simu Simulation data. dither_hist is updated.
+   @param[in] ipowfs The powfs index.
+*/
+static void dither_plot(sim_t *simu, int ipowfs){
+	const parms_t *parms=simu->parms;
+	const int nwfs=parms->powfs[ipowfs].nwfs;
+	const int has_gain=parms->powfs[ipowfs].phytype_sim2!=PTYPE_MF;
+	const int nline=nwfs*(1+has_gain);
+	if(!simu->dither_hist){
+		simu->dither_hist=dccellnew(parms->npowfs, 1);
+		simu->dither_hist_isim=mycalloc(parms->npowfs, int);
+	}
+	dmat *val=dnew(nline, 1);
+	const char **legend=mycalloc(nline, const char *);
+	char *names=mycalloc(32*nline, char);
+	for(int jwfs=0; jwfs<nwfs; jwfs++){
+		const int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
+		const dither_t *pd=simu->dither[iwfs];
+		for(int im=0; im<1+has_gain; im++){
+			const int ind=jwfs*(1+has_gain)+im;
+			if(im==0){
+				P(val, ind)=pd->a2m?pd->a2me/pd->a2m:0;
+			}else{
+				const dmat *gs=P(simu->gradscale, iwfs);
+				P(val, ind)=gs?dsum(gs)/PN(gs):parms->powfs[ipowfs].gradscale;
+			}
+			snprintf(names+32*ind, 32, "WFS %d %s", iwfs, im==0?"Ratio":"Gain");
+			legend[ind]=names+32*ind;
+		}
+	}
+	char fn[32];
+	snprintf(fn, sizeof(fn), "Dither %d", ipowfs);
+	plot_history(&P(simu->dither_hist, ipowfs), &simu->dither_hist_isim[ipowfs], val, simu->wfsisim, parms,
+		(const char *const *)legend, "Dithering Measured/Applied Amplitude and Gain", "Ratio", fn);
+	free(names);
+	free(legend);
+	dfree(val);
+}
+/**
    Dither update: zoom corrector, matched filter, gain ajustment, TWFS.
 
    @param[in,out] simu Simulation data.
@@ -744,6 +788,13 @@ void dither_post(sim_t* simu){
 						}
 					}
 				}
+			}
+		}
+	}
+	if(parms->plot.run){
+		for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+			if(parms->powfs[ipowfs].dither>0&&simu->wfsflags[ipowfs].pllout){
+				dither_plot(simu, ipowfs);
 			}
 		}
 	}

@@ -23,6 +23,7 @@
 #include "powfs.h"
 #include "petal_utils.h"
 #include "segment_utils.h"
+#include "plot_utils.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
 #endif
@@ -222,8 +223,8 @@ void genatm(sim_t* simu){
 
 	if(parms->plot.atm&&simu->atm){
 		for(int ips=0; ips<atm->nps; ips++){
-			drawmap("Atm", P(simu->atm, ips), 0,
-				"Atmosphere OPD", "x (m)", "y (m)", "layer %d", ips);
+			drawmap("Atm", P(simu->atm, ips),
+				(plot_opts){.title="Atmosphere OPD", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "layer %d", ips);
 		}
 	}
 
@@ -268,6 +269,7 @@ void sim_update_sodium(sim_t* simu){
 	const parms_t* parms=simu->parms;
 	powfs_t* powfs=simu->powfs;
 	int zoompos_updated=0;
+	int zoom_plot=0;
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 		//Needs ETF for imaging
 		const int has_phy=parms->powfs[ipowfs].usephy||parms->powfs[ipowfs].psfout||parms->powfs[ipowfs].pistatout;
@@ -305,10 +307,6 @@ void sim_update_sodium(sim_t* simu){
 				if(P(simu->zoomdrift_count, iwfs0)){//i0 based
 					average_powfs(simu->zoomdrift, parms->powfs[ipowfs].wfs, 1);
 				}
-			}
-			if(parms->plot.run && simu->zoompos){
-				draw("Res", (plot_opts){.dc=simu->zoompos, .maxlen=isim, .dx=parms->sim.dt, .always=1,}, 
-				"LGS Trombone Position", "Time (s)", "Offset (m)", "%s", "Trombone");
 			}
 			for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 				int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
@@ -355,10 +353,19 @@ void sim_update_sodium(sim_t* simu){
 				P(P(simu->zoompos, iwfs), simu->zoompos_icol)=((1.-finterp)*P(simu->zoomprev, iwfs)+finterp*P(simu->zoomint, iwfs))*f2ht;
 			}
 			zoompos_updated=1;
+			//Plot only if the trombone moves during the simulation.
+			if(parms->powfs[ipowfs].zoomdtrat<parms->sim.end
+				&&(parms->powfs[ipowfs].zoomgain||parms->powfs[ipowfs].zoomgain_drift)){
+				zoom_plot=1;
+			}
 		}
 	}//for ipowfs
 	if(zoompos_updated){//once per step even with multiple LGS powfs
 		simu->zoompos_icol++;
+	}
+	if(zoom_plot&&parms->plot.run){
+		draw("Res", (plot_data){.dc=simu->zoompos, .maxlen=(int)simu->zoompos_icol, .dx=parms->sim.dt},
+			(plot_opts){.xylog="nn", .title="LGS Trombone Position", .xlabel="Time (s)", .ylabel="Offset (m)"}, "%s", "Trombone");
 	}
 }
 /**
@@ -1599,6 +1606,12 @@ void sim_free(sim_t* simu){
 	lfree(simu->segment_nacc);
 	cellfree(simu->segment_hist);
 	cellfree(simu->gain_hist);
+	cellfree(simu->twfs_hist);
+	cellfree(simu->dither_hist);
+	plot_ts_free(&simu->plot_lgsfocus);
+	plot_ts_free(&simu->plot_fsmerr);
+	plot_ts_free(&simu->plot_fsmcmd);
+	free(simu->dither_hist_isim);
 	if(simu->atmcfg){
 		free(simu->atmcfg);
 	}
@@ -2027,8 +2040,8 @@ void print_progress(sim_t* simu){
 				}
 				for(int ic=0; ic<2; ic++){
 					dcell *res=P(simu->plot_res, ic);
-					draw("Res", (plot_opts){.dc=res, .maxlen=simu->plot_isim+1, .dx=parms->sim.dt, .xylog="nn", .legend=simu->plot_legs},
-						"Wavefront Error", "Time (s)", "Wavefront Error (nm)", "RMS WFE%s", ic==0?"":" OL");
+					draw("Res", (plot_data){.dc=res, .maxlen=simu->plot_isim+1, .dx=parms->sim.dt},
+						(plot_opts){.xylog="nn", .legend=simu->plot_legs, .title="Wavefront Error", .xlabel="Time (s)", .ylabel="Wavefront Error (nm)"}, "RMS WFE%s", ic==0?"":" OL");
 				}
 			}
 			
@@ -2038,18 +2051,18 @@ void print_progress(sim_t* simu){
 				}
 				wfe_fov_fill(simu->plot_reseach, simu->clep, 0, isim);
 				if(simu->plot_reseach){
-					draw("Res", (plot_opts){ .dc=P(simu->plot_reseach, 1)},
-						"Total Wavefront Error", "Field Angle (as)", "Wavefront Error (nm)", "FoV WFE");
-					draw("Res", (plot_opts){ .dc=P(simu->plot_reseach, 2)},
-						"High Order Wavefront Error", "Field Angle (as)", "Wavefront Error (nm)", "FoV WFE HO");
+					draw("Res", (plot_data){.dc=P(simu->plot_reseach, 1)},
+						(plot_opts){.title="Total Wavefront Error", .xlabel="Field Angle (as)", .ylabel="Wavefront Error (nm)"}, "FoV WFE");
+					draw("Res", (plot_data){.dc=P(simu->plot_reseach, 2)},
+						(plot_opts){.title="High Order Wavefront Error", .xlabel="Field Angle (as)", .ylabel="Wavefront Error (nm)"}, "FoV WFE HO");
 					for(int ievl=0; ievl<parms->evl.nevl; ievl++){
 						real wfe=P(P(P(simu->plot_reseach, 1), 0), ievl, 1)*1e-9;
 						for(int iwvl=0; iwvl<parms->evl.nwvl; iwvl++){
 							P(P(P(simu->plot_reseach, 3), iwvl), ievl, 1)=exp(-pow(TWOPI*wfe/P(parms->evl.wvl,iwvl),2));
 						}
 					}
-					draw("Res", (plot_opts){ .dc=P(simu->plot_reseach, 3), .legend=parms->evl.wvlname},
-						"Strehl Ratio", "Field Angle (as)", "Strehl Ratio", "FoV Strehl");
+					draw("Res", (plot_data){.dc=P(simu->plot_reseach, 3)},
+						(plot_opts){.legend=parms->evl.wvlname, .title="Strehl Ratio", .xlabel="Field Angle (as)", .ylabel="Strehl Ratio"}, "FoV Strehl");
 				}
 			}
 

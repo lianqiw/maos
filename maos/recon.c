@@ -100,6 +100,11 @@ void tomofit(dcell** dmout, sim_t* simu, dcell* gradin){
 		}
 		toc_tm("Fitting");
 	}
+	if(parms->plot.run&&(parms->tomo.alg==ALG_CG||parms->fit.alg==ALG_CG)){
+		const char *const legend[]={"Tomography", "DM Fit"};
+		draw("Res", (plot_data){.dc=simu->cgres, .maxlen=isim+1, .dx=parms->sim.dt},
+			(plot_opts){.xylog="nn", .legend=legend, .title="Conjugate Gradient Residual", .xlabel="Time (s)", .ylabel="Relative Residual"}, "%s", "CG Residual");
+	}
 }
 /**
    Compute pseudo open loop gradients for WFS that need. Only in close loop. In
@@ -314,8 +319,10 @@ static void plot_psd(const dmat *psdall, double dt, int dtrat,
 		style[imod+nmod]=default_color(imod)<<8|7; //dashed line
 	}
 	if(doplot){
-		draw("PSD", (plot_opts){.dc=psds, .xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)legs, .always=1}, "", "Frequency (Hz)", "PSD (m<sup>2</sup>/Hz)", "PSD %s", label);
-		draw("PSD", (plot_opts){.dc=cumol,.xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)(legs+nmod), .always=1 }, "", "Frequency (Hz)", "OL PSD Reverse Cumulative Integral (nm)", "Cumu %s", label);
+		draw("PSD", (plot_data){.dc=psds},
+			(plot_opts){.xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)legs, .title="", .xlabel="Frequency (Hz)", .ylabel="PSD (m<sup>2</sup>/Hz)", .always=1}, "PSD %s", label);
+		draw("PSD", (plot_data){.dc=cumol},
+			(plot_opts){.xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)(legs+nmod), .title="", .xlabel="Frequency (Hz)", .ylabel="OL PSD Reverse Cumulative Integral (nm)", .always=1}, "Cumu %s", label);
 	}
 	dcellfree(psds);
 	dcellfree(cumol);

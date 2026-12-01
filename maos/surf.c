@@ -219,7 +219,8 @@ setup_surf_perp(const parms_t* parms, aper_t* aper, powfs_t* powfs, recon_t* rec
 		for(int isurf2=0; isurf2<PN(surfs); isurf2++){
 			map_t* surf=P(surfs, isurf2);
 			if(parms->plot.setup>1){
-				draw("Surf", (plot_opts){.image=surf->dmat}, "Surface", "x", "y", "surf %d %d", isurf, isurf2);
+				draw("Surf", (plot_data){.image=surf->dmat},
+					(plot_opts){.title="Surface", .xlabel="x", .ylabel="y"}, "surf %d %d", isurf, isurf2);
 			}
 			const char* strname=search_keyword(surf->keywords, "SURFNAME");
 			const char* strevl=search_keyword(surf->keywords, "SURFEVL");

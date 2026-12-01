@@ -24,6 +24,7 @@
 //#include "setup_recon.h"
 #include "recon_utils.h"
 #include "petal_utils.h"
+#include "plot_utils.h"
 #include "segment_utils.h"
 #include "dither_utils.h"
 #include "twfs.h"
@@ -396,8 +397,8 @@ void* wfsgrad_iwfs(thread_t* info){
 			zfarr_push(simu->save->wfsopd[iwfs], isim, opd);
 		}
 		if(parms->plot.run){
-			drawopdamp("Opdwfs", powfs[ipowfs].loc, opd, amp, parms->plot.opdmax,
-				"WFS OPD", "x (m)", "y (m)", "WFS %2d", iwfs);
+			drawopdamp("Opdwfs", powfs[ipowfs].loc, opd, amp,
+				(plot_opts){.zlim=parms->plot.opdmax, .title="WFS OPD", .xlabel="x (m)", .ylabel="y (m)"}, "WFS %2d", iwfs);
 		}
 		dmat* lltopd=NULL;
 		if(powfs[ipowfs].llt){//If there is LLT, apply FSM onto LLT
@@ -623,6 +624,7 @@ static void wfsgrad_lgsfocus(sim_t* simu){
 				P(simu->lgsfocuslpf, iwfs)=P(simu->lgsfocuslpf, iwfs)*(1.-lpfocus)+focus*lpfocus;
 				//info("focus=%g, lpfocus=%g\n", focus, P(simu->lgsfocuslpf, iwfs));
 				dadd(&P(simu->gradcl, iwfs), 1, P(recon->GFall, iwfs), -P(simu->lgsfocuslpf, iwfs));
+				P(P(simu->LGSfocusts, iwfs), 1, isim)=focus-P(simu->lgsfocuslpf, iwfs);//high pass filtered
 				focus=P(simu->lgsfocuslpf, iwfs);
 				if(parms->powfs[ipowfs].zoomgain){
 					//Trombone uses LPF'ed LGS gradients. Disabled if sim.mffocus is not set
@@ -663,12 +665,11 @@ void* wfsgrad_post(thread_t* info){
 		}
 		if(simu->wfsflags[ipowfs].gradout){
 			if(parms->plot.run){
-				/*drawgrad("Gcl", simu->powfs[ipowfs].saloc, gradcl,
-					parms->plot.grad2opd, parms->powfs[ipowfs].trs, P(parms->plot.gmax),
-					"WFS Closeloop Gradients", "x (m)", "y (m)", "Gcl %d", iwfs);*/
+				/*drawgrad("Gcl", simu->powfs[ipowfs].saloc, NULL, gradcl, parms->plot.grad2opd, parms->powfs[ipowfs].trs,
+					(plot_opts){.zlim=parms->plot.gmax, .title="WFS Closeloop Gradients", .xlabel="x (m)", .ylabel="y (m)"}, "Gcl %d", iwfs);*/
 				if(do_phy){
-					drawints("Ints", simu->powfs[ipowfs].saloc, P(simu->ints, iwfs), 0,
-						"WFS Subaperture Images", "x", "y", "WFS %2d", iwfs);
+					drawints("Ints", simu->powfs[ipowfs].saloc, P(simu->ints, iwfs),
+						(plot_opts){.title="WFS Subaperture Images", .xlabel="x", .ylabel="y"}, "WFS %2d", iwfs);
 				}
 			}
 
@@ -747,12 +748,20 @@ void* wfsgrad(sim_t* simu){
 			int ipowfs=parms->wfs[iwfs].powfs;
 			int jwfs=(int)P(parms->powfs[ipowfs].wfsind, iwfs);
 			drawgrad("Gcl", simu->powfs[ipowfs].saloc, PR(simu->powfs[ipowfs].saa,jwfs),P(simu->gradcl, iwfs),
-				parms->plot.grad2opd, parms->powfs[ipowfs].trs, parms->plot.gmax,
-				"WFS Closeloop Gradients Calibrated", "x (m)", "y (m)", "WFS %d", iwfs);
+				parms->plot.grad2opd, parms->powfs[ipowfs].trs,
+					(plot_opts){.zlim=parms->plot.gmax, .title="WFS Closeloop Gradients Calibrated", .xlabel="x (m)", .ylabel="y (m)"}, "WFS %d", iwfs);
 		}
 	}
 	//todo: split filter_fsm to per WFS.
 	filter_fsm(simu);
+	if(parms->plot.run){
+		const int nstep=simu->wfsisim+1;
+		const char *const tt[]={"Tip", "Tilt"};
+		const char *const focus[]={"Raw", "HPF"};
+		plot_ts(&simu->plot_lgsfocus, simu->LGSfocusts, parms->sim.mffocus?2:1, nstep, parms->sim.dt, focus, "LGS Focus Measurement", "Focus Coefficient (1/m)", "LGS Focus");
+		plot_ts(&simu->plot_fsmerr, simu->save->fsmerrs, 2, nstep, parms->sim.dt, tt, "Uplink FSM Error", "Tip/Tilt (rad)", "FSM Error");
+		plot_ts(&simu->plot_fsmcmd, simu->save->fsmcmds, 2, nstep, parms->sim.dt, tt, "Uplink FSM Command", "Tip/Tilt (rad)", "FSM Command");
+	}
 	if(1+simu->wfsisim==parms->sim.end){
 #if USE_CUDA
 		if(parms->gpu.wfs){
