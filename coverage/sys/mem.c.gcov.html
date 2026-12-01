@@ -31,13 +31,13 @@
             <td class="headerValue">coverage.info</td>
             <td></td>
             <td class="headerItem">Lines:</td>
-            <td class="headerCovTableEntryMed">83.1&nbsp;%</td>
+            <td class="headerCovTableEntryMed">83.9&nbsp;%</td>
             <td class="headerCovTableEntry">261</td>
-            <td class="headerCovTableEntry">217</td>
+            <td class="headerCovTableEntry">219</td>
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-11-30 23:53:39</td>
+            <td class="headerValue">2026-12-01 00:30:32</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
@@ -198,8 +198,8 @@
 <span id="L136"><span class="lineNum">     136</span> <span class="tlaGNC">     1428705 : static unsigned int addr2ind(void*p){</span></span>
 <span id="L137"><span class="lineNum">     137</span> <span class="tlaGNC">     1428705 :         unsigned long ind=(unsigned long)p;</span></span>
 <span id="L138"><span class="lineNum">     138</span>              :         do{</span>
-<span id="L139"><span class="lineNum">     139</span> <span class="tlaGNC">     6257928 :                 ind=ind&gt;&gt;1;</span></span>
-<span id="L140"><span class="lineNum">     140</span> <span class="tlaGNC">     6257928 :         }while(!(ind &amp; 3));</span></span>
+<span id="L139"><span class="lineNum">     139</span> <span class="tlaGNC">     6236222 :                 ind=ind&gt;&gt;1;</span></span>
+<span id="L140"><span class="lineNum">     140</span> <span class="tlaGNC">     6236222 :         }while(!(ind &amp; 3));</span></span>
 <span id="L141"><span class="lineNum">     141</span> <span class="tlaGNC">     1428705 :         return (unsigned int)(ind&amp;memkey_len);</span></span>
 <span id="L142"><span class="lineNum">     142</span>              : }</span>
 <span id="L143"><span class="lineNum">     143</span>              : /**</span>
@@ -215,8 +215,8 @@
 <span id="L153"><span class="lineNum">     153</span>              :         }</span>
 <span id="L154"><span class="lineNum">     154</span> <span class="tlaGNC">      714220 :         __atomic_add_fetch(&amp;memalloc, size, MEM_ORDER);</span></span>
 <span id="L155"><span class="lineNum">     155</span> <span class="tlaGNC">      714220 :         unsigned int counter=0;</span></span>
-<span id="L156"><span class="lineNum">     156</span> <span class="tlaGNC">      714220 :         for(unsigned int ind=addr2ind(p); counter&lt;=memkey_len ; ind=(ind+1)&amp;memkey_len, counter++){</span></span>
-<span id="L157"><span class="lineNum">     157</span> <span class="tlaGNC">      714220 :                 if(!memkey_all[ind].p){//found empty slot</span></span>
+<span id="L156"><span class="lineNum">     156</span> <span class="tlaGNC">      714225 :         for(unsigned int ind=addr2ind(p); counter&lt;=memkey_len ; ind=(ind+1)&amp;memkey_len, counter++){</span></span>
+<span id="L157"><span class="lineNum">     157</span> <span class="tlaGNC">      714225 :                 if(!memkey_all[ind].p){//found empty slot</span></span>
 <span id="L158"><span class="lineNum">     158</span> <span class="tlaGNC">      714220 :                         void *dummy=NULL;</span></span>
 <span id="L159"><span class="lineNum">     159</span>              :                         //try to occupy slot using CAS</span>
 <span id="L160"><span class="lineNum">     160</span> <span class="tlaGNC">      714220 :                         if(atomic_compare_exchange_n(&amp;memkey_all[ind].p, &amp;dummy, p)){//success</span></span>
@@ -229,8 +229,8 @@
 <span id="L167"><span class="lineNum">     167</span>              : #endif</span>
 <span id="L168"><span class="lineNum">     168</span>              :                                 }</span>
 <span id="L169"><span class="lineNum">     169</span> <span class="tlaGNC">      714220 :                                 if(counter&gt;memkey_maxadd){</span></span>
-<span id="L170"><span class="lineNum">     170</span> <span class="tlaUNC">           0 :                                         memkey_maxadd=counter;</span></span>
-<span id="L171"><span class="lineNum">     171</span> <span class="tlaUNC">           0 :                                         if(memkey_maxadd&gt;100){</span></span>
+<span id="L170"><span class="lineNum">     170</span> <span class="tlaGNC">           1 :                                         memkey_maxadd=counter;</span></span>
+<span id="L171"><span class="lineNum">     171</span> <span class="tlaGNC">           1 :                                         if(memkey_maxadd&gt;100){</span></span>
 <span id="L172"><span class="lineNum">     172</span> <span class="tlaUNC">           0 :                                                 dbg(&quot;Max try is %u for add\n&quot;, memkey_maxadd);</span></span>
 <span id="L173"><span class="lineNum">     173</span>              :                                         }</span>
 <span id="L174"><span class="lineNum">     174</span>              :                                 }</span>
@@ -249,8 +249,8 @@
 <span id="L187"><span class="lineNum">     187</span> <span class="tlaGNC">      714485 : static size_t memkey_del(void *p){</span></span>
 <span id="L188"><span class="lineNum">     188</span> <span class="tlaGNC">      714485 :         size_t size=0;</span></span>
 <span id="L189"><span class="lineNum">     189</span> <span class="tlaGNC">      714485 :         unsigned int counter=0;</span></span>
-<span id="L190"><span class="lineNum">     190</span> <span class="tlaGNC">      714758 :         for(unsigned int ind=addr2ind(p); counter&lt;=memkey_maxadd ; ind=(ind+1)&amp;memkey_len, counter++){</span></span>
-<span id="L191"><span class="lineNum">     191</span> <span class="tlaGNC">      714485 :                 if(memkey_all[ind].p==p){//found. no race condition can occure</span></span>
+<span id="L190"><span class="lineNum">     190</span> <span class="tlaGNC">      714769 :         for(unsigned int ind=addr2ind(p); counter&lt;=memkey_maxadd ; ind=(ind+1)&amp;memkey_len, counter++){</span></span>
+<span id="L191"><span class="lineNum">     191</span> <span class="tlaGNC">      714496 :                 if(memkey_all[ind].p==p){//found. no race condition can occure</span></span>
 <span id="L192"><span class="lineNum">     192</span> <span class="tlaGNC">      714212 :                         __atomic_add_fetch(&amp;memfree, memkey_all[ind].size, MEM_ORDER);</span></span>
 <span id="L193"><span class="lineNum">     193</span> <span class="tlaGNC">      714212 :                         atomic_sub_fetch(&amp;memcnt, 1);</span></span>
 <span id="L194"><span class="lineNum">     194</span> <span class="tlaGNC">      714212 :                         memkey_all[ind].p=0;</span></span>
@@ -259,8 +259,8 @@
 <span id="L197"><span class="lineNum">     197</span>              :                 }</span>
 <span id="L198"><span class="lineNum">     198</span>              :         }</span>
 <span id="L199"><span class="lineNum">     199</span> <span class="tlaGNC">      714485 :         if(counter&gt;memkey_maxdel){</span></span>
-<span id="L200"><span class="lineNum">     200</span> <span class="tlaGNC">          37 :                 memkey_maxdel=counter;</span></span>
-<span id="L201"><span class="lineNum">     201</span> <span class="tlaGNC">          37 :                 if(memkey_maxdel&gt;100){</span></span>
+<span id="L200"><span class="lineNum">     200</span> <span class="tlaGNC">          38 :                 memkey_maxdel=counter;</span></span>
+<span id="L201"><span class="lineNum">     201</span> <span class="tlaGNC">          38 :                 if(memkey_maxdel&gt;100){</span></span>
 <span id="L202"><span class="lineNum">     202</span> <span class="tlaUNC">           0 :                         dbg(&quot;Max try is %u for del\n&quot;, memkey_maxdel);</span></span>
 <span id="L203"><span class="lineNum">     203</span>              :                 }</span>
 <span id="L204"><span class="lineNum">     204</span>              :         }</span>

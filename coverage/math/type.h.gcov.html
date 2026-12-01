@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-11-30 23:53:39</td>
+            <td class="headerValue">2026-12-01 00:30:32</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">100.0&nbsp;%</td>
@@ -425,11 +425,11 @@
 <span id="L363"><span class="lineNum">     363</span>              :    @param[in] ny Number of columns.</span>
 <span id="L364"><span class="lineNum">     364</span>              :    @return i. Calls error() if out of range.</span>
 <span id="L365"><span class="lineNum">     365</span>              : */</span>
-<span id="L366"><span class="lineNum">     366</span> <span class="tlaGNC">   648435752 : static inline long index_1d(long i, long nx, long ny){</span></span>
-<span id="L367"><span class="lineNum">     367</span> <span class="tlaGNC">   648435752 :     if(i&lt;0 || i&gt;=nx*ny){</span></span>
+<span id="L366"><span class="lineNum">     366</span> <span class="tlaGNC">   648435750 : static inline long index_1d(long i, long nx, long ny){</span></span>
+<span id="L367"><span class="lineNum">     367</span> <span class="tlaGNC">   648435750 :     if(i&lt;0 || i&gt;=nx*ny){</span></span>
 <span id="L368"><span class="lineNum">     368</span> <span class="tlaUNC">           0 :         error(&quot;Index %ld is out of range for (%ld,%ld) array\n&quot;, i, nx, ny);</span></span>
 <span id="L369"><span class="lineNum">     369</span>              :     }</span>
-<span id="L370"><span class="lineNum">     370</span> <span class="tlaGNC">   648435752 :     return i;</span></span>
+<span id="L370"><span class="lineNum">     370</span> <span class="tlaGNC">   648435750 :     return i;</span></span>
 <span id="L371"><span class="lineNum">     371</span>              : }</span>
 <span id="L372"><span class="lineNum">     372</span>              : /**</span>
 <span id="L373"><span class="lineNum">     373</span>              :    Return the linear index ix+iy*nx after checking (ix,iy) is within the nx*ny array.</span>
