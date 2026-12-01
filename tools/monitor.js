@@ -55,6 +55,8 @@ function App() {
   const wssRef = useRef({});//save wss information in mutatble reference.
   //window.wssRef=wssRef;//for debugging in js console
   const wssReconnectRef = useRef({});//to track reconnection attempts
+  const drawPrevActiveRef = useRef({});//the active tab before each drawing tab was opened (requestDraw)
+  const drawOpenRef = useRef({});//drawing jobs (keys of drawInfo) with a websocket that is open or being opened. Updated by DrawDaemon.
   const jobRef = useRef(job);
   const activeRef = useRef(active);
   const [expandedCell, setExpandedCell]=useState(null); //handle row expansion
@@ -67,6 +69,11 @@ function App() {
   const popupRef = useRef(null);
   const [menu, setMenu] = useState(null);//for popup context menu
   const menuRef = useRef(null);//for popup context menu
+  const activityLastRef = useRef(0);//time of the last ACTIVE_USED report
+  const [preferUntil, setPreferUntil] = useState(0);//"Send plots here" is active until this time (ms)
+  const preferUntilRef = useRef(0);//preferUntil for the websocket callbacks
+  useEffect(() => { preferUntilRef.current = preferUntil; }, [preferUntil]);
+  const preferTimerRef = useRef(null);
   //const fullName = useRef({});//full hostname.
   const [hosts, setHosts]=useState(()=>{
     const hostname = get_hostname();
@@ -137,6 +144,13 @@ function App() {
       wssReconnectRef.current[host] = 1;//reset reconnction counter
       setActive((oldVal) => oldVal ? oldVal : host);
       setJob((oldVal) => oldVal.filter((v) => v.Host != host));//remove jobs of the host
+      if (preferUntilRef.current > Date.now()) {//e.g., the scheduler restarted: it learns "Send plots here" again
+        sendActivity(ACTIVE_PREFER, host);
+      } else if (document.visibilityState === "visible" && document.hasFocus()) {
+        sendActivity(ACTIVE_USED, host);//the newly connected scheduler learns that this monitor is in use
+      } else if (document.visibilityState !== "visible") {
+        sendActivity(ACTIVE_HIDDEN, host);//not asked for plots while another monitor is visible
+      }
     };
     ws.onclose = () => {
       console.log(now(), `Monitor disconnected from ${host}`);
@@ -160,10 +174,8 @@ function App() {
           const i = j[ij].split('&');
           var newdata;
           if (i.length>=2 && i[1]=='DRAW'){
-            const job = `${host}:${i[0]}`;
-            setDrawInfo((oldInfo) => ({ ...oldInfo, [job]: {hostname:hosts[host], jobname:job} }))
-            setActive(job);
-            //console.log(now(), "Answer drawing for "+job)
+            requestDraw(host, i[0]);
+            //console.log(now(), "Answer drawing for "+i[0])
             continue;//skip setJob
           }else if (i.length == 3 && i[1]==='PATH') {//0: pid, 1: PATH, 2: path+args
             let startdir = "";
@@ -273,13 +285,31 @@ function App() {
     })
     localStorage.setItem("savedHosts", JSON.stringify(hosts))
   }, [hosts])
+  //Open a drawing tab with a new websocket for pid (a maos pid, or the drawing id that maos
+  //uses when it asks the scheduler for a new connection). Each request needs a new connection:
+  //if the tab for pid still has one (e.g., used by another maos or left without backend), a
+  //new tab host:pid#n is used instead of ignoring the request, which would make maos time out.
+  function requestDraw(host, pid) {
+    let job = `${host}:${pid}`;
+    for (let n = 2; drawOpenRef.current[job]; n++) {
+      job = `${host}:${pid}#${n}`;
+    }
+    drawOpenRef.current[job] = true;//until DrawDaemon reports that the connection is closed
+    setDrawInfo((oldInfo) => ({ ...oldInfo, [job]: {hostname:hosts[host], jobname:job} }))
+    setActive((oldVal) => { drawPrevActiveRef.current[job] = oldVal; return job; });
+  }
+  //Remove a drawing tab whose connection closed before any plot arrived, e.g., when another monitor
+  //answered the request first. The tab that was active before it was opened becomes active again.
+  function removeDraw(job) {
+    setDrawInfo((oldInfo) => { const newInfo = { ...oldInfo }; delete newInfo[job]; return newInfo; });
+    setActive((oldVal) => oldVal === job ? (drawPrevActiveRef.current[job] || "") : oldVal);
+    delete drawPrevActiveRef.current[job];
+  }
   function cmdHostPid(host, PID, cmd) {
     if (wssRef.current[host] && wssRef.current[host].readyState === WebSocket.OPEN) {
       if (cmd === "DRAW") {
-        const job = `${host}:${PID}`;
-        setDrawInfo((oldInfo) => ({ ...oldInfo, [job]: {hostname: hosts[host], jobname:job} }))
-        setActive(job);
-        //console.log(now(), "Initiate drawing for "+job)
+        requestDraw(host, PID);
+        //console.log(now(), "Initiate drawing for "+PID)
       } else if (cmd === "KILL_ASK") {
         if (window.confirm("Kill the job " + PID + "?")) cmdHostPid(host, PID, "KILL");
       } else {
@@ -288,17 +318,76 @@ function App() {
       }
     }
   }
+  //The scheduler sends the plots requested by maos to the monitor that is in use (see
+  //monitor_request_draw in scheduler.c). The values match ACTIVE_* in sys/scheduler_client.h.
+  const ACTIVE_HIDDEN = 0, ACTIVE_USED = 1, ACTIVE_PREFER = 2, ACTIVE_UNPREFER = 3;
+  function sendActivity(what, host) {//to one host, or to all if host is undefined
+    const hosts = host === undefined ? Object.keys(wssRef.current) : [host];
+    hosts.forEach((h) => {
+      const ws = wssRef.current[h];
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(`${what}&ACTIVE;`);
+      }
+    });
+  }
+  function reportUsed(force) {//at most every 30 seconds unless forced
+    const tnow = Date.now();
+    if (document.visibilityState === "visible" && (force || tnow > activityLastRef.current + 30000)) {
+      activityLastRef.current = tnow;
+      sendActivity(ACTIVE_USED);
+    }
+  }
+  function togglePrefer() {//"Send plots here" for one hour, replacing the choice made in other monitors, or cancel it.
+    if (preferTimerRef.current) {
+      clearTimeout(preferTimerRef.current);
+      preferTimerRef.current = null;
+    }
+    if (preferUntil > Date.now()) {
+      sendActivity(ACTIVE_UNPREFER);
+      setPreferUntil(0);
+    } else {
+      sendActivity(ACTIVE_PREFER);
+      setPreferUntil(Date.now() + 3600000);
+      preferTimerRef.current = setTimeout(() => {//the scheduler also expires it, but later if it was sent again on reconnection
+        preferTimerRef.current = null;
+        sendActivity(ACTIVE_UNPREFER);
+        setPreferUntil(0);
+      }, 3600000);
+    }
+  }
+  useEffect(() => {//report the activity of the user
+    const onFocus = () => reportUsed(true);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        reportUsed(true);
+      } else {
+        activityLastRef.current = 0;
+        sendActivity(ACTIVE_HIDDEN);
+      }
+    };
+    const onInput = () => reportUsed(false);
+    const timer = setInterval(() => { if (document.hasFocus()) reportUsed(false); }, 60000);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('pointerdown', onInput, true);
+    document.addEventListener('keydown', onInput, true);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('pointerdown', onInput, true);
+      document.removeEventListener('keydown', onInput, true);
+    };
+  }, []);
   function cmdHost(host, cmd) {
     //Sending command to the host will change jobRef. So we create the entire
-    //command string together for all the jobs
+    //command string together for all the jobs, and send it in pieces below.
     const hosts = host === "" ? Object.keys(wssRef.current) : [host];
     const cmdstr = hosts.reduce((bcc, h) => ({
       ...bcc, [h]:
         jobRef.current.reduce((acc, v) => {
           if (v.Host === h) {
-            if (acc.length>4000) {
-              return acc;//prevent overflow
-            } else if (cmd === "clear_all" && v.status >= 11) {
+            if (cmd === "clear_all" && v.status >= 11) {
               return acc + `${v.PID}&REMOVE;`;
             } else if (cmd === "clear_selected" && v.status >= 11 && selectedRows.has(v.PID)) {
               return acc + `${v.PID}&REMOVE;`;
@@ -323,7 +412,17 @@ function App() {
       const command = cmdstr[host];
       if (command && command.length > 0 && wssRef.current[host] && wssRef.current[host].readyState === WebSocket.OPEN) {
         if (cmd !== "kill_all" || window.confirm("Kill all jobs on " + (host === "" ? "all" : host) + "?")) {
-          wssRef.current[host].send(command);
+          //Send at most about 1000 characters in each message, split at a command
+          //boundary: older schedulers with libwebsockets handle 1024 bytes at a time.
+          for (let start = 0; start < command.length;) {
+            let end = command.length;
+            if (end - start > 1000) {
+              end = command.lastIndexOf(";", start + 1000) + 1;
+              if (end <= start) end = command.indexOf(";", start) + 1 || command.length;
+            }
+            wssRef.current[host].send(command.substring(start, end));
+            start = end;
+          }
           console.log(now(), "Sending " + command + " to " + host);
         }
       }
@@ -452,6 +551,7 @@ function App() {
               <li onClick={() => { cmdHost(active, "clear_crashed"); }}>❌ Clear Crashed Jobs on {active === "" || wss[active] === undefined ? "all" : active}</li>
               <li onClick={() => { cmdHost(active, selectedRows.size>0?"kill_selected":"kill_all"); }}>🛑 Kill {selectedRows.size>0?"Selected":"All"} Jobs on {active === "" || wss[active] === undefined ? "all" : active}</li>
               {selectedRows.size>0 && <li onClick={() => { cmdHost(active, "restart_selected"); }}>🔄 Restart Selected Jobs on {active === "" || wss[active] === undefined ? "all" : active}</li>}
+              <li title="Plots requested by maos are opened in this monitor for one hour, instead of the monitor used last, on all connected hosts" onClick={togglePrefer}>📌 {preferUntil > Date.now() ? `Stop Sending Plots Here (until ${new Date(preferUntil).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})})` : "Send Plots Here for One Hour"}</li>
               {job.filter((row) => (row.status == 1 || row.status == 3)).map((row) =>
                 (<li key={row.Host + row.PID} onClick={() => { cmdHostPid(row.Host, row.PID, "DRAW") }}>📊 Plot {row.PID} at {row.Host}</li>))}
             </ul>
@@ -535,8 +635,9 @@ function App() {
             {job.filter((row) => (row.status == 1 || row.status == 3)).map((row) =>
               (<li key={row.Host + row.PID} onClick={() => { cmdHostPid(row.Host, row.PID, "DRAW");setMenu(null); }}>📊 Plot {row.PID} at {row.Host}</li>))}
         </ul>)}
-        <DrawDaemon drawInfo={drawInfo} jobActive={active} 
-        updateDrawInfo={(info)=>{setActive(info[0]); setDrawInfo((oldInfo) => ({ ...oldInfo, [info[0]]: {...oldInfo[info[0]], jobname: info[1]}}))}}></DrawDaemon>
+        <DrawDaemon drawInfo={drawInfo} jobActive={active} drawOpenRef={drawOpenRef} removeDraw={removeDraw}
+        updateDrawInfo={(info)=>{//update the tab label. Do not change the active tab: it is set when the tab is opened (requestDraw).
+          setDrawInfo((oldInfo) => (!oldInfo[info[0]] || oldInfo[info[0]].jobname === info[1]) ? oldInfo : ({ ...oldInfo, [info[0]]: {...oldInfo[info[0]], jobname: info[1]}}))}}></DrawDaemon>
       </div>
     );
   }catch(err){

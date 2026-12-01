@@ -527,7 +527,8 @@ void pywfs_ints(dmat **ints, const pywfs_t *pywfs, const dmat *opd, real siglev)
 	ccell *psfs=0;
 	locfft_psf(&psfs, locfft, opd, NULL, 1);//psfs.^2 sum to 1. peak in center
 	/*if(global->setupdone&&global->parms->plot.run){
-		draw("Ints", (plot_opts){ .cimage=P(psfs, 0), .ctype=0, .zlog=1 }, "PWFS PSF", "x", "y", "wfs %d focus", pywfs->iwfs0);
+		draw("Ints", (plot_data){.cimage=P(psfs, 0)},
+			(plot_opts){.zlog=1, .ctype=0, .title="PWFS PSF", .xlabel="x", .ylabel="y"}, "wfs %d focus", pywfs->iwfs0);
 	}*/
 	const int nwvl=(int)NX(locfft->wvl);
 	const real dx=locfft->loc->dx;
@@ -585,7 +586,8 @@ void pywfs_ints(dmat **ints, const pywfs_t *pywfs, const dmat *opd, real siglev)
 		}//for ipos
 	}//for ir
 	/*if(global&&global->setupdone&&global->parms->plot.run){
-		draw("Ints", (plot_opts){ .image=pupraw, .zlog=1 }, "PWFS Pupil", "x", "y", "wfs %d pupil", pywfs->iwfs0);
+		draw("Ints", (plot_data){.image=pupraw},
+			(plot_opts){.zlog=1, .title="PWFS Pupil", .xlabel="x", .ylabel="y"}, "wfs %d pupil", pywfs->iwfs0);
 	}*/
 	//writebin(pupraw, "cpu_psf"); exit(0);
 	ccpd(&otf, pupraw);//pupraw sum to one.

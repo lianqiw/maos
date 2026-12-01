@@ -36,5 +36,8 @@ void plot_mode_opd(const parms_t *parms, const aper_t *aper, const dsp *hmode, c
 	const dmat *cmd, real beta, const char *title, const char *fn);
 void plot_history(dcell **hist, int *isim0, const dmat *val, int isim, const parms_t *parms,
 	const char *const *legend, const char *title, const char *ylabel, const char *fn);
+void plot_ts(plot_ts_t *pt, const dcell *ts, int nrow, int nstep, real dt, const char *const *rowname,
+	const char *title, const char *ylabel, const char *fn);
+void plot_ts_free(plot_ts_t *pt);
 void plot_psf(const_anycell psf2s, const char *psfname, int type, int ievl, dmat* wvl, int zlog, real psfmin);
 #endif

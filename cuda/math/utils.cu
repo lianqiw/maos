@@ -527,7 +527,7 @@ void drawopdamp_gpu(const char* fig, loc_t* loc, const curmat& opd, cudaStream_t
 	if(draw_current(fig, fn)){
 		dmat* tmp=NULL;
 		cp2cpu(&tmp, opd, stream);
-		drawopdamp(fig, loc, tmp, amp, zlim, title, xlabel, ylabel, "%s", fn);
+		drawopdamp(fig, loc, tmp, amp, (plot_opts){.zlim=zlim, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
 		dfree(tmp);
 	}
 }
@@ -553,7 +553,8 @@ void drawpsf_gpu(const char *fig, curmat &psf, int count, cudaStream_t stream, i
 	if(draw_current(fig, fn)){
 		dmat *psftemp=NULL;
 		add2cpu(&psftemp, 0, psf, 1./count, stream);
-		draw(fig, (plot_opts){ .image=psftemp, .zlim={psfmin,1}, .zlog=zlog }, title, xlabel, ylabel, "%s", fn);
+		draw(fig, (plot_data){.image=psftemp},
+			(plot_opts){.zlimpair={psfmin,1}, .zlog=zlog, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
 		dfree(psftemp);
 	}
 }
@@ -578,7 +579,7 @@ void curdraw_gpu(const char *fig, curmat &psf, int count, cudaStream_t stream, i
 	if(draw_current(fig, fn)){
 		dmat* psftemp=NULL;
 		add2cpu(&psftemp, 0, psf, 1./count, stream);
-		draw(fig, (plot_opts){.image=psftemp,.zlog=zlog}, title, xlabel, ylabel, "%s", fn);
+		draw(fig, (plot_data){.image=psftemp}, (plot_opts){.zlog=zlog, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
 		dfree(psftemp);
 	}
 }
@@ -605,7 +606,7 @@ void cucdraw_gpu(const char *fig, cucmat &psf, int count, cudaStream_t stream, i
 		cp2cpu(&psftemp, psf, stream);
 		dmat *psfreal=NULL;
 		cabs22d(&psfreal, 0, psftemp, 1./count);
-		draw(fig, (plot_opts){.image=psfreal,.zlog=zlog}, title, xlabel, ylabel, "%s", fn);
+		draw(fig, (plot_data){.image=psfreal}, (plot_opts){.zlog=zlog, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
 		dfree(psfreal);
 		cfree(psftemp);
 	}

@@ -659,7 +659,8 @@ setup_recon_GP(recon_t* recon, const parms_t* parms, const map_t *aper, const po
 					loc_t *gloc=0;
 					shwfs_gloc_gamp(&gloc, &gamp, parms, aper, iwfs);
 					if(parms->plot.setup>1){
-						drawopd("Aperture", gloc, gamp, 0, "GP amplitude map", "x (m)", "y (m)", "gamp %d", iwfs);
+						drawopd("Aperture", gloc, gamp,
+							(plot_opts){.title="GP amplitude map", .xlabel="x (m)", .ylabel="y (m)"}, "gamp %d", iwfs);
 					}
 					dsp* gp=0;
 					if(parms->powfs[ipowfs].gtype_recon==GTYPE_G){//Average tilt

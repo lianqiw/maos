@@ -497,6 +497,17 @@ typedef struct {
 /**
    contains all the run time data struct.
 */
+/**
+   Copy of a stored time history in the line format of draw() for plotting with
+   plot_ts(). Allocated at the first draw and kept for the simulation so that no
+   memory is allocated at each step.
+*/
+typedef struct plot_ts_t{
+    dcell *lines;        /**<One line (nsim*1) for each plotted row of each WFS.*/
+    char *names;         /**<Storage of the legend strings.*/
+    const char **legend; /**<Legend of each line.*/
+    int nstep;           /**<Number of steps copied to lines.*/
+}plot_ts_t;
 typedef struct sim_t{
     /*A few data structs generated in beginning of simulation*/
     /*random stream. We maintain separate random streams for each purpose,
@@ -531,6 +542,13 @@ typedef struct sim_t{
     int segment_hist_isim;/**<Last step recorded in segment_hist.*/
     dcell *gain_hist;    /**<Time history of the high and low order loop gains updated by recon.psd, for plotting.*/
     int gain_hist_isim;  /**<Last step recorded in gain_hist.*/
+    dcell *twfs_hist;    /**<Time history of the truth WFS measurement RMS for plotting.*/
+    int twfs_hist_isim;  /**<Last step recorded in twfs_hist.*/
+    plot_ts_t plot_lgsfocus; /**<For plotting LGSfocusts.*/
+    plot_ts_t plot_fsmerr;   /**<For plotting save->fsmerrs.*/
+    plot_ts_t plot_fsmcmd;   /**<For plotting save->fsmcmds.*/
+    dccell *dither_hist; /**<Time history of the dithering amplitude ratio and gain of each powfs for plotting.*/
+    int *dither_hist_isim;/**<Last step recorded in dither_hist of each powfs.*/
 
     /*WFS data for each time step. Each has a cell for each wfs*/
     dcell *wfsopd;     /**<WFS Ray tracing result*/

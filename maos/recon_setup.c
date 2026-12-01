@@ -117,8 +117,8 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 				}
 				if(parms->plot.setup){
 					drawgrad("Gnea", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, 0), P(saneac, 0),
-						0, 0, neathres*neathres,
-						"WFS Subaperture Noise", "x (m)", "y (m)", "Gnea glao%d", ipowfs);
+						0, 0,
+							(plot_opts){.zlim=neathres*neathres, .title="WFS Subaperture Noise", .xlabel="x (m)", .ylabel="y (m)"}, "Gnea glao%d", ipowfs);
 				}
 			}else{
 				saneac=dcelldup(powfs[ipowfs].sanea);

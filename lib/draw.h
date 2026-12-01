@@ -33,51 +33,54 @@ void draw_final(int reuse);
 int draw_current(const char* fig, const char* fn);
 int draw_current_format(const char *fig, const char *format, ...) CHECK_ARG(2);
 
+/**
+   The data to plot with draw(): an image, points (loc), or lines (dc or dd), and optionally circles.
+*/
 typedef struct {
   //For 2-d images
   union{
-    const dmat* image;//2-d image. real valued. 
-    const cmat* cimage;//2-d image. complex value. ctype determines how to convert to real value
+    const dmat* image;//2-d image. real valued.
+    const cmat* cimage;//2-d image. complex value. plot_opts.ctype determines how to convert to real value
   };
-  const real zlim[2];//for 2-d image. value limit min, max 
-  const int zlog;//for 2-d image. Use log10 of value.
-  const int ctype; //how to convert cimage to image. 0: abs, 1: phase. 2: real, 3: imaginary.
-  //For lines
+  //For lines or points
   dmat** dd;//array of dmat
   loc_t** loc;//2-d grid points to plot.
   const dcell* dc;//dcell. takes priority over dd
   int ngroup;///number of lines. 0: automatic
   int maxlen;///maximum nx to plot
-  const real dx;//spacing of x if only y is provided.
+  real dx;//spacing of x if only y is provided.
   const dmat *dxs;//spacing of x if only y is provided. one value per line. (if dx is not specified)
-  const char* xylog;//for lines, take log along x (xylog[0]=='y') and/or y (xylog[1]=='n')
-  const int32_t* style;//line style
-  const char* const* const legend;//legends for lines
   //common for 2-d image or lines
   const dmat* cir;//circles to draw
-  const real* limit;//manual xmin,xmax,ymin,ymax
-  int always;//1: always draw (do not check for active panel)
+} plot_data;
+/**
+   The options of a plot with draw() or the wrappers (drawopd, etc.).
+*/
+typedef struct {
+  //For 2-d images
+  real zlim;//value limit is [-zlim, zlim] if zlimpair is not set. 0 for automatic.
+  real zlimpair[2];//value limit min, max. Takes priority over zlim if set (different).
+  int zlog;//Use log10 of value.
+  int ctype; //how to convert cimage to image. 0: abs, 1: phase. 2: real, 3: imaginary.
+  //For lines
+  const char* xylog;//take log along x (xylog[0]=='y') and/or y (xylog[1]=='y')
+  const int32_t* style;//line style
+  const char* const* legend;//legends for lines
+  //common for 2-d image or lines
+  const real* limit;//manual xmin,xmax,ymin,ymax. The wrappers set it from the grid if not set.
+  const char* title;//title of the plot
+  const char* xlabel;//x axis label
+  const char* ylabel;//y axis label
+  int always;//1: always draw (do not check for active panel). Use for plots that are not updated every step.
 } plot_opts;
 
-int draw(const char* fig, const plot_opts opts, const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...) CHECK_ARG(6);
+int draw(const char* fig, const plot_data data, const plot_opts opts, const char* format, ...) CHECK_ARG(4);
 
-int drawmap(const char *fig, const map_t *map, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...) CHECK_ARG(7);
-int drawloc(const char *fig, loc_t *loc, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...) CHECK_ARG(7);
-int drawopd(const char *fig, loc_t *loc, const dmat *opd, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
+int drawmap(const char *fig, const map_t *map, plot_opts opts, const char* format, ...) CHECK_ARG(4);
+int drawloc(const char *fig, loc_t *loc, plot_opts opts, const char* format, ...) CHECK_ARG(4);
+int drawopd(const char *fig, loc_t *loc, const dmat *opd, plot_opts opts, const char* format, ...) CHECK_ARG(5);
+int drawgrad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* grad, int grad2opd, int trs, plot_opts opts,
 	const char* format, ...) CHECK_ARG(8);
-int drawgrad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* grad, int grad2opd, int trs, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...) CHECK_ARG(11);
-int drawopdamp(const char *fig, loc_t *loc, const dmat *opd, const dmat *amp, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...) CHECK_ARG(9);
-int drawints(const char *fig, const loc_t *saloc, const dcell *ints, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...) CHECK_ARG(8);
+int drawopdamp(const char *fig, loc_t *loc, const dmat *opd, const dmat *amp, plot_opts opts, const char* format, ...) CHECK_ARG(6);
+int drawints(const char *fig, const loc_t *saloc, const dcell *ints, plot_opts opts, const char* format, ...) CHECK_ARG(5);
 #endif

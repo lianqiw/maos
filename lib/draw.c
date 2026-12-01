@@ -673,19 +673,16 @@ int send_buf(const char *fig, const char *fn, char *buf, size_t bufsize, int alw
 }
 typedef float dtype;
 /**
-   Plot an image, points, or curves as specified in opts, and optionally circles.
+   Plot an image, points, or curves as specified in data, and optionally circles.
    Connects to drawdaemon if not yet.
 
    @param[in] fig Category of the figure
-   @param[in] opts Additional options: image, points (loc), curves (dc or dd), circles, limits, style, legend, etc.
-   @param[in] title title of the plot
-   @param[in] xlabel x axis label
-   @param[in] ylabel y axis label
+   @param[in] data The data to plot: image, points (loc), curves (dc or dd), circles.
+   @param[in] opts The options: value limits, axis limits, style, legend, title, labels, always, etc.
    @param[in] format printf style format of the subcategory (name) of the plot, followed by its arguments.
    @return 0 if succeeded or nothing to draw, -1 if sending failed, 1 if serialization failed.
 */
-int draw(const char* fig, const plot_opts opts, const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...){
+int draw(const char* fig, const plot_data data, const plot_opts opts, const char* format, ...){
 	if(draw_disabled) return 0;
 	format2fn;
 
@@ -715,27 +712,27 @@ int draw(const char* fig, const plot_opts opts, const char* title, const char* x
 			FWRITECMDSTR(DRAW_FIG, fig);
 			FWRITECMDSTR(DRAW_NAME, fn);
 			FWRITECMDINT(DRAW_FLOAT, sizeof(real));
-			if(opts.image){
+			if(data.image){
 				if(sizeof(real)!=sizeof(dtype)) FWRITECMDINT(DRAW_FLOAT, sizeof(dtype));
-				//FWRITEARR(opts.image->p, nlen2);
+				//FWRITEARR(data.image->p, nlen2);
 #define MAXNX 1024 //downsample if bigger.
-				const dmat *p=opts.image;
+				const dmat *p=data.image;
 				long xstep=(NX(p)+MAXNX-1)/MAXNX;
 				long ystep=(NY(p)+MAXNX-1)/MAXNX;
 				int nx2=(int)(NX(p)/xstep);
 				int ny2=(int)(NY(p)/ystep);
 				dtype *tmp=mycalloc(nx2*ny2, dtype);
-				const uint32_t imgid=opts.image->id&0xFFFF;
+				const uint32_t imgid=data.image->id&0xFFFF;
 				for(int iy=0; iy<ny2; iy++){
 					dtype *pout=tmp+iy*nx2;
 					if(imgid==M_REAL){
-						const dmat *pd=dmat_cast(opts.image);
+						const dmat *pd=dmat_cast(data.image);
 						const real *pin=P(pd)+iy*ystep*NX(pd);
 						for(int ix=0; ix<nx2; ix++){
 							pout[ix]=(dtype)pin[ix*xstep];
 						}
 					}else if(imgid==M_FLT){
-						const smat *pd=smat_cast(opts.image);
+						const smat *pd=smat_cast(data.image);
 						const float *pin=P(pd)+iy*ystep*NX(pd);
 						for(int ix=0; ix<nx2; ix++){
 							pout[ix]=(dtype)pin[ix*xstep];
@@ -764,11 +761,11 @@ switch(ctype){\
 		}\
 		break;\
 	}	
-						const cmat *pc=cmat_cast(opts.image);
+						const cmat *pc=cmat_cast(data.image);
 						const comp *pin=P(pc)+iy*ystep*NX(pc);
 						COMP_TO_REAL(opts.ctype);
 					}else if(imgid==M_ZMP){
-						const zmat *pc=zmat_cast(opts.image);
+						const zmat *pc=zmat_cast(data.image);
 						const fcomplex *pin=P(pc)+iy*ystep*NX(pc);
 						COMP_TO_REAL(opts.ctype);
 					}
@@ -783,38 +780,41 @@ switch(ctype){\
 				FWRITEARR(tmp, nlen2);
 				free(tmp);
 				if(sizeof(real)!=sizeof(dtype)) FWRITECMDINT(DRAW_FLOAT, sizeof(real));
-				if(opts.zlim[0]!=opts.zlim[1]){
-					FWRITECMDARR(DRAW_ZLIM, opts.zlim, sizeof(real)*2);
+				//zlimpair takes priority. Otherwise zlim is used as [-zlim, zlim].
+				const real zlim[2]={opts.zlimpair[0]!=opts.zlimpair[1]?opts.zlimpair[0]:-opts.zlim,
+					opts.zlimpair[0]!=opts.zlimpair[1]?opts.zlimpair[1]:opts.zlim};
+				if(zlim[0]!=zlim[1]){
+					FWRITECMDARR(DRAW_ZLIM, zlim, sizeof(real)*2);
 				}
 				if(opts.zlog){
 					FWRITECMDINT(DRAW_ZLOG, opts.zlog);
 				}
 			}else{//points or lines
-				const int ngroup=(opts.dc && (opts.ngroup>PN(opts.dc)||opts.ngroup==0))?(int)PN(opts.dc):(opts.ngroup?opts.ngroup:1);
-				if(opts.loc){/*there are points to plot. */
+				const int ngroup=(data.dc && (data.ngroup>PN(data.dc)||data.ngroup==0))?(int)PN(data.dc):(data.ngroup?data.ngroup:1);
+				if(data.loc){/*there are points to plot. */
 					for(int ig=0; ig<ngroup; ig++){
-						long nlen=opts.loc[ig]->nloc;
-						if(opts.maxlen && opts.maxlen<nlen) nlen=opts.maxlen;
+						long nlen=data.loc[ig]->nloc;
+						if(data.maxlen && data.maxlen<nlen) nlen=data.maxlen;
 						FWRITEINT(DRAW_POINTS);
 						FWRITEINT((int)nlen);
 						FWRITEINT(2);
 						FWRITEINT(1);
-						FWRITEARR(opts.loc[ig]->locx, sizeof(real)*nlen);
-						FWRITEARR(opts.loc[ig]->locy, sizeof(real)*nlen);
+						FWRITEARR(data.loc[ig]->locx, sizeof(real)*nlen);
+						FWRITEARR(data.loc[ig]->locy, sizeof(real)*nlen);
 					}
-					if(opts.dc){
+					if(data.dc){
 						warning("both loc and dc are specified, ignore dc.\n");
 					}
-				} else if(opts.dc || opts.dd){
+				} else if(data.dc || data.dd){
 					for(int ig=0; ig<ngroup; ig++){
-						dmat* p=opts.dc?P(opts.dc, ig):opts.dd[ig];
+						dmat* p=data.dc?P(data.dc, ig):data.dd[ig];
 						long nx=NX(p);
 						long ny=NY(p);
 						if(nx==1 && ny>1){
 							nx=ny;
 							ny=1;
 						}
-						if(opts.maxlen&&opts.maxlen<nx) nx=opts.maxlen;
+						if(data.maxlen&&data.maxlen<nx) nx=data.maxlen;
 						FWRITEINT(DRAW_POINTS);
 						FWRITEINT((int)nx);//number of points
 						FWRITEINT((int)ny);//number of numbers per point. 1 or 2.
@@ -826,14 +826,14 @@ switch(ctype){\
 				} else {
 					warning("Empty plot.\n");
 				}
-				if(opts.dx){
+				if(data.dx){
 					FWRITEINT(DRAW_DX);
 					FWRITEINT(1);
-					FWRITEARR(&opts.dx, sizeof(real));
-				}else if(opts.dxs){
+					FWRITEARR(&data.dx, sizeof(real));
+				}else if(data.dxs){
 					FWRITEINT(DRAW_DX);
-					FWRITEINT((int)PN(opts.dxs));
-					FWRITEARR(P(opts.dxs), sizeof(real)*PN(opts.dxs))
+					FWRITEINT((int)PN(data.dxs));
+					FWRITEARR(P(data.dxs), sizeof(real)*PN(data.dxs))
 				}
 				if(opts.xylog){
 					FWRITECMDARR(DRAW_XYLOG, opts.xylog, sizeof(char)*2);
@@ -851,22 +851,22 @@ switch(ctype){\
 				}
 			}
 			//common
-			if(opts.cir){
-				if(NX(opts.cir)!=4){
+			if(data.cir){
+				if(NX(data.cir)!=4){
 					error("Cir should have 4 rows\n");
 				}
 				FWRITEINT(DRAW_CIRCLE);
-				FWRITEINT((int)NY(opts.cir));
-				FWRITEARR(P(opts.cir), sizeof(real)*PN(opts.cir));
+				FWRITEINT((int)NY(data.cir));
+				FWRITEARR(P(data.cir), sizeof(real)*PN(data.cir));
 			}
 
 			if(opts.limit){/*xmin,xmax,ymin,ymax */
 				FWRITECMDARR(DRAW_LIMIT, opts.limit, sizeof(real)*4);
 			}
 
-			FWRITECMDSTR(DRAW_TITLE, title);
-			FWRITECMDSTR(DRAW_XLABEL, xlabel);
-			FWRITECMDSTR(DRAW_YLABEL, ylabel);
+			FWRITECMDSTR(DRAW_TITLE, opts.title);
+			FWRITECMDSTR(DRAW_XLABEL, opts.xlabel);
+			FWRITECMDSTR(DRAW_YLABEL, opts.ylabel);
 
 			FWRITEINT(DRAW_END);
 end2:
@@ -910,22 +910,20 @@ end2:
 
    @param[in] fig Category of the figure.
    @param[in] map OPD map to plot.
-   @param[in] zlim Limit of the color scale is [-zlim, zlim]. 0 for automatic.
-   @param[in] title Title of the plot.
-   @param[in] xlabel x axis label.
-   @param[in] ylabel y axis label.
+   @param[in] opts Plot options: zlim, title, labels, always, etc. limit is set from the grid if not set.
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawmap(const char* fig, const map_t* map, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...){
+int drawmap(const char* fig, const map_t* map, plot_opts opts, const char* format, ...){
 	format2fn;
-	if(!map || !draw_current(fig, fn)) return 0;
+	if(!map || (!opts.always && !draw_current(fig, fn))) return 0;
 	real limit[4];
-	LIMIT_SET_X(limit, map->ox, 0.5, map->dx, map->nx);
-	LIMIT_SET_Y(limit, map->oy, 0.5, map->dy, map->ny);
-	draw(fig, (plot_opts){.image=(const dmat*)map, .zlim={-zlim,zlim}, .limit=limit}, title, xlabel, ylabel, "%s", fn);
+	if(!opts.limit){
+		LIMIT_SET_X(limit, map->ox, 0.5, map->dx, map->nx);
+		LIMIT_SET_Y(limit, map->oy, 0.5, map->dy, map->ny);
+		opts.limit=limit;
+	}
+	draw(fig, (plot_data){.image=(const dmat*)map}, opts, "%s", fn);
 	return 1;
 }
 /**
@@ -933,18 +931,13 @@ int drawmap(const char* fig, const map_t* map, real zlim,
 
    @param[in] fig Category of the figure.
    @param[in] loc Coordinate to plot. Its map is created if not yet.
-   @param[in] zlim Limit of the color scale is [-zlim, zlim]. 0 for automatic.
-   @param[in] title Title of the plot.
-   @param[in] xlabel x axis label.
-   @param[in] ylabel y axis label.
+   @param[in] opts Plot options: zlim, title, labels, always, etc. limit is set from the grid if not set.
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawloc(const char* fig, loc_t* loc, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...){
+int drawloc(const char* fig, loc_t* loc, plot_opts opts, const char* format, ...){
 	format2fn;
-	if(!loc || !draw_current(fig, fn)) return 0;
+	if(!loc || (!opts.always && !draw_current(fig, fn))) return 0;
 	loc_create_map(loc);
 	int npad=loc->npad;
 	long nx=loc->map->nx-npad*2;
@@ -957,9 +950,12 @@ int drawloc(const char* fig, loc_t* loc, real zlim,
 	}
 	real offset=npad+(isfinite(loc->ht)?-0.5:0);//-0.5 means coordinate is at center of pixel. 0 means at corner. saloc is at corner. 
 	real limit[4];
-	LIMIT_SET_X(limit, loc->map->ox, offset, loc->dx, nx);
-	LIMIT_SET_Y(limit, loc->map->oy, offset, loc->dy, ny);
-	draw(fig, (plot_opts){.image=opd0, .zlim={-zlim,zlim}, .limit=limit}, title, xlabel, ylabel, "%s", fn);
+	if(!opts.limit){
+		LIMIT_SET_X(limit, loc->map->ox, offset, loc->dx, nx);
+		LIMIT_SET_Y(limit, loc->map->oy, offset, loc->dy, ny);
+		opts.limit=limit;
+	}
+	draw(fig, (plot_data){.image=opd0}, opts, "%s", fn);
 	dfree(opd0);
 	return 1;
 }
@@ -970,19 +966,13 @@ int drawloc(const char* fig, loc_t* loc, real zlim,
    @param[in] fig Category of the figure.
    @param[in] loc Coordinate of opd. Its map is created if not yet.
    @param[in] opd OPD defined on loc.
-   @param[in] zlim Limit of the color scale is [-zlim, zlim]. 0 for automatic.
-   @param[in] title Title of the plot.
-   @param[in] xlabel x axis label.
-   @param[in] ylabel y axis label.
+   @param[in] opts Plot options: zlim, title, labels, always, etc. limit is set from the grid if not set.
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawopd(const char* fig, loc_t* loc, const dmat* opd, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...){
-
+int drawopd(const char* fig, loc_t* loc, const dmat* opd, plot_opts opts, const char* format, ...){
 	format2fn;
-	if(!loc || !opd || !draw_current(fig, fn)) return 0;
+	if(!loc || !opd || (!opts.always && !draw_current(fig, fn))) return 0;
 	if(loc->nloc!=PN(opd)){
 		warning("Invalid dimensions. loc has %ld, opd has %ldx%ld\n", loc->nloc, NX(opd), NY(opd));
 		return 0;
@@ -991,11 +981,12 @@ int drawopd(const char* fig, loc_t* loc, const dmat* opd, real zlim,
 	loc_embed(opd0, loc, opd, 0, 0);
 	real offset=loc->npad+(isfinite(loc->ht)?-0.5:0);//-0.5 means coordinate is at center of pixel. 0 means at corner. saloc is at corner. 
 	real limit[4];
-	if(loc->map){
+	if(!opts.limit && loc->map){
 		LIMIT_SET_X(limit, loc->map->ox, offset, loc->dx, opd0->nx);
 		LIMIT_SET_Y(limit, loc->map->oy, offset, loc->dy, opd0->ny);
+		opts.limit=limit;
 	}
-	draw(fig, (plot_opts){.image=opd0, .zlim={-zlim,zlim}, .limit=limit}, title, xlabel, ylabel, "%s", fn);
+	draw(fig, (plot_data){.image=opd0}, opts, "%s", fn);
 	dfree(opd0);
 	return 1;
 }
@@ -1063,18 +1054,14 @@ static dmat* grad_prep(const dmat *gradin, const dmat *saa, long nsa, int trs){
    @param[in] gradin Gradients with all x gradients first.
    @param[in] grad2opd Whether to reconstruct OPD with CuReD (requires more than 4 subapertures and 2 gradients each).
    @param[in] trs Whether to remove tip/tilt.
-   @param[in] zlim Limit of the color scale is [-zlim, zlim]. 0 for automatic.
-   @param[in] title Title of the plot.
-   @param[in] xlabel x axis label.
-   @param[in] ylabel y axis label.
+   @param[in] opts Plot options: zlim, title, labels, always, etc. limit is set from the grid if not set.
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawgrad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* gradin, int grad2opd, int trs, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
+int drawgrad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* gradin, int grad2opd, int trs, plot_opts opts,
 	const char* format, ...){
 	format2fn;
-	if(!draw_current(fig, fn) || !saloc || !gradin) return 0;
+	if(!saloc || !gradin || (!opts.always && !draw_current(fig, fn))) return 0;
 	long nsa=saloc->nloc;
 	long ng=PN(gradin)/nsa;
 	if(nsa<=4||ng!=2) grad2opd=0;
@@ -1101,10 +1088,12 @@ int drawgrad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* gradin,
 	//This is different from loc_embed. It removes the padding.
 	real offset=saloc->npad+(isfinite(saloc->ht)?-0.5:0);//-0.5 means coordinate is at center of pixel. 0 means at corner. saloc is at corner. 
 	real limit[4];
-	LIMIT_SET_X(limit, saloc->map->ox, offset, saloc->dx, phi->nx);
-	LIMIT_SET_Y(limit, saloc->map->oy, offset, saloc->dy, phi->ny);
-	draw(fig, (plot_opts){
-		.image=phi, .zlim={-zlim,zlim}, .limit=limit}, title, xlabel, ylabel, "%s", fn);
+	if(!opts.limit){
+		LIMIT_SET_X(limit, saloc->map->ox, offset, saloc->dx, phi->nx);
+		LIMIT_SET_Y(limit, saloc->map->oy, offset, saloc->dy, phi->ny);
+		opts.limit=limit;
+	}
+	draw(fig, (plot_data){.image=phi}, opts, "%s", fn);
 	
 	dfree(grad);
 	dfree(phi);
@@ -1117,19 +1106,13 @@ int drawgrad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* gradin,
    @param[in] loc Coordinate of opd. Its map is created if not yet.
    @param[in] opd OPD defined on loc.
    @param[in] amp Amplitude defined on loc.
-   @param[in] zlim Limit of the color scale is [-zlim, zlim]. 0 for automatic.
-   @param[in] title Title of the plot.
-   @param[in] xlabel x axis label.
-   @param[in] ylabel y axis label.
+   @param[in] opts Plot options: zlim, title, labels, always, etc. limit is set from the grid if not set.
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawopdamp(const char* fig, loc_t* loc, const dmat* opd, const dmat* amp, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...){
+int drawopdamp(const char* fig, loc_t* loc, const dmat* opd, const dmat* amp, plot_opts opts, const char* format, ...){
 	format2fn;
-	if(!loc || !opd || !amp || !draw_current(fig, fn)) return 0;
-	(void)fig;
+	if(!loc || !opd || !amp || (!opts.always && !draw_current(fig, fn))) return 0;
 	if(loc->nloc!=NX(amp)||loc->nloc!=PN(opd)){
 		warning("Invalid dimensions. loc has %ld, opd has %ldx%ld, amp has %ldx%ld.\n",
 			loc->nloc, NX(opd), NY(opd), NX(amp), NY(amp));
@@ -1152,10 +1135,12 @@ int drawopdamp(const char* fig, loc_t* loc, const dmat* opd, const dmat* amp, re
 	}
 	real offset=npad+(isfinite(loc->ht)?-0.5:0);//-0.5 means coordinate is at center of pixel. 0 means at corner. saloc is at corner. 
 	real limit[4];
-	LIMIT_SET_X(limit, loc->map->ox, offset, loc->dx, nx);
-	LIMIT_SET_Y(limit, loc->map->oy, offset, loc->dy, ny);
-	draw(fig, (plot_opts){
-		.image=opd0, .zlim={-zlim,zlim}, .limit=limit}, title, xlabel, ylabel, "%s", fn);
+	if(!opts.limit){
+		LIMIT_SET_X(limit, loc->map->ox, offset, loc->dx, nx);
+		LIMIT_SET_Y(limit, loc->map->oy, offset, loc->dy, ny);
+		opts.limit=limit;
+	}
+	draw(fig, (plot_data){.image=opd0}, opts, "%s", fn);
 	dfree(opd0);
 	return 1;
 }
@@ -1165,18 +1150,13 @@ int drawopdamp(const char* fig, loc_t* loc, const dmat* opd, const dmat* amp, re
    @param[in] fig Category of the figure.
    @param[in] saloc Subaperture locations.
    @param[in] ints Subaperture images: one per subaperture, or a single (TT or PWFS) or 4 (TTF) images.
-   @param[in] zlim Limit of the color scale is [-zlim, zlim]. 0 for automatic.
-   @param[in] title Title of the plot.
-   @param[in] xlabel x axis label.
-   @param[in] ylabel y axis label.
+   @param[in] opts Plot options: zlim, title, labels, always, etc.
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawints(const char* fig, const loc_t* saloc, const dcell* ints, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...){
+int drawints(const char* fig, const loc_t* saloc, const dcell* ints, plot_opts opts, const char* format, ...){
 	format2fn;
-	if(!saloc || !ints || !draw_current(fig, fn)) return 0;
+	if(!saloc || !ints || (!opts.always && !draw_current(fig, fn))) return 0;
 	dmat* ints2=0;
 	if(NX(ints)==1){//TT or PWFS
 		if(P(ints, 0)->nx==P(ints, 0)->ny){//TT
@@ -1200,8 +1180,7 @@ int drawints(const char* fig, const loc_t* saloc, const dcell* ints, real zlim,
 		ints2=dcell2m(ints3);
 		dcellfree(ints3);
 	}
-	draw(fig, (plot_opts){
-		.image=ints2, .zlim={-zlim,zlim}}, title, xlabel, ylabel, "%s", fn);
+	draw(fig, (plot_data){.image=ints2}, opts, "%s", fn);
 	dfree(ints2);
 	return 1;
 }

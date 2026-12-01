@@ -85,8 +85,8 @@ void save_gradol(sim_t* simu){
 		if(parms->plot.run){
 			const int jwfs=(int)P(parms->powfs[ipowfs].wfsind, iwfs);
 			drawgrad("Gpol", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, jwfs), P(simu->gradlastol,iwfsr),
-				parms->plot.grad2opd, parms->powfs[ipowfs].trs, parms->plot.opdmax,
-				"WFS Pseudo Openloop Gradients ", "x (m)", "y (m)", "WFS %2d", iwfs);
+				parms->plot.grad2opd, parms->powfs[ipowfs].trs,
+					(plot_opts){.zlim=parms->plot.opdmax, .title="WFS Pseudo Openloop Gradients ", .xlabel="x (m)", .ylabel="y (m)"}, "WFS %2d", iwfs);
 		}
 		if(simu->save->gradol[iwfs]&&(simu->reconisim+1)%parms->powfs[ipowfs].dtrat==0){
 			zfarr_push(simu->save->gradol[iwfs], simu->reconisim, P(simu->gradlastol,iwfsr));
@@ -169,8 +169,8 @@ void save_recon(sim_t* simu){
 			if(parms->plot.opdx){ /*draw opdx */
 				for(int i=0; i<NX(opdx); i++){
 					if(P(opdx,i)){
-						drawopd("opdx", P(recon->xloc,i), P(opdx,i), parms->plot.opdmax,
-							"Atmosphere Projected to XLOC", "x (m)", "y (m)", "opdx %d", i);
+						drawopd("opdx", P(recon->xloc,i), P(opdx,i),
+							(plot_opts){.zlim=parms->plot.opdmax, .title="Atmosphere Projected to XLOC", .xlabel="x (m)", .ylabel="y (m)"}, "opdx %d", i);
 					}
 				}
 			}

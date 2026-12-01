@@ -268,6 +268,15 @@ Remote plotting: when `maos`, `drawres`, or `drawbin` runs on a remote or
 headless machine without a display, a running `monitor` connected to that
 machine opens `drawdaemon` on the local computer.
 
+When monitors (GTK or browser) run on several computers, the plots requested
+by `maos` open in the monitor you used last (focused or clicked within the
+last 10 minutes, and not minimized or in a background tab). To choose a
+monitor regardless of use, click "Send plots here" (the display icon in the
+GTK monitor toolbar, or the menu of the browser monitor). It lasts one hour,
+or until you cancel it or choose it in another monitor. If the chosen monitor
+does not respond within 3 seconds, all browser monitors are asked. This
+requires the scheduler and monitor of maos version 3.5 or later on each host.
+
 <img src="drawdaemon-gtk3.jpg" alt="Drawdaemon" width="60%">
 
 ### Plotting results {#compile-drawres}
@@ -561,10 +570,15 @@ Security:
 - The connections are not encrypted, so on untrusted networks protect the
   port with a firewall or use an SSH tunnel.
 - When OpenSSL was found at configure time and a certificate and key exist in
-  `~/.aos/HOSTNAME.crt` and `~/.aos/HOSTNAME.key` (or `~/.aos/Server.crt` and
-  `~/.aos/Server.key`), the same port also accepts HTTPS.
+  `~/.aos/HOSTNAME.crt` and `~/.aos/HOSTNAME.key`, where `HOSTNAME` is the
+  host name without the domain (`hostname -s`), the same port also accepts
+  HTTPS.
 - With `--enable-libwebsockets`, libwebsockets serves the browser interface
-  on port number + 100.
+  on port number + 100, on all network interfaces (IPv4 and IPv6, protect the
+  port with a firewall as well). It requires the same password and session
+  cookie as the built-in server, and also accepts HTTPS with the same
+  certificate and key in `~/.aos` if libwebsockets supports TLS. When
+  `configure` compiles libwebsockets, TLS is enabled if OpenSSL is found.
 
 The protocol is described in \ref page94_scheduler.
 

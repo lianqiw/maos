@@ -134,8 +134,8 @@ void plot_loc(const char* fig, const parms_t* parms, int show_recon, int show_ev
 	}else if(count<ncir){
 		dresize(cir, NX(cir), count);
 	}
-	draw(fig, (plot_opts){.loc=&loc, .legend=legend, .cir=cir},
-		"Coordinate", "x (m)", "y (m)", "%s", fn);
+	draw(fig, (plot_data){.loc=&loc, .cir=cir},
+		(plot_opts){.legend=legend, .title="Coordinate", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "%s", fn);
 	dfree(cir);
 }
 /**
@@ -245,8 +245,8 @@ void plot_dir(const char* fig, const parms_t* parms, real totfov, const char* fo
 	real limit[4];
 	limit[0]=limit[2]=-totfov/2;
 	limit[1]=limit[3]=totfov/2;
-	draw(fig, (plot_opts){.loc=P(locs), .ngroup=ngroup, .style=style, .legend=legend, .cir=cir, .limit=limit},
-		"Asterism", "x (arcsec)", "y (arcsec)", "%s", fn);
+	draw(fig, (plot_data){.loc=P(locs), .ngroup=ngroup, .cir=cir},
+		(plot_opts){.style=style, .legend=legend, .limit=limit, .title="Asterism", .xlabel="x (arcsec)", .ylabel="y (arcsec)", .always=1}, "%s", fn);
 	dfree(cir);
 	cellfree(locs);
 	free(style);
@@ -261,8 +261,6 @@ void plot_dir(const char* fig, const parms_t* parms, real totfov, const char* fo
 */
 void plot_setup(const parms_t* parms, const powfs_t* powfs,
 	const aper_t* aper, const recon_t* recon){
-	int draw_single_save=draw_single;
-	draw_single=0;
 	plot_dir("Aperture", parms, parms->sim.fov*RAD2AS, "fov");/*plot wfs/evaluation direction */
 	if(recon){
 		if(parms->plot.setup>1){
@@ -273,8 +271,8 @@ void plot_setup(const parms_t* parms, const powfs_t* powfs,
 			real ht=parms->dm[idm].ht;
 			plot_loc("Aperture", parms, 2, 1, P(recon->aloc,idm), ht, "aloc %d", idm);
 			/*if(recon->actcpl){
-				drawopd("Aperture", P(recon->aloc, idm), P(recon->actcpl, idm), 0, 
-					"DM Actuator Coupling Factor", "x (m)", "y (m)", "actcpl %d", idm);
+				drawopd("Aperture", P(recon->aloc, idm), P(recon->actcpl, idm),
+					(plot_opts){.title="DM Actuator Coupling Factor", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "actcpl %d", idm);
 			}*/
 		}
 		if(parms->plot.setup>1){
@@ -284,31 +282,31 @@ void plot_setup(const parms_t* parms, const powfs_t* powfs,
 			}
 		}
 	}
-	drawopd("Aperture", aper->locs, aper->amp1, 0, "Performance Evaluation Amplitude Map",
-		"x (m)", "y (m)", "aper");
+	drawopd("Aperture", aper->locs, aper->amp1,
+		(plot_opts){.title="Performance Evaluation Amplitude Map", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "aper");
 
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 		for(int iamp=0; iamp<PN(powfs[ipowfs].amp); iamp++){
 			int iwfs=(int)P(parms->powfs[ipowfs].wfs,iamp);
 			if(parms->plot.setup>1){
-				drawopd("Aperture", powfs[ipowfs].loc, P(powfs[ipowfs].amp,iamp), 0,
-					"WFS Amplitude Map", "x (m)", "y (m)", "amp wfs%d", iwfs);
+				drawopd("Aperture", powfs[ipowfs].loc, P(powfs[ipowfs].amp,iamp),
+					(plot_opts){.title="WFS Amplitude Map", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "amp wfs%d", iwfs);
 			}
 			if(powfs[ipowfs].saloc->nloc>4){
-				drawopd("Aperture", powfs[ipowfs].saloc, P(powfs[ipowfs].saa,iamp), 0,
-					"WFS Subaperture Amplitude", "x (m)", "y (m)", "saa wfs%d ", iwfs);
+				drawopd("Aperture", powfs[ipowfs].saloc, P(powfs[ipowfs].saa,iamp),
+					(plot_opts){.title="WFS Subaperture Amplitude", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "saa wfs%d ", iwfs);
 			}
 		}
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 			int iwfs=(int)P(parms->powfs[ipowfs].wfs,jwfs);
 			if(powfs[ipowfs].gradoff){
 				drawgrad("Goff", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, jwfs), P(powfs[ipowfs].gradoff, jwfs),
-					parms->plot.grad2opd, parms->powfs[ipowfs].trs, 0,
-					"WFS Offset", "x (m)", "y (m)", "Gncpa %d", iwfs);
+					parms->plot.grad2opd, parms->powfs[ipowfs].trs,
+						(plot_opts){.title="WFS Offset", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "Gncpa %d", iwfs);
 			}
 			if(powfs[ipowfs].intstat&&powfs[ipowfs].intstat->cogmask){
-				drawints("Gmask", powfs[ipowfs].saloc, powfs[ipowfs].intstat->cogmask, 0,
-						"WFS CoG Mask", "x", "y", "WFS %2d", iwfs);
+				drawints("Gmask", powfs[ipowfs].saloc, powfs[ipowfs].intstat->cogmask,
+					(plot_opts){.title="WFS CoG Mask", .xlabel="x", .ylabel="y", .always=1}, "WFS %2d", iwfs);
 			}
 		}
 		if(powfs[ipowfs].sanea){
@@ -316,15 +314,15 @@ void plot_setup(const parms_t* parms, const powfs_t* powfs,
 			for(int jwfs=0; jwfs<PN(powfs[ipowfs].sanea); jwfs++){
 				int iwfs=(int)P(parms->powfs[ipowfs].wfs,jwfs);
 				drawgrad("Gnea", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, jwfs), P(powfs[ipowfs].sanea, jwfs),
-					0, 0, 0 /*neathres*neathres*/,
-					"WFS Subaperture Noise Equivalent Angle (rad^2)", "x (m)", "y (m)", "Gnea %d", iwfs);
+					0, 0,
+						(plot_opts){.zlim=0 /*neathres*neathres*/, .title="WFS Subaperture Noise Equivalent Angle (rad^2)", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "Gnea %d", iwfs);
 			}
 		}
 	}
 	/*if(recon->floc){
-		drawopd("Aperture", recon->floc, recon->W1, 0, "DM Fitting Amplitude Map", "x (m)", "y (m)", "W1");
+		drawopd("Aperture", recon->floc, recon->W1,
+			(plot_opts){.title="DM Fitting Amplitude Map", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "W1");
 	}*/
-	draw_single=draw_single_save;
 }
 
 /**
@@ -347,7 +345,8 @@ void plot_dm(const parms_t *parms, const recon_t *recon, const dcell *ac, int mo
 		}else{
 			dmc=dref(P(ac,idm));
 		}
-		drawopd("DM", P(recon->aloc, idm), dmc, parms->plot.opdmax, title, "x (m)", "y (m)", "%s %d", type, idm);
+		drawopd("DM", P(recon->aloc, idm), dmc,
+			(plot_opts){.zlim=parms->plot.opdmax, .title=title, .xlabel="x (m)", .ylabel="y (m)"}, "%s %d", type, idm);
 		dfree(dmc);
 	}
 }
@@ -404,8 +403,8 @@ void plot_dmreal(sim_t *simu){
 				ptt[2]=P(simu->ttmreal,1);
 				dmat* tmp=dnew(P(recon->aloc,idm)->nloc, 1);
 				loc_add_ptt(tmp, ptt, P(recon->aloc,idm));
-				drawopd("DM", P(recon->aloc,idm), tmp, parms->plot.opdmax,
-					"TTM Command", "x (m)", "y (m)", "Real TTM");
+				drawopd("DM", P(recon->aloc,idm), tmp,
+					(plot_opts){.zlim=parms->plot.opdmax, .title="TTM Command", .xlabel="x (m)", .ylabel="y (m)"}, "Real TTM");
 				dfree(tmp);
 			}
 
@@ -424,8 +423,8 @@ void plot_dmreal(sim_t *simu){
 					loc_add_ptt(opd, ptt, simu->aper->locs);
 				}
 
-				drawopd("DM", simu->aper->locs, opd, parms->plot.opdmax,
-					"Deformable Mirror OPD On Axis", "x (m)", "y (m)", "Real OPD OA");
+				drawopd("DM", simu->aper->locs, opd,
+					(plot_opts){.zlim=parms->plot.opdmax, .title="Deformable Mirror OPD On Axis", .xlabel="x (m)", .ylabel="y (m)"}, "Real OPD OA");
 				dfree(opd);
 			}
 		}
@@ -447,15 +446,15 @@ void plot_recon(sim_t *simu){
 				int ipowfs=parms->wfs[iwfs].powfs;
 				int imoao=parms->powfs[ipowfs].moao;
 				if(imoao<0) continue;
-				drawopd("DM", P(recon->moao[imoao].aloc, 0), P(simu->dm_wfs, iwfs), parms->plot.opdmax,
-					"MOAO DM Command", "x(m)", "y(m)", "WFS %2d", iwfs);
+				drawopd("DM", P(recon->moao[imoao].aloc, 0), P(simu->dm_wfs, iwfs),
+					(plot_opts){.zlim=parms->plot.opdmax, .title="MOAO DM Command", .xlabel="x(m)", .ylabel="y(m)"}, "WFS %2d", iwfs);
 			}
 		}
 		if(simu->dm_evl){
 			int imoao=parms->evl.moao;
 			for(int ievl=0; ievl<parms->evl.nevl&&imoao>=0; ievl++){
-				drawopd("DM", P(recon->moao[imoao].aloc,0), P(simu->dm_evl,ievl), parms->plot.opdmax,
-					"MOAO DM Command", "x(m)", "y(m)", "Evl %d", ievl);
+				drawopd("DM", P(recon->moao[imoao].aloc,0), P(simu->dm_evl,ievl),
+					(plot_opts){.zlim=parms->plot.opdmax, .title="MOAO DM Command", .xlabel="x(m)", .ylabel="y(m)"}, "Evl %d", ievl);
 			}
 		}
 		if(parms->recon.alg==RECON_MVR&&simu->dmrecon){
@@ -466,8 +465,8 @@ void plot_recon(sim_t *simu){
 		if(parms->recon.alg==RECON_MVR&&simu->opdr){
 			for(int i=0; i<NX(simu->opdr); i++){
 				if(P(simu->opdr,i)){
-					drawopd("Opdr", P(recon->xloc,i), P(simu->opdr,i), parms->plot.opdmax,
-						"Reconstructed Atmosphere", "x (m)", "y (m)", "Layer %02d", i);
+					drawopd("Opdr", P(recon->xloc,i), P(simu->opdr,i),
+						(plot_opts){.zlim=parms->plot.opdmax, .title="Reconstructed Atmosphere", .xlabel="x (m)", .ylabel="y (m)"}, "Layer %02d", i);
 				}
 			}
 		}
@@ -490,12 +489,9 @@ void plot_gradoff(sim_t *simu, int iwfs){
 		}else{
 			int ipowfs=parms->wfs[iwfs].powfs;
 			int jwfs=(int)P(parms->powfs[ipowfs].wfsind, iwfs);
-			int draw_single_save=draw_single;
-			draw_single=0;
 			drawgrad("Goff", simu->powfs[ipowfs].saloc, PR(simu->powfs[ipowfs].saa, jwfs), P(simu->gradoff, iwfs),
-				parms->plot.grad2opd, parms->powfs[ipowfs].trs, parms->plot.gmax,
-				"WFS Offset", "x (m)", "y (m)", "WFS %2d", iwfs);
-			draw_single=draw_single_save;
+				parms->plot.grad2opd, parms->powfs[ipowfs].trs,
+					(plot_opts){.zlim=parms->plot.gmax, .title="WFS Offset", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "WFS %2d", iwfs);
 		}
 	}
 }
@@ -521,7 +517,8 @@ void plot_mode_opd(const parms_t *parms, const aper_t *aper, const dsp *hmode, c
 	if(cmd) dadd(&mode, 1, cmd, beta);
 	dmat *opd=dnew(aper->locs->nloc, 1);
 	dspmm(&opd, hmode, mode, "nn", 1);
-	drawopdamp("Pupil", aper->locs, opd, aper->amp1, parms->plot.opdmax, title, "x (m)", "y (m)", "%s", fn);
+	drawopdamp("Pupil", aper->locs, opd, aper->amp1,
+		(plot_opts){.zlim=parms->plot.opdmax, .title=title, .xlabel="x (m)", .ylabel="y (m)"}, "%s", fn);
 	dfree(opd);
 	dfree(mode);
 }
@@ -554,8 +551,77 @@ void plot_history(dcell **hist, int *isim0, const dmat *val, int isim, const par
 		}
 	}
 	*isim0=isim;
-	draw("Res", (plot_opts){.dc=*hist, .maxlen=isim+1, .dx=parms->sim.dt, .xylog="nn", .legend=legend, .always=1},
-		title, "Time (s)", ylabel, "%s", fn);
+	draw("Res", (plot_data){.dc=*hist, .maxlen=isim+1, .dx=parms->sim.dt},
+		(plot_opts){.xylog="nn", .legend=legend, .title=title, .xlabel="Time (s)", .ylabel=ylabel, .always=1}, "%s", fn);
+}
+/**
+   Plot the time history stored in the rows of each cell of ts (nrow*nsim, as
+   saved to file), one line per row of each non-empty cell, when the page is
+   displayed. The rows are copied to the lines of pt, which are allocated at the
+   first draw, and only the steps not yet copied are copied. The caller checks
+   plot.run.
+
+   @param[in,out] pt The lines and legend. Allocated at the first draw.
+   @param[in] ts The time history of each WFS. Cells may be empty.
+   @param[in] nrow The maximum number of rows to plot of each cell.
+   @param[in] nstep The number of time steps to plot.
+   @param[in] dt The time step.
+   @param[in] rowname Names of the rows, appended to "WFS %d" in the legend. Can be NULL.
+   @param[in] title Title of the plot.
+   @param[in] ylabel Label of the y axis.
+   @param[in] fn Name of the tab.
+*/
+void plot_ts(plot_ts_t *pt, const dcell *ts, int nrow, int nstep, real dt, const char *const *rowname,
+	const char *title, const char *ylabel, const char *fn){
+	if(!ts||nstep<1||!draw_current("Res", fn)) return;
+	if(!pt->lines){
+		long nline=0;
+		for(long ic=0; ic<PN(ts); ic++){
+			const dmat *p=P(ts, ic);
+			if(p&&NY(p)>=nstep) nline+=MIN(nrow, NX(p));
+		}
+		if(!nline) return;
+		pt->lines=dcellnew(nline, 1);
+		pt->legend=mycalloc(nline, const char *);
+		pt->names=mycalloc(32*nline, char);
+		long iline=0;
+		for(long ic=0; ic<PN(ts); ic++){
+			const dmat *p=P(ts, ic);
+			if(!p||NY(p)<nstep) continue;
+			for(long ir=0; ir<MIN(nrow, NX(p)); ir++){
+				P(pt->lines, iline)=dnew(NY(p), 1);
+				snprintf(pt->names+32*iline, 32, "WFS %ld%s%s", ic, rowname?" ":"", rowname?rowname[ir]:"");
+				pt->legend[iline]=pt->names+32*iline;
+				iline++;
+			}
+		}
+		pt->nstep=0;
+	}
+	long iline=0;
+	for(long ic=0; ic<PN(ts); ic++){
+		const dmat *p=P(ts, ic);
+		if(!p||NY(p)<nstep) continue;
+		for(long ir=0; ir<MIN(nrow, NX(p)); ir++){
+			dmat *line=P(pt->lines, iline++);
+			for(long it=pt->nstep; it<nstep; it++){
+				P(line, it)=P(p, ir, it);
+			}
+		}
+	}
+	pt->nstep=nstep;
+	draw("Res", (plot_data){.dc=pt->lines, .maxlen=nstep, .dx=dt},
+		(plot_opts){.xylog="nn", .legend=pt->legend, .title=title, .xlabel="Time (s)", .ylabel=ylabel}, "%s", fn);
+}
+/**
+   Free the data of plot_ts().
+
+   @param[in,out] pt The lines and legend, which are freed and reset.
+*/
+void plot_ts_free(plot_ts_t *pt){
+	dcellfree(pt->lines);
+	free(pt->names);
+	free(pt->legend);
+	memset(pt, 0, sizeof(*pt));
 }
 /**
    Plot PSFs of each wavelength for evaluation direction ievl.
@@ -606,7 +672,8 @@ void plot_psf(const_anycell _psf2s, const char *psfname, int type, int ievl, dma
 				cabs22d(&psftemp, 0, cmat_cast(c), 1);
 				psfreal=psftemp;
 			}
-			draw(topname, (plot_opts){.image=psfreal,.zlim={psfmin,1},.zlog=zlog},title, "x", "y", "%s", tabname);
+			draw(topname, (plot_data){.image=psfreal},
+				(plot_opts){.zlimpair={psfmin,1}, .zlog=zlog, .title=title, .xlabel="x", .ylabel="y"}, "%s", tabname);
 		}
 	}
 	dfree(psftemp);

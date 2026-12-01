@@ -120,23 +120,24 @@ int main(int argc, char* argv[]){
 			if(!p2){//single parameter
 				if(loc){//is loc
 					if(loc->nloc>100000){/*if too many points, we draw it. */
-						drawloc("loc", loc, 0, title1, "x", "y", "%s[%02d]", figname, id++);
+						drawloc("loc", loc, (plot_opts){.title=title1, .xlabel="x", .ylabel="y"}, "%s[%02d]", figname, id++);
 					} else{/*we plot individual points. */
-						draw("loc", (plot_opts){.loc=&loc},  title1, "x", "y", "%s[%02d]", figname, id++);
+						draw("loc", (plot_data){.loc=&loc},
+							(plot_opts){.title=title1, .xlabel="x", .ylabel="y"}, "%s[%02d]", figname, id++);
 					}
 					if(loc!=loc_save){
 						locfree(loc);
 					}
 				}else if(p1->nx>1 && p1->ny>1){//map
 					map_t* data=map_convert(dref(p1));
-					drawmap("map", data, 0, title1, "x", "y", "%s[%02d]", figname, id++);
+					drawmap("map", data, (plot_opts){.title=title1, .xlabel="x", .ylabel="y"}, "%s[%02d]", figname, id++);
 					mapfree(data);
 				}else{
-					draw("points", (plot_opts){.dd=&p1 }, title1, "x", "y", "%s[%02d]", figname, id++);
+					draw("points", (plot_data){.dd=&p1}, (plot_opts){.title=title1, .xlabel="x", .ylabel="y"}, "%s[%02d]", figname, id++);
 				}
 			}else{//two parameter
 				if(loc&&p2&&p2->nx&&p2->ny){
-					drawopd("opd", loc, p2, 0, title1, "x", "y", "%s[%02d]", figname, id++);
+					drawopd("opd", loc, p2, (plot_opts){.title=title1, .xlabel="x", .ylabel="y"}, "%s[%02d]", figname, id++);
 				}
 			}
 		}
