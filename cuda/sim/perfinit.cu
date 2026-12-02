@@ -246,26 +246,20 @@ void gpu_segment_cmd2gpu(const dmat* segment_cmd){
 	mode2gpu(&cudata_t::segment_cmd, segment_cmd);
 }
 /**
-   Add the OPD of the simulated modes of time step isim, minus the control
-   command. Temporary views are used so that concurrent streams do not share
-   cusparse descriptors.
+   Add the OPD of the modes of time step isim, scaled by alpha. Temporary views
+   are used so that concurrent streams do not share cusparse descriptors.
 
    @param[in,out] opd The OPD to add to.
    @param[in] hmode Mapping from the modes to OPD on the grid of opd.
-   @param[in] ts The time series of the modes (nmod*nsim). Only one column is used if nsim is 1.
-   @param[in] cmd The control command of the modes (nmod*1). Can be NULL.
+   @param[in] ts The time series (nmod*nsim) or the control command (nmod*1) of the modes. Only one column is used if nsim is 1. Can be empty.
    @param[in] isim The time step.
+   @param[in] alpha The scaling: 1 to add the simulated modes, -1 to subtract the control command.
    @param[in] stream The stream.
 */
-void gpu_mode_screen_add(curmat &opd, const cusp &hmode, const curmat &ts, const curmat *cmd, int isim, stream_t &stream){
-	if(ts){
-		const long nmod=ts.Nx();
-		const long icol=ts.Ny()==1?0:isim;
-		curmat mode(nmod, 1, (Real*)ts()+nmod*icol, 0);
-		cuspmul(opd, hmode, mode, 1, 'n', 1, stream);
-	}
-	if(cmd&&*cmd){
-		curmat cmd2(cmd->Nx(), 1, (Real*)(*cmd)(), 0);
-		cuspmul(opd, hmode, cmd2, 1, 'n', -1, stream);
-	}
+void gpu_mode_screen_add(curmat &opd, const cusp &hmode, const curmat &ts, int isim, Real alpha, stream_t &stream){
+	if(!ts) return;
+	const long nmod=ts.Nx();
+	const long icol=ts.Ny()==1?0:isim;
+	curmat mode(nmod, 1, (Real*)ts()+nmod*icol, 0);
+	cuspmul(opd, hmode, mode, 1, 'n', alpha, stream);
 }

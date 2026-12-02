@@ -552,9 +552,10 @@ typedef struct recon_cfg_t{
 	int petaldtrat;	 /**<how many time steps to average for petaling mode control.*/
 	int petalstep; 	 /**<simulation step to enable petal mode control*/
 	int petalnpsf;   /**<number of pixels (each dimension) used for petal reconstruction*/
+	int petalnrep;   /**<number of Gerchberg-Saxton iterations in petal reconstruction*/
 	int petaltt;    /**<whether include t/t modes in the reconstruction*/
 	int segment;     /**<1: enable segment piston control with high order WFS gradients. 2: also segment tip/tilt*/
-	int segmentdtrat;/**<how many time steps to average for segment control*/
+	int segmentdtrat;/**<how many time steps to average for segment control. Converted from seconds if negative in the configuration.*/
 	int segmentstep; /**<simulation step to enable segment control*/
 	real segmentgain;/**<integrator gain of segment control*/
 	dmat *segmentprior;/**<RMS of segment piston (m) and tip/tilt (rad) assumed in the segment mode estimate*/

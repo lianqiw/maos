@@ -153,7 +153,7 @@ void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs
 */
 static void *wfsgrad_petal_thread(void *psimu){
 	sim_t *simu=(sim_t *)psimu;
-	const int nrep=8;
+	const int nrep=simu->parms->recon.petalnrep;
 	for(int ir=0; ir<2; ir++){
 		if(!simu->recon->petal[ir]) continue;//this step is not configured.
 		//WFS images are centered between the central pixels; petal_solve() expects (n/2, n/2).
@@ -171,10 +171,11 @@ static void *wfsgrad_petal_thread(void *psimu){
 }
 /**
    Reconstruct petal modes. The function is now split into three parts:
-   Part 1: accumuate i0 at every time step and mark it due if a reconstruction is due.
+   Part 1: accumuate i0 at every time step and mark it due once recon.petaldtrat frames are accumulated.
    Part 2: join the background thread once it has finished (or at the last step) and do
    post-processing to update the reference vectors. The DM update is handed to filter_cl()
-   through simu->dmint_add as filter may run in parallel.
+   through simu->dmint_add as filter may run in parallel. The i0 accumulated so far is
+   discarded, as it was taken before the correction and would measure it again.
    Part 3: launch a new background thread for the due i0 when no thread is running. If the
    previous thread is still running, i0 keeps accumulating and the launch is deferred, so the
    main loop never waits for the reconstruction.
@@ -189,6 +190,9 @@ void petal_recon(sim_t *simu){
 	}
 	if(!simu->petal_m){
 		simu->petal_m=dcellnew(3,1);
+	}
+	if(!simu->petal_nacc){
+		simu->petal_nacc=lnew(2,1);
 	}
 	int isim=simu->wfsisim;
 	//The final petal estimate is from the last configured step: TT OIWFS (ir=1) if available, otherwise TTF OIWFS (ir=0).
@@ -205,10 +209,10 @@ void petal_recon(sim_t *simu){
 		}else{
 			continue;
 		}
-		if(isim<parms->powfs[ipowfs].phystep || isim<parms->recon.petalstep) continue;
+		if(isim<parms->powfs[ipowfs].phystep || isim<parms->recon.petalstep || isim<simu->petal_istart) continue;
 		int iwfs=(int)P(parms->powfs[ipowfs].wfs, 0);
 		dcelladd(&P(simu->petal_i0, ir, 0), 1, P(simu->ints, iwfs), 1);
-		if((isim+1-parms->powfs[ipowfs].step)%parms->recon.petaldtrat==0){
+		if(++P(simu->petal_nacc, ir)>=parms->recon.petaldtrat){
 			simu->petal_due|=1<<ir;
 		}
 	}
@@ -255,6 +259,16 @@ void petal_recon(sim_t *simu){
 			dadd(&simu->petal_cmd, 1, petal_out, gain);
 		}
 		pthread_mutex_unlock(&simu->dmadd_mutex);
+		/*Discard the i0 accumulated while the thread was running. It was taken before this
+		  correction and would measure it again, which overshoots when the thread takes many
+		  steps (e.g., with GPU). dmint_add is used by filter_cl() of this or the next step
+		  (it may run in parallel), and the WFS sees the DM one step later.*/
+		for(int ir=0; ir<2; ir++){
+			dcellzero(P(simu->petal_i0, ir, 0));
+			P(simu->petal_nacc, ir)=0;
+		}
+		simu->petal_due=0;
+		simu->petal_istart=isim+2;
 	}
 	if(simu->petal_due && !simu->petal_running && isim+1<parms->sim.end){//launch a thread to do the task
 		for(int ir=0; ir<2; ir++){
@@ -266,6 +280,7 @@ void petal_recon(sim_t *simu){
 			//The thread reads petal_i0[ir,1] only. petal_i0[ir,0] keeps accumulating while it runs.
 			dcelladd(&P(simu->petal_i0, ir, 1), 0, P(simu->petal_i0, ir, 0), 1);
 			dcellzero(P(simu->petal_i0, ir, 0));
+			P(simu->petal_nacc, ir)=0;
 		}
 		simu->petal_due=0;
 		simu->petal_isim=isim;

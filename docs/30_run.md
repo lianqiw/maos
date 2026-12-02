@@ -747,7 +747,7 @@ non-zero RMS:
 Segment piston (and tip/tilt) is controlled with
 
       recon.segment=1           #1: piston, 2: piston and tip/tilt
-      recon.segmentdtrat=100    #number of steps to average the gradients for each update
+      recon.segmentdtrat=-1     #number of steps to average the gradients for each update. Negative: in seconds
       recon.segmentstep=10      #simulation step to start segment control
       recon.segmentgain=0.5     #integrator gain
       recon.segmentprior=[100 50] #expected segment piston (nm) and tip/tilt (nrad) RMS
@@ -776,7 +776,8 @@ Random differential petal piston is enabled by
 Petal piston is controlled with \c recon.petal=1, which uses phase retrieval on
 the PSFs of the low order WFS. These WFS must use physical optics (\c
 powfs.phystep not -1). Its timing is set by \c
-recon.petaldtrat and \c recon.petalstep, and \c recon.petaltt selects whether
+recon.petaldtrat and \c recon.petalstep, \c recon.petalnrep sets the number of
+phase retrieval iterations, and \c recon.petaltt selects whether
 tip/tilt modes are included. If \c aper.petal does not set the number of
 petals, \c recon.petal uses 6. For example, to simulate and control both,
 
@@ -786,8 +787,8 @@ With \c plot.run=1, the simulated error, the control command and the residual
 on the science aperture are plotted separately for petals and segments in the
 \c Pupil tab. The petal command and residual are in the petal mode space, as
 the petal correction is applied through the DM. The time
-history of the petal estimate (\c Petal) and of the RMS segment estimate and
-command (\c Segment) are plotted in the \c Res tab along with the wavefront
+history of the petal estimate (\c Petal) and of the RMS segment estimate,
+command, and simulated input (\c Segment) are plotted in the \c Res tab along with the wavefront
 error.
 
 \subsubsection sect-sodium Sodium range variation

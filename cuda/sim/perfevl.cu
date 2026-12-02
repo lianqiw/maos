@@ -417,10 +417,10 @@ void* gpu_perfevl_queue(thread_t* info){
 			curaddptt(iopdevl, cudata->perf.locs(), 0, tt*cosf(angle), tt*sinf(angle), stream);
 		}
 		if(cudata->perf.hpetal){//random petal piston
-			gpu_mode_screen_add(iopdevl, cudata->perf.hpetal, cudata->petal_ts, NULL, isim, stream);
+			gpu_mode_screen_add(iopdevl, cudata->perf.hpetal, cudata->petal_ts, isim, 1, stream);
 		}
-		if(cudata->perf.hseg){//random segment errors minus segment control
-			gpu_mode_screen_add(iopdevl, cudata->perf.hseg, cudata->segment_ts, &cudata->segment_cmd, isim, stream);
+		if(cudata->perf.hseg){//random segment errors
+			gpu_mode_screen_add(iopdevl, cudata->perf.hseg, cudata->segment_ts, isim, 1, stream);
 		}
 		if(save_evlopd && simu->save->evlopdol){
 			zfarr_push_scale(simu->save->evlopdol[ievl], isim, iopdevl, 1, stream);
@@ -475,6 +475,9 @@ void* gpu_perfevl_queue(thread_t* info){
 			}
 		}
 		if(parms->sim.evlol) continue;
+		if(cudata->perf.hseg){//segment control
+			gpu_mode_screen_add(iopdevl, cudata->perf.hseg, cudata->segment_cmd, isim, -1, stream);
+		}
 		if(simu->telfocusreal){
 			Real focus=-(Real)P(P(simu->telfocusreal,0),0);
 			add_focus_do<<<DIM(nloc, 256), 0, stream>>>(iopdevl, cudata->perf.locs(), nloc, focus, 0, 0);

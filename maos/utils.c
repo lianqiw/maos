@@ -1033,22 +1033,17 @@ void mode_ar1(dmat *ts, long i0, long n, real rms, int rmmean, real rho, rand_t 
 	dfree(raw);
 }
 /**
-   Add the OPD of the simulated modes of time step isim, minus the control command.
+   Add the OPD of the modes of time step isim, scaled by alpha.
 
    @param[in,out] opd The OPD to add to.
    @param[in] hmode Mapping from the modes to OPD on the grid of opd. Nothing is done if NULL.
-   @param[in] ts The time series of the modes (nmod*nsim). Only one column is used if nsim is 1. Can be NULL.
-   @param[in] cmd The control command of the modes (nmod*1). Can be NULL.
+   @param[in] ts The time series (nmod*nsim) or the control command (nmod*1) of the modes. Only one column is used if nsim is 1. Can be NULL.
    @param[in] isim The time step.
+   @param[in] alpha The scaling: 1 to add the simulated modes, -1 to subtract the control command.
 */
-void mode_screen_add(dmat *opd, const dsp *hmode, const dmat *ts, const dmat *cmd, int isim){
-	if(!hmode) return;
-	if(ts){
-		dmat *mode=drefcols(ts, NY(ts)==1?0:isim, 1);
-		dspmm(&opd, hmode, mode, "nn", 1);
-		dfree(mode);
-	}
-	if(cmd){
-		dspmm(&opd, hmode, cmd, "nn", -1);
-	}
+void mode_screen_add(dmat *opd, const dsp *hmode, const dmat *ts, int isim, real alpha){
+	if(!hmode||!ts) return;
+	dmat *mode=drefcols(ts, NY(ts)==1?0:isim, 1);
+	dspmm(&opd, hmode, mode, "nn", alpha);
+	dfree(mode);
 }

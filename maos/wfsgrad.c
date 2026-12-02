@@ -322,8 +322,9 @@ void* wfsgrad_iwfs(thread_t* info){
 			real ptt[3]={0, tmp*cos(angle), tmp*sin(angle)};
 			loc_add_ptt(opd, ptt, powfs[ipowfs].loc);
 		}
-		mode_screen_add(opd, powfs[ipowfs].hpetal, simu->petal_ts, NULL, isim);
-		mode_screen_add(opd, powfs[ipowfs].hseg, simu->segment_ts, simu->segment_cmd, isim);
+		mode_screen_add(opd, powfs[ipowfs].hpetal, simu->petal_ts, isim, 1);
+		mode_screen_add(opd, powfs[ipowfs].hseg, simu->segment_ts, isim, 1);
+		mode_screen_add(opd, powfs[ipowfs].hseg, simu->segment_cmd, isim, -1);
 		/* Add surface error*/
 		if(powfs[ipowfs].opdadd&&P(powfs[ipowfs].opdadd, wfsind)){
 			dadd(&opd, 1, P(powfs[ipowfs].opdadd, wfsind), 1);

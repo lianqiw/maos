@@ -729,10 +729,11 @@ void *gpu_wfsgrad_queue(thread_t* info){
 				curaddptt(phiout, loc, 0, tt*cosf(angle), tt*sinf(angle), stream);
 			}
 			if(cupowfs[ipowfs].hpetal){//random petal piston
-				gpu_mode_screen_add(phiout, cupowfs[ipowfs].hpetal, cudata->petal_ts, NULL, isim, stream);
+				gpu_mode_screen_add(phiout, cupowfs[ipowfs].hpetal, cudata->petal_ts, isim, 1, stream);
 			}
 			if(cupowfs[ipowfs].hseg){//random segment errors minus segment control
-				gpu_mode_screen_add(phiout, cupowfs[ipowfs].hseg, cudata->segment_ts, &cudata->segment_cmd, isim, stream);
+				gpu_mode_screen_add(phiout, cupowfs[ipowfs].hseg, cudata->segment_ts, isim, 1, stream);
+				gpu_mode_screen_add(phiout, cupowfs[ipowfs].hseg, cudata->segment_cmd, isim, -1, stream);
 			}
 			if(save_opd){
 				zfarr_push_scale(simu->save->wfsopdol[iwfs], isim, phiout, 1, stream);
