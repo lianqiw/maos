@@ -361,26 +361,30 @@ void segment_recon(sim_t *simu){
 	dadd(&simu->segment_cmd_add, 1, mseg, parms->recon.segmentgain);
 	dmat *rms=NULL;
 	if(parms->plot.run){
-		//RMS of the estimate and of the command (including the pending update) of piston (nm) and tip/tilt (nrad)
-		const int nline=parms->recon.segment==2?4:2;
+		//RMS of the estimate, the command (including the pending update), and the simulated input of piston (nm) and tip/tilt (nrad)
+		const int nline=parms->recon.segment==2?6:3;
+		const dmat *ts=simu->segment_ts;
+		const long its=ts&&NY(ts)>1?isim:0;
 		rms=dnew(nline, 1);
 		for(long i=0; i<nseg; i++){
-			for(int im=0; im<nline/2; im++){
+			for(int im=0; im<nline/3; im++){
 				for(int jm=im; jm<1+2*im; jm++){//piston: 0. tip/tilt: 1 and 2
 					const long ind=i+jm*nseg;
 					const real cmd=P(simu->segment_cmd, ind)+P(simu->segment_cmd_add, ind);
-					P(rms, 2*im)+=P(mseg, ind)*P(mseg, ind);
-					P(rms, 2*im+1)+=cmd*cmd;
+					const real in=ts?P(ts, ind, its):0;
+					P(rms, 3*im)+=P(mseg, ind)*P(mseg, ind);
+					P(rms, 3*im+1)+=cmd*cmd;
+					P(rms, 3*im+2)+=in*in;
 				}
 			}
 		}
 		for(int im=0; im<nline; im++){
-			P(rms, im)=sqrt(P(rms, im)/(nseg*(im<2?1:2)))*1e9;
+			P(rms, im)=sqrt(P(rms, im)/(nseg*(im<3?1:2)))*1e9;
 		}
 	}
 	pthread_mutex_unlock(&simu->dmadd_mutex);
 	if(rms){
-		const char *const legend[]={"Piston Estimate", "Piston Command", "Tip/Tilt Estimate", "Tip/Tilt Command"};
+		const char *const legend[]={"Piston Estimate", "Piston Command", "Piston Input", "Tip/Tilt Estimate", "Tip/Tilt Command", "Tip/Tilt Input"};
 		plot_history(&simu->segment_hist, &simu->segment_hist_isim, rms, isim, parms, legend,
 			"Segment Control", "RMS (nm or nrad)", "Segment");
 		dfree(rms);

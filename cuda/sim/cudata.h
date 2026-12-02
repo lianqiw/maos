@@ -135,7 +135,7 @@ extern cudata_t **cudata_all;
 extern cuglobal_t *cuglobal;
 void gpu_print_mem(const char *msg);
 long gpu_get_free_mem(void);
-void gpu_mode_screen_add(curmat &opd, const cusp &hmode, const curmat &ts, const curmat *cmd, int isim, stream_t &stream);
+void gpu_mode_screen_add(curmat &opd, const cusp &hmode, const curmat &ts, int isim, Real alpha, stream_t &stream);
 /**
    Switch the current thread to the given GPU, update the cudata pointer, and
    release its reserved memory.

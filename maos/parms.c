@@ -1866,9 +1866,17 @@ static void readcfg_recon(parms_t *parms){
 	READ_INT(recon.petaldtrat);
 	READ_INT(recon.petalstep);
 	READ_INT(recon.petalnpsf);
+	READ_INT(recon.petalnrep);
 	READ_INT(recon.petaltt);
 	READ_INT(recon.segment);
-	READ_INT(recon.segmentdtrat);
+	{//negative: in seconds. sim.dt is already read.
+		const real dtrat=readcfg_dbl("recon.segmentdtrat");
+		const real nstep=dtrat<0?-dtrat/parms->sim.dt:dtrat;
+		if(dtrat>=0&&nstep!=round(nstep)){
+			error("recon.segmentdtrat=%g must be an integer number of steps, or negative for seconds.\n", dtrat);
+		}
+		parms->recon.segmentdtrat=(int)round(nstep);
+	}
 	READ_INT(recon.segmentstep);
 	READ_DBL(recon.segmentgain);
 	READ_DMAT(recon.segmentprior);
@@ -3264,6 +3272,9 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}
 		if(parms->aper.npetal%2){
 			error("recon.petal requires an even number of petals, got aper.petal=%d.\n", parms->aper.npetal);
+		}
+		if(parms->recon.petalnrep<1){
+			error("recon.petalnrep must be at least 1, got %d.\n", parms->recon.petalnrep);
 		}
 	}
 	if(parms->aper.segment_rms||parms->recon.segment){

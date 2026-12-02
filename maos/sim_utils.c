@@ -1756,6 +1756,7 @@ void sim_free(sim_t* simu){
 		dcellfree(simu->oleNGSmp);
 	}
 	cellfree(simu->petal_i0);
+	lfree(simu->petal_nacc);
 	cellfree(simu->petal_m);
 	cellfree(simu->petal_hist);
 	dfree(simu->petal_ts);

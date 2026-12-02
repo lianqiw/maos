@@ -593,6 +593,8 @@ typedef struct sim_t{
 	int petal_done;   /**<Set by petal_thread when finished. Accessed atomically.*/
 	int petal_due;    /**<Bit mask of petal_i0 rows that are due for reconstruction.*/
 	int petal_isim;   /**<Step at which petal_thread is launched.*/
+	lmat *petal_nacc; /**<Number of WFS frames accumulated in petal_i0 for each row.*/
+	int petal_istart;  /**<First step whose WFS frames are accumulated: frames before the last petal correction reaches the WFS are discarded.*/
 	dcell *dmint_add; /**<Pending addition to dmint from petal_recon(). Applied by filter_cl(). Protected by dmadd_mutex.*/
     /*Tomography*/
     dcell *opdr;       /**<reconstructed OPD defined on xloc in tomography output.*/
