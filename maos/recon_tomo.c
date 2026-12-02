@@ -439,6 +439,10 @@ void setup_recon_tomo(recon_t* recon, const parms_t* parms, const powfs_t* powfs
 		recon->fdpcg=fdpcg_prepare(parms, recon, powfs, NULL);
 	}
 
+	if(!recon->tomo_work){
+		recon->tomo_work=mycalloc(1, tomo_work_t);
+		pthread_mutex_init(&recon->tomo_work->lock, NULL);
+	}
 	/*Fall back function method if .M is NULL */
 	recon->RL.Mfun=TomoL;
 	recon->RL.Mdata=recon;
@@ -488,7 +492,35 @@ typedef struct Tomo_T{
 	int isR;/*Mark that we are right hand side.*/
 	unsigned int ips;//counter for CALL
 	unsigned int iwfs;//counter for CALL
+	dcell* gp;/*GP'*NEAI*gg on ploc of each WFS. Set by Tomo_nea_gpt() and used by Tomo_iprop().*/
+	tomo_work_t* work;/*Work arrays to reuse. NULL to use temporary arrays.*/
 }Tomo_T;
+/**
+   Get a work vector of size nx*1 from cell work (zeroed) or a new one if work is NULL.
+
+   @param[in,out] work The cell of work vectors. Can be NULL.
+   @param[in] i The index in work.
+   @param[in] nx The size.
+   @return The zeroed vector. Free it with tomo_work_put().
+*/
+static dmat *tomo_work_get(dcell *work, int i, long nx){
+	if(!work) return dnew(nx, 1);
+	if(!P(work, i)){
+		P(work, i)=dnew(nx, 1);
+	} else{
+		dzero(P(work, i));
+	}
+	return P(work, i);
+}
+/**
+   Release a vector from tomo_work_get().
+
+   @param[in] work The cell of work vectors. Can be NULL.
+   @param[in] x The vector, which is freed if work is NULL.
+*/
+static void tomo_work_put(dcell *work, dmat *x){
+	if(!work) dfree(x);
+}
 
 /**
    Speed up TomoL by gathering the first part of operations (GP*HXW) belonging
@@ -511,7 +543,8 @@ static void* Tomo_prop_do(void *pdata){
 		if(parms->powfs[ipowfs].skip) continue;
 		const int shwfs=parms->powfs[ipowfs].type==WFS_SH;
 		const real delay=parms->sim.dt*(parms->powfs[ipowfs].dtrat+1+parms->sim.alhi);
-		dmat* xx=dnew(recon->ploc->nloc, 1);
+		dcell *xxwork=data->work?data->work->xx:NULL;
+		dmat* xx=tomo_work_get(xxwork, iwfs, recon->ploc->nloc);
 		const real hs=parms->wfsr[iwfs].hs;
 		for(int ips=0; ips<nps; ips++){
 			if(parms->tomo.square&&!parms->dbg.tomo_hxw){
@@ -549,7 +582,7 @@ static void* Tomo_prop_do(void *pdata){
 		}
 		/*Apply the gradient operation */
 		dspmm(&P(data->gg, iwfs), P(recon->GP, iwfs), xxr?xxr:xx, "nn", 1);
-		dfree(xx);
+		tomo_work_put(xxwork, xx);
 		dfree(xxr);
 		/* For each wfs, Ray tracing takes 1.5 ms.  GP takes 0.7 ms. */
 	}
@@ -573,9 +606,9 @@ static void Tomo_prop(Tomo_T* data, int nthread){
    Speed up TomoL by gathering the second part of operations (GP') belonging to
    each WFS to facilitate threading.
 
-   gg = GP' * NEAI * gg;
+   gp = GP' * NEAI * gg;
 
-   @param[in,out] pdata The shared data. data->gg is replaced. data->alpha is applied.
+   @param[in,out] pdata The shared data. data->gp is replaced. data->alpha is applied.
    @return NULL.
 */
 static void* Tomo_nea_gpt_do(void *pdata){
@@ -585,23 +618,26 @@ static void* Tomo_nea_gpt_do(void *pdata){
 	dspcell* NEAI=recon->saneai/*PDSPCELL*/;
 	int iwfs=0;
 	while((iwfs=atomic_fetch_add(&data->iwfs, 1))<parms->nwfsr){
-		dmat* gg2=NULL;
+		if(!P(data->gg, iwfs)) continue;
+		dcell *gnwork=data->work?data->work->gn:NULL;
+		dmat* gn=tomo_work_get(gnwork, iwfs, NX(P(data->gg, iwfs)));
 		/*Apply the gradient operation */
-		dspmm(&gg2, P(NEAI, iwfs, iwfs), P(data->gg, iwfs), "nn", 1);
-		dfree(P(data->gg, iwfs)); /*We reuse gg. */
+		dspmm(&gn, P(NEAI, iwfs, iwfs), P(data->gg, iwfs), "nn", 1);
+		if(P(data->gp, iwfs)) dzero(P(data->gp, iwfs));
 		dmat *ggr=NULL;//intermediate for rotation
-		dmat **pgg=recon->wfsr[iwfs].misregc?&ggr:&P(data->gg, iwfs);
-		dspmm(pgg, P(recon->GP, iwfs), gg2, "tn", data->alpha);
-		dfree(gg2);
+		dmat **pgg=recon->wfsr[iwfs].misregc?&ggr:&P(data->gp, iwfs);
+		dspmm(pgg, P(recon->GP, iwfs), gn, "tn", data->alpha);
+		tomo_work_put(gnwork, gn);
 		if(recon->wfsr[iwfs].misregc){
+			if(!P(data->gp, iwfs)) P(data->gp, iwfs)=dnew(recon->ploc->nloc, 1);
+			dmat *gp=P(data->gp, iwfs);
 			if(recon->pmap->nx*recon->pmap->ny==recon->ploc->nloc){//ploc is quare
 				reshape(ggr, recon->pmap->nx, recon->pmap->ny);
-				P(data->gg, iwfs)=dnew(ggr->nx, ggr->ny);
-				dembed(P(data->gg, iwfs), ggr, recon->wfsr[iwfs].misregc);
-				reshape(P(data->gg, iwfs), recon->ploc->nloc, 1);
+				reshape(gp, recon->pmap->nx, recon->pmap->ny);
+				dembed(gp, ggr, recon->wfsr[iwfs].misregc);
+				reshape(gp, recon->ploc->nloc, 1);
 			}else{
-				P(data->gg, iwfs)=dnew(recon->ploc->nloc, 1);
-				prop(ADDR((propdata_t){.locin=recon->ploc, .phiin=P(ggr), .locout=recon->ploc, .phiout=P(P(data->gg, iwfs)), 
+				prop(ADDR((propdata_t){.locin=recon->ploc, .phiin=P(ggr), .locout=recon->ploc, .phiout=P(gp), 
 					.rot=recon->wfsr[iwfs].misregc}));
 			}
 			dfree(ggr);
@@ -632,9 +668,10 @@ static void* Tomo_nea_do(void *pdata){
 }
 
 /**
-   Apply NEA weighting with optional GP': gg = GP' * NEAI * gg, or gg = NEAI * gg.
+   Apply NEA weighting with optional GP': gp = GP' * NEAI * gg, or gg = NEAI * gg.
 
-   @param[in,out] data The shared data. data->gg is replaced.
+   @param[in,out] data The shared data. data->gp is replaced (allocated if NULL; the caller frees it unless it is in
+   data->work) if gpt is set, otherwise data->gg is replaced.
    @param[in] nthread Number of threads. Currently ignored and 1 is used.
    @param[in] gpt Whether to apply GP'.
 */
@@ -644,6 +681,9 @@ void Tomo_nea_gpt(Tomo_T* data, int nthread, int gpt){
 	nthread=1;
 	/*Wrapp of Tomo_nea_do for multi-threads*/
 	if(gpt){
+		if(!data->gp){
+			data->gp=dcellnew(NX(data->gg), 1);
+		}
 		CALL(Tomo_nea_gpt_do, data, nthread, 1);
 	}else{
 		CALL(Tomo_nea_do, data, nthread, 1);
@@ -651,9 +691,9 @@ void Tomo_nea_gpt(Tomo_T* data, int nthread, int gpt){
 }
 /**
    Speed up TomoL by gathering the third part of operations (GP') belonging to
-   each WFS to facilitate threading. gg->xout.
+   each WFS to facilitate threading. gp->xout.
 
-   xout = Cxx^-1 * xin + HXW' * gg;
+   xout = Cxx^-1 * xin + HXW' * gp;
 
    @param[in,out] pdata The shared data. data->xout is accumulated into. data->ips is the atomic layer counter.
    @return NULL.
@@ -674,7 +714,7 @@ static void* Tomo_iprop_do(void *pdata){
 			memcpy(&xmap, P(recon->xmap, ips), sizeof(map_t));
 			xmap.p=P(P(data->xout, ips));
 			for(int iwfs=0; iwfs<parms->nwfsr; iwfs++){
-				if(!P(data->gg, iwfs)) continue;
+				if(!P(data->gp, iwfs)) continue;
 				const real hs=parms->wfsr[iwfs].hs;
 				const int ipowfs=parms->wfsr[iwfs].powfs;
 				const int shwfs=parms->powfs[ipowfs].type==WFS_SH;
@@ -687,7 +727,7 @@ static void* Tomo_iprop_do(void *pdata){
 					shiftx=P(simu->atm, ips0)->vx*delay;
 					shifty=P(simu->atm, ips0)->vy*delay;
 				}
-				prop(ADDR((propdata_t){.mapin=&xmap, .ostat=recon->ploc->stat, .phiout=P(P(data->gg, iwfs)), 
+				prop(ADDR((propdata_t){.mapin=&xmap, .ostat=recon->ploc->stat, .phiout=P(P(data->gp, iwfs)), 
 					.alpha=1, .hs=hs, .thetax=parms->wfsr[iwfs].thetax, .thetay=parms->wfsr[iwfs].thetay,
 					.misregx=misregx, .misregy=misregy,
 					.shiftx=shiftx, .shifty=shifty, .transpose=1}));
@@ -695,16 +735,17 @@ static void* Tomo_iprop_do(void *pdata){
 		} else{
 			dspcell* HXW=recon->HXWtomo/*PDSPCELL*/;
 			for(int iwfs=0; iwfs<parms->nwfsr; iwfs++){
-				dspmm(&P(data->xout, ips), P(HXW, iwfs, ips), P(data->gg, iwfs), "tn", 1);
+				dspmm(&P(data->xout, ips), P(HXW, iwfs, ips), P(data->gp, iwfs), "tn", 1);
 			}
 		}
 		if(data->xin){/*data->xin is empty when called from TomoR */
 			switch(recon->cxxalg){
 			case 0:{/*L2 */
-				dmat* xx=NULL;
+				dcell *lxwork=data->work?data->work->lx:NULL;
+				dmat* xx=tomo_work_get(lxwork, ips, NX(P(recon->L2, ips, ips)));
 				dspmm(&xx, P(recon->L2, ips, ips), P(data->xin, ips), "nn", 1);
 				dspmm(&P(data->xout, ips), P(recon->L2, ips, ips), xx, "tn", data->alpha);
-				dfree(xx);
+				tomo_work_put(lxwork, xx);
 			}
 				break;
 			case 1:
@@ -758,6 +799,7 @@ void TomoR(dcell** xout, const void* A,
 	Tomo_nea_gpt(&data, recon->nthread, 1);
 	Tomo_iprop(&data, recon->nthread);
 	dcellfree(gg);
+	dcellfree(data.gp);
 	toc_tm("TomoR");
 }
 
@@ -809,11 +851,30 @@ void TomoL(dcell** xout, const void* A,
 	const recon_t* recon=(const recon_t*)A;
 	const parms_t* parms=global->parms;
 	assert(NY(xin)==1);/*modify the code for ny>1 case. */
-	dcell* gg=dcellnew(parms->nwfsr, 1);
+	tomo_work_t *work=recon->tomo_work;
+	if(work&&pthread_mutex_trylock(&work->lock)){
+		work=NULL;//in use by another thread
+	}
+	dcell* gg;
+	if(work){
+		if(!work->gg){
+			work->gg=dcellnew(parms->nwfsr, 1);
+			work->xx=dcellnew(parms->nwfsr, 1);
+			work->gn=dcellnew(parms->nwfsr, 1);
+			work->gp=dcellnew(parms->nwfsr, 1);
+			work->lx=dcellnew(recon->npsr, 1);
+		}
+		gg=work->gg;
+		dcellzero(gg);
+	} else{
+		gg=dcellnew(parms->nwfsr, 1);
+	}
 	if(!*xout){
 		*xout=dcellnew(recon->npsr, 1);
 	}
 	Tomo_T data={recon, alpha, xin, gg, *xout, 0};
+	data.work=work;
+	data.gp=work?work->gp:NULL;
 
 	Tomo_prop(&data, recon->nthread);
 
@@ -833,7 +894,12 @@ void TomoL(dcell** xout, const void* A,
 	   nea:   takes 4 ms 4 ms
 	   iprop: takes 6 ms 9 ms
 	*/
-	dcellfree(gg);
+	if(work){
+		pthread_mutex_unlock(&work->lock);
+	} else{
+		dcellfree(gg);
+		dcellfree(data.gp);
+	}
 	/*Tikhonov regularization is not added because it is not necessary in CG mode.*/
 	toc_tm("TomoL");
 }

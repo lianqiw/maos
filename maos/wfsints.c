@@ -70,6 +70,23 @@ static void apply_dtf_etf(cmat *out, dmat *A, cmat *B, real wtb, cmat *C, real w
 	}
 }
 /**
+   Get a work array of wfsints(), allocated at the first use. Its content is
+   left from the previous use.
+
+   @param[in,out] work The work arrays of each thread partition.
+   @param[in] ith The thread partition index.
+   @param[in] iw The index of the work array.
+   @param[in] nx The size along x.
+   @param[in] ny The size along y.
+   @return The work array.
+*/
+static cmat *wfsints_work(ccell *work, long ith, int iw, long nx, long ny){
+	if(!P(work, ith, iw)){
+		P(work, ith, iw)=cnew(nx, ny);
+	}
+	return P(work, ith, iw);
+}
+/**
    compute physical optics images and add to ints.  be careful that fftw inverse
    fft doesn't have 1/n^2 scaling.  this function lives inside the threading
    routine wfsgradx
@@ -111,6 +128,8 @@ void* wfsints(thread_t* thread_data){
 	const int nwvl=parms->powfs[ipowfs].nwvl;
 	dcell* ints=data->ints;
 	dcell* pistatout=data->pistatout;
+	ccell* work=data->work;
+	const long ith=thread_data->ithread;
 	cmat* wvf=NULL;
 	cmat* psf=NULL;
 	cmat* psftmp=NULL;
@@ -124,10 +143,10 @@ void* wfsints(thread_t* thread_data){
 	/*this notfx*notfy is due to cfft2 after cwm and detector transfer function. */
 	real norm_ints=parms->wfs[iwfs].sigsim*norm_psf*norm_psf/((real)notfx*notfy);
 	/*wvf first contains the complex wavefront, embed to get nyquist sampling.*/
-	wvf=cnew(nwvf, nwvf);
+	wvf=wfsints_work(work, ith, 0, nwvf, nwvf);
 	/* psf contains the psf/otf necessary to cover the focal plane. square */
 	if(nwvf!=notfx || notfx!=notfy){
-		psf=cnew(notfx, notfy);
+		psf=wfsints_work(work, ith, 1, notfx, notfy);
 	} else{
 		psf=wvf;
 	}
@@ -137,13 +156,13 @@ void* wfsints(thread_t* thread_data){
 	ccell* psfout=data->psfout;
 	/* need to output psf time history */
 	if(psfout){
-		fftpsfout=cnew(NX(psf), NY(psf));
+		fftpsfout=wfsints_work(work, ith, 3, NX(psf), NY(psf));
 	}
 	real* gx=NULL; real* gy=NULL;
 	/* need to output pixel itnensity averages */
 	if(pistatout){
 		assert(NX(pistatout)==nsa&&NY(pistatout)==nwvl);
-		psftmp=cnew(NX(psf), NY(psf));
+		psftmp=wfsints_work(work, ith, 2, NX(psf), NY(psf));
 		/* the gradient reference for pistatout*/
 		if(data->gradref){
 			gx=P(data->gradref);
@@ -160,11 +179,8 @@ void* wfsints(thread_t* thread_data){
 			const long nlx=powfs[ipowfs].llt->pts->nxsa;
 			const long nlwvf=nlx*parms->powfs[ipowfs].embfac;
 			/*embed opd to compute complex pupil function*/
-			if(!lwvf) {
-				lwvf=cnew(nlwvf, nlwvf); 
-			}else{
-				czero(lwvf);
-			}
+			lwvf=wfsints_work(work, ith, 4, nlwvf, nlwvf);
+			czero(lwvf);
 			cembed_wvf(lwvf, P(lltopd), P(powfs[ipowfs].llt->amp), nlx, nlx, wvl, 0);//embed OPD into larger 2-d array
 			cfft2(lwvf, -1);//turn to complex psf
 			cabs2toreal(lwvf, 1./((real)nlwvf*nlwvf));//turn to psf and scale so that it sums to 1. scaling is independent of notf
@@ -297,14 +313,7 @@ void* wfsints(thread_t* thread_data){
 			}
 		}/*isa */
 	}/*iwvl */
-	if(psf!=wvf) cfree(psf);
-	cfree(wvf);
-	cfree(psftmp);
-	cfree(fftpsfout);
-	if(lltopd){
-		if(lwvf!=lotfc){
-			cfree(lwvf);
-		}
+	if(lotfc!=lwvf){//lwvf is a work array
 		cfree(lotfc);
 	}
 	TIM1;

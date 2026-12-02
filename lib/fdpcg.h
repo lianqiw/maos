@@ -43,10 +43,7 @@ typedef struct fdpcg_t{
     long nbx;      /**<Basic frequency range in x*/
     long nby;      /**<Basic frequency range in y nb=nbx*nby.*/
     long bs;       /**<Size of each diagonal block.*/
-    /*Temperary Data used during execution*/
-    /*Cannot save xhat here because we may be calling fdpcg from multiple
-     * threads simultanously during assembly of control matrix*/
-    //ccell *xhat, *xhat2, /**<FFT of each xout and multiplied. */
+    struct fdpcg_work_t *work;/**<Work arrays reused by fdpcg_apply() (by one caller at a time).*/
 }fdpcg_t;
 csp* fdpcg_saselect(long nx, long ny, real dx, loc_t* saloc, real* saa);
 lmat* fdpcg_perm(const long* nx, const long* ny, const real* os, int bs, int nps, int shift, int half);
