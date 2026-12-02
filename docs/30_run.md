@@ -503,7 +503,6 @@ them in the shell.
 | `MAOS_CONFIG_PATH` | (unset) | Folder that contains the configuration files: `$MAOS_CONFIG_PATH/config/maos` or `$MAOS_CONFIG_PATH/maos`. See \ref sect-config-path. |
 | `MAOS_LOG_LEVEL` | 0 | Amount of output, from -5 to 5. -3: errors and warnings only; -2: also the most important information; -1: also useful information; 0: all information; 1, 2, 3: increasing amount of debugging output. |
 | `MAOS_PERMISSIVE` | 0 | Set to 1 to turn the errors for unrecognized keys (or keys used more than once) into warnings. |
-| `MAOS_PARALLEL` | 1 | 1: run WFS, reconstruction, and performance evaluation of each time step in parallel. 0: run them one after another. 2: event driven parallel mode (requires OpenMP; falls back to 1 otherwise). |
 | `MAOS_NO_WFS` | 0 | Set to 1 to skip all WFS calls (for debugging and timing). |
 | `MAOS_NO_EVL` | 0 | Set to 1 to skip performance evaluation calls. |
 | `MAOS_NO_RECON` | 0 | Set to 1 to skip reconstruction calls. |

@@ -92,7 +92,6 @@ static void print_usage(int junk){
 		"\n"
 		"The following environment variables are supported\n"
 		"MAOS_TOMOSCALE=1e-12 Rebalance tomography terms for single precision calculation\n"
-		"MAOS_PARALLEL=1      Set to 0 to disable parallel launch\n"
 		"MAOS_NO_WFS=0        Set to 1 to disable all WFS calls\n"
 		"MAOS_NO_EVL=0        Set to 1 to disable evaluation calls\n"
 		"MAOS_NO_RECON=0      Set to 1 to disable reconstruction calls\n"
@@ -185,7 +184,11 @@ arg_t* parse_args(int argc, const char* argv[]){
 		}
 	}
 	arg->execmd=argv2str(argc, argv, " ");
-	if(nthread<MAXTHREAD&&nthread>0){
+	if(nthread>0){
+		if(nthread>MAXTHREAD){
+			warning("-n %d is more than the %d logical CPUs. Use %d.\n", nthread, MAXTHREAD, MAXTHREAD);
+			nthread=MAXTHREAD;
+		}
 		NTHREAD=nthread;
 	}
 	if(arg->ngpu2){
@@ -923,45 +926,6 @@ dcell* readwfs(const char* file, const parms_t* parms, int ipowfs){
 	}
 	return res;
 }
-/**
-   Wait for dmreal to be available in event driven simulation.
-
-   @param[in,out] simu Simulation data.
-   @param[in] isim Time step for which dmreal is needed.
-*/
-void wait_dmreal(sim_t* simu, int isim){
-	if(PARALLEL==2){
-	//if(simu->dmreal_isim!=-1){
-		pthread_mutex_lock(&simu->dmreal_mutex);
-		while(simu->dmreal_isim<isim){
-			struct timespec ts;
-			clock_gettime(CLOCK_REALTIME, &ts);
-			ts.tv_nsec+=1000000;
-			if(ts.tv_nsec>=1000000000){
-				ts.tv_sec++;
-				ts.tv_nsec-=1000000000;
-			}
-			//dbg("wait_dmreal waiting: dmreal_isim is %d need %d...\n", simu->dmreal_isim, isim);
-			pthread_cond_timedwait(&simu->dmreal_condr, &simu->dmreal_mutex, &ts);
-		}
-		pthread_mutex_unlock(&simu->dmreal_mutex);
-		if(simu->dmreal_isim>isim){
-			error("wait_dmreal: dmreal_isim is %d need %d...\n", simu->dmreal_isim, isim);
-		}
-	}
-}
-/**
-   Notify that we are done with dmreal in event driven simulation.
-
-   @param[in,out] simu Simulation data.
-*/
-void post_dmreal(sim_t *simu){
-	if(PARALLEL==2){
-		atomic_add_fetch(&simu->dmreal_count,1);
-		pthread_cond_signal(&simu->dmreal_condw);
-	}
-}
-
 /**
    Average vector for wfs belonging to a powfs. Replace the content when replace is set.
 

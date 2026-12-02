@@ -463,34 +463,6 @@ static void postproc_dm(sim_t* simu){
 			}
 		}
 	}
-	if(PARALLEL==2){
-		//Wait until all clients has consumed the last dmreal
-		if(simu->dmreal_isim!=-1){
-			unsigned int count=parms->evl.nevl;
-			for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
-				if(simu->reconisim+1>=parms->powfs[ipowfs].step){
-					count+=parms->powfs[ipowfs].nwfs;
-				}
-			}
-			pthread_mutex_lock(&simu->dmreal_mutex);
-			while(simu->dmreal_count<count){
-				struct timespec ts;
-				clock_gettime(CLOCK_REALTIME, &ts);
-				ts.tv_nsec+=1000000;
-				if(ts.tv_nsec>=1000000000){
-					ts.tv_sec++;
-					ts.tv_nsec-=1000000000;
-				}
-				//dbg("waiting: dmreal_count is %d need %d\n", simu->dmreal_count, count);
-				pthread_cond_timedwait(&simu->dmreal_condw, &simu->dmreal_mutex, &ts);
-			}
-			pthread_mutex_unlock(&simu->dmreal_mutex);
-			if(simu->dmreal_count>count){
-				error("error: dmreal_count is %u need %d\n", simu->dmreal_count, count);
-			}
-			//dbg("ready: dmreal_count is %d need %d\n", simu->dmreal_count, count);
-		}
-	}
 	/*hysteresis. */
 	if(simu->hyst){
 		hyst_dcell(simu->hyst, simu->dmreal, simu->dmcmd);
@@ -661,15 +633,6 @@ void filter_dm(sim_t* simu){
 	//mark no output to handle mutiple dtrat case.
 	simu->dmerr=0;
 	simu->Merr_lo=0;
-	if(PARALLEL==2){
-		//Signal perfevl and wfsgrad that dmreal is ready
-		pthread_mutex_lock(&simu->dmreal_mutex);
-		simu->dmreal_isim=simu->reconisim+2;
-		simu->dmreal_count=0;//reset the counter
-		pthread_cond_broadcast(&simu->dmreal_condr);
-		pthread_mutex_unlock(&simu->dmreal_mutex);
-		//dbg("dmreal_isim is set to %d\n", simu->dmreal_isim);
-	}
 	plot_dmreal(simu);
 	petal_screen_plot(simu, simu->reconisim>0?simu->reconisim:0);
 	segment_screen_plot(simu, simu->reconisim>0?simu->reconisim:0);

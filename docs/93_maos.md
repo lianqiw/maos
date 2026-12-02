@@ -97,29 +97,20 @@ documentation.
       \c sim.seeds:
         - maos_iseed() calls sim_init() to create the runtime data
           (#sim_t) and generates the frozen flow turbulence with genatm().
-        - In the parallel (\c PARALLEL=1) and serial (\c PARALLEL=0) modes,
-          maos_isim() is called for each time step from \c sim.start to
+        - maos_isim() is called for each time step from \c sim.start to
           \c sim.end. It calls \c prepare_isim() (turbulence for non frozen
           flow, sodium profile update, DM projection), then
-            - with \c PARALLEL=1, queues reconstruct(), perfevl(), and
+            - in closed loop, queues reconstruct(), perfevl(), and
               wfsgrad() to run concurrently, waits for them, then calls
               shift_grad() and filter_dm(). The GPU versions of perfevl and
               wfsgrad are queued first so that they start early.
-            - with \c PARALLEL=0 in closed loop, calls perfevl(), wfsgrad(),
+            - when \c evl.tomo is set, calls perfevl(), wfsgrad(),
               reconstruct(), shift_grad(), and filter_dm() in sequence.
-            - with \c PARALLEL=0 in open loop, calls wfsgrad(), shift_grad(),
-              reconstruct(), filter_dm(), and perfevl() in sequence.
+            - in open loop, calls wfsgrad(), shift_grad(), reconstruct(),
+              filter_dm(), and perfevl() in sequence.
             - \c postproc_isim() updates the reconstructor when requested
               (for example by Cn2 estimation or dithering).
             - print_progress() reports the progress.
-        - In the event driven mode (\c PARALLEL=2), three loops run
-          concurrently for all time steps and synchronize with each other
-          through counters:
-            - perfevl() and print_progress(),
-            - wfsgrad() and shift_grad(),
-            - reconstruct(), filter_dm(), and \c postproc_isim(), which
-              updates the reconstructor when requested (for example by Cn2
-              estimation).
         - sim_free() frees the runtime data of the seed.
     - maos_reset() and free_parms() free the remaining data.
 
@@ -141,10 +132,7 @@ In closed loop, reconstruct() uses the gradients of the previous time step
 (\c simu->reconisim is \c isim-1), which is what allows it to run concurrently
 with wfsgrad() and perfevl().
 
-\c PARALLEL is read from the environment variable \c MAOS_PARALLEL (default 1;
-see read_sim_env()). maos_setup() changes it to 0 in open loop
-(\c sim.closeloop=0) or when \c evl.tomo is set. \c PARALLEL=2 requires OpenMP
-and does not support \c sim.dmproj; otherwise it falls back to 1. The
+The
 environment variables \c MAOS_NO_WFS, \c MAOS_NO_EVL, and \c MAOS_NO_RECON
 skip the corresponding calls, which is useful for timing.
 

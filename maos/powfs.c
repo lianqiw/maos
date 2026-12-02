@@ -1812,6 +1812,7 @@ void free_powfs(const parms_t* parms, powfs_t* powfs){
 		free_powfs_geom(powfs, ipowfs);
 		free_powfs_shwfs(powfs, ipowfs);
 		pywfs_free(powfs[ipowfs].pywfs);
+		fit_cache_free(powfs[ipowfs].fit_cache);
 	}
 	free(powfs);
 }

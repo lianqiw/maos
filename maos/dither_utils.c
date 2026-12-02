@@ -799,20 +799,18 @@ void dither_post(sim_t* simu){
 		}
 	}
 }
-struct fit_cache{
-	dccell *sepsf;
-	dccell *i0m;
-	dcell *grad;
-	dcell *i0mv;
-}fit_cache={0};
 /**
    Free the cached data used by sodium_fit().
+
+   @param[in] cache The cache. May be NULL.
 */
-void fit_cache_free(){
-	cellfree(fit_cache.sepsf);
-	cellfree(fit_cache.i0m);
-	cellfree(fit_cache.i0mv);
-	cellfree(fit_cache.grad);
+void fit_cache_free(fit_cache_t *cache){
+	if(!cache) return;
+	cellfree(cache->sepsf);
+	cellfree(cache->i0m);
+	cellfree(cache->i0mv);
+	cellfree(cache->grad);
+	free(cache);
 }
 
 /**
@@ -845,12 +843,12 @@ void fit_cache_free(){
    @param[in] svdthres SVD threshold.
    @param[in] nrep Number of iterations.
    @param[in] save Save results to file.
-   @param[in] use_cache Use cache.
+   @param[in,out] cache Cached intermediate results of this powfs. NULL to disable caching.
 */
 void sodium_fit(dmat** sodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0i,
 	const dccell* sepsf, const dtf_t* dtf, const loc_t* saloc, const dcell* saa, const dcell* srsa, const dcell* srot,
 	const dmat* siglevs, const dmat* wvlwts, const dcell* gradoff, real dh, real hs, real htel, real za,
-	real svdthres, int nrep, int save, int use_cache){
+	real svdthres, int nrep, int save, fit_cache_t *cache){
 	static int count=-1; count++;
 	//const real ht=25000;//total thickness
 	const real hmin=80000;
@@ -896,10 +894,9 @@ void sodium_fit(dmat** sodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** 
 	P(i02, 0)=dref(i0i->m);
 	dcell* mtche=0;
 	dcell* res=0;
-	//etf_t** etfs=use_cache?fit_cache.etfs:NULL;
-	dccell* i0m=use_cache?fit_cache.i0m:NULL;//sa image for each sodium bin
-	dcell* i0mv=use_cache?fit_cache.i0mv:NULL;//vectorized i0m
-	dcell *grad=use_cache?fit_cache.grad:NULL;//model gradient. do not alias *pgrad which is output.
+	dccell* i0m=cache?cache->i0m:NULL;//sa image for each sodium bin
+	dcell* i0mv=cache?cache->i0mv:NULL;//vectorized i0m
+	dcell *grad=cache?cache->grad:NULL;//model gradient. do not alias *pgrad which is output.
 	int skip_first=0;
 
 	if(!i0m){//prepare to create the sub layer image model
@@ -912,10 +909,10 @@ void sodium_fit(dmat** sodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** 
 		}
 		dbg("Initial gradient uses %s.\n", gradoff?"gradoff":"zero");
 		
-		if(use_cache){
-			fit_cache.i0m=i0m;
-			fit_cache.i0mv=i0mv;
-			fit_cache.grad=grad;
+		if(cache){
+			cache->i0m=i0m;
+			cache->i0mv=i0mv;
+			cache->grad=grad;
 		}
 		if(save){
 			writebin(grad, "sodium_grad_in");
@@ -1023,7 +1020,7 @@ OMP_FOR(NTHREAD)
 	if(etf_full) etf_free(etf_full);
 	dcellfree(ata);
 	dcellfree(atb);
-	if(!use_cache){
+	if(!cache){
 		cellfree(i0m);
 		cellfree(i0mv);
 		cellfree(grad);
@@ -1058,7 +1055,12 @@ OMP_FOR(NTHREAD)
 */
 void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0in,
 	const parms_t* parms, powfs_t* powfs, int ipowfs, real r0, real L0, int nrep, int use_cache){
-	dccell* sepsf=use_cache?fit_cache.sepsf:NULL;
+	//The cache is per powfs as the data depends on the powfs configuration.
+	if(use_cache&&!powfs[ipowfs].fit_cache){
+		powfs[ipowfs].fit_cache=mycalloc(1, fit_cache_t);
+	}
+	fit_cache_t *cache=use_cache?powfs[ipowfs].fit_cache:NULL;
+	dccell* sepsf=cache?cache->sepsf:NULL;
 	if(!sepsf){
 		cccell* otf=NULL, * lotf=NULL;
 		otf=genseotf(powfs[ipowfs].pts, powfs[ipowfs].amp,
@@ -1074,8 +1076,8 @@ void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dc
 			parms->powfs[ipowfs].wvl, powfs[ipowfs].notfx, powfs[ipowfs].notfy);
 		cellfree(otf);
 		cellfree(lotf);
-		if(use_cache){
-			fit_cache.sepsf=sepsf;
+		if(cache){
+			cache->sepsf=sepsf;
 		}
 		if(parms->save.dither){
 			static int count=0;
@@ -1089,7 +1091,7 @@ void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dc
 		powfs[ipowfs].srsa, powfs[ipowfs].srot,
 		parms->powfs[ipowfs].siglevs, parms->powfs[ipowfs].wvlwts, powfs[ipowfs].gradoff,
 		parms->powfs[ipowfs].llt->na_fit_dh, parms->powfs[ipowfs].hs, parms->sim.htel, parms->sim.za, 
-		parms->powfs[ipowfs].llt->na_fit_svdthres, nrep, parms->save.dither>1, use_cache);//parms->save.setup);
+		parms->powfs[ipowfs].llt->na_fit_svdthres, nrep, parms->save.dither>1, cache);//parms->save.setup);
 	
 	/*if(parms->save.setup){
 		if(pi0) writebin(*pi0, "powfs%d_i0_fit", ipowfs);
@@ -1097,13 +1099,7 @@ void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dc
 		if(pgy) writebin(*pgy, "powfs%d_gy_fit", ipowfs);
 		if(psodium) writebin(*psodium, "powfs%d_sodium_fit", ipowfs);
 	}*/
-	if(!use_cache){
+	if(!cache){
 		dcellfree(sepsf);
-	}else{
-		static int registered=0;
-		if(!registered){
-			registered=1;
-			register_deinit(fit_cache_free, NULL);
-		}
 	}
 }

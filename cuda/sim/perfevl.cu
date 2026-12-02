@@ -491,7 +491,6 @@ void* gpu_perfevl_queue(thread_t* info){
 				TO_IMPLEMENT;
 			}
 		} else{
-			wait_dmreal(simu, simu->perfisim);
 			mapcell2loc(iopdevl(), cudata->perf.locs_dm[ievl], cudata->dmreal, 
 				parms->evl.hs->p[ievl], 0, thetax, thetay,
 				0, 0, -1, stream);
@@ -590,7 +589,6 @@ void* gpu_perfevl_sync(thread_t* info){
 		real* polep=PCOL(simu->olep->p[ievl], isim);
 		real* pclep=PCOL(simu->clep->p[ievl], isim);
 		CUDA_SYNC_STREAM;
-		post_dmreal(simu);
 		PERFEVL_WFE_CPU(ans1, polep, polmp, simu->oleNGSmp, cuglobal->perf.ccb_ol[ievl]);
 		PERFEVL_WFE_CPU(ans2, pclep, pclmp, simu->cleNGSmp, cuglobal->perf.ccb_cl[ievl]);
 		if(ans1||ans2){

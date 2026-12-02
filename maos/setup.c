@@ -38,7 +38,7 @@ const char *dirskysim=NULL;
  debugging maos itself. Not pertinent to a particular simulation*/
 /**Without this, NEA inverse overflows in float point number mode.*/
 real TOMOSCALE=1e-12;
-/**DO wfs, evl, and recon in parallel*/
+/**Do wfs, evl, and recon in parallel. Disabled in open loop or with evl.tomo.*/
 int PARALLEL=1;
 /**keep allocated memory during steps.*/
 int KEEP_MEM=0;
@@ -47,12 +47,11 @@ int NO_EVL=0;
 int NO_RECON=0;
 /* end*/
 /**
-   Read simulation flags TOMOSCALE, PARALLEL, NO_WFS, NO_EVL, NO_RECON, and
+   Read simulation flags TOMOSCALE, NO_WFS, NO_EVL, NO_RECON, and
    KEEP_MEM from environment variables.
 */
 static void read_sim_env(){
 	READ_ENV_DBL(TOMOSCALE, 0, INFINITY);
-	READ_ENV_INT(PARALLEL, 0, 2);
 	READ_ENV_INT(NO_WFS, 0, 1);
 	READ_ENV_INT(NO_EVL, 0, 1);
 	READ_ENV_INT(NO_RECON, 0, 1);
@@ -78,18 +77,6 @@ void maos_setup(const parms_t* parms){
 	if(PARALLEL&&(parms->sim.closeloop==0||parms->evl.tomo)){
 		PARALLEL=0;	/*need to disable parallelizing the big loop. */
 	}
-	//dmproj/non-frozen flow does not work with PRALLEL=1 implementation
-	if(PARALLEL==2&&parms->sim.dmproj){
-		warning("dmproj does not work with PRALLEL=2 implementation. Set to 1.\n");
-		PARALLEL=1;
-	}
-#ifndef _OPENMP
-	if(PARALLEL==2){
-		warning("PRALLEL=2 requires OpenMP. Set to 1.\n");
-		PARALLEL=1;
-	}
-#endif
-
 	if(parms->sim.skysim){
 		dirskysim="skysim";
 		mymkdir("%s", dirskysim);

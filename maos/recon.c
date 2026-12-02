@@ -504,27 +504,6 @@ void* reconstruct(sim_t* simu){
 		//dbg("reconstruct: evlol=%d, isim=%d. return\n",parms->sim.evlol, isim);
 		return NULL;
 	}
-	if(PARALLEL==2){
-		pthread_mutex_lock(&simu->wfsgrad_mutex);
-		while(simu->wfsgrad_isim<simu->reconisim){
-			//dbg("waiting wfsgrad_isim is %d need %d\n", simu->wfsgrad_isim, simu->reconisim);
-			//if(simu->wfsgrad_isim+1==simu->reconisim){
-			//}
-			struct timespec ts;
-			clock_gettime(CLOCK_REALTIME, &ts);
-			ts.tv_nsec+=1000000;
-			if(ts.tv_nsec>=1000000000){
-				ts.tv_sec++;
-				ts.tv_nsec-=1000000000;
-			}
-			pthread_cond_timedwait(&simu->wfsgrad_condr, &simu->wfsgrad_mutex, &ts);
-		}
-		if(simu->wfsgrad_isim>simu->reconisim){
-			error("waiting wfsgrad_isim is %d need %d\n", simu->wfsgrad_isim, simu->reconisim);
-		}
-		//dbg("ready: wfsgrad_isim is %d need %d\n", simu->wfsgrad_isim, simu->reconisim);
-		pthread_mutex_unlock(&simu->wfsgrad_mutex);
-	}
 	const int hi_output=(!parms->sim.closeloop||((isim+1>parms->step_hi)&&(isim+1-parms->step_hi)%parms->sim.dtrat_hi==0));
 	if(hi_output){
 		if(simu->gradlastcl){
@@ -657,11 +636,6 @@ void* reconstruct(sim_t* simu){
 			simu->Merr_lo=simu->Merr_lo_store;
 			ngsmod_split(&simu->Merr_lo, simu, simu->dmerr);
 		}
-	}
-	if(PARALLEL==2){
-		//dbg("ready: wfsgrad_isim is %d need %d\n", simu->wfsgrad_isim, simu->reconisim);
-		atomic_add_fetch(&simu->wfsgrad_count,1);
-		pthread_cond_broadcast(&simu->wfsgrad_condw);
 	}
 	if(parms->recon.split && !parms->tomo.ahst_idealngs){//low order reconstruction
 		recon_split_lo(simu);

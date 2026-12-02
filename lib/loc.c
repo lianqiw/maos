@@ -293,14 +293,14 @@ void loc_create_map_npad(const loc_t* loc, int npad, int nx, int ny){
 		map_nx=nx;
 		map_ny=ny;
 	}
-	((loc_t*)loc)->npad=npad;/*record the information. */
-	((loc_t*)loc)->map=mapnew(map_nx, map_ny, loc->dx, loc->dy);
-	loc->map->iac=loc->iac;
-	loc->map->dratio=loc->dratio;
-	loc->map->aoi=loc->aoi;
-	loc->map->ox=xmin;
-	loc->map->oy=ymin;
-	dmat* pmap=DMAT(loc->map);
+	//Build the map before publishing it: readers (e.g., PREPIN_NONGRID in accphi.c) check loc->map without the lock.
+	map_t* map=mapnew(map_nx, map_ny, loc->dx, loc->dy);
+	map->iac=loc->iac;
+	map->dratio=loc->dratio;
+	map->aoi=loc->aoi;
+	map->ox=xmin;
+	map->oy=ymin;
+	dmat* pmap=DMAT(map);
 	const real* locx=loc->locx;
 	const real* locy=loc->locy;
 	for(long iloc=0; iloc<loc->nloc; iloc++){
@@ -386,6 +386,8 @@ void loc_create_map_npad(const loc_t* loc, int npad, int nx, int ny){
 		}
 		lfree(level);
 	}
+	((loc_t*)loc)->npad=npad;/*record the information. */
+	__atomic_store_n(&((loc_t*)loc)->map, map, __ATOMIC_RELEASE);
 	UNLOCK(maplock);
 }
 #define CALC_EMBED_OFFSET(doffx,moffx,mx,dnx,mnx)\

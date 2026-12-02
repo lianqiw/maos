@@ -98,6 +98,7 @@ long thread_id(void);
 thread_t *thread_prep(long start, long end, long nthread, thread_wrapfun fun, void *data);
 pthread_t thread_new(thread_fun fun, void *arg);
 void thread_block_signal();
+void blas_set_nthread(int nthread);
 //Becareful about memory order. It determines the optimization constraints of other operations around the atomic operation
 //For example, if the store before atomic store must be visible after atomic load, memory acquire/release or sequential has to be used
 #define MEM_ORDER __ATOMIC_SEQ_CST
@@ -200,6 +201,7 @@ extern int NTHREAD;
 static inline void THREAD_POOL_INIT(int nthread){
     info("Using OpenMP version %d with %d threads\n", _OPENMP, nthread);
     omp_set_num_threads(nthread);
+    blas_set_nthread(nthread);
 }
 //static inline void QUEUE(tp_counter_t *counter, thread_wrapfun fun, void *arg, int nthread, int urgent){
 #define QUEUE(counter, fun, arg, nthread, urgent) \
@@ -278,7 +280,7 @@ if(omp_in_parallel()){\
 
 #else //using our thread_pool
 
-#define THREAD_POOL_INIT(A) ({thread_pool_init(A);info("Using thread pool with %d threads\n", A);})
+#define THREAD_POOL_INIT(A) ({thread_pool_init(A);blas_set_nthread(A);info("Using thread pool with %d threads\n", A);})
 
 /// Queue jobs to counter. Do not wait
 #define QUEUE(counter, fun, arg, njob, urgent) thread_pool_queue(counter, fun, arg, njob, urgent)
