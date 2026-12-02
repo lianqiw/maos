@@ -203,13 +203,15 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 			struct interp_cache_t{
 				real dplocx;
 				int nplocx;
-				long nplocx2;
+				int nplocx2;//1 or -wrapx
 			};
+			enum{NCACHE=2000};
+			//On the stack (32 KiB) to avoid allocation in each call, which is frequent.
+			struct interp_cache_t interp_cache_buf[NCACHE];
 			struct interp_cache_t *interp_cache=0;
 			long irowc=0;//end of the cached points
-			if(nyout>10&&nxout<2000){//cache SPLIT() results
-				//alloca is not good in mac due to stack limitation.
-				interp_cache=mycalloc(nxout, struct interp_cache_t);
+			if(nyout>10&&nxout<=NCACHE){//cache SPLIT() results
+				interp_cache=interp_cache_buf;
 				real rowdiv=rowdiv0;
 				real dplocx=dplocx00;
 				long irow=irows;
@@ -229,7 +231,7 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 						SPLIT(dplocx, dplocx0, nplocx0);
 						interp_cache[irow].dplocx=dplocx0;
 						interp_cache[irow].nplocx=nplocx0;
-						interp_cache[irow].nplocx2=-wrapx;
+						interp_cache[irow].nplocx2=(int)-wrapx;
 					}
 					//wrap the points around;
 					dplocx-=nxin;
@@ -311,7 +313,6 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 				}
 #undef GRID_ADD
 			}/*for icol*/
-			free(interp_cache);
 		}/*fabs(dx_in2*dxout-1)<EPS*/
 	} else{
 	//warning_once("Using unoptmized prop_grid_map\n");

@@ -802,6 +802,15 @@ void free_recon(const parms_t* parms, recon_t* recon){
 	cellfree(recon->GAhi);
 	dcellfree(recon->GXL);
 	dspcellfree(recon->L2);
+	if(recon->tomo_work){
+		pthread_mutex_destroy(&recon->tomo_work->lock);
+		cellfree(recon->tomo_work->gg);
+		cellfree(recon->tomo_work->xx);
+		cellfree(recon->tomo_work->gn);
+		cellfree(recon->tomo_work->gp);
+		cellfree(recon->tomo_work->lx);
+		free(recon->tomo_work); recon->tomo_work=NULL;
+	}
 	dspcellfree(recon->L2save);
 	free_recon_cxx(recon);
 	dcellfree(recon->TT);

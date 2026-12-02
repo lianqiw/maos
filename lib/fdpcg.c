@@ -32,6 +32,17 @@
  */
 
 #include "fdpcg.h"
+/**
+   Work arrays of fdpcg_apply(), kept to avoid allocating them (and creating
+   their FFT plans) at every call. fdpcg_apply() may be called from several
+   threads at the same time (e.g., when assembling the control matrix), so only
+   the caller that holds the lock uses them. The others use temporary arrays.
+*/
+typedef struct fdpcg_work_t{
+	pthread_mutex_t lock;
+	ccell *xhati;
+	ccell *xhat2i;
+}fdpcg_work_t;
 #if USE_CUDA
 #define PRE_PERMUT 0
 #else
@@ -484,6 +495,8 @@ fdpcg_t* fdpcg_new(csp* Mhat, long nps, const long* nx, const long* ny, const re
 		writebin(Mhat, "fdpcg_Mhat");
 	}
 	fdpcg_t* fdpcg=mycalloc(1, fdpcg_t);
+	fdpcg->work=mycalloc(1, fdpcg_work_t);
+	pthread_mutex_init(&fdpcg->work->lock, NULL);
 	/*Now invert each block. */
 	/*bs: blocksize. */
 	int bs=0;
@@ -665,8 +678,20 @@ void fdpcg_apply(dcell** xout, const fdpcg_t* fdpcg, const dcell* xin, int nthre
 	const unsigned int nps=NX(fdpcg->nx);
 	long bs=fdpcg->bs;
 	unsigned int nb=(unsigned int)(fdpcg->nxtot/bs);//nxtot<2^29 is checked in fdpcg_perm
-	ccell* xhati=ccellnew3(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
-	ccell* xhat2i=ccellnew3(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
+	fdpcg_work_t *work=fdpcg->work;
+	const int use_work=work&&!pthread_mutex_trylock(&work->lock);
+	ccell *xhati, *xhat2i;
+	if(use_work){
+		if(!work->xhati){
+			work->xhati=ccellnew3(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
+			work->xhat2i=ccellnew3(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
+		}
+		xhati=work->xhati;
+		xhat2i=work->xhat2i;
+	} else{
+		xhati=ccellnew3(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
+		xhat2i=ccellnew3(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
+	}
 	cmat* xhat=cref(xhati->m);
 	cmat* xhat2=cref(xhat2i->m);
 	if(!*xout){
@@ -710,10 +735,14 @@ void fdpcg_apply(dcell** xout, const fdpcg_t* fdpcg, const dcell* xin, int nthre
 	writebin(*xout, "fdc_xout");
 	exit(1);
 #endif
-	ccellfree(xhati);
-	ccellfree(xhat2i);
 	cfree(xhat);
 	cfree(xhat2);
+	if(use_work){
+		pthread_mutex_unlock(&work->lock);
+	} else{
+		ccellfree(xhati);
+		ccellfree(xhat2i);
+	}
 	toc_tm("fdpcg")
 }
 
@@ -730,5 +759,11 @@ void fdpcg_free(fdpcg_t* fdpcg){
 	lfree(fdpcg->nx);
 	lfree(fdpcg->ny);
 	ccellfree(fdpcg->Mbinv);
+	if(fdpcg->work){
+		pthread_mutex_destroy(&fdpcg->work->lock);
+		ccellfree(fdpcg->work->xhati);
+		ccellfree(fdpcg->work->xhat2i);
+		free(fdpcg->work);
+	}
 	free(fdpcg);
 }

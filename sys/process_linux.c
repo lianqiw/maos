@@ -53,22 +53,25 @@ int get_job_progname(char* res, int nres, int pid){
 	return nprog>0?0:1;
 }
 /**
-   Get the memory usage of current process.
+   Get the memory usage of current process: the resident memory that is not
+   backed by files (resident minus shared in /proc/self/statm). Pages of memory
+   mapped files, such as the cached atmospheric screens and the saved results,
+   are excluded because they can be dropped by the kernel. They otherwise make
+   the memory usage grow as more of the files are accessed.
 
-   @return Resident memory size in KiB, or 0 on failure.
+   @return Resident anonymous memory size in KiB, or 0 on failure.
 */
 size_t get_job_mem(void){
 	size_t mem=0;
 	FILE* pfile;
-	static int pagesize=0;//in kB
-	if(!pagesize){
-		pagesize=(int)(sysconf(_SC_PAGESIZE)/1024);
-		//pagesize=getpagesize()/1024;
-	}
+	const long pagesize=sysconf(_SC_PAGESIZE)/1024;//in KiB
 	if((pfile=fopen("/proc/self/statm", "r"))){
-		if(fscanf(pfile, "%*d %zu", &mem)!=1){
+		size_t shared=0;
+		if(fscanf(pfile, "%*d %zu %zu", &mem, &shared)!=2){
 			warning("failed to read statm\n");
 			mem=0;
+		} else{
+			mem=mem>shared?(mem-shared):0;
 		}
 		mem*=pagesize;
 		fclose(pfile);

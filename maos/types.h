@@ -247,6 +247,19 @@ typedef struct fit_t{
 
 /**
    contains data related to wavefront reconstruction and DM fitting. */
+/**
+   Work arrays of TomoL(), which is called in every CG iteration, kept to avoid
+   allocating them at each call. Only the caller that holds the lock uses them;
+   concurrent callers use temporary arrays.
+*/
+typedef struct tomo_work_t{
+    pthread_mutex_t lock;
+    dcell *gg;  /**<Gradients of each WFS.*/
+    dcell *xx;  /**<OPD on ploc of each WFS (HXW*x).*/
+    dcell *gn;  /**<NEA weighted gradients of each WFS.*/
+    dcell *gp;  /**<GP'*NEAI*gg on ploc of each WFS.*/
+    dcell *lx;  /**<L2*x of each layer.*/
+}tomo_work_t;
 typedef struct recon_t{
     real r0;         /**<r0 used in reconstruction. may get updated in cn2 estimation*/
     real L0;         /**<L0 used in reconstruction. may get updated in cn2 estimation*/
@@ -293,6 +306,7 @@ typedef struct recon_t{
     invpsd_t *invpsd;  /**<data to apply inverse of psf to opd on xloc*/
     fractal_t *fractal;/**<data to apply fractal regularization on opd on xloc*/
     fdpcg_t *fdpcg;    /**<fdpcg preconditioner data.*/
+    tomo_work_t *tomo_work;/**<Work arrays of TomoL().*/
     dspcell *GP;        /**<Gradient operator from HXW. GX=GP*H for each wfs..*/
     dspcell *HXW;       /**<Ray tracing operator from xloc to ploc for all WFS.*/
     dspcell *HXWtomo;   /**<Like GXtomo*/
@@ -452,9 +466,11 @@ typedef struct wfsints_t{
     const dmat *gradref;
     const dmat *opd;
     const dmat *lltopd;
+    ccell *work;/**<Work arrays (nthread*WFSINTS_NWORK) of each thread partition (thread_t.ithread), kept to avoid allocating them (and creating their FFT plans) at each step.*/
     int iwfs;
     int isim;
 }wfsints_t;
+enum{WFSINTS_NWORK=5};/**<Number of work arrays of each thread partition in wfsints_t.work: wvf, psf, psftmp, fftpsfout, lwvf.*/
 /**
   data for dithering statistics collection
 */
