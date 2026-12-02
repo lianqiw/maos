@@ -1328,7 +1328,9 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 		||parms->powfs[ipowfs].phytype_sim==PTYPE_MF
 		||!parms->powfs[ipowfs].phyusenea
 		||(powfs[ipowfs].opdbias&&parms->powfs[ipowfs].ncpa_method==NCPA_I0)
-		||parms->powfs[ipowfs].phytype_sim==PTYPE_CORR
+		||parms->powfs[ipowfs].phytype_sim==PTYPE_MAP //uses fotf
+		||parms->powfs[ipowfs].phytype_sim==PTYPE_CORR //uses i0
+		||parms->powfs[ipowfs].phytype_sim==PTYPE_CORRS //uses i0
 		||(parms->powfs[ipowfs].phytype_sim==PTYPE_COG && (parms->powfs[ipowfs].cogmask || parms->powfs[ipowfs].cogcalib))
 		){
 		intstat_t* intstat=powfs[ipowfs].intstat=mycalloc(1, intstat_t);

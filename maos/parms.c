@@ -1675,6 +1675,10 @@ static void readcfg_evl(parms_t *parms){
 	}
 	READ_DBL(evl.dx); if(parms->evl.dx<=0) parms->evl.dx=parms->atm.dx;
 	READ_INT(evl.rmax);
+	if(parms->evl.rmax<1){//piston/tip/tilt are always evaluated.
+		warning("evl.rmax=%d is less than 1. Changed to 1.\n", parms->evl.rmax);
+		parms->evl.rmax=1;
+	}
 	READ_INT(evl.psfol);
 	READ_INT(evl.psfisim);
 
@@ -2542,7 +2546,8 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 				error("powfs%d: Physical optics mode is required for dithering or petaling control.\n", ipowfs);
 			}
 		}
-		powfsi->needGS0=powfsi->phystep>powfsi->step;
+		//GS0 is used for geometric optics, and for pistatout to center the PSF with the geometric gradients.
+		powfsi->needGS0=powfsi->phystep>powfsi->step||powfsi->pistatout;
 		for(int jwfs=0; jwfs<powfsi->nwfs&&!powfsi->needGS0; jwfs++){
 			if(P(parms->save.gradgeom, P(powfsi->wfs, jwfs))){
 				powfsi->needGS0=1;
@@ -3328,6 +3333,19 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}
 	}
 	if(parms->nmoao>0){//remove unused moao configurations
+		if(parms->recon.alg!=RECON_MVR){//MOAO fits the tomography output, which only exists with MVR.
+			int used=parms->evl.moao>-1;
+			for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+				if(parms->powfs[ipowfs].moao>-1){
+					used=1;
+					parms->powfs[ipowfs].moao=-1;
+				}
+			}
+			parms->evl.moao=-1;
+			if(used){
+				warning("MOAO requires recon.alg=0 (MVR). Disabled.\n");
+			}
+		}
 		int count=0;
 		for(int imoao=0; imoao<parms->nmoao; imoao++){
 			int used=0;
@@ -3422,8 +3440,9 @@ static void setup_parms_postproc_recon(parms_t *parms){
 			error("There is only high or low order WFS. can not do skycoverage presimulation\n");
 		}
 		if(parms->tomo.ahst_wt==1){
-			if(parms->tomo.ahst_idealngs||!parms->ntipowfs||P(parms->sim.eplo,0)<0.01){
-				dbg("Change tomo.ahst_wt from 1 to 3 when there is no NGS WFS control.\n");
+			//ahst_wt=1 uses the NGS mode reconstructor Rngs, which only exists for recon.split=1 (not for MVST).
+			if(parms->recon.split!=1||parms->tomo.ahst_idealngs||!parms->ntipowfs||P(parms->sim.eplo,0)<0.01){
+				dbg("Change tomo.ahst_wt from 1 to 3 when there is no AHST NGS WFS control.\n");
 				parms->tomo.ahst_wt=3;
 			}
 		}
@@ -3575,6 +3594,17 @@ static void setup_parms_postproc_recon(parms_t *parms){
 	if(parms->recon.split==2&&parms->sim.fuseint){
 		warning("MVST Mode can only use separate integrator for the moment. Changed.\n");
 		parms->sim.fuseint=0;
+	}
+	if(parms->recon.split==2&&parms->sim.mffocus){//report at setup instead of during simulation (recon_split_lo).
+		error("MVST (recon.split=2) does not support sim.mffocus yet. Set sim.mffocus=0.\n");
+	}
+	if(parms->recon.split==2&&parms->tomo.splitlrt!=2){
+		/*MVST uses the tomography left hand side as the inverse covariance of
+		  the LGS tomography estimate. It must include the LGS tip/tilt (and
+		  focus) removal of the right hand side, otherwise the NGS mode
+		  estimate is put into high order modes.*/
+		info("MVST requires tomo.splitlrt=2. Changed.\n");
+		parms->tomo.splitlrt=2;
 	}
 	if(!parms->recon.split&&!parms->sim.fuseint){
 		parms->sim.fuseint=1;/*integrated tomo. only 1 integrator. */

@@ -300,8 +300,8 @@ cutomo_grid::cutomo_grid(const parms_t* parms, const recon_t* recon, const curec
 				}
 
 				//Match setup_recon_tomo(): LHS uses PTTF if full, otherwise PFF.
-				//In split mode, the modes are not removed in the first wfs of each powfs.
-				const int skiplhs=parms->recon.split && iwfs==P(parms->powfs[ipowfs].wfsr, 0);
+				//In AHST, the modes are not removed in the first wfs of each powfs.
+				const int skiplhs=parms->recon.split==1 && iwfs==P(parms->powfs[ipowfs].wfsr, 0);
 				if(!parms->recon.split || parms->tomo.splitlrt==2){
 					lhs_nttf=rhs_nttf;
 					if(!skiplhs) GPDATA[iwfs].PLHS=GPDATA[iwfs].PTTF;

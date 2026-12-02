@@ -415,8 +415,9 @@ void setup_recon_tomo(recon_t* recon, const parms_t* parms, const powfs_t* powfs
 		int full=(!parms->recon.split||parms->tomo.splitlrt==2);
 		recon->TTF_LHS=dcellref(full?recon->TTF:recon->FF);
 		recon->PTTF_LHS=dcellref(full?recon->PTTF:recon->PFF);
-		if(parms->recon.split){
+		if(parms->recon.split==1){
 			//To avoid rank deficienciy in AHST, we do not remove the modes in the first wfs.
+			//MVST needs them removed in all wfs to match the right hand side.
 			for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 				if(parms->powfs[ipowfs].nwfsr>0	&& !parms->powfs[ipowfs].skip){
 					int iwfs=(int)P(parms->powfs[ipowfs].wfsr, 0);

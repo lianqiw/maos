@@ -384,9 +384,9 @@ typedef struct evl_cfg_t{
     lmat *psf;      /**<1: participate in psf evaluation.*/
     lmat *psfr;     /**<1: participate in psf reconstruction telemetry*/
     int npsf;       /**<how many directions we compute psf for*/
-    int rmax;       /**<max radial mode for performance evaluation.
-                    - 0: piston only
-                    - 1: piston/tip/tilt.*/
+    int rmax;       /**<max radial order for performance evaluation (at least 1).
+                    - 1: piston/tip/tilt.
+                    - >1: also higher order Zernike modes.*/
     int nmod;       /**<Number of modes. derived from rmax. (nmax+1)*(nmax+2)/2*/
 
     int psfol;      /**<compute Open loop PSF.

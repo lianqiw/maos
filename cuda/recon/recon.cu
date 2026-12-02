@@ -358,11 +358,12 @@ void curecon_t::reset_runtime(){
 
    @param[in,out] _opdr If not NULL, receives a copy of the tomography result.
    Allocated if NULL.
-   @param[in,out] _gngsmvst For MVST, GXL*opdr is accumulated into it.
+   @param[in,out] _gngsmvst For MVST, GXL*opdr*gngsscale is accumulated into it.
    @param[in] _gradin Gradients.
+   @param[in] gngsscale Scaling of GXL*opdr. 1/sim.dtrat_lo to average over the low order WFS integration.
    @return The CG residual.
 */
-Real curecon_t::tomo(dcell** _opdr, dcell** _gngsmvst, const dcell* _gradin){
+Real curecon_t::tomo(dcell** _opdr, dcell** _gngsmvst, const dcell* _gradin, Real gngsscale){
 	cp2gpu(gradin, _gradin);
 
 	RR->R(tomo_rhs, 0, gradin, 1, cgstream);
@@ -373,7 +374,7 @@ Real curecon_t::tomo(dcell** _opdr, dcell** _gngsmvst, const dcell* _gradin){
 	}
 	if(GXL){
 		curcellmm(gngsmvst, 0, GXL, opdr_vec, "nn", 1, cgstream);
-		add2cpu(_gngsmvst, 1, gngsmvst, 1, cgstream);
+		add2cpu(_gngsmvst, 1, gngsmvst, gngsscale, cgstream);
 	}
 	cgstream.sync();
 	return cgres;
@@ -803,7 +804,7 @@ void gpu_tomo(sim_t* simu, dcell* gradin){
 			||(recon->moao&&!parms->gpu.moao)
 			||parms->evl.tomo);
 		simu->cgres->p[0]->p[simu->reconisim]=
-			curecon->tomo(copy2cpu?&simu->opdr:NULL, &simu->gngsmvst, gradin);
+			curecon->tomo(copy2cpu?&simu->opdr:NULL, &simu->gngsmvst, gradin, 1./parms->sim.dtrat_lo);//same as recon_split_lo() in CPU
 		if(parms->evl.tomo){
 			curecon->copy_opdr();//copy to all gpus
 		}
