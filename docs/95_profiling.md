@@ -73,8 +73,6 @@ compile with gcov instrumentation. Then:
 MAOS is multi-threaded, and the \c gprof based profiling does not generate
 useful information. Instead, use a system wide sampling profiler, such as
 \c perf, OProfile, or Intel VTune, to find the hotspots. Setting
-\c MAOS_PARALLEL=0 disables running the main tasks of each time step in
-parallel, which helps to obtain more accurate timing of each part, and
 \c MAOS_NO_WFS=1, \c MAOS_NO_EVL=1, or \c MAOS_NO_RECON=1 skip the WFS,
 performance evaluation, or reconstruction. The option \c -n sets the number
 of threads.

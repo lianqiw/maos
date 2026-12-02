@@ -29,8 +29,9 @@ void dither_acc(sim_t* simu, int iwfs);
 void dither_post(sim_t* simu);
 void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0in, 
   const parms_t* parms, powfs_t* powfs, int ipowfs, real r0, real L0, int nrep, int use_cache);
+void fit_cache_free(fit_cache_t *cache);
 void sodium_fit(dmat** sodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0i, const dccell* sepsf, 
   const dtf_t* dtf, const loc_t* saloc, const dcell* saa, const dcell* srsa, const dcell* srot, const dmat* siglev, 
-  const dmat* wvlwts, const dcell* gradoff, real dh, real hs, real htel, real za, real svdthres, int nrep, int save, int use_cache);
+  const dmat* wvlwts, const dcell* gradoff, real dh, real hs, real htel, real za, real svdthres, int nrep, int save, fit_cache_t *cache);
   
 #endif

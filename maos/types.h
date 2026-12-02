@@ -73,6 +73,14 @@ typedef struct intstat_t{
     dcell *mtche;       /**<mtched filter operator along x/y, even if radpix=1*/
 	dcell *cogmask;     /**<mask for cog calculation*/
 }intstat_t;
+/**
+   Cached data for sodium profile fitting (sodium_fit_wrap()) of a powfs.*/
+typedef struct fit_cache_t{
+    dccell *sepsf;      /**<short exposure PSF*/
+    dccell *i0m;        /**<subaperture image for each sodium bin*/
+    dcell *grad;        /**<model gradient*/
+    dcell *i0mv;        /**<vectorized i0m*/
+}fit_cache_t;
 
 /**
    contains the data associated with a certain type of WFS. not
@@ -123,6 +131,7 @@ typedef struct powfs_t{
     /*Matched filter */
     lcell *sprint;      /**<indices of subapertures to print sanea*/
     intstat_t *intstat; /**<matched filter i0 and its derivative.*/
+    fit_cache_t *fit_cache;/**<cached data for sodium profile fitting.*/
     dmat *dtheta;       /**<sampling of the imaging fft grid. wvl/(embfac*dxsa);*/
     dcell *bkgrnd;      /**<wfs background image. from parms->powfs[ipowfs].bkgrndfn.*/
     dcell *bkgrndc;     /**<wfs background image calibration. from parms->powfs[ipowfs].bkgrndfnc.*/
@@ -780,18 +789,6 @@ typedef struct sim_t{
     real last_report_time;/**<The time we lasted reported status to the scheduler.*/
     int tomo_update;   /**<Triggering setup_recon_tomo_upate*/
     int pause;         /**<pause simulation every this many steps. Copies from sim.pause*/
-    //For synchronization. perfevl and wfsgrad waist for dmreal to be updated.
-    //reconstruct waist for gradients to be available.
-    int dmreal_isim;//which isim this dmreal is valid for
-    unsigned int dmreal_count;//how many time this dmreal has been consumed (parms->evl.nevl + parms->nwfs)
-    pthread_cond_t dmreal_condr;
-    pthread_cond_t dmreal_condw;
-    pthread_mutex_t dmreal_mutex;
-    int wfsgrad_isim;//which isim this wfsgrad is from
-    unsigned int wfsgrad_count;//how many times this wfsgrad has been consumed.
-    pthread_cond_t wfsgrad_condr;
-    pthread_cond_t wfsgrad_condw;
-    pthread_mutex_t wfsgrad_mutex;
     pthread_mutex_t dmadd_mutex;//protects dmoff and dmint_add, which are updated by wfsgrad (twfs_recon, petal_recon) and used by filter_cl().
 
 }sim_t;

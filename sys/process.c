@@ -213,7 +213,7 @@ void init_process(void){
 	//The openmp library may have not yet initialized, so we parse OMP_NUM_THREADS instead.
 	if(getenv("OMP_NUM_THREADS")){
 		int nthread=(int)strtol(getenv("OMP_NUM_THREADS"), 0, 10);
-		if(nthread<MAXTHREAD&&nthread>0){
+		if(nthread<=MAXTHREAD&&nthread>0){
 			MAXTHREAD=nthread;
 			nthread_env=nthread;
 		}

@@ -263,71 +263,6 @@ void maos_isim(int isim){
 	print_progress(simu);
 }
 /**
-   Run perfevl() for all time steps. Used in event driven mode (PARALLEL=2).
-
-   @param[in,out] psimu Simulation data.
-   @return NULL.
-*/
-static void*perfevl_loop(void *psimu){
-	sim_t *simu=(sim_t *)psimu;
-	int simstart=simu->parms->sim.start;
-	int simend=simu->parms->sim.end;
-	for(int isim=simstart; isim<simend&&!signal_caught; isim++){
-		if(isim==simstart+1){//skip slow first step.
-			simu->tk_i1=myclockd();
-		}
-#if USE_CUDA
-		if(simu->parms->gpu.evl||simu->parms->gpu.wfs){
-		/*may need to copy another part */
-			gpu_atm2gpu(simu->atm, simu->atmscale, simu->parms, simu->iseed, isim);
-		}
-#endif
-		simu->tk_istart=myclockd();//step start time
-		simu->perfisim=isim;//info("call perfevl(%d)\n", isim);
-		simu->status->isim=isim;
-		perfevl(simu);
-		simu->tk_iend=myclockd();
-		print_progress(simu);
-	}
-	return NULL;
-}
-/**
-   Run wfsgrad() and shift_grad() for all time steps. Used in event driven mode (PARALLEL=2).
-
-   @param[in,out] psimu Simulation data.
-   @return NULL.
-*/
-static void *wfsgrad_loop(void *psimu){
-	sim_t *simu=(sim_t *)psimu;
-	int simstart=simu->parms->sim.start;
-	int simend=simu->parms->sim.end;
-	for(int isim=simstart; isim<simend&&!signal_caught; isim++){
-		simu->wfsisim=isim;//info("call wfsgrad(%d)\n", isim);
-		prepare_isim(simu);
-		wfsgrad(simu);
-		shift_grad(simu);
-	}
-	return NULL;
-}
-/**
-   Run reconstruct() and filter_dm() for all time steps. Used in event driven mode (PARALLEL=2).
-
-   @param[in,out] psimu Simulation data.
-   @return NULL.
-*/
-static void *reconstruct_loop(void *psimu){
-	sim_t *simu=(sim_t *)psimu;
-	int simstart=simu->parms->sim.start;
-	int simend=simu->parms->sim.end;
-	for(int isim=simstart; isim<simend&&!signal_caught; isim++){
-		simu->reconisim=isim-1;//info("call reconstruct(%d)\n", isim);
-		reconstruct(simu);
-		filter_dm(simu);
-		postproc_isim(simu);
-	}
-	return NULL;
-}
-/**
    Closed loop simulation main loop.
 
    It calls sim_init() to initialize the simulation struct, and then calls
@@ -362,27 +297,12 @@ void maos_sim(){
 #ifdef HAVE_NUMA_H
 		numa_set_localalloc();
 #endif
-		if(PARALLEL==2){//event driven synchronization
-			/*
-				There are two pairs of synchronization.
-				First pair: regarding update and consumption of dmreal, between filter and perfevl/wfsgrad.
-				Second pair: regarding update and consumption of wfsgrad, between shift_grad and reconstruct.
-				simulation index are used to indicate whether correct info is available.
-				counters are used to indicate consumption and reset when there is an update.
-			*/
-			tp_counter_t group={0};
-			QUEUE(&group, perfevl_loop, simu, 1, 0);
-			QUEUE(&group, wfsgrad_loop, simu, 1, 0);
-			QUEUE(&group, reconstruct_loop, simu, 1, 0);
-			WAIT(&group, 0);
-		} else{
-			for(int isim=simstart; isim<simend&&!signal_caught; isim++){
-				maos_isim(isim);
-				if(simu->pause>0&&isim%simu->pause==0){
-					simu->pause=mypause(0, sim_pipe[0]);
-				}
-			}/*isim */
-		}
+		for(int isim=simstart; isim<simend&&!signal_caught; isim++){
+			maos_isim(isim);
+			if(simu->pause>0&&isim%simu->pause==0){
+				simu->pause=mypause(0, sim_pipe[0]);
+			}
+		}/*isim */
 		long isim0=simstart;//steps before sim.start are not simulated (NAN)
 		if(!parms->sim.evlol){//determine starting point
 			double sumc=0;

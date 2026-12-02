@@ -64,8 +64,6 @@ real average_powfs(dmat* vec, lmat* wfs, int replace);
 void wfsgrad_llt_tt(real *ttx, real *tty, sim_t *simu, int iwfs, int isim);
 dmat *wfsgrad_lltopd(sim_t *simu, int iwfs, int isim, real hs);
 void wfsgrad_lltopd_tt(real *ttx, real *tty, const llt_t *llt, const dmat *lltopd);
-void wait_dmreal(sim_t*simu, int isim);
-void post_dmreal(sim_t *simu);
 void addlow2dm(dcell** dmval, const parms_t *parms, const recon_t *recon, const dcell* low_val, real gain);
 void mode_ar1(dmat *ts, long i0, long n, real rms, int rmmean, real rho, rand_t *rstat);
 void mode_screen_add(dmat *opd, const dsp *hmode, const dmat *ts, int isim, real alpha);

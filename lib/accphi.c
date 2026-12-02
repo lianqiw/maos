@@ -617,7 +617,6 @@ void prop_grid(ARGIN_GRID, ARGOUT_LOC, ARG_PROP_WRAP){
 	(void)nxmin; (void)nymin;
 	const long nx=NX(mapin);
 	const long ny=NY(mapin);
-OMP_TASK_FOR(2)
 	for(long iloc=start; iloc<end; iloc++){
 		RUNTIME_LINEAR;
 		dplocx=myfma(px[iloc], dx_in2, displacex);
@@ -814,7 +813,6 @@ void prop_grid_cubic(ARGIN_GRID, ARGOUT_LOC, ARG_PROP_CUBIC){
 	PREPOUT_LOC;
 	PREP_CUBIC_PARAM;
 	const long nx=NX(mapin);
-OMP_TASK_FOR(4)
 	for(long iloc=start; iloc<end; iloc++){
 		RUNTIME_CUBIC;
 		dplocx=myfma(px[iloc], dx_in2, displacex);
@@ -848,7 +846,6 @@ void prop_grid_pts_cubic(ARGIN_GRID,
 	PREPOUT_PTS;
 	PREP_CUBIC_PARAM;
 	const long nx=NX(mapin);
-OMP_TASK_FOR(4)
 	for(long isa=start; isa<end; isa++){
 		RUNTIME_CUBIC;
 		const long iloc0=isa*pts->nxsa*pts->nysa;
@@ -889,7 +886,6 @@ void prop_grid_map_cubic(ARGIN_GRID, ARGOUT_MAP, ARG_PROP_CUBIC){
 	PREPOUT_MAP;
 	PREP_CUBIC_PARAM;
 	const long nx=NX(mapin);
-OMP_TASK_FOR(2)	
 	for(long iy=start; iy<end; iy++){
 		RUNTIME_CUBIC;
 		dplocy=myfma(oy+iy*dyout, dy_in2, displacey);
@@ -926,7 +922,6 @@ void prop_grid_stat_cubic(ARGIN_GRID,
 	PREPOUT_STAT;
 	PREP_CUBIC_PARAM;
 	const long nx=NX(mapin);
-OMP_TASK_FOR(2)
 	for(long icol=start; icol<end; icol++){
 		RUNTIME_CUBIC;
 		dplocy=myfma(ostat->cols[icol].ystart, dy_in2, displacey);
@@ -962,7 +957,6 @@ void prop_nongrid_cubic(ARGIN_NONGRID, ARGOUT_LOC, ARG_PROP_CUBIC){
 	PREPIN_NONGRID(1);
 	PREPOUT_LOC;
 	PREP_CUBIC_PARAM;
-OMP_TASK_FOR(2)	
 	for(long iloc=start; iloc<end; iloc++){
 		RUNTIME_CUBIC;
 		dplocy=myfma(py[iloc], dy_in2, displacey);
@@ -988,7 +982,6 @@ void prop_nongrid_pts_cubic(ARGIN_NONGRID, ARGOUT_PTS, ARG_PROP_CUBIC){
 	PREPIN_NONGRID(1);
 	PREPOUT_PTS;
 	PREP_CUBIC_PARAM;
-OMP_TASK_FOR(2)	
 	for(long isa=start; isa<end; isa++){
 		RUNTIME_CUBIC;
 		const long iloc0=isa*pts->nxsa*pts->nysa;
@@ -1027,7 +1020,6 @@ void prop_nongrid_map_cubic(ARGIN_NONGRID, ARGOUT_MAP, ARG_PROP_CUBIC){
 	PREPIN_NONGRID(1);
 	PREPOUT_MAP;
 	PREP_CUBIC_PARAM;
-OMP_TASK_FOR(2)
 	for(long iy=start; iy<end; iy++){
 		RUNTIME_CUBIC;
 		dplocy=myfma(oy+iy*dyout, dy_in2, displacey);

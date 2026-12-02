@@ -19,7 +19,6 @@
 #include "numtype.h"
 #include "mathmisc.h"
 #include "blas.h"
-int fft_disable_threads=0;
 #define check_vec(p,N) (p?(N?1:0):(N?(error("p is null but N is not 0\n"),0):0))
 /**
    Compute the factorial from n1 to n2, i.e., the product n1*(n1+1)*...*n2. Overflow LONG if n2>20, so we use long

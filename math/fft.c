@@ -51,7 +51,7 @@ typedef void callback_fun(void *(*work)(char *), char *jobdata, size_t elsize, i
 #ifdef __cplusplus
 	extern "C" 	
 #endif
-void fftw_threads_set_callback(callback_fun callback, void *callback_data);
+void FFTW(threads_set_callback)(callback_fun callback, void *callback_data);
 #if !_OPENMP && !defined(FFT_JOB_DEFINED)
 #define FFT_JOB_DEFINED
 /*A job of FFTW for the thread pool, which requires the thread_fun signature.*/
@@ -124,8 +124,8 @@ static void (*init_threads())(int){
 	p_fftw_plan_with_nthreads=(void(*)(int))fftw_plan_with_nthreads;
 #endif//COMP_SINGLE
 #if HAS_FFTW_CALLBACK
-	fftw_threads_set_callback(FFTW(parallel_callback), NULL); //since version 3.3.9
-	dbg("fftw_thread_set_callback is set.\n");
+	FFTW(threads_set_callback)(FFTW(parallel_callback), NULL); //since version 3.3.9. Each precision has its own callback.
+	dbg("fftw_threads_set_callback is set.\n");
 #else			
 	dbg("fftw_thread_set_callback is not available.\n");
 #endif//HAS_FFTW_CALLBACK
@@ -151,13 +151,12 @@ static void (*init_threads())(int){
 static void FFTW(fft_threads)(long nx, long ny){
 	static int fft_has_threads=-1;
 	static int last_nthread=-1;
-	extern int fft_disable_threads;
 	static void (*p_fftw_plan_with_nthreads)(int)=NULL;
 	if(fft_has_threads==-1){
-		if(!fft_disable_threads && (p_fftw_plan_with_nthreads=init_threads())){
+		if((p_fftw_plan_with_nthreads=init_threads())){
 			fft_has_threads=1;
 		} else{
-			dbg("FFTW threads is %s.\n", fft_disable_threads?"disabled":"not available");
+			dbg("FFTW threads is not available.\n");
 			fft_has_threads=0;
 		}
 	}

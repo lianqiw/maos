@@ -260,18 +260,18 @@ setup_recon_mvr_mvm(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 	}
 	MVR_MVM_T data={parms, recon, MVMt, curp, ntotact};
 	int nthread;
+	const int recon_nthread=recon->nthread;
 	if(0){//handle one act at a time
 		nthread=1;
 		recon->nthread=NTHREAD;
 	}else{//make each iact a single thread
 		nthread=NTHREAD;//recon->nthread;
 		recon->nthread=1;//make sure only 1 threaded is used per iact
-		extern int fft_disable_threads;
-		fft_disable_threads=1;//disable fftw threads in each thread.
 	}
 	thread_t *tdata=thread_prep(0, ntotact, nthread, setup_recon_mvr_mvm_iact, &data);
 	CALL_THREAD(tdata, 1);
 	free(tdata);
+	recon->nthread=recon_nthread;//restore for the simulation (e.g., fdpcg_apply)
 	dcell* MVM=dcelltrans(MVMt);
 	dcellfree(MVMt);
 	recon->MVM=dcell2m(MVM);

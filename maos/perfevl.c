@@ -311,7 +311,6 @@ void* perfevl_ievl(thread_t* info){
 			}
 		} else{
 			/* Apply dm correction. tip/tilt command is contained in DM commands */
-			wait_dmreal(simu, simu->perfisim);
 			if(simu->dmreal){
 				int ndm=parms->ndm;
 				for(int idm=0; idm<ndm; idm++){
@@ -324,7 +323,6 @@ void* perfevl_ievl(thread_t* info){
 				real ptt[3]={0, -P(simu->ttmreal,0), -P(simu->ttmreal,1)};
 				loc_add_ptt(iopdevl, ptt, aper->locs);
 			}
-			post_dmreal(simu);
 		}
 		TIM(4);
 		if(imoao>-1){

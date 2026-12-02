@@ -415,24 +415,6 @@ void update_wfsflags(sim_t* simu){
 void shift_grad(sim_t* simu){
 	const parms_t* parms=simu->parms;
 	if(parms->nwfs==0||parms->sim.evlol||parms->sim.idealtomo) return;
-	if(PARALLEL==2){
-		pthread_mutex_lock(&simu->wfsgrad_mutex);
-		if(simu->wfsisim>0){
-			while(simu->wfsgrad_count<1){//not being consumed yet
-				//dbg("waiting: wfsgrad_count is %d, need %d\n", simu->wfsgrad_count, 1);
-				struct timespec ts;
-				clock_gettime(CLOCK_REALTIME, &ts);
-				ts.tv_nsec+=1000000;
-				if(ts.tv_nsec>=1000000000){
-					ts.tv_sec++;
-					ts.tv_nsec-=1000000000;
-				}
-				pthread_cond_timedwait(&simu->wfsgrad_condw, &simu->wfsgrad_mutex, &ts);
-			}
-			//dbg("ready: wfsgrad_count is ready: %d\n", simu->wfsgrad_count);
-		}
-		pthread_mutex_unlock(&simu->wfsgrad_mutex);
-	}
 	if(parms->recon.glao){
 		/* Average the gradients in GLAO mode. */
 		if(simu->gradlastcl){
@@ -454,15 +436,6 @@ void shift_grad(sim_t* simu){
 		}
 	} else{
 		dcellcp(&simu->gradlastcl, simu->gradcl);
-	}
-	if(PARALLEL==2){
-		pthread_mutex_lock(&simu->wfsgrad_mutex);
-		//Signal recon wfsgrad is ready/
-		simu->wfsgrad_isim=simu->wfsisim;
-		simu->wfsgrad_count=0;//reset the counter
-		pthread_cond_broadcast(&simu->wfsgrad_condr);
-		//dbg("wfsgrad_isim is set to %d\n", simu->wfsgrad_isim);
-		pthread_mutex_unlock(&simu->wfsgrad_mutex);
 	}
 }
 
@@ -1474,16 +1447,8 @@ sim_t* sim_init(const parms_t* parms, powfs_t* powfs, aper_t* aper, recon_t* rec
 	sim_t* simu=mycalloc(1, sim_t);
 	global->simu=simu;
 	simu->pause=parms->sim.pause;
-	pthread_cond_init(&simu->dmreal_condr, 0);
-	pthread_cond_init(&simu->dmreal_condw, 0);
-	pthread_mutex_init(&simu->dmreal_mutex, 0);
 	pthread_mutex_init(&simu->dmadd_mutex, 0);
-	simu->dmreal_isim=-1;
 
-	pthread_cond_init(&simu->wfsgrad_condr, 0);
-	pthread_cond_init(&simu->wfsgrad_condw, 0);
-	pthread_mutex_init(&simu->wfsgrad_mutex, 0);
-	simu->wfsgrad_isim=-1;
 
 	simu->save=mycalloc(1, sim_save_t);
 	simu->wfsisim=-1;

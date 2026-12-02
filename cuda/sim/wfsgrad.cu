@@ -753,7 +753,6 @@ void *gpu_wfsgrad_queue(thread_t* info){
 						add_focus_do<<<DIM(nloc, 256), 0, stream>>>(phiout, loc, nloc, focus, 0, 0);
 					}
 				}
-				wait_dmreal(simu, isim);
 				mapcell2loc(phiout, cuwfs[iwfs].loc_dm, cudata->dmreal,
 					hs, hc, thetax, thetay, misregx, misregy, -1, stream);
 				Real ttx=0, tty=0;
@@ -957,7 +956,6 @@ void gpu_wfsgrad_sync(sim_t* simu, int iwfs){
 	Array<cuwfs_t>& cuwfs=cuglobal->wfs;
 	stream_t& stream=cuwfs[iwfs].stream;
 	CUDA_SYNC_STREAM;
-	post_dmreal(simu);
 	const int isim=simu->wfsisim;
 	const int ipowfs=parms->wfs[iwfs].powfs;
 	const int dtrat=parms->powfs[ipowfs].dtrat;
