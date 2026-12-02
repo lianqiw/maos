@@ -293,7 +293,8 @@ static void filter_cl(sim_t* simu){
 	//Record dmpsol for this time step for each powfs before updating it (z^-1).
 	//Do not reference the data, even for dtrat==1
 		if(!parms->powfs[ipowfs].psol||!parms->powfs[ipowfs].dtrat) continue;
-		real alpha=(isim%parms->powfs[ipowfs].dtrat==0)?0:1;
+		//Restart after the accumulation is used by calc_gradol() at reconisim+1==k*dtrat, which runs before this.
+		real alpha=((isim+1)%parms->powfs[ipowfs].dtrat==0)?0:1;
 		dcelladd(&P(simu->wfspsol,ipowfs), alpha, simu->dmpsol, 1./parms->powfs[ipowfs].dtrat);
 	}
 	/*Do the servo filtering. First simulate a drop frame*/
@@ -343,9 +344,18 @@ static void filter_cl(sim_t* simu){
 	/*The following are moved from the beginning to the end because the
 	  gradients are now from last step.*/
 	servo_output(simu->dmint, &simu->dmtmp);
+	/*For MVST, the low order command is added before dmpsol so that the
+	  pseudo open loop gradients of both LGS and NGS WFS contain the full DM
+	  correction, as assumed by the MVST reconstructor (recon_split_lo()
+	  subtracts the low order integrator output from the NGS mode estimate).
+	  For AHST, the LGS do not sense the NGS modes.*/
+	const int lo_in_psol=parms->recon.split==2;
+	if(lo_in_psol&&simu->Mint_lo&&!parms->sim.fuseint){
+		servo_output(simu->Mint_lo, &simu->Mtmp_lo);
+		addlow2dm(&simu->dmtmp, parms, recon, simu->Mtmp_lo, 1);
+	}
 	//dmpsol should not contain DM NCPA vector, which may not be recovered by reconstruction.
 	//for modal reconstruction, it should be before the conversion.
-	//for MVST, it should also be before low order integrator output.
 	if(parms->psol){
 		dcellcp(&simu->dmpsol, simu->dmtmp);//dmpsol should be before extrapolation
 		if(parms->recon.psol&&recon->actstuck&&!parms->recon.modal&&parms->dbg.recon_stuck){
@@ -354,7 +364,7 @@ static void filter_cl(sim_t* simu){
 			act_stuck_cmd(recon->aloc, simu->dmpsol, recon->actstuck);
 		}
 	}
-	if(simu->Mint_lo&&!parms->sim.fuseint){
+	if(!lo_in_psol&&simu->Mint_lo&&!parms->sim.fuseint){
 		servo_output(simu->Mint_lo, &simu->Mtmp_lo);
 		addlow2dm(&simu->dmtmp, parms, recon, simu->Mtmp_lo, 1);
 	}

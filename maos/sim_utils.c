@@ -852,7 +852,7 @@ static void init_simu_wfs(sim_t* simu){
 	if(parms->sim.mffocus){
 		simu->lgsfocuslpf=dnew(parms->nwfs, 1);
 	}
-	if(recon->ngsmod->Mbias){
+	if(recon->ngsmod&&recon->ngsmod->Mbias){
 		simu->Mbias=dcellnew_same(1, 1, recon->ngsmod->nmod, 1);
 	}
 	int hasfsm=0;//LGS uplink FSM or FSM dithering, in geometric or physical optics.
@@ -1181,7 +1181,7 @@ static void init_simu_wfs(sim_t* simu){
 			long nny[nwfs];
 			for(int iwfs=0; iwfs<nwfs; iwfs++){
 				int ipowfs=parms->wfs[iwfs].powfs;
-				if(parms->powfs[ipowfs].dither){
+				if(parms->powfs[ipowfs].dither>0){//dither<0 (sodium fitting without dithering) has no dither amplitude output.
 					if(parms->powfs[ipowfs].dither==1){
 						nnx[iwfs]=4;
 					}else{
@@ -1305,7 +1305,9 @@ static void init_simu_recon(sim_t* simu){
 	}
 	if(parms->recon.split||parms->evl.split>1){
 		simu->Merr_lo_store=dcellnew(1, 1);//, recon->ngsmod->nmod, 1);
-		simu->Mtmp_lo=dcellnew_same(1,1,recon->ngsmod->nmod,1);
+		//MVST (recon.split=2) has its own low order modes.
+		const long nmod_lo=(parms->recon.split==2&&recon->MVModes)?NY(P(recon->MVModes, 0)):recon->ngsmod->nmod;
+		simu->Mtmp_lo=dcellnew_same(1,1,nmod_lo,1);
 		if(parms->sim.closeloop){
 			simu->Mint_lo=servo_new(NULL,
 				parms->sim.aplo, parms->sim.allo, parms->sim.dt*MAX(1, parms->sim.dtrat_lo), parms->sim.eplo);

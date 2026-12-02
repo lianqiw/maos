@@ -648,9 +648,12 @@ void* reconstruct(sim_t* simu){
 				}
 			}
 		}
-		if(parms->recon.split){
+		if(parms->recon.split==1){
+			//AHST: NGS modes are controlled by the low order loop only. MVST
+			//keeps them as its low order loop corrects the residual of the LGS
+			//tomography (GXL*opdr is subtracted in recon_split_lo()).
 			ngsmod_remove(simu, simu->dmerr);
-		}else if(parms->evl.split>1){//split ngs mode error from dmerr
+		}else if(!parms->recon.split&&parms->evl.split>1){//split ngs mode error from dmerr
 			simu->Merr_lo=simu->Merr_lo_store;
 			ngsmod_split(&simu->Merr_lo, simu, simu->dmerr);
 		}

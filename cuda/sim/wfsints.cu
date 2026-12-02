@@ -445,7 +445,7 @@ void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim){
 		if(parms->save.wfsopd->p[iwfs]){
 			zfarr_push_scale(simu->save->wfslltopd[iwfs], isim, lltopd, 1, stream);
 		}
-		if(cuwfs[iwfs].dtf[0].etf[1].etf){
+		if(cuwfs[iwfs].dtf&&cuwfs[iwfs].dtf[0].etf[1].etf){//dtf only exists with physical optics (not for pistatout or psfout alone)
 			const int dtrat=parms->powfs[ipowfs].llt->coldtrat?parms->powfs[ipowfs].llt->coldtrat:parms->powfs[ipowfs].zoomdtrat;
 			wt2=(real)(isim%dtrat)/(real)dtrat;
 			//wt2=(real)isim/dtrat; wt2=wt2-floor(wt2);

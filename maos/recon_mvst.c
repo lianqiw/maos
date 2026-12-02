@@ -95,7 +95,7 @@ setup_recon_mvst(recon_t* recon, const parms_t* parms){
 	cellfree(recon->MVFM);
 
 	dcellfree(recon->GXL);
-	dcelladd(&recon->GXL, 1, recon->GXlo, 1);
+	dspcellfull(&recon->GXL, recon->GXlo, 'n', 1);//dense copy
 	//NEA of low order WFS.
 	dcell* neailo=dcellnew(parms->nwfsr, parms->nwfsr);
 	dcell* nealo=dcellnew(parms->nwfsr, parms->nwfsr);

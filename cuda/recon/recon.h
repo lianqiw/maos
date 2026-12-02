@@ -109,7 +109,7 @@ public:
     void init_tomo(const parms_t* parms, recon_t* recon);
     void init_moao(const parms_t* parms, recon_t* recon);
     void update_cn2(const parms_t *parms, recon_t *recon);
-    Real tomo(dcell **_opdr, dcell **gngsmvst, const dcell *_gradin);
+    Real tomo(dcell **_opdr, dcell **gngsmvst, const dcell *_gradin, Real gngsscale=1);
     Real fit(dcell **_dmrecon, dcell *_opdr);
     Real moao_recon(dcell *_dmrecon, dcell *_opdr);
     void moao_filter(dcell *_dm_wfs, dcell *_dm_evl);

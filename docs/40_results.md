@@ -188,12 +188,9 @@ is running; time steps that have not been simulated yet contain NaN or 0.
       - WFV in tip/tilt modes
       - Piston/tip/tilt removed WFV
 
-    When `evl.rmax>1`, there are `(evl.rmax+1)*(evl.rmax+2)/2` rows. Row `i`
-    is the WFV with the first `i+1` Zernike modes removed:
-      - Piston removed WFV
-      - Piston/tip removed WFV
-      - Piston/tip/tilt removed WFV
-      - ...
+    When `evl.rmax>1`, there are `(evl.rmax+1)*(evl.rmax+2)/2` rows. The
+    first three rows are the same as above. Row `i>=3` is the WFV with the
+    first `i+1` Zernike modes (in Noll's order) removed.
   - `Res[1]` is no longer used and is empty.
   - `Res[2]` contains the closed loop wavefront variance in the same format as
     `Res[0]`.
@@ -211,9 +208,9 @@ is running; time steps that have not been simulated yet contain NaN or 0.
   `evl.thetay` (in arcsec). In MATLAB, use `resp{idir,k}`; in Python use
   `resp[k,idir]`.
   - `k=0`: Open loop wavefront modes. When `evl.rmax=1`, the rows are
-    piston (m), tip (rad), and tilt (rad). When `evl.rmax>1`, the rows are
-    the coefficients (m) of the orthonormalized Zernike modes in Noll's order
-    of piston/tip/tilt/...
+    piston (m), tip (rad), and tilt (rad). When `evl.rmax>1`, the first three
+    rows are the same, and row `i>=3` is the coefficient (m) of the
+    orthonormalized Zernike mode `i` in Noll's order.
   - `k=1`: Closed loop wavefront modes in the same format.
   - `k=2`: Open loop wavefront variance in the same format as `Res[0]`.
   - `k=3`: Closed loop wavefront variance in the same format as `Res[0]`.

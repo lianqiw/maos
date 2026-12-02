@@ -104,6 +104,30 @@ static void perfevl_psfcl(const parms_t* parms, const aper_t* aper, const char* 
 	}
 	ccellfree(psf2s);
 }
+/**
+   Compute the wavefront error and mode coefficients of opd when evl.rmax>1.
+   The first three entries are the same as loc_calc_ptt() (PR, TT, and PTTR
+   variance; piston in m and tip/tilt in radian) so that the output is
+   compatible with evl.rmax=1. Entry imod>=3 contains the variance after
+   removing the first imod+1 orthonormal Zernike modes and the coefficient of
+   mode imod (m).
+
+   @param[out] rmsout Wavefront variance (nmod).
+   @param[out] coeffout Mode coefficients (nmod). Skipped if NULL.
+   @param[in] aper Aperture of science evaluation.
+   @param[in] nmod Number of modes (evl.nmod).
+   @param[in] opd Science OPD defined on aper->locs.
+*/
+static void perfevl_calc_mod(real* rmsout, real* coeffout, const aper_t* aper, int nmod, real* opd){
+	loc_calc_ptt(rmsout, coeffout, aper->locs, aper->ipcc, aper->imcc, P(aper->amp), opd);
+	real rms2[nmod];
+	real coeff2[nmod];
+	loc_calc_mod(rms2, coeff2, aper->mod, P(aper->amp), opd);
+	for(int imod=3; imod<nmod; imod++){
+		rmsout[imod]=rms2[imod];
+		if(coeffout) coeffout[imod]=coeff2[imod];
+	}
+}
 /*computes the wavefront mode/error, and ngsmod. Same operation for OL/CL
   evaluations.*/
 #define PERFEVL_WFE(pclep, pclmp, cleNGSmp)			\
@@ -116,13 +140,13 @@ if(parms->evl.split){/*for split tomography */	\
 	}else{/*more modes are wanted. */				\
 	    ngsmod_dot(NULL,NULL, PCOL(pcleNGSmp,isim),		\
 			    parms,recon->ngsmod,aper, P(iopdevl),ievl);	\
-	    loc_calc_mod(PCOL(pclep,isim),PCOL(pclmp,isim), aper->mod,P(aper->amp),P(iopdevl)); \
+	    perfevl_calc_mod(PCOL(pclep,isim),PCOL(pclmp,isim), aper, nmod, P(iopdevl)); \
 	}								\
 }else{/*for integrated tomography. */				\
 	if(nmod==3){							\
 	    loc_calc_ptt(PCOL(pclep,isim),PCOL(pclmp,isim), aper->locs, aper->ipcc, aper->imcc, P(aper->amp), P(iopdevl)); \
 	}else{								\
-	    loc_calc_mod(PCOL(pclep,isim),PCOL(pclmp,isim), aper->mod,P(aper->amp),P(iopdevl));	\
+	    perfevl_calc_mod(PCOL(pclep,isim),PCOL(pclmp,isim), aper, nmod, P(iopdevl));	\
 	}								\
 }									\
 
@@ -438,10 +462,16 @@ static void perfevl_mean(sim_t* simu){
 			} else if(simu->parms->tomo.ahst_idealngs==2){
 				//Simulate close loop correction using ideal NGS mod.
 				simu->Merr_lo=simu->Merr_lo_store;
+				if(!P(simu->Merr_lo,0)){//allocated on first use
+					P(simu->Merr_lo,0)=dnew(nngsmod, 1);
+				}
 				memcpy(P(P(simu->Merr_lo,0)), pcleNGSm, nngsmod*sizeof(real));
 				//Add current low order command to form PSOL measurement for skyc.
-				for(int imod=0; imod<nngsmod; imod++){
-					pcleNGSm[imod]+=P(P(P(simu->Mint_lo->mintc,0),0),imod);
+				const dcell* mintc=P(simu->Mint_lo->mintc,0);//empty before the first low order update.
+				if(mintc&&P(mintc,0)){
+					for(int imod=0; imod<nngsmod; imod++){
+						pcleNGSm[imod]+=P(P(mintc,0),imod);
+					}
 				}
 			}
 		}

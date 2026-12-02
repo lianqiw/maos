@@ -763,7 +763,7 @@ void gpu_perfevl_save(sim_t* simu){
 		info("Step %d: Output opdcov\n", isim);
 		int nacc=(simu->perfisim+1-parms->evl.psfisim);//total accumulated.
 		const real scale=1./(real)nacc;
-		for(int ievl=0; ievl<parms->evl.nevl; ievl++){
+		for(int ievl=0; ievl<parms->evl.nevl&&!parms->sim.evlol; ievl++){//closed loop ones are not allocated with evlol
 			if(!parms->evl.psf->p[ievl]) continue;
 			gpu_set(cuglobal->evlgpu[ievl]);
 			cudaStream_t stream=cudata->perf_stream;
