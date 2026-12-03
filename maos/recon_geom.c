@@ -404,8 +404,6 @@ setup_recon_aloc(recon_t* recon, const parms_t* parms){
 	recon->amap=mapcellnew(parms->ndm, 1);
 	for(int idm=0; idm<parms->ndm; idm++){
 		real ht=parms->dm[idm].ht;
-		real offset=wrap2range(parms->dm[idm].offset,-0.5,0.5)+((int)round(parms->dm[idm].order)%2)*0.5;
-		real dx=parms->dm[idm].dx;
 		P(recon->aloc, idm)->iac=parms->dm[idm].iac;
 		loc_create_map_npad(P(recon->aloc, idm), parms->fit.square?0:1, 0, 0);
 		P(recon->aloc, idm)->dratio=parms->dm[idm].dratio;
@@ -418,8 +416,12 @@ setup_recon_aloc(recon_t* recon, const parms_t* parms){
 		if(parms->fit.cachedm){
 			const real dx2=parms->atmr.dx/parms->fit.pos;
 			const real dy2=dx2;
+			//Aligned with floc (offset 0) so that the cache maps to floc without
+			//interpolation for the ground DM and on axis.
 			create_metapupil(&P(recon->acmap, idm), 0, 0, parms->dirs, parms->aper.d,
-				ht, dx2, dy2, offset*dx/dx2, dx2, 0, 0, 0, parms->fit.square);
+				ht, dx2, dy2, 0, dx2, 0, 0, 0, parms->fit.square);
+			P(recon->acmap, idm)->dratio=parms->dm[idm].dratio;//for ray tracing from the cache
+			P(recon->acmap, idm)->aoi=parms->dm[idm].aoi;
 		}
 	}
 

@@ -839,7 +839,7 @@ void loc_calc_ptt_stride(real rmsout[3], real coeffout[3], const loc_t* loc, rea
 			iopd+=stride;
 		}
 	}
-	real coeff2[3]={coeff[0],coeff[1],coeff[2]};
+	real coeff2[3]={(real)coeff[0], (real)coeff[1], (real)coeff[2]};
 	if(coeffout){
 		dmulvec3(coeffout, imcc, coeff2);
 	}
@@ -2138,7 +2138,7 @@ lmat* loc_coord2ind(loc_t* aloc, dmat* dead){
 		long mapy=(long)round((P(ps, jact, 1)-oy)*dy1);
 		long iact=loc_map_get(map, mapx, mapy)-1;
 		if(iact>=0){
-			P(out, iact)=(NY(dead)==3?P(ps, jact, 2)*1e9:1);//integer in nm.
+			P(out, iact)=(NY(dead)==3?lround(P(ps, jact, 2)*1e9):1);//integer in nm.
 		}
 	}
 	return out;

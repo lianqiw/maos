@@ -296,7 +296,9 @@ void shwfs_grad_geom(dmat** grad, const pts_t* pts, const dmat* opd, const dmat*
 }
 /**
    Create the mask (weighting) for the CoG of each subaperture image: the
-   image normalized by thres and clipped at 1.
+   image normalized by thres and clipped to [0, 1]. A measured (averaged) image
+   has negative pixels from noise after background removal, which must not get
+   a negative weight.
 
    @param[in] i0 Subaperture images (nsa x nwfs).
    @param[in] thres The image value above which the weight is 1.
@@ -311,6 +313,7 @@ dcell* shwfs_cog_mask(const dcell* i0, real thres){
 			for(int i=0; i<PN(i0i); i++){
 				real ratio=P(i0i, i)/thres;
 				if(ratio>1.) ratio=1.;
+				else if(ratio<0.) ratio=0.;
 				P(cogmaski, i)=ratio;
 			}
 		}

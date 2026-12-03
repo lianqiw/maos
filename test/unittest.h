@@ -42,9 +42,31 @@ extern "C"{ //some versions of cmocka.h lack the guard
 #endif
 
 /**
+   Unit of tolerance: about the rounding error of real (float with
+   --disable-double). Tolerances are given as a multiple of it, scaled by the
+   magnitude of the result where needed.
+*/
+#if CPU_SINGLE
+#define TEPS 1e-7
+#else
+#define TEPS 1e-15
+#endif
+/*Type id of dsp and csp, which hold float with --disable-double.*/
+#if CPU_SINGLE
+#define M_REALSP M_SSP
+#define M_COMPSP M_ZSP
+#else
+#define M_REALSP M_DSP
+#define M_COMPSP M_CSP
+#endif
+/**
    Check |a-b|<=eps in double precision. Used by assert_float_equal().
 */
 static inline void unittest_near(double a, double b, double eps, const char *sa, const char *sb, const char *file, int line){
+	/*allow the relative rounding error of real. A residual compared against 0
+	  is not relaxed by this and uses the tolerance given in the test.*/
+	const double reps=100*TEPS*fmax(fabs(a), fabs(b));
+	if(eps<reps) eps=reps;
 	if(!(fabs(a-b)<=eps)){
 		print_error("%s=%.17g != %s=%.17g (tolerance %g)\n", sa, a, sb, b, eps);
 		_fail(file, line);

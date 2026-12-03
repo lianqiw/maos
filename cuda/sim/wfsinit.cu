@@ -128,7 +128,8 @@ void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipow
 		const int iwfs0=parms->powfs[ipowfs].wfs->p[0];
 		const int nsa=powfs[ipowfs].saloc->nloc;
 		const int multi=(parms->powfs[ipowfs].phytype_sim==PTYPE_MF&&NY(powfs[ipowfs].intstat->mtche)>1)
-		||(parms->powfs[ipowfs].phytype_sim==PTYPE_COG&&NY(powfs[ipowfs].intstat->cogmask)>1);
+		||(parms->powfs[ipowfs].phytype_sim==PTYPE_COG&&(NY(powfs[ipowfs].intstat->cogmask)>1
+			||NY(powfs[ipowfs].intstat->cogsum)>1||NY(powfs[ipowfs].intstat->i0sum)>1));
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 			int iwfs=P(parms->powfs[ipowfs].wfs, jwfs);
 			gpu_set(wfsgpu[iwfs]);/*Only initialize WFS in assigned GPU. */
@@ -154,7 +155,10 @@ void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipow
 					cp2gpu(cuwfs[iwfs].cogmask, cogmask);
 					dfree(cogmask);
 				}
-				if(powfs[ipowfs].intstat->i0sum){
+				if(parms->powfs[ipowfs].phytype_sim==PTYPE_COG && powfs[ipowfs].intstat->cogsum){//sum of i0 included in CoG
+					cuwfs[iwfs].i0sum.deinit();
+					cp2gpu(cuwfs[iwfs].i0sum, &PR(powfs[ipowfs].intstat->cogsum, 0, jwfs), nsa, 1);
+				}else if(powfs[ipowfs].intstat->i0sum){
 					//Delete old referenced values.
 					cuwfs[iwfs].i0sum.deinit();
 					cp2gpu(cuwfs[iwfs].i0sum, &PR(powfs[ipowfs].intstat->i0sum, 0, jwfs), nsa, 1);

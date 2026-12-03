@@ -72,6 +72,7 @@ typedef struct intstat_t{
     dmat *i0sumsum;     /**<sum of i0sum for all subapertures*/
     dcell *mtche;       /**<mtched filter operator along x/y, even if radpix=1*/
 	dcell *cogmask;     /**<mask for cog calculation*/
+	dmat *cogsum;       /**<sum of i0 pixels included in CoG (threshold or mask) for each subaperture. Used by CoG with sigmatch=0.*/
 }intstat_t;
 /**
    Cached data for sodium profile fitting (sodium_fit_wrap()) of a powfs.*/
@@ -246,6 +247,7 @@ typedef struct fit_t{
     cell *HA;       /**<ray tracing from aloc or amod to floc for fitting directions.*/
     dcell *actcpl;
     dspcell* actextrap; /**<actuator interpolation*/
+    dspcell* actT;      /**<Treatment of stuck, extrapolated, and floating actuators included in HA: HA=(ray tracing)*actT. Block diagonal. Used by GPU fitting with ray tracing (gpu.fit=2).*/
     dspcell *actslave;  /**<force slave actuators to have similar value to active neighbor ones.*/
     dcell *NW;         /**<null modes for DM fit.*/
 

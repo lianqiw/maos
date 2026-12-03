@@ -15,6 +15,7 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include <float.h>
 #include "../sys/sys.h"
 #include "random.h"
 #include "type.h"
@@ -824,6 +825,10 @@ void X(para3)(R* grad, const X(mat)* corr){
    all length are given in terms of pixel. grad is set to 0 if
    the sum is not above thres.
 
+   The moments are taken about the physical center, so that when flux replaces
+   the sum of the included pixels, the result is only scaled by sum/flux and
+   no offset is introduced by pixels excluded by the threshold or mask.
+
    @param[out] grad The computed CoG (x, y) (pixel).
    @param[in] im The image.
    @param[in] offsetx Offset of the reference point along x (pixel).
@@ -832,10 +837,13 @@ void X(para3)(R* grad, const X(mat)* corr){
    @param[in] bkgrnd The background to remove from each pixel.
    @param[in] flux If nonzero, used instead of the sum of the image as the denominator to linearize CoG.
    @param[in] mask Optional weighting mask. Can be NULL.
+   @return The sum of the included (thresholded or masked) pixels after background removal.
 */
-void X(cog)(R* grad, const X(mat)* im, R offsetx, R offsety, R thres, R bkgrnd, R flux, const X(mat) *mask){
+R X(cog)(R* grad, const X(mat)* im, R offsetx, R offsety, R thres, R bkgrnd, R flux, const X(mat) *mask){
 	R sum=0, sumx=0, sumy=0;
 	R iI;
+	const R cx=(R)(im->nx-1)*0.5;
+	const R cy=(R)(im->ny-1)*0.5;
 	if(mask){
 		if(thres){
 			thres=0;
@@ -846,8 +854,8 @@ void X(cog)(R* grad, const X(mat)* im, R offsetx, R offsety, R thres, R bkgrnd, 
 			for(long ix=0; ix<im->nx; ix++){
 				iI=(REAL(P(im, ix, iy))-bkgrnd)*REAL(P(mask, ix, iy));
 				sum+=iI;
-				sumx+=iI*ix;
-				sumy+=iI*iy;
+				sumx+=iI*(ix-cx);
+				sumy+=iI*(iy-cy);
 			}
 		}
 	}else{
@@ -857,22 +865,24 @@ void X(cog)(R* grad, const X(mat)* im, R offsetx, R offsety, R thres, R bkgrnd, 
 				iI=REAL(P(im, ix, iy))-bkgrnd;
 				if(iI>thres){
 					sum+=iI;
-					sumx+=iI*ix;
-					sumy+=iI*iy;
+					sumx+=iI*(ix-cx);
+					sumy+=iI*(iy-cy);
 				}
 			}
 		}
 	}
+	const R sum0=sum;
 	if(flux){//linerize CoG by overriding sum
 		sum=flux;
 	}
 	if(sum>thres){
-		grad[0]=sumx/sum-((R)(im->nx-1)*0.5+offsetx);
-		grad[1]=sumy/sum-((R)(im->ny-1)*0.5+offsety);
+		grad[0]=sumx/sum-offsetx;
+		grad[1]=sumy/sum-offsety;
 	} else{
 		grad[0]=0;
 		grad[1]=0;
 	}
+	return sum0;
 }
 
 
@@ -941,9 +951,17 @@ void X(gramschmidt)(X(mat)*restrict Mod, R* restrict amp){
 	}
 	int nonvalid[nmod];
 	memset(nonvalid, 0, sizeof(int)*nmod);
+	/*A column is dependent when orthogonalization removes all but the
+	  rounding error of its original norm.*/
+	const real reltol=(sizeof(R)==sizeof(float)?FLT_EPSILON:DBL_EPSILON)*1e3;
 	for(long imod=0; imod<nmod; imod++){
 		if(nmod>10){
 			info("Gramschmidt: %ld of %ld\n", imod, nmod);
+		}
+		real norm20=0;/*<imod|wt|imod> before orthogonalization*/
+		for(long ix=0; ix<nx; ix++){
+			const R mag=ABS(P(Mod, ix, imod));
+			norm20+=mag*mag*(amp?amp[ix]:1);
 		}
 		if(imod>0){/*orthogonalize */
 			/*compute dot product. */
@@ -967,7 +985,7 @@ void X(gramschmidt)(X(mat)*restrict Mod, R* restrict amp){
 			norm2+=mag*mag*(amp?amp[ix]:1);
 		}
 		R norm=(R)sqrt(norm2/wtsum);
-		if(fabs(norm)>1.e-15){
+		if(norm2>0&&sqrt(norm2)>reltol*sqrt(norm20)){
 			norm=1./norm;
 			OMP_SIMD()
 			for(long ix=0; ix<nx; ix++){

@@ -270,7 +270,7 @@ static void fresnel_fft(void **state){
 	//The far field of a symmetric aperture is symmetric and peaks at the center.
 	real vc=cabs(P(out, nx/2, nx/2));
 	for(long i=0; i<PN(out); i++){
-		assert_true(cabs(P(out, i))<=vc*(1+1e-12));
+		assert_true(cabs(P(out, i))<=vc*(1+100*TEPS));
 	}
 	assert_float_equal(cabs(P(out, nx/2+3, nx/2)), cabs(P(out, nx/2-3, nx/2)), 1e-9*vc);
 	assert_float_equal(cabs(P(out, nx/2, nx/2+5)), cabs(P(out, nx/2+5, nx/2)), 1e-9*vc);
@@ -292,7 +292,7 @@ static void fresnel_angular(void **state){
 	assert_float_equal(dxout, dx, 0);
 	assert_float_equal(csumsq(out), csumsq(in)*PN(in), 1e-9*csumsq(in)*PN(in));
 	fresnel_prop(&back, &dxback, out, dxout, wvl, -z, 1./PN(in), 2);
-	assert_float_equal(creal(cdiff(back, in)), 0, 1e-9*sqrt(csumsq(in)));
+	assert_float_equal(creal(cdiff(back, in)), 0, 10*TEPS*sqrt(csumsq(in)));
 	cfree(in);
 	cfree(out);
 	cfree(back);
@@ -315,7 +315,7 @@ static void fresnel_agree(void **state){
 		maxdiff=MAX(maxdiff, fabs(cabs2(P(out1, i))-cabs2(P(out2, i))));
 		maxval=MAX(maxval, cabs2(P(out1, i)));
 	}
-	assert_float_equal(maxdiff/maxval, 0, 1e-9);
+	assert_float_equal(maxdiff/maxval, 0, 100*TEPS);
 	cfree(in);
 	cfree(out1);
 	cfree(out2);

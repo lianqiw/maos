@@ -38,6 +38,8 @@ protected:
     culoc_t floc;
     dir_t *dir;
     cusp actslave;
+    cusp actT;      /**<Treatment of stuck, extrapolated, and floating actuators included in the CPU HA (fit_t.actT).*/
+    curcell dmact;  /**<DM commands after actT.*/
     map2map hxp, hxp0, hxp1, ha, ha0, ha1;
     /*PROP_WRAP_T *hxpdata,*hxp0data,*hxp1data;
     PROP_WRAP_T *hapdata;//for moao

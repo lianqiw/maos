@@ -23,11 +23,7 @@
   intensities (gensei.c), matched filter (mtch.c), Gerchberg-Saxton phase
   retrieval (phase.c), and the cumulative reconstructor (cure.c).
 */
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-9
-#endif
+#define TOL (1000*TEPS)
 /*Common SHWFS geometry: 4x4 subapertures of 0.5 m sampled at 1/16 m.*/
 static const real DSA=0.5;
 static const real DXP=1./16;
@@ -246,8 +242,8 @@ static void wfs_mkz(void **state){
 			}
 		}
 		assert_true(np>0);
-		assert_float_equal(P(gz, isa), 2*xs/np, 1e-8);
-		assert_float_equal(P(gz, isa+nsa), 0, 1e-8);
+		assert_float_equal(P(gz, isa), 2*xs/np, 100*TEPS);
+		assert_float_equal(P(gz, isa+nsa), 0, 100*TEPS);
 	}
 	dfree(Zf); dfree(gz); dfree(opd);
 	/*constant amplitude weighting gives the same operator*/
@@ -256,7 +252,7 @@ static void wfs_mkz(void **state){
 	dsp *diff=dspadd2(Z, 1, Z2, -1);
 	dmat *fd=NULL;
 	dspfull(&fd, diff, 'n', 1);
-	assert_float_equal(dmaxabs(fd), 0, 1e-8);
+	assert_float_equal(dmaxabs(fd), 0, 200*TEPS);
 	dfree(fd); dspfree(diff); dspfree(Z2); dfree(amp);
 	/*saloc as subaperture center (saorc=0): shifted saloc gives the same operator*/
 	loc_t *saloc2=mksaloc();
@@ -340,7 +336,7 @@ static void wfs_dtf_otf(void **state){
 	dtf_otf(&nt, nx, nx, pdx, pdy, 0, blur, 1);
 	for(long iy=0; iy<nx; iy++){
 		for(long ix=0; ix<nx; ix++){
-			assert_float_equal(P(nt, ix, iy), P(ref, ix, iy)*(((ix+iy)%2)?-1:1), 1e-12);
+			assert_float_equal(P(nt, ix, iy), P(ref, ix, iy)*(((ix+iy)%2)?-1:1), 10*TEPS);
 		}
 	}
 	dfree(nt); dfree(ns); dfree(ref); dfree(n0); dfree(n90); dfree(nom);
@@ -590,7 +586,7 @@ static void wfs_mkdtf(void **state){
 			d=MAX(d, fabs(P(n0, ix, iy)-P(n1, iy, ix)));
 		}
 	}
-	assert_float_equal(d, 0, 1e-12);
+	assert_float_equal(d, 0, 30*TEPS);
 	dtf_free(dtf);
 	dfree(pixoffx); dfree(pixoffy); dcellfree(pixrot);
 	dfree(wvls);
@@ -823,10 +819,10 @@ static void wfs_gensei(void **state){
 	dcell *gxr=NULL, *gyr=NULL;
 	dcell *rot=dcellnew(1, 1); P(rot, 0)=dnew(nsa, 1); P(P(rot, 0), 0)=M_PI/2;
 	gensei(NULL, &gxr, &gyr, NULL, sepsf, dtf, NULL, NULL, rot, siglev, wvlwts, NULL, 0, 0);
-	assert_dmat_near(P(gxr, 0), P(gy, 0), 1e-8*gmax);
+	assert_dmat_near(P(gxr, 0), P(gy, 0), 10*TEPS*gmax);
 	dmat *mgx=ddup(P(gx, 0)); dscale(mgx, -1);
-	assert_dmat_near(P(gyr, 0), mgx, 1e-8*gmax);
-	assert_dmat_near(P(gxr, 1), P(gx, 1), 1e-8*gmax);
+	assert_dmat_near(P(gyr, 0), mgx, 10*TEPS*gmax);
+	assert_dmat_near(P(gxr, 1), P(gx, 1), 10*TEPS*gmax);
 	dfree(mgx);
 	dcellfree(gxr); dcellfree(gyr); dcellfree(rot);
 	/*i0scale: normalized to subaperture area, gradients scaled alike*/
@@ -837,7 +833,7 @@ static void wfs_gensei(void **state){
 	assert_float_equal(dsum(P(i0s, 0)), 1, 1e-10);
 	assert_float_equal(dsum(P(i0s, 1)), 0.5, 1e-10);
 	dmat *gxsc=ddup(P(gx, 0)); dscale(gxsc, 1./isum);
-	assert_dmat_near(P(gxs, 0), gxsc, 1e-8*gmax/isum);
+	assert_dmat_near(P(gxs, 0), gxsc, 10*TEPS*gmax/isum);
 	dfree(gxsc);
 	dcellfree(i0s); dcellfree(gxs); dcellfree(saa);
 	/*two signal levels give two sets of images scaled accordingly*/
@@ -924,20 +920,20 @@ static void wfs_mtch(void **state){
 	assert_int_equal(NY(mt), nx*nx);
 	real g[2];
 	mtch_apply(g, mt, gx);
-	assert_float_equal(g[0], 1, 1e-8); assert_float_equal(g[1], 0, 1e-8);
+	assert_float_equal(g[0], 1, 10*TEPS); assert_float_equal(g[1], 0, 10*TEPS);
 	mtch_apply(g, mt, gy);
-	assert_float_equal(g[0], 0, 1e-8); assert_float_equal(g[1], 1, 1e-8);
+	assert_float_equal(g[0], 0, 10*TEPS); assert_float_equal(g[1], 1, 10*TEPS);
 	/*The measured image at zero shift, i0 plus the residual background, gives zero.*/
 	dmat *ib=ddup(i0); dadds(ib, bkgrnd-bkgrndc);
 	mtch_apply(g, mt, ib);
-	assert_float_equal(g[0], 0, 1e-8); assert_float_equal(g[1], 0, 1e-8);
+	assert_float_equal(g[0], 0, 10*TEPS); assert_float_equal(g[1], 0, 10*TEPS);
 	dfree(ib);
 	/*small shift is measured (no residual background)*/
 	{
 		dmat *mt0=NULL;
 		mtch(&mt0, NULL, i0, gx, gy, NULL, NULL, NULL, bkgrnd, bkgrnd, rne, pixtheta, pixtheta, 0, 0, 0);
 		mtch_apply(g, mt0, i0);
-		assert_float_equal(g[0], 0, 1e-8*pixtheta); assert_float_equal(g[1], 0, 1e-8*pixtheta);
+		assert_float_equal(g[0], 0, 10*TEPS*pixtheta); assert_float_equal(g[1], 0, 10*TEPS*pixtheta);
 		const real s=0.05;
 		dmat *i1=NULL;
 		mkspot(&i1, NULL, NULL, nx, sigma, 0.2+s, -0.1-s, flux, pixtheta);
@@ -1011,21 +1007,21 @@ static void wfs_mtch(void **state){
 		dmat *mt2=NULL;
 		mtch2(&mt2, NULL, i0p, gxp, gyp, cr);
 		mtch_apply(g, mt2, gxp);
-		assert_float_equal(g[0], 1, 1e-6); assert_float_equal(g[1], 0, 1e-6);
+		assert_float_equal(g[0], 1, 200*TEPS); assert_float_equal(g[1], 0, 200*TEPS);
 		mtch_apply(g, mt2, i0p);
-		assert_float_equal(g[0], 0, 1e-6); assert_float_equal(g[1], 0, 1e-6);
+		assert_float_equal(g[0], 0, 200*TEPS); assert_float_equal(g[1], 0, 200*TEPS);
 		if(cr!=3){
 			dmat *sh=dnew(nx, nx);
 			for(long iy=0; iy<nx; iy++) for(long ix=1; ix<nx; ix++) P(sh, ix, iy)=P(i0p, ix-1, iy);
 			mtch_apply(g, mt2, sh);
-			assert_float_equal(g[0], 1, 1e-6); assert_float_equal(g[1], 0, 1e-6);
+			assert_float_equal(g[0], 1, 200*TEPS); assert_float_equal(g[1], 0, 200*TEPS);
 			dfree(sh);
 		}
 		if(cr!=2){
 			dmat *sh=dnew(nx, nx);
 			for(long iy=0; iy<nx-1; iy++) for(long ix=0; ix<nx; ix++) P(sh, ix, iy)=P(i0p, ix, iy+1);
 			mtch_apply(g, mt2, sh);
-			assert_float_equal(g[0], 0, 1e-6); assert_float_equal(g[1], -1, 1e-6);
+			assert_float_equal(g[0], 0, 200*TEPS); assert_float_equal(g[1], -1, 200*TEPS);
 			dfree(sh);
 		}
 		dfree(mt2);
@@ -1040,7 +1036,7 @@ static void wfs_mtch(void **state){
 		for(long iy=0; iy<nx; iy++) for(long ix=1; ix<nx; ix++) P(sh, ix, iy)=P(i0, ix-1, iy);
 		dadds(sh, bkgrnd-bkgrndc);
 		mtch_apply(g, mt2, sh);
-		assert_float_equal(g[0], pixtheta, 1e-6*pixtheta); assert_float_equal(g[1], 0, 1e-6*pixtheta);
+		assert_float_equal(g[0], pixtheta, 1000*TEPS*pixtheta); assert_float_equal(g[1], 0, 1000*TEPS*pixtheta);
 		dfree(sh); dfree(mt2);
 	}
 	/*radial gradients with pixel rotation: output rotated to x/y*/
@@ -1049,11 +1045,11 @@ static void wfs_mtch(void **state){
 		dmat *mt2=NULL, *nea2=NULL;
 		mtch(&mt2, &nea2, i0, gx, gy, NULL, NULL, NULL, bkgrnd, bkgrndc, rne, pixtheta, pixtheta, th, 1, 0);
 		mtch_apply(g, mt2, gx);
-		assert_float_equal(g[0], cos(th), 1e-8); assert_float_equal(g[1], sin(th), 1e-8);
+		assert_float_equal(g[0], cos(th), 10*TEPS); assert_float_equal(g[1], sin(th), 10*TEPS);
 		mtch_apply(g, mt2, gy);
-		assert_float_equal(g[0], -sin(th), 1e-8); assert_float_equal(g[1], cos(th), 1e-8);
+		assert_float_equal(g[0], -sin(th), 10*TEPS); assert_float_equal(g[1], cos(th), 10*TEPS);
 		/*rotation preserves the trace of NEA*/
-		assert_float_equal(P(nea2, 0, 0)+P(nea2, 1, 1), P(nea, 0, 0)+P(nea, 1, 1), 1e-8*P(nea, 0, 0));
+		assert_float_equal(P(nea2, 0, 0)+P(nea2, 1, 1), P(nea, 0, 0)+P(nea, 1, 1), 10*TEPS*P(nea, 0, 0));
 		dfree(mt2); dfree(nea2);
 	}
 	/*negative pixels are weighted by read noise only; identities still hold*/
@@ -1063,7 +1059,7 @@ static void wfs_mtch(void **state){
 		dmat *mt2=NULL;
 		mtch2(&mt2, NULL, in, gx, gy, 0);
 		mtch_apply(g, mt2, gy);
-		assert_float_equal(g[1], 1, 1e-8);
+		assert_float_equal(g[1], 1, 10*TEPS);
 		dfree(mt2); dfree(in);
 	}
 	dfree(mt); dfree(nea);
@@ -1088,9 +1084,9 @@ static void wfs_derive_by_fft(void **state){
 	dmat *d45=derive_by_fft(im, M_PI/4);
 	for(long iy=0; iy<ny; iy++){
 		for(long ix=0; ix<nx; ix++){
-			assert_float_equal(P(dx, ix, iy), kx*sin(kx*ix), 1e-10);
-			assert_float_equal(P(dy, ix, iy), -0.5*ky*cos(ky*iy), 1e-10);
-			assert_float_equal(P(d45, ix, iy), (P(dx, ix, iy)+P(dy, ix, iy))*sqrt(0.5), 1e-10);
+			assert_float_equal(P(dx, ix, iy), kx*sin(kx*ix), 20*TEPS);
+			assert_float_equal(P(dy, ix, iy), -0.5*ky*cos(ky*iy), 20*TEPS);
+			assert_float_equal(P(d45, ix, iy), (P(dx, ix, iy)+P(dy, ix, iy))*sqrt(0.5), 20*TEPS);
 		}
 	}
 	dfree(dx); dfree(dy); dfree(d45);
@@ -1103,7 +1099,7 @@ static void wfs_derive_by_fft(void **state){
 	dmat *gxf=derive_by_fft(i0, 0);
 	real g[2];
 	mtch_apply(g, mt, gxf);
-	assert_float_equal(g[0], 1, 1e-8); assert_float_equal(g[1], 0, 1e-8);
+	assert_float_equal(g[0], 1, 100*TEPS); assert_float_equal(g[1], 0, 100*TEPS);
 	dfree(gxf); dfree(mt); dfree(i0);
 }
 /**
@@ -1297,16 +1293,16 @@ static void wfs_cure(void **state){
 	cure(&rec, gx, gy, dx);
 	assert_int_equal(NX(rec), n+1);
 	assert_int_equal(NY(rec), n+1);
-	assert_float_equal(diff_nopiston(rec, phi, NULL), 0, 1e-10);
+	assert_float_equal(diff_nopiston(rec, phi, NULL), 0, 20*TEPS);
 	/*1d version along x is also exact*/
 	dmat *rec1=NULL;
 	cure1d(&rec1, gx, gy, dx);
-	assert_float_equal(diff_nopiston(rec1, phi, NULL), 0, 1e-10);
+	assert_float_equal(diff_nopiston(rec1, phi, NULL), 0, 20*TEPS);
 	/*too small preallocated output is resized*/
 	dmat *rec2=dnew(3, 3);
 	cure1d(&rec2, gx, gy, dx);
 	assert_int_equal(NX(rec2), n+1);
-	assert_float_equal(diff_nopiston(rec2, phi, NULL), 0, 1e-10);
+	assert_float_equal(diff_nopiston(rec2, phi, NULL), 0, 20*TEPS);
 	dfree(rec2); dfree(rec1);
 	/*smooth quadratic phase: small relative error*/
 	dmat *phiq=dnew(n+1, n+1);
@@ -1355,7 +1351,7 @@ static void wfs_cure(void **state){
 		}
 		cure(&rec, gx, gy, dx);
 		if(type!=1){
-			assert_float_equal(diff_nopiston(rec, phi, cmask), 0, 1e-10);
+			assert_float_equal(diff_nopiston(rec, phi, cmask), 0, 20*TEPS);
 		} else{
 			assert_true(diff_nopiston(rec, phi, cmask)<0.05*dmaxabs(phi));
 		}
@@ -1414,10 +1410,10 @@ static void wfs_cure(void **state){
 	for(long i=0; i<nsa; i++){
 		P(pref, i)=0.3*saloc->locx[i]-0.2*saloc->locy[i];
 	}
-	assert_float_equal(diff_nopiston(ps, pref, NULL), 0, 1e-10);
+	assert_float_equal(diff_nopiston(ps, pref, NULL), 0, 20*TEPS);
 	/*preallocated output is overwritten*/
 	cure_loc2(&ps, grad, saloc);
-	assert_float_equal(diff_nopiston(ps, pref, NULL), 0, 1e-10);
+	assert_float_equal(diff_nopiston(ps, pref, NULL), 0, 20*TEPS);
 	dfree(pref); dfree(ps); dfree(rl); dfree(grad); locfree(saloc);
 	lfree(valid); lfree(cmask);
 	dfree(rec); dfree(gx); dfree(gy); dfree(phi);

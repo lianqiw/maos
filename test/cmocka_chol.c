@@ -21,11 +21,7 @@
   test_chol.c). The test matrix is a 2-D Laplacian plus identity, which is
   symmetric positive definite.
 */
-#if CPU_SINGLE
-#define RTOL 1e-4
-#else
-#define RTOL 1e-10
-#endif
+#define RTOL (1000*TEPS)
 #define NGRID 20 //grid size; the matrix is NGRID^2 square
 
 /** 2-D 5-point Laplacian on an n*n grid plus alpha*I, as a sparse matrix. */

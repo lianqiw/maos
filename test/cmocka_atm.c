@@ -22,11 +22,7 @@
 */
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-5
-#else
-#define TOL 1e-10
-#endif
+#define TOL (100*TEPS)
 
 /*Configuration of the old test, with a smaller screen.*/
 typedef struct{
@@ -96,7 +92,7 @@ static void test_layers(void **state){
 			assert_float_equal(m->dy, 1./64., 0);
 			const real rms=sqrt(map_var(m));
 			assert_true(rms>1e-9 && rms<1e-5);//order of magnitude of a turbulence screen in meter
-			assert_float_equal(map_mean(m), 0, 1e-10*rms);//piston is removed
+			assert_float_equal(map_mean(m), 0, 100*TEPS*rms);//piston is removed
 		}
 		//layers are different
 		assert_true(map_diff(P(map, 0), 1, P(map, 1))>0);
@@ -227,13 +223,17 @@ static void test_simple(void **state){
 	data.slope=-11./3.; data.nx=nx; data.ny=nx; data.nlayer=1;
 	mapcell *map=genscreen(&data);
 	assert_float_equal(map_diff(atm, 1, P(map, 0)), 0, 0);
-	mapcell *map2=genscreen_str("r0=0.2;L0=30;dx=0.0625;nx=64;seed=5;ht=1000;vx=10;vy=-5");
+	mapcell *map2=genscreen_str("r0=0.2;L0=30;dx=0.0625;nx=64;seed=5;ht=1000;vx=10;vy=-5", 1);
 	assert_non_null(map2);
 	assert_int_equal(PN(map2), 1);
 	assert_int_equal(NX(P(map2, 0)), nx);
 	assert_float_equal(P(map2, 0)->ht, 1000, 0);
 	assert_float_equal(P(map2, 0)->vx, 10, 0);
 	assert_float_equal(P(map2, 0)->vy, -5, 0);
+	assert_float_equal(map_diff(atm, 1, P(map2, 0)), 0, 0);
+	cellfree(map2);
+	/*Without seed in the string, seed_default is used.*/
+	map2=genscreen_str("r0=0.2;L0=30;dx=0.0625;nx=64", 5);
 	assert_float_equal(map_diff(atm, 1, P(map2, 0)), 0, 0);
 	cellfree(map2);
 	cellfree(map);

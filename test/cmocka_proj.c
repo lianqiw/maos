@@ -22,11 +22,7 @@
 */
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-5
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 
 /*Geometry from the old test (TMT M3).*/
 static const real d_m3_f=20.;/*from m3 to focus */

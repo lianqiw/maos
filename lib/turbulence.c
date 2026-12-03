@@ -294,8 +294,9 @@ static real calc_r0(real rms, real L0, real slope){
  * 3) If mode is set. generate from a zernike mode with the following keys
   	* mode (zernike mode)
  * 4) If petal is set. generate randomized petal modes each with rms value.
- 	* petal sets total number of petals
-	* theta0 sets petal gap orientation angular offset in radian. 0 means a gap is along y axis.
+ 	* petal: -i: only petal i. otherwise random petal pistons.
+	* npetal sets total number of petals (default 6)
+	* rotdeg sets petal gap orientation angular offset in degree. 0 means a gap is along y axis.
 	* seed
 	* piston: generates piston mode if set
 	* tip: generate tip mode if set
@@ -306,9 +307,10 @@ static real calc_r0(real rms, real L0, real slope){
 	* nx (number of points)
 
    @param[in] keywords File name or a string of key=value pairs as described above.
+   @param[in] seed_default Random seed used when keywords does not contain seed.
    @return Newly allocated screens. The caller frees it.
 */
-mapcell* genscreen_str(const char* keywords){
+mapcell* genscreen_str(const char* keywords, int seed_default){
 	mapcell* surfs=NULL;
 	if(zfexist("%s",keywords)){
 		dbg("Loading surface OPD from %s\n", keywords);
@@ -327,11 +329,7 @@ mapcell* genscreen_str(const char* keywords){
 		real L0=search_keyword_num_default(keywords, "L0", nx*dx);
 		real slope=search_keyword_num_default(keywords, "slope", -11./3.);
 
-		static real seed=0;//avoid using the same seed
-		seed=search_keyword_num_default(keywords, "seed", seed+1);
-		if(isnan(search_keyword_num(keywords, "seed"))){//the result depends on the previous calls
-			info("seed is not specified. Use seed=%g. Specify seed to get the same surface in every run.\n", seed);
-		}
+		const real seed=search_keyword_num_default(keywords, "seed", seed_default);
 		real petal=search_keyword_num(keywords, "petal");
 
 		if(isnan(r0) && isnan(rmsnm)){

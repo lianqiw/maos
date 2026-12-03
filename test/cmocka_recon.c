@@ -22,11 +22,7 @@
   (muv.c), laplacian regularization (laplacian.c), and actuator slaving,
   stuck/floating actuator handling and extrapolation (slaving.c).
 */
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-9
-#endif
+#define TOL (1000*TEPS)
 static const long NB1=8, NB2=6;/*block sizes*/
 /**
    Dense SPD and diagonally dominant matrix of size n with seed.
@@ -510,7 +506,7 @@ static void recon_laplacian_map(void **state){
 	dmat *y=NULL;
 	dspmm(&y, L, v, "nn", 1);
 	dmat *outv=dref_reshape(out, nx*ny, 1);
-	assert_dmat_near(y, outv, 1e-10*cf);
+	assert_dmat_near(y, outv, 20*TEPS*cf);
 	/*symmetric*/
 	dsp *Lt=dsptrans(L);
 	dsp *diff=dspadd2(L, 1, Lt, -1);
@@ -560,7 +556,7 @@ static void recon_laplacian_loc(void **state){
 	dmat *ones=dnew(n*n, 1); dset(ones, 1);
 	dmat *y=NULL;
 	dspmm(&y, L, ones, "nn", 1);
-	assert_float_equal(dmaxabs(y), 0, 1e-10*cf);
+	assert_float_equal(dmaxabs(y), 0, 10*TEPS*cf);
 	dmat *lin=dnew(n*n, 1);
 	for(long i=0; i<n*n; i++){
 		P(lin, i)=2*loc->locx[i]-3*loc->locy[i];
@@ -569,7 +565,7 @@ static void recon_laplacian_loc(void **state){
 	dspmm(&y, L, lin, "nn", 1);
 	for(long iy=1; iy<n-1; iy++){
 		for(long ix=1; ix<n-1; ix++){
-			assert_float_equal(P(y, IND(ix, iy)), 0, 1e-8*cf);
+			assert_float_equal(P(y, IND(ix, iy)), 0, 10*TEPS*cf);
 		}
 	}
 	/*edge does not vanish for a gradient normal to it*/
@@ -676,7 +672,7 @@ static void recon_slaving(void **state){
 		assert_int_equal(NX(S0), nact);
 		assert_sp_symmetric(S0, 1e-12);
 		dmat *y=spmulvec(S0, ones);
-		assert_float_equal(dmaxabs(y), 0, 1e-12);
+		assert_float_equal(dmaxabs(y), 0, 10*TEPS);
 		dfree(y);
 		/*center actuator is far from inactive ones: not constrained*/
 		dmat *Sf=NULL;
@@ -872,7 +868,7 @@ static void recon_act_float(void **state){
 	dspfull(&HAf, P(HA, 0), 'n', 1);
 	dmat *y1=NULL;
 	dmm(&y1, 0, HAf, ones, "nn", 1);
-	assert_dmat_near(y1, y0, 1e-12);
+	assert_dmat_near(y1, y0, 50*TEPS);
 	for(long i=0; i<nfit; i++){
 		assert_float_equal(P(HAf, i, ic), 0, 0);
 		assert_float_equal(P(HAf, i, io), 0, 0);
@@ -960,7 +956,7 @@ static void recon_act_extrap(void **state){
 			assert_int_equal(NY(Mz), 9);
 			dmat *EM=NULL;
 			dspmm(&EM, E0, Mz, "nn", 1);
-			assert_dmat_near(EM, Mz, 1e-9);
+			assert_dmat_near(EM, Mz, 500*TEPS);
 			dfree(EM); dfree(Mz);
 		}
 		dspcellfree(E);

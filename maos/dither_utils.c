@@ -542,6 +542,28 @@ void dither_post(sim_t* simu){
 					}
 					dfree(i0grad);
 				}
+				/*When LGS focus is used in reconstruction with a high pass filter
+				  (sim.mffocus with finite sim.fcfocus), the change of the matched
+				  filter reference below changes the measured LGS focus as a step,
+				  which the HPF only removes slowly. Record the focus measured with
+				  the current matched filter from the averaged images, and absorb
+				  the change into lgsfocuslpf after the matched filter is updated.*/
+				dcell* i0avg=NULL;//averaged images of each WFS before they are replaced.
+				dmat* focus_old=NULL;
+				if(ptype2==PTYPE_MF&&parms->powfs[ipowfs].llt&&simu->lgsfocuslpf&&intstat->mtche){
+					i0avg=dcelldup(intstat->i0);
+					focus_old=dnew(nwfs, 1);
+					dmat* grad=NULL;
+					dmat* focus=NULL;
+					for(int jwfs=0; jwfs<nwfs; jwfs++){
+						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
+						shwfs_grad(&grad, PCOL(i0avg, jwfs), parms, powfs, iwfs, PTYPE_MF);
+						dmm(&focus, 0, P(recon->RFlgsg, iwfs, iwfs), grad, "nn", 1);
+						P(focus_old, jwfs)=P(focus, 0);
+					}
+					dfree(grad);
+					dfree(focus);
+				}
 				//i0 is collected
 				if(parms->powfs[ipowfs].dither==-1){
 					if(parms->powfs[ipowfs].llt){//LGS, require fiting sodium profile
@@ -559,7 +581,7 @@ void dither_post(sim_t* simu){
 							writebin(intstat->i0, "extra/powfs%d_i0i_%d", ipowfs, isim);
 						}
 						sodium_fit_wrap(&sodium, pgrad, pi0, pgx, pgy, intstat->i0, parms, powfs, ipowfs,
-							recon->r0, recon->L0, niter, 1);
+							recon->r0, recon->L0, niter, 1, isim);
 						if(parms->save.extra){
 							writebin(sodium, "extra/powfs%d_fit_sodium_%d", ipowfs, isim);
 							if(grad) writebin(grad, "extra/powfs%d_fit_grad_%d", ipowfs, isim);
@@ -665,6 +687,24 @@ void dither_post(sim_t* simu){
 					}
 #endif
 				}
+				if(focus_old){//see above
+					dmat* grad=NULL;
+					dmat* focus=NULL;
+					for(int jwfs=0; jwfs<nwfs; jwfs++){
+						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
+						shwfs_grad(&grad, PCOL(i0avg, jwfs), parms, powfs, iwfs, PTYPE_MF);
+						dmm(&focus, 0, P(recon->RFlgsg, iwfs, iwfs), grad, "nn", 1);
+						const real dfocus=P(focus, 0)-P(focus_old, jwfs);
+						P(simu->lgsfocuslpf, iwfs)+=dfocus;
+						if(jwfs==0||parms->save.dither){
+							info2("Step %5d: wfs %d LGS focus changed by %g due to matched filter update; absorbed in its low pass filter.\n", isim, iwfs, dfocus);
+						}
+					}
+					dfree(grad);
+					dfree(focus);
+				}
+				dfree(focus_old);
+				cellfree(i0avg);
 				if(parms->save.dither>1){
 					writebin(intstat->i0, "extra/powfs%d_i0_%d", ipowfs, isim);
 					if(ptype2==PTYPE_MF){
@@ -842,14 +882,13 @@ void fit_cache_free(fit_cache_t *cache){
    @param[in] za Telescope zenith angle (radian).
    @param[in] svdthres SVD threshold.
    @param[in] nrep Number of iterations.
-   @param[in] save Save results to file.
+   @param[in] fnsave Prefix of the files to save intermediate results to. NULL to disable.
    @param[in,out] cache Cached intermediate results of this powfs. NULL to disable caching.
 */
 void sodium_fit(dmat** sodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0i,
 	const dccell* sepsf, const dtf_t* dtf, const loc_t* saloc, const dcell* saa, const dcell* srsa, const dcell* srot,
 	const dmat* siglevs, const dmat* wvlwts, const dcell* gradoff, real dh, real hs, real htel, real za,
-	real svdthres, int nrep, int save, fit_cache_t *cache){
-	static int count=-1; count++;
+	real svdthres, int nrep, const char *fnsave, fit_cache_t *cache){
 	//const real ht=25000;//total thickness
 	const real hmin=80000;
 	const real hmax=105000;//wrapp around happens at 10000 for 10 pixel if alined along x/y.
@@ -914,8 +953,8 @@ void sodium_fit(dmat** sodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** 
 			cache->i0mv=i0mv;
 			cache->grad=grad;
 		}
-		if(save){
-			writebin(grad, "sodium_grad_in");
+		if(fnsave){
+			writebin(grad, "%s_grad_in", fnsave);
 		}
 	}else{
 		skip_first=1;//cache available.
@@ -955,10 +994,10 @@ void sodium_fit(dmat** sodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** 
 		dcellzero(atb);
 		dcellmm(&ata, i0mv, i0mv, "tn", 1);
 		dcellmm(&atb, i0mv, i02, "tn", 1);
-		if(save){
-			writebin(ata, "sodium_ata_%d_%d", count, irep);
-			writebin(atb, "sodium_atb_%d_%d", count, irep);
-			if(count==0&&irep==0) writebin(i0m, "sodium_i0m_%d_%d", count, irep);
+		if(fnsave){
+			writebin(ata, "%s_ata_%d", fnsave, irep);
+			writebin(atb, "%s_atb_%d", fnsave, irep);
+			if(irep==0) writebin(i0m, "%s_i0m", fnsave);
 		}
 		dcellsvd_pow2(ata, -1, svdthres, 1e-3);
 		dcellzero(res);
@@ -996,11 +1035,11 @@ OMP_FOR(NTHREAD)
 				//Remove focus mode from the gradients as it degenerates with sodium profile shift.
 				loc_remove_focus_grad(P(*pgrad, ii0), saloc, 1);
 			}
-			if(save){
-				writebin(nai, "sodium_prof_%d_%d", count, irep);
-				writebin(*pgrad, "sodium_grad_%d_%d", count, irep);
-				//writebin(mtche, "sodium_mtche_%d_%d", count, irep);
-				//writebin(*pi0tmp, "sodium_i0_%d_%d", count, irep);
+			if(fnsave){
+				writebin(nai, "%s_prof_%d", fnsave, irep);
+				writebin(*pgrad, "%s_grad_%d", fnsave, irep);
+				//writebin(mtche, "%s_mtche_%d", fnsave, irep);
+				//writebin(*pi0tmp, "%s_i0_%d", fnsave, irep);
 			}
 		}
 	}
@@ -1052,9 +1091,10 @@ OMP_FOR(NTHREAD)
    @param[in] L0 outer scale (m).
    @param[in] nrep Number of iterations. 1 for mtche, 3 for cog
    @param[in] use_cache cache intermediate results.
+   @param[in] isim Simulation step, used to name the saved files (save.dither). -1 during setup.
 */
 void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0in,
-	const parms_t* parms, powfs_t* powfs, int ipowfs, real r0, real L0, int nrep, int use_cache){
+	const parms_t* parms, powfs_t* powfs, int ipowfs, real r0, real L0, int nrep, int use_cache, int isim){
 	//The cache is per powfs as the data depends on the powfs configuration.
 	if(use_cache&&!powfs[ipowfs].fit_cache){
 		powfs[ipowfs].fit_cache=mycalloc(1, fit_cache_t);
@@ -1063,13 +1103,16 @@ void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dc
 	dccell* sepsf=cache?cache->sepsf:NULL;
 	if(!sepsf){
 		cccell* otf=NULL, * lotf=NULL;
+		//Include the same static aberrations as setup_shwfs_phygrad(), so that
+		//the model images have the same spot size as the actual ones.
+		dcell* opdbias=parms->powfs[ipowfs].ncpa_method==NCPA_I0?powfs[ipowfs].opdbias:0;
 		otf=genseotf(powfs[ipowfs].pts, powfs[ipowfs].amp,
-			NULL, powfs[ipowfs].saa, parms->powfs[ipowfs].wvl, r0, L0,
+			opdbias, powfs[ipowfs].saa, parms->powfs[ipowfs].wvl, r0, L0,
 			parms->powfs[ipowfs].embfac);
 		if(parms->powfs[ipowfs].llt){
 						//genselotf(parms, powfs, ipowfs);
 			lotf=genseotf(powfs[ipowfs].llt->pts, powfs[ipowfs].llt->amp,
-				NULL, NULL, parms->powfs[ipowfs].wvl, r0, L0, 
+				powfs[ipowfs].llt->ncpa, NULL, parms->powfs[ipowfs].wvl, r0, L0, 
 				parms->powfs[ipowfs].embfac);
 		}
 		gensepsf(&sepsf, otf, lotf, powfs[ipowfs].saa,
@@ -1080,18 +1123,26 @@ void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dc
 			cache->sepsf=sepsf;
 		}
 		if(parms->save.dither){
-			static int count=0;
-			writebin(sepsf, "sodium_sepsf_%d", count);
-			count++;
+			if(isim>=0){
+				writebin(sepsf, "extra/powfs%d_sodium_sepsf_%d", ipowfs, isim);
+			}else{
+				writebin(sepsf, "powfs%d_sodium_sepsf_init", ipowfs);
+			}
 		}
 	}
 
+	char fnsave[64];
+	if(isim>=0){
+		snprintf(fnsave, sizeof(fnsave), "extra/powfs%d_sodium_%d", ipowfs, isim);
+	}else{
+		snprintf(fnsave, sizeof(fnsave), "powfs%d_sodium_init", ipowfs);
+	}
 	sodium_fit(psodium, pgrad, pi0, pgx, pgy, i0in,
 		sepsf, powfs[ipowfs].dtf, powfs[ipowfs].saloc, powfs[ipowfs].saa,
 		powfs[ipowfs].srsa, powfs[ipowfs].srot,
 		parms->powfs[ipowfs].siglevs, parms->powfs[ipowfs].wvlwts, powfs[ipowfs].gradoff,
 		parms->powfs[ipowfs].llt->na_fit_dh, parms->powfs[ipowfs].hs, parms->sim.htel, parms->sim.za, 
-		parms->powfs[ipowfs].llt->na_fit_svdthres, nrep, parms->save.dither>1, cache);//parms->save.setup);
+		parms->powfs[ipowfs].llt->na_fit_svdthres, nrep, parms->save.dither>1?fnsave:NULL, cache);
 	
 	/*if(parms->save.setup){
 		if(pi0) writebin(*pi0, "powfs%d_i0_fit", ipowfs);

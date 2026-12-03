@@ -90,7 +90,7 @@ map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss, int ii, int n
 		datai=datai->reverse;
 	}
 	if(datai->nx==0) return;//skip empty wfs
-	const Real alpha=alpha2?(alpha2[idir]*alpha1):alpha1;
+	const Real alpha=(alpha2?(alpha2[idir]*alpha1):alpha1)*datai->alpha;
 	const Real* cc=datai->cc;
 	if(threadIdx.x==0&&threadIdx.y==0){//only update shared variables by a single thread
 		stepx=blockDim.x*gridDim.x;
@@ -152,77 +152,11 @@ map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss, int ii, int n
 		}
 	} else if(cc){//cubic
 		if(trans=='t'){
-			if(Z(fabs)(xratio-0.5f)<EPS&&Z(fabs)(yratio-.5f)<EPS){
-				//do without atomic operations
-				const int nxin=npsx;//ceil(nx*xratio)+1;
-				const int nyin=datai->nyps;//ceil(ny*xratio)+1;
-				const int xmaxdir=ndirx-datai->offdirx;
-				const int ymaxdir=ndiry-datai->offdiry;
-				const int xmindir=-datai->offdirx-1;
-				const int ymindir=-datai->offdiry-1;
-				int offx=0, offy=0;
-				Real tcx=dispx;
-				Real tcy=dispy;
-				if(tcx>=0.5){
-					offx=-1;
-					tcx-=0.5f;
-				}
-				if(tcy>=0.5){
-					offy=-1;
-					tcy-=0.5f;
-				}
-
-				const Real tcx2=tcx+0.5f;
-				const Real tcy2=tcy+0.5f;
-				//Each thread has the same coefficients, so we use
-				// shared memory to store them to avoid spill.
-				Real* const& fx=(Real*)shared.fx;
-				Real* const& fy=(Real*)shared.fy;
-				if(threadIdx.x==0&&threadIdx.y==0){
-					fy[0]=(cc[3]+cc[4]*tcy)*tcy*tcy;
-					fy[1]=(cc[3]+cc[4]*tcy2)*tcy2*tcy2;
-					fy[2]=(cc[1]+cc[2]*(1-tcy))*(1-tcy)*(1-tcy)+cc[0];
-					fy[3]=(cc[1]+cc[2]*(1-tcy2))*(1-tcy2)*(1-tcy2)+cc[0];
-					fy[4]=(cc[1]+cc[2]*tcy)*tcy*tcy+cc[0];
-					fy[5]=(cc[1]+cc[2]*tcy2)*tcy2*tcy2+cc[0];
-					fy[6]=(cc[3]+cc[4]*(1-tcy))*(1-tcy)*(1-tcy);
-					fy[7]=(cc[3]+cc[4]*(1-tcy2))*(1-tcy2)*(1-tcy2);
-
-					fx[0]=(cc[3]+cc[4]*tcx)*tcx*tcx;
-					fx[1]=(cc[3]+cc[4]*tcx2)*tcx2*tcx2;
-					fx[2]=(cc[1]+cc[2]*(1-tcx))*(1-tcx)*(1-tcx)+cc[0];
-					fx[3]=(cc[1]+cc[2]*(1-tcx2))*(1-tcx2)*(1-tcx2)+cc[0];
-					fx[4]=(cc[1]+cc[2]*tcx)*tcx*tcx+cc[0];
-					fx[5]=(cc[1]+cc[2]*tcx2)*tcx2*tcx2+cc[0];
-					fx[6]=(cc[3]+cc[4]*(1-tcx))*(1-tcx)*(1-tcx);
-					fx[7]=(cc[3]+cc[4]*(1-tcx2))*(1-tcx2)*(1-tcx2);
-				}
-				__syncthreads();
-
-				for(int my=iy0; my<nyin; my+=stepy){
-					const int ycent=2*my+offy;
-					for(int mx=ix0; mx<nxin; mx+=stepx){
-						Real sum=0;
-						const int xcent=2*mx+offx;
-#pragma unroll
-						for(int ky=-4; ky<4; ky++){
-							const int ky2=ky+ycent;
-							if(ky2>ymindir&&ky2<ymaxdir){
-#pragma unroll
-								for(int kx=-4; kx<4; kx++){
-									const int kx2=kx+xcent;
-									Real wt;
-									if(kx2>xmindir&&kx2<xmaxdir&&(wt=fy[ky+4]*fx[kx+4])>EPS){
-										sum+=wt*pdir[(kx2)+(ky2)*ndirx];
-									}
-								}
-							}
-						}
-						//Need atomic because different layers have different offset.
-						pps[mx+my*npsx]+=sum*alpha;
-					}
-				}
-			} else{
+			/*A special case for xratio=yratio=0.5 that avoided atomic operations
+			  was removed: it gave a transpose that did not match the forward
+			  operation for fractional displacements (e.g., an altitude DM in an
+			  off axis direction).*/
+			{
 				const int xmaxps=npsx-datai->offpsx;
 				const int ymaxps=datai->nyps-datai->offpsy;
 				const int xminps=-datai->offpsx;
@@ -256,7 +190,7 @@ map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss, int ii, int n
 							int kx1=(xmaxps-ix)<3?(xmaxps-ix):3;
 							for(int kx=kx0; kx<kx1; kx++){
 								Real wt;
-								if((wt=fx[kx+1]*fy[ky+1])>EPS){
+								if(Z(fabs)(wt=fx[kx+1]*fy[ky+1])>EPS){
 									atomicAdd(&pps[(iy+ky)*npsx+(kx+ix)], wt*value);
 								}
 							}
@@ -294,7 +228,7 @@ map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss, int ii, int n
 						int kx1=(xmaxps-ix)<3?(xmaxps-ix):3;
 						for(int kx=kx0; kx<kx1; kx++){
 							Real wt;
-							if((wt=fx[kx+1]*fy[ky+1])>EPS)
+							if(Z(fabs)(wt=fx[kx+1]*fy[ky+1])>EPS)
 								sum+=wt*pps[(iy+ky)*npsx+(kx+ix)];
 						}
 					}
@@ -364,6 +298,7 @@ map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss, int ii, int n
 void map2map_prep(map2map_t* res, const cugrid_t& g_dir, const cugrid_t& g_ps,
 	Real dispx, Real dispy, const curmat& cc){
 	assert(g_ps.ny!=1);
+	res->alpha=1;//init_l2d() sets the angle of incidence effect
 	const Real uxi=1.f/g_ps.dx;
 	const Real uyi=1.f/g_ps.dy;
 	Real xratio=g_dir.dx*uxi;
@@ -492,8 +427,12 @@ void map2map::init_l2d(const cugrid_t& out, const dir_t* dir, int _ndir, const c
 				const Real dispx=dir[idir].thetax*ht+in[ilayer].vx*dir[idir].delay+dir[idir].misregx*scale;
 				const Real dispy=dir[idir].thetay*ht+in[ilayer].vy*dir[idir].delay+dir[idir].misregy*scale;
 				cugrid_t outscale=out.Scale(scale);
-				map2map_prep(hdata_cpu+idir+ilayer*ndir, outscale, in[ilayer],
-					dispx, dispy, in[ilayer].cubic_cc);
+				map2map_t* res=hdata_cpu+idir+ilayer*ndir;
+				map2map_prep(res, outscale, in[ilayer], dispx, dispy, in[ilayer].cubic_cc);
+				//angle of incidence effect as prop_prep() in CPU
+				const Real theta=sqrt(dir[idir].thetax*dir[idir].thetax+dir[idir].thetay*dir[idir].thetay);
+				res->alpha=cos(theta*in[ilayer].dratio+in[ilayer].aoi);
+				if(res->reverse) res->reverse->alpha=res->alpha;
 			}
 			hdata_cpu[idir+ilayer*ndir].togpu(hdata+idir+ilayer*ndir);
 		}

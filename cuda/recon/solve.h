@@ -112,6 +112,7 @@ public:
 
 class cusolve_cbs:public cusolve_l,nonCopyable{
 protected:
+    const muv_t *A; //The CPU solver, used in single precision (see solve()).
     cusp Cl;      //Lower diagonal sparse matrix L. M=LL';
     cuimat Cp;//Permutation matrix.
     curmat Up;   //Low rank
@@ -119,7 +120,7 @@ protected:
     curmat y;    //Temporary data.
     curmat Vr;   //Temporary data.
 public:
-    cusolve_cbs(spchol *_C, const dmat *_Up, const dmat *_Vp);
+    cusolve_cbs(const muv_t *_A);
     void chol_solve(Real *out, const Real *in,  stream_t &stream);
     virtual Real solve(curcell &xout, const curcell &xin, stream_t &stream);
 };

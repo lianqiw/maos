@@ -69,6 +69,10 @@ cufit_grid::cufit_grid(const parms_t* parms, const recon_t* recon, const curecon
 	if(recon->fit->actslave){
 		cp2gpu(actslave, recon->fit->actslave, 1);
 	}
+	if(recon->fit->actT){//HA in CPU includes actT, which the ray tracing below does not.
+		cp2gpu(actT, recon->fit->actT, 1);
+		dmact=curcell(ndm, 1, grid->anx, grid->any);
+	}
 	if(parms->fit.cachedm){
 		NumArray<long> acnx(ndm), acny(ndm);
 		for(int idm=0; idm<ndm; idm++){
@@ -154,14 +158,22 @@ void cufit_grid::do_hxpt(const curcell& xout, Real alpha, stream_t& stream){
 }
 
 /**
-   opdfit=HA*xin: ray trace DM commands xin to the fitting directions, through
-   dmcache if enabled.
+   opdfit=HA*xin0: ray trace DM commands xin0, after the actuator treatment
+   actT if any (as in the CPU HA), to the fitting directions, through dmcache
+   if enabled.
 
-   @param[in] xin DM commands.
+   @param[in] xin0 DM commands.
    @param[in] stream CUDA stream.
 */
-void cufit_grid::do_ha(const curcell& xin, stream_t& stream){
+void cufit_grid::do_ha(const curcell& xin0, stream_t& stream){
 	cuzero(opdfit.M(), stream);
+	const curcell* pxin=&xin0;
+	if(actT){//xin=actT*xin0
+		cuzero(dmact.M(), stream);
+		cuspmul(dmact.M(), actT, xin0.M(), 1, 'n', 1, stream);
+		pxin=&dmact;
+	}
+	const curcell& xin=*pxin;
 	if(dmcache){
 	/*xout->dmcache*/
 		cuzero(dmcache.M(), stream);
@@ -175,14 +187,16 @@ void cufit_grid::do_ha(const curcell& xin, stream_t& stream){
 }
 
 /**
-   Do HA' operation, xout+=alpha*HA'*W*opdfit2 where W is the fitting direction
-   weight.
+   Do HA' operation, xout0+=alpha*HA'*W*opdfit2 where W is the fitting direction
+   weight and HA includes the actuator treatment actT if any.
 
-   @param[in,out] xout DM commands to accumulate into.
+   @param[in,out] xout0 DM commands to accumulate into.
    @param[in] alpha Scaling factor.
    @param[in] stream CUDA stream.
 */
-void cufit_grid::do_hat(curcell& xout, Real alpha, stream_t& stream){
+void cufit_grid::do_hat(curcell& xout0, Real alpha, stream_t& stream){
+	curcell& xout=actT?dmact:xout0;//xout0+=actT'*xout
+	if(actT) cuzero(dmact.M(), stream);
 	if(dmcache){
 		/*opdfit2->dmcache*/
 		cuzero(dmcache.M(), stream);
@@ -192,6 +206,9 @@ void cufit_grid::do_hat(curcell& xout, Real alpha, stream_t& stream){
 	} else{
 		/*opfit2->xout	*/
 		ha.backward(opdfit2.pm, xout.pm, alpha, fitwt(), stream);
+	}
+	if(actT){
+		cuspmul(xout0.M(), actT, dmact.M(), 1, 't', 1, stream);
 	}
 }
 

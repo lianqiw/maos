@@ -46,9 +46,9 @@ setup_recon_tomo_reg(recon_t* recon, const parms_t* parms){
 		dspcellfree(recon->L2);
 	}
 	recon->L2=NULL;
-	/*When layers get a weight less than 1%, we put it at 1% to avoid
-	  regularization unstability issues.*/
-	dclip(recon->wt, 0.01, 1);
+	/*When layers get a weight less than tomo.minwt, we put it at tomo.minwt
+	  to avoid regularization unstability issues.*/
+	dclip(recon->wt, parms->tomo.minwt, 1);
 	/*normalize the weights to sum to 1. */
 	dnormalize_sumabs(recon->wt, 1);
 	const int npsr=recon->npsr;
@@ -410,6 +410,9 @@ void setup_recon_tomo(recon_t* recon, const parms_t* parms, const powfs_t* powfs
 	/*setup inverse noise covariance matrix. */
 	/*prepare for tomography setup */
 	setup_recon_tomo_reg(recon, parms);
+	//Release the references from the previous setup (when the reconstructor is updated).
+	dcellfree(recon->TTF_LHS);
+	dcellfree(recon->PTTF_LHS);
 	if(!parms->recon.split || parms->tomo.splitlrt){
 		//Tomography low rank term
 		int full=(!parms->recon.split||parms->tomo.splitlrt==2);

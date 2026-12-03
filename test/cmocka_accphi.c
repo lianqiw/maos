@@ -21,11 +21,7 @@
 */
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 2e-5
-#else
-#define TOL 1e-10
-#endif
+#define TOL (200*TEPS)
 
 /*Common geometry: a screen at height ht seen from a source at hs (cone effect
   scale) with output on a square grid of subapertures at the ground.*/

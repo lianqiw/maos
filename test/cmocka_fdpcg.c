@@ -24,11 +24,7 @@
 */
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 
 /*Unitary 2d FFT with zero frequency at the center.*/
 static cmat *fft_centered(const dmat *in){
@@ -403,7 +399,7 @@ static void test_mhat(void **state){
 			if(MM->pi[k]!=icol && cabs(MM->px[k])>maxd) maxd=cabs(MM->px[k]);
 		}
 	}
-	assert_float_equal(maxd, 0, 1e-8);
+	assert_float_equal(maxd, 0, 10*TEPS);
 
 	//The preconditioner applied to x gives y with Mhat*U*y=U*x, where U is the unitary FFT with zero frequency at the center.
 	{
@@ -432,7 +428,7 @@ static void test_mhat(void **state){
 			if(cabs(P(r, i)-P(xhat, i))>maxr) maxr=cabs(P(r, i)-P(xhat, i));
 			if(cabs(P(xhat, i))>maxx) maxx=cabs(P(xhat, i));
 		}
-		assert_float_equal(maxr, 0, 1e-6*maxx);
+		assert_float_equal(maxr, 0, 1e5*TEPS*maxx);
 		dcell *y2=NULL;//linear
 		dcellscale(x, 2);
 		fdpcg_apply(&y2, fdpcg, x, 2);

@@ -214,7 +214,7 @@ setup_surf_perp(const parms_t* parms, aper_t* aper, powfs_t* powfs, recon_t* rec
 		char* fn= parms->ncpa.surf[isurf];
 		if(!fn) continue;
 		info("\nSurface %d:\n", isurf);
-		mapcell* surfs=genscreen_str(fn);
+		mapcell* surfs=genscreen_str(fn, isurf+1);
 		if(!surfs) continue;
 		for(int isurf2=0; isurf2<PN(surfs); isurf2++){
 			map_t* surf=P(surfs, isurf2);
@@ -568,7 +568,7 @@ static void powfs_ncpa(const parms_t *parms, powfs_t *powfs, int ipowfs){
 		dmat *ncpa=parms->powfs[ipowfs].ncpa;
 		dbg("ncpa shape is %ldx%ld\n", NX(ncpa), NY(ncpa));
 		if(NX(ncpa)%2==0&&NX(ncpa)>2&&NY(ncpa)==1){//reform nx1 factor to 2x(n/2)
-			reshape(ncpa, NX(ncpa)/2, 2);
+			reshape(ncpa, 2, NX(ncpa)/2);
 		}
 		if(NX(ncpa)!=2){
 			error("NCPA is in wrong format: %ldx%ld\n", NX(ncpa), NY(ncpa));

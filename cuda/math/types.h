@@ -770,6 +770,7 @@ public:
 	void Write(cudaStream_t stream, const char *format, ...) const{
 		format2fn;
 		file_t *fp=zfopen(fn, "wb");
+		if(!fp) return;//saving is disabled
 		Write(stream, fp);
 		zfclose(fp);
 	}
@@ -973,6 +974,7 @@ public:
 	void Write(cudaStream_t stream, const char *format, ...) const{
 		format2fn;
 		file_t *fp=zfopen(fn, "wb");
+		if(!fp) return;//saving is disabled
 		Write(stream, fp);
 		zfclose(fp);
 	}

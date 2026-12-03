@@ -97,8 +97,20 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
 		if(fit->actfloat){//zero coupling for floating actuators. Do not zero for sutck actuators.
 			act_stuck(fit->aloc, fit->actcpl, fit->actfloat);
 		}
-		if(global->parms->dbg.recon_stuck){
+		/*The same treatment is applied to the identity to give actT, with
+		  HA=HA0*actT where HA0 is the ray tracing only. GPU fitting that ray
+		  traces instead of using HA (gpu.fit=2) applies actT.*/
+		const int recon_stuck=global->parms->dbg.recon_stuck&&fit->actstuck;
+		dspcell* actT=NULL;
+		if(recon_stuck||fit->flag.actextrap||fit->actfloat){
+			actT=dspcellnew(1, ndm);
+			for(int idm=0; idm<ndm; idm++){
+				P(actT, 0, idm)=dspnewdiag(P(fit->aloc, idm)->nloc, NULL, 1);
+			}
+		}
+		if(recon_stuck){
 			act_stuck(fit->aloc, fit->HA, fit->actstuck);
+			act_stuck(fit->aloc, actT, fit->actstuck);
 		}
 
 		if(fit->flag.actextrap){
@@ -115,8 +127,21 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
 			dcellmm(&HA2, fit->HA, fit->actextrap, "nn", 1);
 			cellfree(fit->HA);
 			fit->HA=HA2;
+			cell* actT2=0;
+			dcellmm(&actT2, actT, fit->actextrap, "nn", 1);
+			cellfree(actT);
+			actT=(dspcell*)actT2;
 		} else if(fit->actfloat){//avoid commanding floating actuators
 			act_float(fit->aloc, (dspcell**)&fit->HA, NULL, fit->actfloat);
+			act_float(fit->aloc, &actT, NULL, fit->actfloat);
+		}
+		if(actT){//block diagonal, to apply to all DMs at once
+			fit->actT=dspcellnew(ndm, ndm);
+			for(int idm=0; idm<ndm; idm++){
+				P(fit->actT, idm, idm)=P(actT, 0, idm);
+				P(actT, 0, idm)=NULL;
+			}
+			cellfree(actT);
 		}
 	}
 }
@@ -393,6 +418,7 @@ void free_fit(fit_t* fit, int nfit){
 			cellfree(fit[ifit].HA);
 			cellfree(fit[ifit].actcpl);
 			cellfree(fit[ifit].actextrap);
+			cellfree(fit[ifit].actT);
 			cellfree(fit[ifit].actslave);
 			cellfree(fit[ifit].NW);
 			muv_free(&fit[ifit].FR);

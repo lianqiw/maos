@@ -282,7 +282,7 @@ int main(int argc, char* argv[]){
 		for(int ialoc=0; ialoc<naloc; ialoc++){
 			prop(ADDR((propdata_t){.locin=P(aloc,ialoc), .phiin=P(P(mode_aloc,ialoc))+imod*P(mode_aloc,ialoc)->nx,
 				.locout=ploc, .phiout=PCOL(mode_ploc, imod),
-				.alpha=1, .thetax=thetax[idir]*AS2RAD, .thetay=thetay[idir]*AS2RAD}));
+				.alpha=1, .thetax=(real)(thetax[idir]*AS2RAD), .thetay=(real)(thetay[idir]*AS2RAD)}));
 			
 		}
 		double inp=dvecdot(PCOL(mode_ploc, imod), PCOL(mode_ploc, imod), P(pwt), ploc->nloc);

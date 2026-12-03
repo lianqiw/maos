@@ -21,7 +21,7 @@
   operation is compared against the same operation on the dense equivalent
   obtained with dspfull.
 */
-#define TOL (100*EPS)
+#define TOL (100*TEPS)
 
 /** Dense copy of sparse A. */
 static dmat *full(const dsp *A){
@@ -308,7 +308,7 @@ static void sparse_spmulsp(void **state){
 		//dcellmm with sparse operands and NULL output gives sparse result
 		dsp *C2=NULL;
 		dcellmm(&C2, B1, B2, tr, 2);
-		assert_int_equal(C2->id, M_DSP);
+		assert_int_equal(C2->id, M_REALSP);
 		dscale(Cref, -1);
 		assert_sp_dense(C2, Cref, TOL*10);
 		dspfree(C2);
@@ -657,7 +657,7 @@ static void sparse_complex_mm(void **state){
 				for(long i=0; i<m; i++){
 					comp ref=P(y0, i, j);
 					for(long l=0; l<k; l++) ref+=alpha*opc(Af, ta, i, l)*opc(x, tx, l, j);
-					assert_float_equal(cabs(P(y, i, j)-ref), 0, 1e-12);
+					assert_float_equal(cabs(P(y, i, j)-ref), 0, 100*TEPS);
 				}
 			}
 			cfree(y); cfree(y0); cfree(x); cfree(Af); cspfree(A);
@@ -674,7 +674,7 @@ static void sparse_complex_mm(void **state){
 				for(long i=0; i<m; i++){
 					comp ref=0;
 					for(long l=0; l<k; l++) ref+=alpha*opc(x, ta, i, l)*opc(Af, tx, l, j);
-					assert_float_equal(cabs(P(y, i, j)-ref), 0, 1e-12);
+					assert_float_equal(cabs(P(y, i, j)-ref), 0, 100*TEPS);
 				}
 			}
 			cfree(y); cfree(x); cfree(Af); cspfree(A);
@@ -690,7 +690,7 @@ static void sparse_complex_mm(void **state){
 	for(long i=0; i<3; i++){
 		comp ref=0;
 		for(long l=0; l<4; l++) ref+=2.*conj(P(Af, l, i))*P(x, l);
-		assert_float_equal(cabs(P(y, i)-ref), 0, 1e-12);
+		assert_float_equal(cabs(P(y, i)-ref), 0, 100*TEPS);
 	}
 	cmat *xr=crand(1, 3, &rstat);//row vector
 	cmat *yr=NULL;
@@ -700,7 +700,7 @@ static void sparse_complex_mm(void **state){
 	for(long i=0; i<4; i++){
 		comp ref=0;
 		for(long l=0; l<3; l++) ref+=P(Af, i, l)*P(xr, l);
-		assert_float_equal(cabs(P(yr, i)-ref), 0, 1e-12);
+		assert_float_equal(cabs(P(yr, i)-ref), 0, 100*TEPS);
 	}
 	cfree(yr);
 	cmat *xc=crand(1, 4, &rstat);//row vector for transpose
@@ -720,7 +720,7 @@ static void sparse_complex_mm(void **state){
 		for(long i=0; i<3; i++){
 			comp ref=0;
 			for(long l=0; l<4; l++) ref+=conj(P(Af, l, i))*P(Bf, l, j);
-			assert_float_equal(cabs(P(Cf, i, j)-ref), 0, 1e-12);
+			assert_float_equal(cabs(P(Cf, i, j)-ref), 0, 100*TEPS);
 		}
 	}
 	cfree(Cf); cspfree(C);
@@ -743,7 +743,7 @@ static void sparse_complex_mm(void **state){
 					for(long i=0; i<3; i++){
 						comp ref=0;
 						for(long l=0; l<4; l++) ref+=opc(Lf, tr[0], i, l)*opc(Rf, tr[1], l, j);
-						assert_float_equal(cabs(P(Of, i, j)-ref), 0, 1e-12);
+						assert_float_equal(cabs(P(Of, i, j)-ref), 0, 100*TEPS);
 					}
 				}
 				cfree(Lf); cfree(Rf); cfree(Of); cspfree(L); cspfree(R); cspfree(O);
@@ -764,7 +764,7 @@ static void sparse_complex_mm(void **state){
 		for(long i=0; i<4; i++){
 			comp ref=0;
 			for(long l=0; l<3; l++) ref+=4.*P(Af, i, l)*conj(P(Ef, j, l));
-			assert_float_equal(cabs(P(Cf, i, j)-ref), 0, 1e-12);
+			assert_float_equal(cabs(P(Cf, i, j)-ref), 0, 100*TEPS);
 		}
 	}
 	cfree(Cf); cfree(Ef); cspfree(E); cspfree(C2);

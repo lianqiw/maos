@@ -22,11 +22,7 @@
 */
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-9
-#endif
+#define TOL (1000*TEPS)
 
 /*Open loop transfer function of an integrator with gain g used by
   servo_calc_init for dtrat=1: Hol=g*z^-1*exp(-s*dt*(1+al))/(1-z^-1).*/
@@ -418,7 +414,7 @@ static void servo_test_closed_loop(void **state){
 	assert_int_equal(NX(res), 1);
 	assert_int_equal(NY(res), nstep);
 	assert_float_equal(P(res, 0), 1, 0);
-	assert_float_equal(P(res, nstep-1), 0, 1e-10);
+	assert_float_equal(P(res, nstep-1), 0, 10*TEPS);
 	dfree(res);
 	//sinusoid
 	const real f=20;

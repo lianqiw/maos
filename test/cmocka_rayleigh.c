@@ -77,7 +77,7 @@ static void test_rayleigh_scaling(void **state){
 	assert_float_equal(dcellsum(res1)/s0, 3, 1e-12);
 	assert_float_equal(dcellsum(res2)/s0, 0.25, 1e-12);
 	dcelladd(&res1, 1, res0, -3);
-	assert_float_equal(cellmaxabs(res1), 0, 1e-12*cellmaxabs(res0));
+	assert_float_equal(cellmaxabs(res1), 0, 10*TEPS*cellmaxabs(res0));
 	dcellfree(res0);
 	dcellfree(res1);
 	dcellfree(res2);

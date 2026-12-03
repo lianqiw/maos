@@ -184,17 +184,23 @@ cusolve_sparse::cusolve_sparse(int _maxit, int _cgwarm, muv_t* _R, muv_t* _L)
 	CL.init(_L);
 }
 /**
-   Copy the Cholesky factor _C (and optional low rank terms _Up, _Vp) to GPU
-   for Cholesky back substitution.
+   Cholesky back substitution of the left hand side A (muv_t with the Cholesky
+   factor C and optional low rank terms Up, Vp). In double precision the
+   factor is copied to GPU. In single precision, the back substitution is done
+   by the CPU in double precision as the error is too large in float: the left
+   hand side is badly conditioned, e.g., in integrated tomography (a 168 vs 116
+   nm result in LTAO).
 
-   @param[in,out] _C Cholesky factor. Converted to the plain sparse format in place by chol_convert.
-   @param[in] _Up Low rank term, or NULL.
-   @param[in] _Vp Low rank term. Used only if _Up is set.
+   @param[in,out] _A The CPU solver. Its Cholesky factor is converted to the plain sparse format in place by chol_convert. It must outlive this object.
 */
-cusolve_cbs::cusolve_cbs(spchol* _C, const dmat* _Up, const dmat* _Vp){
+cusolve_cbs::cusolve_cbs(const muv_t* _A):A(_A){
+	spchol* _C=_A?_A->C:NULL;
 	if(!_C){
 		error("C cannot be empty\n");
 	}
+#if CUDA_DOUBLE
+	const dmat* _Up=_A->Up;
+	const dmat* _Vp=_A->Vp;
 	chol_convert(_C, 1);
 	if(_C->Cl){
 		Cl=cusp(_C->Cl, 0, 0);
@@ -206,10 +212,11 @@ cusolve_cbs::cusolve_cbs(spchol* _C, const dmat* _Up, const dmat* _Vp){
 		cp2gpu(Up, _Up);
 		cp2gpu(Vp, _Vp);
 	}
+#endif
 }
 /**
-   Apply the following: xout=solve(xin)-Up*(Vp'*xin). Notice that, in
-   single precision mode, the error is large due to accumulation.
+   Apply the following: xout=solve(xin)-Up*(Vp'*xin). In single precision, it
+   is done by the CPU in double precision (muv_direct_solve_mat()).
 
    @param[in,out] xout Solution. Allocated if empty, otherwise overwritten. May be the same as xin.
    @param[in] xin Right hand side.
@@ -218,6 +225,7 @@ cusolve_cbs::cusolve_cbs(spchol* _C, const dmat* _Up, const dmat* _Vp){
 */
 Real cusolve_cbs::solve(curcell& xout, const curcell& xin, stream_t& stream){
 	if(!xout) xout=xin.New();
+#if CUDA_DOUBLE
 	if(Up){//Apply Vp first in case xin and xout is the same
 		if(!Vr)	Vr=curmat(Vp.Ny(), 1);
 		curmv(Vr(), 0, Vp, xin.M()(), 't', -1, stream);
@@ -230,6 +238,14 @@ Real cusolve_cbs::solve(curcell& xout, const curcell& xin, stream_t& stream){
 	if(Up){
 		curmv(xout.M()(), 1, Up, Vr(), 'n', 1, stream);
 	}
+#else
+	dmat* x=NULL;
+	cp2cpu(&x, xin.M(), stream);
+	muv_direct_solve_mat(&x, A, x);/*in place*/
+	cp2gpu(xout.M(), x, stream);
+	CUDA_SYNC_STREAM;//x is freed below
+	dfree(x);
+#endif
 	return 0;
 }
 /**

@@ -585,7 +585,7 @@ void setup_powfs_neasim(const parms_t* parms, powfs_t* powfs){
 				} else{
 					nea_rad=parms->powfs[ipowfs].neasim;//in mas
 				}
-				nea_rad=nea_rad*MAS2RAD/sqrt(parms->powfs[ipowfs].dtrat*parms->sim.dt/parms->sim.dtref);//in rad
+				nea_rad=nea_rad*MAS2RAD/sqrt(parms->powfs[ipowfs].dtrat*(parms->sim.dt>0?parms->sim.dt/parms->sim.dtref:1));//in rad. sim.dt=0 without frozen flow.
 				real* saa=P(P(powfs[ipowfs].saa, jwfs));
 				dmat* nea_each=P(nea, jwfs)=dnew(nsa, 3);
 				for(long isa=0; isa<nsa; isa++){
@@ -756,7 +756,7 @@ setup_shwfs_prep_phy(powfs_t* powfs, const parms_t* parms, int ipowfs){
 		powfs[ipowfs].bkgrndc=dcellread("%s", fn);
 	}
 	if(parms->powfs[ipowfs].bkgrndfn||parms->powfs[ipowfs].bkgrndfnc){
-		real bkscale=(parms->sim.dt/parms->sim.dtref)*parms->powfs[ipowfs].dtrat;
+		real bkscale=(parms->sim.dt>0?parms->sim.dt/parms->sim.dtref:1)*parms->powfs[ipowfs].dtrat;//sim.dt=0 without frozen flow.
 		if(fabs(bkscale-1)>1.e-20){
 			dcellscale(powfs[ipowfs].bkgrnd, bkscale);
 			dcellscale(powfs[ipowfs].bkgrndc, bkscale);
@@ -1132,7 +1132,7 @@ static void setup_powfs_llt(powfs_t* powfs, const parms_t* parms, int ipowfs){
 		llt->amp=llt_amp(lpts, lltcfg->d, lltcfg->widthp, P(lltcfg->misreg, 0), P(lltcfg->misreg, 1));
 	}
 	if(lltcfg->fnsurf){
-		mapcell* ncpa=genscreen_str(lltcfg->fnsurf);
+		mapcell* ncpa=genscreen_str(lltcfg->fnsurf, ipowfs+1);
 		int nlotf=(int)(NX(ncpa)*NY(ncpa));
 		assert(nlotf==1||nlotf==parms->powfs[ipowfs].nwfs);
 		llt->ncpa=dcellnew(nlotf, 1);
@@ -1255,6 +1255,47 @@ setup_shwfs_cog_nea(const parms_t* parms, powfs_t* powfs, int ipowfs){
 	toc2("setup_shwfs_cog_nea");
 }
 /**
+   Setup the expected sum of the pixels included in CoG for each subaperture
+   from i0 with the residual background, to be used as the denominator of CoG
+   with sigmatch=0 so that the threshold or mask does not change the gain.
+
+   @param[in] parms The parameter struct.
+   @param[in,out] powfs The powfs struct array. intstat->cogsum is set.
+   @param[in] ipowfs Index of the powfs.
+*/
+static void setup_shwfs_cog_sum(const parms_t* parms, powfs_t* powfs, int ipowfs){
+	intstat_t* intstat=powfs[ipowfs].intstat;
+	if(!intstat||!PN(intstat->i0)){
+		warning("powfs%d: i0 is not available. CoG uses the expected signal level as the denominator, so the threshold reduces its gain.\n", ipowfs);
+		return;
+	}
+	const long nsa=NX(intstat->i0);
+	const long ncol=NY(intstat->i0);
+	const real dtrat=parms->powfs[ipowfs].dtrat;
+	const real bkgrnd=parms->powfs[ipowfs].bkgrnd*dtrat;
+	const real bkgrndc=bkgrnd*parms->powfs[ipowfs].bkgrndc;
+	const real cogoff=parms->powfs[ipowfs].cogoff;
+	dfree(intstat->cogsum);
+	intstat->cogsum=dnew(nsa, ncol);
+	dmat* im=NULL;
+	for(long jwfs=0; jwfs<ncol; jwfs++){
+		dmat** bkgrnd2=powfs[ipowfs].bkgrnd?PCOLR(powfs[ipowfs].bkgrnd, jwfs):NULL;
+		dmat** bkgrnd2c=powfs[ipowfs].bkgrndc?PCOLR(powfs[ipowfs].bkgrndc, jwfs):NULL;
+		dmat** cogmask=intstat->cogmask?PCOLR(intstat->cogmask, jwfs):NULL;
+		const real cogthres=cogmask?0:parms->powfs[ipowfs].cogthres;
+		for(long isa=0; isa<nsa; isa++){
+			//mean of the image in simulation with background added and calibrated background removed.
+			dcp(&im, P(intstat->i0, isa, jwfs));
+			dadds(im, bkgrnd-bkgrndc);
+			if(bkgrnd2) dadd(&im, 1, bkgrnd2[isa], 1);
+			if(bkgrnd2c) dadd(&im, 1, bkgrnd2c[isa], -1);
+			real gtmp[2];
+			P(intstat->cogsum, isa, jwfs)=dcog(gtmp, im, 0, 0, cogthres, cogoff, 0, cogmask?cogmask[isa]:NULL);
+		}
+	}
+	dfree(im);
+}
+/**
    Setup cogmask for CoG calculation.
 
    @param[in] parms The parameter struct.
@@ -1267,6 +1308,7 @@ static void setup_shwfs_cog_mask(const parms_t* parms, powfs_t* powfs, int ipowf
 		return;
 	}
 	dbg("powfs%d: generating cog_mask\n", ipowfs);
+	dcellfree(powfs[ipowfs].intstat->cogmask);
 	powfs[ipowfs].intstat->cogmask=shwfs_cog_mask(powfs[ipowfs].intstat->i0, parms->powfs[ipowfs].cogmask);
 	if(parms->save.setup){
 		writebin(powfs[ipowfs].intstat->cogmask, "powfs%d_cogmask", ipowfs);
@@ -1480,7 +1522,7 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 				READ_ENV_INT(SODIUM_FIT, 0, 1);
 				if(SODIUM_FIT){
 					sodium_fit_wrap(NULL, NULL, &intstat->i0, &intstat->gx, &intstat->gy, intstat->i0, parms, powfs, ipowfs,
-					parms->powfs[ipowfs].r0, parms->powfs[ipowfs].L0, 1, 0);
+					parms->powfs[ipowfs].r0, parms->powfs[ipowfs].L0, 1, 0, -1);
 				}
 			}
 		}
@@ -1502,6 +1544,9 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 		}
 		if(parms->powfs[ipowfs].cogcalib){
 			setup_shwfs_cog_gradoff(parms, powfs, ipowfs);
+		}
+		if(parms->powfs[ipowfs].sigmatch==0&&(parms->powfs[ipowfs].cogthres||parms->powfs[ipowfs].cogoff||parms->powfs[ipowfs].cogmask>0)){
+			setup_shwfs_cog_sum(parms, powfs, ipowfs);
 		}
 		if(!parms->powfs[ipowfs].phyusenea){
 			setup_shwfs_cog_nea(parms, powfs, ipowfs);
@@ -1764,6 +1809,7 @@ static void free_powfs_shwfs(powfs_t* powfs, int ipowfs){
 		dfree(intstat->i0sum);
 		dfree(intstat->i0sumsum);
 		dcellfree(intstat->cogmask);
+		dfree(intstat->cogsum);
 		free(intstat);
 		powfs[ipowfs].intstat=NULL;
 	}

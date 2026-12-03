@@ -145,10 +145,10 @@ static void mathmisc_golden(void **state){
 	(void)state;
 	real x0=1.234;
 	real xm=golden_section_search(parabola, &x0, -3, 7, 1e-8);
-	assert_float_equal(xm, x0, 1e-5);
+	assert_float_equal(xm, x0, 10*sqrt(TEPS));//the minimum is flat to sqrt(eps)
 	x0=-2.5;
 	xm=golden_section_search(parabola, &x0, -10, 1, 1e-8);
-	assert_float_equal(xm, x0, 1e-5);
+	assert_float_equal(xm, x0, 10*sqrt(TEPS));//the minimum is flat to sqrt(eps)
 	xm=golden_section_search(absval, NULL, 0, 2, 1e-8);
 	assert_float_equal(xm, 0.25, 1e-6);
 }
@@ -359,16 +359,16 @@ static void mathmisc_bessik(void **state){
 	const double xs[]={0.05, 0.3, 1.0, 1.7, 2.5, 6.0};
 	for(int i=0; i<6; i++){
 		const double x=xs[i];
-		double ri, rk, rip, rkp;
+		real ri, rk, rip, rkp;
 		dbessik(x, 0.5, &ri, &rk, &rip, &rkp);
 		const double rk0=sqrt(M_PI/(2*x))*exp(-x);
 		const double ri0=sqrt(2/(M_PI*x))*sinh(x);
 		//the float precision Chebyshev coefficients of Gamma1/2 gave errors of 1e-9.
-		assert_float_equal(rk, rk0, 1e-12*rk0);
-		assert_float_equal(ri, ri0, 1e-12*ri0);
-		assert_float_equal(rkp, -rk0*(1+0.5/x), 1e-12*rk0*(1+0.5/x));
+		assert_float_equal(rk, rk0, 1000*TEPS*rk0);
+		assert_float_equal(ri, ri0, 1000*TEPS*ri0);
+		assert_float_equal(rkp, -rk0*(1+0.5/x), 1000*TEPS*rk0*(1+0.5/x));
 		//Wronskian: I*K'-I'*K=-1/x
-		assert_float_equal(ri*rkp-rip*rk, -1./x, 1e-14/x);
+		assert_float_equal(ri*rkp-rip*rk, -1./x, 10*TEPS/x);
 	}
 	//Reference values from numerical integration (K) and power series (I).
 	const struct{
@@ -386,11 +386,11 @@ static void mathmisc_bessik(void **state){
 		{1./3., 1.7, 0.16992206277162125, 1.7313127900072365},
 	};
 	for(unsigned int i=0; i<sizeof(refs)/sizeof(refs[0]); i++){
-		double ri, rk, rip, rkp;
+		real ri, rk, rip, rkp;
 		dbessik(refs[i].x, refs[i].nu, &ri, &rk, &rip, &rkp);
-		assert_float_equal(rk, refs[i].rk, 1e-12*refs[i].rk);
-		assert_float_equal(ri, refs[i].ri, 1e-12*refs[i].ri);
-		assert_float_equal(ri*rkp-rip*rk, -1./refs[i].x, 1e-14/refs[i].x);
+		assert_float_equal(rk, refs[i].rk, 1000*TEPS*refs[i].rk);
+		assert_float_equal(ri, refs[i].ri, 1000*TEPS*refs[i].ri);
+		assert_float_equal(ri*rkp-rip*rk, -1./refs[i].x, 10*TEPS/refs[i].x);
 		float fi, fk, fip, fkp;
 		sbessik((float)refs[i].x, (float)refs[i].nu, &fi, &fk, &fip, &fkp);
 		assert_float_equal(fk, refs[i].rk, 1e-5*refs[i].rk);

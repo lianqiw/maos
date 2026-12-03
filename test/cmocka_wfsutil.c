@@ -36,7 +36,7 @@ static void nea_test(void **state){
 	nea_chol(&chol, nea, 2);
 	dmat *nea2=NULL;
 	nea_mm(&nea2, chol, 2);//LL'
-	assert_dmat_near(nea2, nea, 1e-14);
+	assert_dmat_near(nea2, nea, 50*TEPS);
 	dmat *inv=NULL;
 	nea_inv(&inv, nea, 2, 1);
 	for(long isa=0; isa<nsa; isa++){//inv*nea=identity
@@ -84,8 +84,8 @@ static void dither_test(void **state){
 	for(int isim=0; isim<8; isim++){//no delay
 		dither_position(&cs, &ss, 0, 1, npoint, isim, 0);
 		real angle=M_PI*0.5+isim*2*M_PI/npoint;
-		assert_float_equal(cs, cos(angle), 1e-14);
-		assert_float_equal(ss, sin(angle), 1e-14);
+		assert_float_equal(cs, cos(angle), 10*TEPS);
+		assert_float_equal(ss, sin(angle), 10*TEPS);
 	}
 	const real amp=0.3;
 	const long nframe=npoint*10;

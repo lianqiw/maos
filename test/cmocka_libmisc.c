@@ -202,8 +202,8 @@ static void misc_polyfit(void **state){
 			fx+=P(coeff, ic, 2)*t;
 			fy+=P(coeff, ic, 3)*t;
 		}
-		assert_float_equal(fx, P(out, i, 0), 1e-10);
-		assert_float_equal(fy, P(out, i, 1), 1e-10);
+		assert_float_equal(fx, P(out, i, 0), 40*TEPS);
+		assert_float_equal(fy, P(out, i, 1), 40*TEPS);
 	}
 	//constant term
 	for(long ic=0; ic<NX(coeff); ic++){
@@ -222,8 +222,8 @@ static void misc_polyfit(void **state){
 	assert_int_equal(NX(coeff), 4);
 	for(long ic=0; ic<4; ic++){
 		real xo=P(coeff, ic, 0), yo=P(coeff, ic, 1);
-		assert_float_equal(P(coeff, ic, 2), (xo==yo)?1:0, 1e-10);
-		assert_float_equal(P(coeff, ic, 3), (xo==0&&yo==1)?1:0, 1e-10);
+		assert_float_equal(P(coeff, ic, 2), (xo==yo)?1:0, 10*TEPS);
+		assert_float_equal(P(coeff, ic, 3), (xo==0&&yo==1)?1:0, 10*TEPS);
 	}
 	dfree(coeff);
 	//mismatch
@@ -241,21 +241,21 @@ static void misc_polyfit(void **state){
 	dmat *y=polyval(x, c0, 0);
 	for(long i=0; i<PN(x); i++){
 		real xi=P(x, i);
-		assert_float_equal(P(y, i), 2*xi*xi-3*xi+1, 1e-12);
+		assert_float_equal(P(y, i), 2*xi*xi-3*xi+1, 10*TEPS);
 	}
 	dmat *ys=polyval(x, c0, 1);//separate terms
 	assert_int_equal(NY(ys), 3);
 	for(long i=0; i<PN(x); i++){
-		assert_float_equal(P(ys, i, 0)+P(ys, i, 1)+P(ys, i, 2), P(y, i), 1e-12);
+		assert_float_equal(P(ys, i, 0)+P(ys, i, 1)+P(ys, i, 2), P(y, i), 10*TEPS);
 		assert_float_equal(P(ys, i, 2), 1, 0);
 	}
 	dmat *c1=polyfit(x, y, 2);
-	assert_dmat_near(c1, c0, 1e-9);
+	assert_dmat_near(c1, c0, 50*TEPS);
 	dfree(c1);
 	//row vector input
 	reshape(x, 1, PN(x));
 	c1=polyfit(x, y, 2);
-	assert_dmat_near(c1, c0, 1e-9);
+	assert_dmat_near(c1, c0, 50*TEPS);
 	dfree(c1);
 	//not vectors
 	dmat *m=dnew(2, 2);
@@ -770,9 +770,11 @@ static void turb_calc(void **state){
 	assert_float_equal(P(covs, 0), P(cov, 0), 1e-3*P(cov, 0));
 	/*structure function D(r)=2(C(0)-C(r)) approaches 6.88(r/r0)^(5/3) for
 	  r<<L0. The von Karman correction is about 1-1.485*(r/L0)^(1/3).*/
+#if !CPU_SINGLE //D(r)/C(0) is about 3e-6, below the precision of float
 	real d=2*(P(cov, 0)-P(covs, 1));
 	real dref=6.88*pow(P(rs, 1)/r0, 5./3.)*k2*(1-1.485*pow(P(rs, 1)/L0, 1./3.));
 	assert_float_equal(d, dref, 0.02*dref);
+#endif
 	dfree(covs);
 	dfree(cov);
 	//kolmogorov
@@ -868,12 +870,12 @@ static void turb_genscreen(void **state){
 	locfree(loc);
 
 	//rms specification: same as specifying the corresponding r0
-	mapcell *ss=genscreen_str("rms=100;L0=4;nx=64;dx=0.0625;seed=3");
+	mapcell *ss=genscreen_str("rms=100;L0=4;nx=64;dx=0.0625;seed=3", 1);
 	assert_int_equal(NX(P(ss, 0)), 64);
 	assert_true(dsumsq(P(ss, 0)->dmat)>0);
 	cellfree(ss);
 	//zernike mode
-	ss=genscreen_str("rms=100;mode=4;nx=32;dx=0.0625;ht=500;vx=3");
+	ss=genscreen_str("rms=100;mode=4;nx=32;dx=0.0625;ht=500;vx=3", 1);
 	assert_float_equal(P(ss, 0)->ht, 500, 0);
 	assert_float_equal(P(ss, 0)->vx, 3, 0);
 	loc=mksqloc_auto(32, 32, 0.0625, 0.0625);
@@ -886,7 +888,7 @@ static void turb_genscreen(void **state){
 	locfree(loc);
 	cellfree(ss);
 	//a single petal
-	ss=genscreen_str("rms=50;petal=-1;npetal=6;nx=32;dx=0.0625;r0=0.2");
+	ss=genscreen_str("rms=50;petal=-1;npetal=6;nx=32;dx=0.0625;r0=0.2", 1);
 	dmat *mod=dnew(6, 1);
 	P(mod, 1)=1;
 	dadds(mod, -1./6.);
@@ -897,7 +899,7 @@ static void turb_genscreen(void **state){
 	dfree(mod);
 	cellfree(ss);
 	//random petals: piston free
-	ss=genscreen_str("r0=0.2;petal=1;npetal=4;nx=32;dx=0.0625;seed=2;L0=10");
+	ss=genscreen_str("r0=0.2;petal=1;npetal=4;nx=32;dx=0.0625;seed=2;L0=10", 1);
 	assert_true(dsumsq(P(ss, 0)->dmat)>0);
 	cellfree(ss);
 }

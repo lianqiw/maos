@@ -155,7 +155,9 @@ void postproc_isim(sim_t *simu){
 			//Already updates GPU in this routine
 		} else{//Also update noise in reconstructor.
 			setup_recon_control(simu->recon, simu->parms, simu->powfs);
-			dcellzero(simu->opdr);//zero out warm restart data. [optional in CPU, essential in GPU.]
+			if(simu->parms->gpu.tomo){
+				dcellzero(simu->opdr);//zero out warm restart data. [essential in GPU.]
+			}//In CPU, keep it as the initial guess of CG. Zeroing it makes evl.tomo evaluate a zero tomography result for one step.
 #if USE_CUDA
 			if(simu->parms->gpu.tomo){
 				gpu_update_recon_control(simu->parms, simu->recon);
@@ -305,11 +307,33 @@ void maos_sim(){
 		}/*isim */
 		long isim0=simstart;//steps before sim.start are not simulated (NAN)
 		if(!parms->sim.evlol){//determine starting point
+			/*Going backward from the end, stop when the RMS error before isim0,
+			  averaged over nwin steps, exceeds 1.2 times the RMS average from
+			  isim0 to the end (1.44 in variance, which cle holds). Using an
+			  average instead of a single step makes the starting point, and
+			  therefore the reported mean, insensitive to the noise of individual
+			  steps. At least the second half is averaged so that a peak of the
+			  error near the end (e.g., a turbulence event) does not exclude the
+			  rest of the simulation. A threshold of 1.2 in variance was reached
+			  by the slow variation of the turbulence (1.1-1.2 before step 100 in
+			  LGS LTAO/MCAO with integrated tomography), so that rounding
+			  differences changed the number of steps averaged from 100 to 183
+			  and the tip/tilt by 30%.*/
+			const long nwin=10;
+			const long imin=MAX(1, simstart);
+			const long nmin=MAX(25, (simend-imin)/2);
 			double sumc=0;
-			for(isim0=simend-1; isim0>MAX(1, simstart); isim0--){
+			for(isim0=simend-1; isim0>imin; isim0--){
 				sumc+=P(simu->cle, 0, isim0);
-				if((simend-isim0)>25 && P(simu->cle, 0, isim0-1)*(simend-isim0)>sumc*1.2){
-					break;
+				if((simend-isim0)>nmin){
+					const long nw=MIN(nwin, isim0-imin);//at least 1 as isim0>imin
+					double sumw=0;
+					for(long iw=1; iw<=nw; iw++){
+						sumw+=P(simu->cle, 0, isim0-iw);
+					}
+					if(sumw/nw>1.44*sumc/(simend-isim0)){
+						break;
+					}
 				}
 			}
 		}
