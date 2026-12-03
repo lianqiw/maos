@@ -456,6 +456,15 @@ int main(int argc, const char* argv[]){
 			info2("Failed to start maos_listener\n");
 		}
 		setup_parms_gpu(parms, arg->gpus, arg->ngpu);//only do this after start running
+		/*Output the parameters after the checks and adjustments in
+		  setup_parms() and setup_parms_gpu(), which can differ from the input
+		  in the .conf files.*/
+		if(!disable_save){
+			char fn[PATH_MAX];
+			snprintf(fn, PATH_MAX, "maos_%s_%ld.yaml", HOST, (long)getpid());
+			parms_yaml(parms, "%s", fn);
+			mysymlink(fn, "maos_recent.yaml");
+		}
 		extern real tk_setup; tk_setup=myclockd();
 		/* do not use prallel single in maos(). It causes blas to run single threaded
 		 * during preparation. Selective enable parallel for certain setup functions

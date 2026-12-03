@@ -19,7 +19,6 @@
 #define AOS_RECON_UTILS_H
 #include "common.h"
 
-void apply_L2(dcell **xout, const dspcell *L2, const dcell *xin, real alpha);
 void apply_invpsd(dcell **xout, const void *extra, const dcell *xin, real alpha, int xb, int yb);
 void apply_fractal(dcell **xout, const void *extra, const dcell *xin, real alpha, int xb, int yb);
 void remove_mode(dcell *x, const dcell *M, const dcell *PM);

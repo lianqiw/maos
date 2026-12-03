@@ -182,12 +182,18 @@ With `-o DIR`, maos writes the following in `DIR`:
   that keep the value from the main configuration are commented out. Rerun the
   same configuration with
   `maos -c maos_done.conf -o newdir`.
+- `maos_<host>_<pid>.yaml`: every member of the parameter struct (`parms_t`) in
+  YAML format after maos has checked and processed the input, so it
+  shows the values actually used, which can differ from the `.conf` input (for
+  example, options that are adjusted or disabled for the configuration), and
+  derived values. Values are in internal units (e.g., radian instead of arcsec).
 - `run_<host>_<pid>.log`: the log of the run.
-- When the run finishes normally, the two files are renamed to `maos_done.conf`
-  and `run_done.log` (an existing pair from a previous run is renamed to
-  `maos_done.N.conf` and `run_done.N.log`). When the run is killed or fails, the
-  log is renamed to `run_<host>_<pid>.err`. The symbolic links `maos_recent.conf`
-  and `run_recent.log` point to the most recent files.
+- When the run finishes normally, these files are renamed to `maos_done.conf`,
+  `maos_done.yaml`, and `run_done.log` (existing ones from a previous run are
+  renamed to `maos_done.N.conf`, `maos_done.N.yaml`, and `run_done.N.log`). When
+  the run is killed or fails, the log is renamed to `run_<host>_<pid>.err`. The
+  symbolic links `maos_recent.conf`, `maos_recent.yaml`, and `run_recent.log`
+  point to the most recent files.
 - `setup/`: data structures prepared during setup when `save.setup=1`.
 - `skysim/`: inputs for the sky coverage post processor when `sim.skysim=1`.
 - PSF `.fits` files (`evlpsfcl_<seed>_x<thetax>_y<thetay>.fits`, etc.) when
@@ -291,8 +297,9 @@ maos checks that every supplied key is used:
   only happens with incomplete custom main `.conf` files.
 - Invalid values or array lengths are errors.
 
-The full list of keys and values actually used is saved to `maos_done.conf` in
-the output folder (see \ref sect-run-output).
+The full list of keys and values supplied is saved to `maos_done.conf` in the
+output folder, and the values after the checks and adjustments of maos to
+`maos_done.yaml` (see \ref sect-run-output).
 
 \subsubsection sect-config-org Organization
 
@@ -532,8 +539,8 @@ Before launching a long or large study with a new configuration:
 - Run a few steps (`sim.end=10`) in the foreground. Configuration errors,
   such as misspelled keys or arrays of the wrong length, are reported at
   startup (see \ref sect-config-override).
-- Check the values actually used in `maos_done.conf` (or
-  `maos_recent.conf`) of the output folder.
+- Check the values actually used in `maos_done.yaml` (or
+  `maos_recent.yaml`) of the output folder. `maos_done.conf` has the input.
 - `plot.setup=1` plots the geometry: the pupil, the WFS subapertures, the DM
   actuators, and the guide star and science directions. `save.setup=1`
   saves the setup data to `setup/` (see \ref page40_results).

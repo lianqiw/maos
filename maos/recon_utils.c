@@ -26,21 +26,6 @@
 */
 
 /**
-   Apply Laplacian2 to xin and accumulates to xout: xout+=alpha*L2'*L2*xin.
-
-   @param[in,out] xout The output; accumulated into.
-   @param[in] L2 The Laplacian operator.
-   @param[in] xin The input.
-   @param[in] alpha Scaling factor.
-*/
-void apply_L2(dcell** xout, const dspcell* L2, const dcell* xin,
-	real alpha){
-	dcell* xx=NULL;
-	dcellmm(&xx, L2, xin, "nn", 1.);
-	dcellmm(xout, L2, xx, "tn", alpha);
-	dcellfree(xx);
-}
-/**
    Apply turbulence invpsd to xin in Fourier space, scaled by alpha and add to xout.
    Not thread safe for the same block: A holds the work space. Concurrent callers need a private copy of A (see setup_recon_mvr_mvm_iact()).
 

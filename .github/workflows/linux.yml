@@ -76,6 +76,10 @@ jobs:
       name: autogen
       run: |
         cd maos && ./autogen.sh
+    - name: generated code is up to date #maos/parms_yaml_gen.h is generated from maos/parms.h
+      run: |
+        cd maos && python3 scripts/parms2yaml.py
+        git diff --exit-code maos/parms_yaml_gen.h || { echo "Run scripts/parms2yaml.py and commit maos/parms_yaml_gen.h"; exit 1; }
     - name: configure and make
       run: |
         mkdir build && cd build
