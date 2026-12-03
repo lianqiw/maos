@@ -374,8 +374,10 @@ void fresnel_prop(cmat** pout, real* pdxout, const cmat* in, real dxin, real wvl
 					real yp=(iyi-NY(in)/2)*dxin;
 					for(long ixi=0; ixi<NX(in); ixi++){
 						real xp=(ixi-NX(in)/2)*dxin;
-						real r2=pow(x-xp, 2)+pow(y-yp, 2)+zz;
-						real ph=wvk*sqrt(r2);
+						const real d2=pow(x-xp, 2)+pow(y-yp, 2);
+						const real r2=d2+zz;
+						//wvk*(sqrt(r2)-|z|) without cancellation. The constant phase wvk*|z| is dropped as in the FFT method.
+						const real ph=wvk*d2/(sqrt(r2)+fabs(z));
 						res+=P(in, ixi, iyi)*EXPI(ph)*(zz/r2);
 					}
 				}

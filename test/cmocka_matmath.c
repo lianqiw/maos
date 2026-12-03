@@ -107,11 +107,7 @@ void test_dcircle(void **state){
 	dfree(A);
 }
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 static dmat *randmat(long nx, long ny, rand_t *rstat){
 	dmat *A=dnew(nx, ny);
 	drandn(A, 1, rstat);
@@ -251,7 +247,7 @@ static void test_dot_mcc(void **state){
 	dmat *imcc=dimcc(A, wt);
 	dmat *Id=NULL;
 	dmm(&Id, 0, imcc, mcc, "nn", 1);
-	for(int i=0; i<3; i++) for(int j=0; j<3; j++) assert_float_equal(P(Id, i, j), i==j, 1e-8);
+	for(int i=0; i<3; i++) for(int j=0; j<3; j++) assert_float_equal(P(Id, i, j), i==j, 1000*TEPS);
 	//complex dot is without conjugation
 	cmat *Ca=cnew(2, 1), *Cb=cnew(2, 1);
 	P(Ca, 0)=COMPLEX(1., 2.); P(Ca, 1)=COMPLEX(0., 1.);
@@ -305,15 +301,15 @@ static void test_geometry(void **state){
 	P(V, 1, 0)=0; P(V, 1, 1)=2;
 	P(V, 2, 0)=1; P(V, 2, 1)=1;
 	drotvec(V, M_PI/2);
-	assert_float_equal(P(V, 0, 0), 0, 1e-15);
-	assert_float_equal(P(V, 0, 1), 1, 1e-15);
-	assert_float_equal(P(V, 1, 0), -2, 1e-15);
-	assert_float_equal(P(V, 2, 0), -1, 1e-15);
-	assert_float_equal(P(V, 2, 1), 1, 1e-15);
+	assert_float_equal(P(V, 0, 0), 0, 10*TEPS);
+	assert_float_equal(P(V, 0, 1), 1, 10*TEPS);
+	assert_float_equal(P(V, 1, 0), -2, 10*TEPS);
+	assert_float_equal(P(V, 2, 0), -1, 10*TEPS);
+	assert_float_equal(P(V, 2, 1), 1, 10*TEPS);
 	dmat *Vt=dtrans(V);
 	drotvect(Vt, -M_PI/2);//back
-	assert_float_equal(P(Vt, 0, 0), 1, 1e-15);
-	assert_float_equal(P(Vt, 1, 1), 2, 1e-15);
+	assert_float_equal(P(Vt, 0, 0), 1, 10*TEPS);
+	assert_float_equal(P(Vt, 1, 1), 2, 10*TEPS);
 	drotvect(V, 1);//wrong shape: no change
 	drotvec(Vt, 1);
 	assert_float_equal(P(V, 1, 0), -2, 1e-15);
@@ -382,16 +378,37 @@ static void test_cog(void **state){
 	P(mask, 7, 2)=1;
 	dcog(grad, A, 0, 0, 100, 0, 0, mask);
 	assert_float_equal(grad[0], 7-4.5, 1e-14);
-	//flux overrides the denominator
-	dcog(grad, A, 0, 0, 0, 0, 8, NULL);
-	assert_float_equal(grad[0], (6*3+7)/8.-4.5, 1e-14);
+	//flux overrides the denominator: the result is scaled by sum/flux about the center
+	assert_float_equal(dcog(grad, A, 0, 0, 0, 0, 8, NULL), 4, TOL);
+	assert_float_equal(grad[0], ((6-4.5)*3+(7-4.5))/8., TOL);
+	assert_float_equal(grad[1], (2-3.5)*4/8., TOL);
 	//background and threshold
 	dadds(A, 0.5);
-	dcog(grad, A, 0, 0, 0.6, 0.5, 0, NULL);
-	assert_float_equal(grad[0], (6*3+7)/4.-4.5, 1e-12);
+	assert_float_equal(dcog(grad, A, 0, 0, 0.6, 0.5, 0, NULL), 4, TOL);
+	assert_float_equal(grad[0], (6*3+7)/4.-4.5, TOL);
+	//threshold with flux: the excluded pixels do not introduce an offset
+	dcog(grad, A, 0, 0, 0.6, 0.5, 8, NULL);
+	assert_float_equal(grad[0], ((6-4.5)*3+(7-4.5))/8., TOL);
+	assert_float_equal(grad[1], (2-3.5)*4/8., TOL);
 	dcog(grad, A, 0, 0, 10, 0.5, 0, NULL);//all below threshold
 	assert_float_equal(grad[0], 0, 0);
 	assert_float_equal(grad[1], 0, 0);
+	dfree(mask);
+	dfree(A);
+	//a centered spot with a halo below the threshold gives zero with flux set to the total sum
+	A=dnew(10, 8);
+	dset(A, 0.2);
+	P(A, 4, 3)=P(A, 5, 3)=P(A, 4, 4)=P(A, 5, 4)=2;
+	P(A, 5, 4)=3;
+	assert_float_equal(dcog(grad, A, 0, 0, 0.5, 0, dsum(A), NULL), 9, TOL);
+	assert_float_equal(grad[0], 0.5*1/dsum(A), TOL);
+	assert_float_equal(grad[1], 0.5*1/dsum(A), TOL);
+	//and the same with a mask
+	mask=dnew(10, 8);
+	P(mask, 4, 3)=P(mask, 5, 3)=P(mask, 4, 4)=P(mask, 5, 4)=1;
+	assert_float_equal(dcog(grad, A, 0, 0, 0, 0, dsum(A), mask), 9, TOL);
+	assert_float_equal(grad[0], 0.5*1/dsum(A), TOL);
+	assert_float_equal(grad[1], 0.5*1/dsum(A), TOL);
 	dfree(mask);
 	dfree(A);
 	//shift2center on a complex array
@@ -418,7 +435,7 @@ static void test_gramschmidt(void **state){
 	for(int i=0; i<5; i++){
 		for(int j=0; j<5; j++){
 			real d=dvecdot(PCOL(M, i), PCOL(M, j), amp, 20)/wsum;
-			assert_float_equal(d, i==j?1:0, 1e-10);
+			assert_float_equal(d, i==j?1:0, 10*TEPS);
 		}
 	}
 	//first column keeps its direction
@@ -434,7 +451,7 @@ static void test_gramschmidt(void **state){
 	for(int i=0; i<5; i++){
 		if(i==3) continue;
 		real d=dvecdot(PCOL(M, i), PCOL(M, 4), NULL, 20)/20;
-		assert_float_equal(d, i==4?1:0, 1e-10);
+		assert_float_equal(d, i==4?1:0, 10*TEPS);
 	}
 	//complex
 	cmat *C=cnew(10, 3);
@@ -444,7 +461,7 @@ static void test_gramschmidt(void **state){
 		for(int j=0; j<3; j++){
 			comp d=0;
 			for(int k=0; k<10; k++) d+=conj(P(C, k, i))*P(C, k, j);
-			assert_float_equal(cabs(d/10.-(i==j?1.:0.)), 0, 1e-10);
+			assert_float_equal(cabs(d/10.-(i==j?1.:0.)), 0, 10*TEPS);
 		}
 	}
 	cfree(C);

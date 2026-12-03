@@ -437,8 +437,8 @@ void act_stuck(loccell* aloc, anyarray HA_, const lcell* stuck){
 				} else{
 					error("Invalid input: hb is %ldx%ld, nloc=%ld\n", NX(hb), NY(hb), P(aloc,idm)->nloc);
 				}
-			} else if(HAi->id==M_DSP){//sparse
-				dsp* ha=(dsp*)HAi;
+			} else if(dsp_cast(HAi)){//sparse
+				dsp* ha=dsp_cast(HAi);
 				spint* pp=ha->pp;
 				real* px=ha->px;
 				assert(NY(ha)==P(aloc,idm)->nloc);

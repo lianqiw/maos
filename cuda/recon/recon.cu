@@ -168,7 +168,7 @@ void curecon_t::init_fit(const parms_t* parms, recon_t* recon){
 		}
 		switch(parms->fit.alg){
 		case ALG_CBS:
-			FL=new cusolve_cbs(recon->fit->FL.C, recon->fit->FL.Up, recon->fit->FL.Vp);
+			FL=new cusolve_cbs(&recon->fit->FL);
 			break;
 		case ALG_CG:
 			FL=dynamic_cast<cusolve_l*>(FR);
@@ -204,7 +204,7 @@ void curecon_t::init_tomo(const parms_t*parms, recon_t*recon){
 		}
 		switch(parms->tomo.alg){
 		case ALG_CBS:
-			RL=new cusolve_cbs(recon->RL.C, recon->RL.Up, recon->RL.Vp);
+			RL=new cusolve_cbs(&recon->RL);
 			break;
 		case ALG_CG:
 			RL=dynamic_cast<cusolve_cg*>(RR);

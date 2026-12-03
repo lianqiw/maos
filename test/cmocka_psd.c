@@ -234,7 +234,7 @@ static void test_psd_t2s(void **state){
 	real bfun=tgamma(0.5)*tgamma((n-1)*0.5)/tgamma(n*0.5);
 	assert_float_equal(P(psds, 1), 1e-6/bfun*pow(v, 2-n), 1e-12*P(psds, 1));
 	dmat *psdt2=psd_s2t(psds, v);
-	assert_dmat_near(psdt2, psdt, 1e-12*1e-6+1e-12);
+	assert_dmat_near(psdt2, psdt, TEPS);
 	assert_float_equal(P(psdt2, 1), 1e-6, 1e-15);
 	dfree(psdt2);
 	dfree(psds);
@@ -244,7 +244,7 @@ static void test_psd_t2s(void **state){
 	dmat *pt=psd_s2t(ps, 5);
 	assert_int_equal(NY(pt), 2);
 	dmat *ps2=psd_t2s(pt, 5);
-	assert_dmat_near(ps2, ps, 1e-12);
+	assert_dmat_near(ps2, ps, 10*TEPS);
 	dfree(ps2);
 	dfree(pt);
 	dfree(ps);

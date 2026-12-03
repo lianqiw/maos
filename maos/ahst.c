@@ -650,7 +650,7 @@ void ngsmod_dot(real* pttr_out, real* pttrcoeff_out,
 	const real thetax=P(parms->evl.thetax,ievl);
 	const real thetay=P(parms->evl.thetay,ievl);
 #if CPU_SINGLE
-	real coeff2[6]={coeff[0],coeff[1],coeff[2],coeff[3],coeff[4],coeff[5]};
+	real coeff2[6]={(real)coeff[0], (real)coeff[1], (real)coeff[2], (real)coeff[3], (real)coeff[4], (real)coeff[5]};
 #else
 	#define coeff2 coeff
 #endif

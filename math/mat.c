@@ -49,7 +49,7 @@ static int X(init_do)(X(mat) **pout, long nx, long ny, T *p, mem_t *mem){
 		ny=0;
 	}
 	
-	if(out->id && (out->id&M_T)!=M_T){
+	if(out->id && (out->id&0xFFFF)!=M_T){//the lower 16 bits are the numerical type (loc_t/map_t have flags above)
 		error("Mismatch: pout is of type %u, expect %u.\n", out->id, M_T);
 		return -1;
 	}else if(out->id && out->p){//data exists. check dimension

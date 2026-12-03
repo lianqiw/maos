@@ -454,6 +454,7 @@ typedef struct tomo_cfg_t{
 		     */
     int maxit;       /**<max iterations. Usually 30 for CG, 3 for FDPCG in
 			closed loop warm restart. x10 in open loop*/
+    int maxit_auto;  /**<maxit is set automatically (tomo.maxit<=0 in the input)*/
     int cgwarm;      /**<Warm restart in CG. */
     int assemble;    /**<force assemble tomography matrix in CG*/
     int predict;     /**<test predictive control.*/

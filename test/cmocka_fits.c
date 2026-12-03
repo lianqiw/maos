@@ -574,9 +574,9 @@ static void fits_complex(void **state){
 			assert_true(re==crealf(P(Az, 0)));
 			assert_true(im==cimagf(P(Az, 0)));
 		}else{
-			double re, im;
-			from_big(&re, buf+2880, 8);
-			from_big(&im, buf+2888, 8);
+			real re, im;//cmat is complex float with --disable-double
+			from_big(&re, buf+2880, sizeof(real));
+			from_big(&im, buf+2880+sizeof(real), sizeof(real));
 			assert_true(re==creal(P(Ac, 0)));
 			assert_true(im==cimag(P(Ac, 0)));
 		}
@@ -591,7 +591,7 @@ static void fits_complex(void **state){
 		cmat *Bc=cmat_cast(roundtrip(Az, suffixes[is], M_CMP));
 		assert_non_null(Bc);
 		for(long i=0; i<PN(Az); i++){
-			assert_true(P(Bc, i)==(dcomplex)P(Az, i));
+			assert_true(P(Bc, i)==(comp)P(Az, i));
 		}
 		cfree(Bc);
 	}

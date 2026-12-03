@@ -270,8 +270,8 @@ static void llt_test(void **state){
 			piston+=P(P(ncpa, 0), i);
 		}
 	}
-	assert_float_equal(piston/count, 0, 1e-20);
-	assert_float_equal(sqrt(var/count), 100e-9, 1e-15);//rms focus in m
+	assert_float_equal(piston/count, 0, 1e-5*TEPS);
+	assert_float_equal(sqrt(var/count), 100e-9, 1e-4*TEPS);//rms focus in m
 
 	dmat *pttf=NULL, *proj=NULL;
 	llt_remove_ttf(ncpa, loc, amp, lltd, 2, &pttf, &proj);//focus is removed
@@ -281,7 +281,7 @@ static void llt_test(void **state){
 	for(long i=0; i<loc->nloc; i++){
 		if(P(amp, i)>0 && fabs(P(P(ncpa, 0), i))>resmax) resmax=fabs(P(P(ncpa, 0), i));
 	}
-	assert_float_equal(resmax, 0, 1e-15);
+	assert_float_equal(resmax, 0, 1e-5*TEPS);
 	dfree(pttf);
 	dfree(proj);
 	dzero(P(ncpa, 0));
@@ -325,7 +325,7 @@ static void shwfs_cog_test(void **state){
 		assert_float_equal(P(gradoff, isa), g[0]*pixtheta, 1e-20);
 		assert_float_equal(P(gradoff, isa+nsa), g[1]*2*pixtheta, 1e-20);
 	}
-	assert_float_equal(P(gradoff, nsa+0), 0, 1e-18);//no shift along y
+	assert_float_equal(P(gradoff, nsa+0), 0, 1e-5*TEPS);//no shift along y
 	assert_true(P(gradoff, 1)>P(gradoff, 0));//the second spot is shifted along x
 	shwfs_cog_gradoff(gradoff, P(i0), P(mask), nsa, 0, 0, pixtheta, 2*pixtheta);//accumulates
 	assert_true(P(gradoff, 1)>0);

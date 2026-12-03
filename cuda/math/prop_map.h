@@ -30,6 +30,7 @@ struct map2map_t{
 	Real dispx, dispy;
 	Real xratio, yratio;
 	int nx, ny;
+	Real alpha;/*Amplitude scaling: cos(theta*dratio+aoi) of the input grid in the direction (1 by default), as prop_prep() in CPU.*/
 	int isreverse;/*Indicate this is an reverse*/
 	map2map_t* reverse;/*store pointer for the reversely prepared data.*/
 	map2map_t(){ /*This is not good. zeros out already initialized childs.*/
@@ -64,8 +65,6 @@ typedef struct{
 	Real dispy;
 	Real xratio;
 	Real yratio;//nohelp
-	Real fx[9];//9 to avoid bank conflict
-	Real fy[9];
 }map2map_shared_t;
 
 __global__ void map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss,

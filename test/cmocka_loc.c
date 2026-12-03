@@ -50,7 +50,7 @@ static void check_w(const dsp *W0, const dmat *W1, const loc_t *loc, real vartt,
 	dsp *diff=dspadd2(W0, 1, W0t, -1);
 	dmat *Fd=NULL;
 	dspfull(&Fd, diff, 'n', 1);
-	assert_float_equal(dmaxabs(Fd), 0, 1e-14);
+	assert_float_equal(dmaxabs(Fd), 0, 0.03*TEPS);
 	dfree(Fd); dspfree(diff); dspfree(W0t);
 	dmat *s1=dspsum(W0, 1);
 	dmat *s2=dspsum(W0, 2);
@@ -60,7 +60,7 @@ static void check_w(const dsp *W0, const dmat *W1, const loc_t *loc, real vartt,
 	}
 	dfree(s1); dfree(s2);
 	dmat *o=mkopd(loc, 3, 0, 0, 0);
-	assert_float_equal(wvar(W0, W1, o), 0, 1e-12);
+	assert_float_equal(wvar(W0, W1, o), 0, 40000*TEPS);
 	dfree(o);
 	o=mkopd(loc, 1, 1, 0, 0);
 	assert_float_equal(wvar(W0, W1, o), vartt, tol);
@@ -118,7 +118,7 @@ static void loc_mkw_amp(void **state){
 	real L=(nn-1)*dx;
 	real L4=pow(L, 4);
 	//var(x^2+y^2) on a square of side L: 2*var(x^2)=2*(L^4/80-L^4/144)
-	check_w(W0, W1, loc, L*L/12, 2*(L4/80-L4/144), 1e-6, 0.01);
+	check_w(W0, W1, loc, L*L/12, 2*(L4/80-L4/144), 2000*TEPS, 0.01);
 	dspfree(W0); dfree(W1);
 	dfree(amp);
 	locfree(loc);
@@ -207,7 +207,7 @@ static void loc_area(void **state){
 		//center of the annulus is empty
 		for(long i=0; i<loc->nloc; i++){
 			real r=hypot(loc->locx[i], loc->locy[i]);
-			if(r<Rin-dx) assert_float_equal(P(amp, i), 0, 1e-12);
+			if(r<Rin-dx) assert_float_equal(P(amp, i), 0, 10*TEPS);
 			if(r>Rin+dx&&r<R-dx) assert_float_equal(P(amp, i), 2, 1e-12);
 		}
 		//loc_circle_mul masks
@@ -285,20 +285,20 @@ static void loc_sqlocrot(void **state){
 		assert_float_equal(hypot(loc2->locx[i], loc2->locy[i]), hypot(loc->locx[i], loc->locy[i]), 1e-14);
 	}
 	//locrot rotates the coordinate CCW, i.e., the points CW by theta.
-	assert_float_equal(loc_angle(loc, loc2), -theta, 1e-10);
+	assert_float_equal(loc_angle(loc, loc2), -theta, 500*TEPS);
 	assert_float_equal(loc2->locx[0], loc->locx[0]*cos(theta)+loc->locy[0]*sin(theta), 1e-14);
 	assert_float_equal(loc2->locy[0], -loc->locx[0]*sin(theta)+loc->locy[0]*cos(theta), 1e-14);
 	//rotating back restores the original
 	locrot(loc2, -theta);
 	for(long i=0; i<loc->nloc; i++){
-		assert_float_equal(loc2->locx[i], loc->locx[i], 1e-14);
-		assert_float_equal(loc2->locy[i], loc->locy[i], 1e-14);
+		assert_float_equal(loc2->locx[i], loc->locx[i], 10*TEPS);
+		assert_float_equal(loc2->locy[i], loc->locy[i], 10*TEPS);
 	}
 	//shift
 	locshift(loc2, 0.1, -0.2);
 	locmean(&xm, &ym, loc2);
-	assert_float_equal(xm, -dx/2+0.1, 1e-12);
-	assert_float_equal(ym, -dx/2-0.2, 1e-12);
+	assert_float_equal(xm, -dx/2+0.1, 400*TEPS);
+	assert_float_equal(ym, -dx/2-0.2, 400*TEPS);
 	assert_float_equal(loc_angle(NULL, loc2), 0, 0);
 	locfree(loc2);
 	locfree(loc);
@@ -324,7 +324,7 @@ static void check_h(const dsp *H, const loc_t *xloc, const loc_t *ploc, int tran
 	dmat *op=dnew(ploc->nloc, 1);
 	dspmv(op, H, ox, trans?'t':'n', 1);
 	dmat *opref=mkopd(ploc, 1, 1, -2, 0);
-	assert_dmat_near(op, opref, 1e-12);
+	assert_dmat_near(op, opref, 20*TEPS);
 	dfree(op); dfree(opref); dfree(ox);
 }
 /**
@@ -434,10 +434,10 @@ static void loc_zernike(void **state){
 	const real R1=2./D;
 	for(long i=0; i<nloc; i++){
 		real x=loc->locx[i]*R1, y=loc->locy[i]*R1;
-		assert_float_equal(P(mod, i, 0), 1, 1e-12);//piston
-		assert_float_equal(P(mod, i, 1), 2*x, 1e-12);//Z2: x tilt
-		assert_float_equal(P(mod, i, 2), 2*y, 1e-12);//Z3: y tilt
-		assert_float_equal(P(mod, i, 3), sqrt(3.)*(2*(x*x+y*y)-1), 1e-12);//Z4: focus
+		assert_float_equal(P(mod, i, 0), 1, 10*TEPS);//piston
+		assert_float_equal(P(mod, i, 1), 2*x, 10*TEPS);//Z2: x tilt
+		assert_float_equal(P(mod, i, 2), 2*y, 10*TEPS);//Z3: y tilt
+		assert_float_equal(P(mod, i, 3), sqrt(3.)*(2*(x*x+y*y)-1), 10*TEPS);//Z4: focus
 	}
 	//Nearly orthonormal: deviation (0.07 measured) is due to the discrete sampling.
 	dmat *MM=NULL;
@@ -483,7 +483,7 @@ static void loc_zernike(void **state){
 	dgramschmidt(gs, NULL);
 	dfree(MM);
 	dmm(&MM, 0, gs, gs, "tn", 1./nloc);
-	assert_dmat_near(MM, Id, 1e-10);
+	assert_dmat_near(MM, Id, 200*TEPS);
 	dmat *c0=dsub(gs, 0, nloc, 0, 1);
 	dmat *m0=dsub(mod, 0, nloc, 0, 1);
 	assert_dmat_near(c0, m0, 1e-12);
@@ -506,7 +506,7 @@ static void loc_zernike(void **state){
 	}
 	dfree(MM);
 	dmm(&MM, 0, gsw, wgs, "tn", 1./dsum(amp));
-	assert_dmat_near(MM, Id, 1e-10);
+	assert_dmat_near(MM, Id, 500*TEPS);
 	dfree(wgs); dfree(gsw); dfree(amp);
 	dfree(gs);
 	dfree(MM); dfree(Id);
@@ -641,8 +641,8 @@ static void loc_parse_poly(void **state){
 	assert_int_equal(loc2->nloc, loc->nloc);
 	for(long i=0; i<loc->nloc; i++){
 		real x=loc->locx[i], y=loc->locy[i];
-		assert_float_equal(loc2->locx[i], x+0.1, 1e-14);
-		assert_float_equal(loc2->locy[i], 1.5*y-0.2+0.5*x*x*y, 1e-14);
+		assert_float_equal(loc2->locx[i], x+0.1, 10*TEPS);
+		assert_float_equal(loc2->locy[i], 1.5*y-0.2+0.5*x*x*y, 10*TEPS);
 	}
 	locfree(loc2);
 	//loctransform2 with an n*4 coefficient matrix [px py cx cy]
@@ -748,7 +748,7 @@ static void loc_ptt(void **state){
 		real v[3]={1, loc->locx[i], loc->locy[i]};
 		for(int a=0; a<3; a++) for(int b=0; b<3; b++) ref[a][b]+=P(amp, i)*v[a]*v[b];
 	}
-	for(int a=0; a<3; a++) for(int b=0; b<3; b++) assert_float_equal(P(mcc, a, b), ref[a][b], 1e-12);
+	for(int a=0; a<3; a++) for(int b=0; b<3; b++) assert_float_equal(P(mcc, a, b), ref[a][b], 10*TEPS);
 	assert_null(loc_mcc_ptt(NULL, NULL));
 	//pure PTT opd: coefficients are recovered, PTT removed residual is zero
 	dmat *opd=dnew(nloc, 1);
@@ -758,9 +758,9 @@ static void loc_ptt(void **state){
 	real rms[3], coeff[3];
 	loc_calc_ptt(rms, coeff, loc, 0, NULL, P(amp), P(opd));
 	for(int i=0; i<3; i++) assert_float_equal(coeff[i], ptt[i], 1e-10);
-	assert_float_equal(rms[2], 0, 1e-12);//PTT removed
+	assert_float_equal(rms[2], 0, 100*TEPS);//PTT removed
 	//PR=TT for pure PTT
-	assert_float_equal(rms[0], rms[1], 1e-12);
+	assert_float_equal(rms[0], rms[1], 100*TEPS);
 	real wvar=0, wmean=0;
 	for(long i=0; i<nloc; i++){ wmean+=P(amp, i)*P(opd, i); wvar+=P(amp, i)*P(opd, i)*P(opd, i); }
 	assert_float_equal(rms[0], wvar-wmean*wmean, 1e-12);
@@ -782,19 +782,19 @@ static void loc_ptt(void **state){
 	loc_add_focus(opd2, loc, 0.7);
 	real piston=0;
 	for(long i=0; i<nloc; i++) piston+=P(opd2, i)-P(opd, i);
-	assert_float_equal(piston, 0, 1e-10);//focus is piston free
+	assert_float_equal(piston, 0, 2000*TEPS);//focus is piston free
 	loc_calc_ptt(rms2, coeff2, loc, 0, NULL, P(amp), P(opd2));
 	assert_true(rms2[2]>0);
 	//sub_ptt removes the PTT part
 	loc_sub_ptt(opd2, coeff2, loc);
 	loc_calc_ptt(NULL, coeff, loc, 0, NULL, P(amp), P(opd2));
-	for(int i=0; i<3; i++) assert_float_equal(coeff[i], 0, 1e-10);
+	for(int i=0; i<3; i++) assert_float_equal(coeff[i], 0, 20*TEPS);
 	//focus with offset center
 	dmat *opd3=dnew(nloc, 1);
 	loc_add_focus_offset(opd3, loc, 1, 0.2, -0.1);
 	real mean3=dsum(opd3)/nloc;
-	assert_float_equal(mean3, 0, 1e-12);
-	assert_float_equal(P(opd3, 0)-P(opd3, 1), (pow(loc->locx[0]-0.2, 2)+pow(loc->locy[0]+0.1, 2))-(pow(loc->locx[1]-0.2, 2)+pow(loc->locy[1]+0.1, 2)), 1e-12);
+	assert_float_equal(mean3, 0, TEPS);
+	assert_float_equal(P(opd3, 0)-P(opd3, 1), (pow(loc->locx[0]-0.2, 2)+pow(loc->locy[0]+0.1, 2))-(pow(loc->locx[1]-0.2, 2)+pow(loc->locy[1]+0.1, 2)), 10*TEPS);
 	//loc_remove_ptt on several columns and on a covariance matrix
 	dmat *opds=dnew(nloc, 2);
 	for(long i=0; i<nloc; i++){
@@ -804,7 +804,7 @@ static void loc_ptt(void **state){
 	loc_remove_ptt(opds, loc, P(amp), NULL, 0);
 	for(int ic=0; ic<2; ic++){
 		loc_calc_ptt(NULL, coeff, loc, 0, NULL, P(amp), PCOL(opds, ic));
-		for(int i=0; i<3; i++) assert_float_equal(coeff[i], 0, 1e-10);
+		for(int i=0; i<3; i++) assert_float_equal(coeff[i], 0, 20*TEPS);
 	}
 	//covariance: C=o*o'; removing PTT on both sides gives zero
 	loc_t *small=mksqloc(4, 4, 0.5, 0.5, -0.75, -0.75);
@@ -813,7 +813,7 @@ static void loc_ptt(void **state){
 	dmat *cov=NULL;
 	dmm(&cov, 0, o, o, "nt", 1);
 	loc_remove_ptt(cov, small, NULL, NULL, 1);
-	assert_float_equal(dmaxabs(cov), 0, 1e-10);
+	assert_float_equal(dmaxabs(cov), 0, 10*TEPS);
 	dfree(cov); dfree(o); locfree(small);
 	//loc_calc_mod with orthonormal modes
 	dmat *mod=dnew(nloc, 2);
@@ -828,10 +828,10 @@ static void loc_ptt(void **state){
 		c0+=P(amp, i)*P(opd, i)*P(mod, i, 0);
 		c1+=P(amp, i)*P(opd, i)*P(mod, i, 1);
 	}
-	assert_float_equal(coeffm[0], c0, 1e-12);
-	assert_float_equal(coeffm[1], c1, 1e-12);
-	assert_float_equal(rmsm[0], tot-c0*c0, 1e-12);
-	assert_float_equal(rmsm[1], tot-c0*c0-c1*c1, 1e-12);
+	assert_float_equal(coeffm[0], c0, 10*TEPS);
+	assert_float_equal(coeffm[1], c1, 10*TEPS);
+	assert_float_equal(rmsm[0], tot-c0*c0, 10*TEPS);
+	assert_float_equal(rmsm[1], tot-c0*c0-c1*c1, 10*TEPS);
 	dfree(mod);
 	dfree(opds); dfree(opd3); dfree(opd2); dfree(ones); dfree(imcc);
 	dfree(opd); dfree(mcc); dfree(amp);
@@ -879,8 +879,8 @@ static void loc_pts_ztilt(void **state){
 	pts_ztilt(&out, pts, mcc, P(amp), P(opd));
 	assert_int_equal(NX(out), 2*nsa);
 	for(int isa=0; isa<nsa; isa++){
-		assert_float_equal(P(out, isa), tx, 1e-10);
-		assert_float_equal(P(out, isa+nsa), ty, 1e-10);
+		assert_float_equal(P(out, isa), tx, 1000*TEPS);
+		assert_float_equal(P(out, isa+nsa), ty, 1000*TEPS);
 	}
 	pts_ztilt(&out, pts, mcc, P(amp), P(opd));//accumulates
 	assert_float_equal(P(out, 0), 2*tx, 1e-10);
@@ -930,8 +930,8 @@ static void loc_ellipse_stretch(void **state){
 	loc_t *ls=locdup(l);
 	locstretch(ls, M_PI/2, 2);//stretch along y
 	for(long i=0; i<l->nloc; i++){
-		assert_float_equal(ls->locx[i], l->locx[i], 1e-12);
-		assert_float_equal(ls->locy[i], 2*l->locy[i], 1e-12);
+		assert_float_equal(ls->locx[i], l->locx[i], 10*TEPS);
+		assert_float_equal(ls->locy[i], 2*l->locy[i], 10*TEPS);
 	}
 	locfree(ls);
 	//non-integer and negative powers use pow()

@@ -109,19 +109,19 @@ static void modes_zernike_misc(void **state){
 	{
 		long i=0;/*find a point with x>0, y=0 if any, else any point with y!=0*/
 		for(i=0; i<loc->nloc; i++){
-			if(loc->locx[i]>0.3&&fabs(loc->locy[i])<1e-12) break;
+			if(loc->locx[i]>0.3&&fabs(loc->locy[i])<10*TEPS) break;
 		}
 		assert_true(i<loc->nloc);
 		assert_true(P(zall, i, 1)>0);
-		assert_float_equal(P(zall, i, 2), 0, 1e-12);
-		assert_float_equal(P(zall, i, 4), 0, 1e-12);/*Z5: sin(2theta)*/
+		assert_float_equal(P(zall, i, 2), 0, 10*TEPS);
+		assert_float_equal(P(zall, i, 4), 0, 10*TEPS);/*Z5: sin(2theta)*/
 		assert_true(P(zall, i, 5)>0);/*Z6: cos(2theta)*/
 	}
 	dfree(zall);
 	/*fft_mode*/
 	dmat *fm=fft_mode(loc, 2, 1, 0.5);
 	for(long i=0; i<loc->nloc; i++){
-		assert_float_equal(P(fm, i), cos(M_PI*loc->locx[i])*cos(M_PI*0.5*loc->locy[i]), 1e-12);
+		assert_float_equal(P(fm, i), cos(M_PI*loc->locx[i])*cos(M_PI*0.5*loc->locy[i]), 10*TEPS);
 	}
 	dfree(fm);
 	assert_null(fft_mode(NULL, 1, 1, 1));
@@ -203,7 +203,7 @@ static void modes_cov_diagnolize(void **state){
 	dmm(&t2, 0, kl, t1, "tn", 1);
 	for(int j=0; j<4; j++){
 		for(int i=0; i<4; i++){
-			assert_float_equal(P(t2, i, j), i==j?s[i]:0, 1e-10*s[0]);
+			assert_float_equal(P(t2, i, j), i==j?s[i]:0, 5*TEPS*s[0]);
 		}
 	}
 	dfree(t1); dfree(t2);
@@ -226,11 +226,11 @@ static void modes_kl(void **state){
 	dmat *kl=P(res, 0), *var=P(res, 1);
 	assert_int_equal(NX(kl), nloc);
 	assert_int_equal(NY(kl), nloc-1);/*piston dropped*/
-	assert_float_equal(ortho_err(kl, nloc), 0, 1e-8);
+	assert_float_equal(ortho_err(kl, nloc), 0, 200*TEPS);
 	for(long im=0; im<NY(kl); im++){
 		real sum=0;
 		for(long i=0; i<nloc; i++) sum+=P(kl, i, im);
-		assert_float_equal(sum, 0, 1e-8*sqrt(nloc));
+		assert_float_equal(sum, 0, 100*TEPS*sqrt(nloc));
 		if(im>0) assert_true(P(var, im)<=P(var, im-1)*(1+1e-10));
 	}
 	/*first two modes are almost tip/tilt*/
@@ -246,7 +246,7 @@ static void modes_kl(void **state){
 	real cmax=P(var, 0);
 	for(long j=0; j<NY(kl); j++){
 		for(long i=0; i<NY(kl); i++){
-			assert_float_equal(P(cov, i, j), i==j?P(var, i):0, 1e-8*cmax);
+			assert_float_equal(P(cov, i, j), i==j?P(var, i):0, 10*TEPS*cmax);
 		}
 	}
 	dfree(cov);
@@ -254,12 +254,12 @@ static void modes_kl(void **state){
 	/*tip/tilt removed*/
 	dmat *kl2=KL_vonkarman(loc, 1, 30);
 	dmm(&proj, 0, tt, kl2, "tn", 1./nloc);
-	assert_float_equal(dmaxabs(proj), 0, 1e-8);
-	assert_float_equal(ortho_err(kl2, nloc), 0, 1e-8);
+	assert_float_equal(dmaxabs(proj), 0, 10*TEPS);
+	assert_float_equal(ortho_err(kl2, nloc), 0, 200*TEPS);
 	dfree(proj); dfree(kl2);
 	/*cubic influence function*/
 	dcell *res3=KL_vonkarman_full(loc, 0, 0.3, 30);
-	assert_float_equal(ortho_err(P(res3, 0), nloc), 0, 1e-8);
+	assert_float_equal(ortho_err(P(res3, 0), nloc), 0, 200*TEPS);
 	assert_true(NY(P(res3, 0))>nloc/2);
 	dcellfree(res3);
 	dfree(tt);
@@ -311,8 +311,8 @@ static void modes_bessel(void **state){
 		real r=sqrt(pow(loc->locx[i], 2)+pow(loc->locy[i], 2))*2/loc_diam(loc);
 		real th=atan2(loc->locy[i], loc->locx[i]);
 		/*ratio of mode 1 and 2 is cot(theta); mode 3,4 has 2*theta*/
-		assert_float_equal(P(mn, i, 1)*sin(th), P(mn, i, 2)*cos(th), 1e-10);
-		assert_float_equal(P(mn, i, 3)*sin(2*th), P(mn, i, 4)*cos(2*th), 1e-10);
+		assert_float_equal(P(mn, i, 1)*sin(th), P(mn, i, 2)*cos(th), 10*TEPS);
+		assert_float_equal(P(mn, i, 3)*sin(2*th), P(mn, i, 4)*cos(2*th), 10*TEPS);
 		(void)r;
 	}
 	assert_float_equal(ortho_err(mn, nloc), 0, 0.1);
@@ -490,7 +490,7 @@ static void modes_deblur(void **state){
 	creal2d(&blur, 0, wvf, 1./PN(wvf));
 	assert_true(ddiff(blur, psf)>1e-3);
 	deblur(blur, otf);
-	assert_dmat_near(blur, psf, 1e-10);
+	assert_dmat_near(blur, psf, 30*TEPS);
 	/*smaller psf than otf: embedded*/
 	dmat *small=dnew(8, 8);
 	dembed(small, psf, 0);

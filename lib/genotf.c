@@ -74,14 +74,18 @@ static void genotf_do(cmat** otf, long pttr, long npsfx, long npsfy,
 		if(!*otf){
 			*otf=cnew(npsfx, npsfy);
 		}
-		/*Do the exponential.*/
+		/*Do the exponential: exp(-k2*D/2) with the structure function
+		  D=B_ii+B_jj-2B_ij. Normalizing inside the exponential avoids overflow
+		  of exp(k2*B) in single precision for large phase variance.*/
 		real k2=pow(2*M_PI/wvl, 2);
 		dmat* BPD=dnew(nloc, 1);
 		for(long iloc=0; iloc<nloc; iloc++){
+			P(BPD, iloc)=P(BP, iloc, iloc);
+		}
+		for(long iloc=0; iloc<nloc; iloc++){
 			for(long jloc=0; jloc<nloc; jloc++){
-				P(BP, jloc, iloc)=exp(k2*P(BP, jloc, iloc));
+				P(BP, jloc, iloc)=exp(k2*(P(BP, jloc, iloc)-0.5*(P(BPD, iloc)+P(BPD, jloc))));
 			}
-			P(BPD, iloc)=pow(P(BP, iloc, iloc), -0.5);
 		}
 		real otfnorm=0;
 		if(amp){
@@ -102,7 +106,7 @@ static void genotf_do(cmat** otf, long pttr, long npsfx, long npsfy,
 				for(long iloc=0; iloc<pval[im+jm*npsfx].n; iloc++){
 					long iloc1=jloc[iloc][0];/*iloc1 is continuous. */
 					long iloc2=jloc[iloc][1];/*iloc2 is not continuous. */
-					real tmp12=P(BPD, iloc1)*P(BPD, iloc2)*P(BP, iloc2, iloc1);
+					real tmp12=P(BP, iloc2, iloc1);
 					if(amp){
 						tmp12*=amp[iloc1]*amp[iloc2];
 					}

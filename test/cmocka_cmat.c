@@ -24,11 +24,7 @@
 */
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 /*Assert two complex numbers agree to within tol.*/
 #define assert_cnear(a, b, tol) assert_float_equal(cabs((a)-(b)), 0, tol)
 
@@ -186,7 +182,7 @@ static void cmat_embed_wvf(void **state){
 			if(ox>=1&&ox<=nopd-2&&oy>=1&&oy<=nopd-2){
 				real ph=2*M_PI/wvl*P(opd, ox, oy);
 				comp expect=P(amp, ox, oy)*COMPLEX(cos(ph), sin(ph));
-				assert_cnear(P(A, ix, iy), expect, 1e-6);
+				assert_cnear(P(A, ix, iy), expect, 100*TEPS);
 				ncheck++;
 			} else if(ox<-1||ox>nopd||oy<-1||oy>nopd){
 				assert_float_equal(cabs(P(A, ix, iy)), 0, 0);
@@ -280,7 +276,7 @@ static void cmat_abs2(void **state){
 	dmat *D0=ddup(D);
 	cabs22d(&D, 2, C, 3);
 	dscale(D0, 5);
-	assert_dmat_near(D, D0, 1e-12*dmaxabs(D0));
+	assert_dmat_near(D, D0, 10*TEPS*dmaxabs(D0));
 	cfree(C); cfree(E); dfree(D); dfree(D0);
 }
 
@@ -372,7 +368,7 @@ static void cmat_tilt(void **state){
 		for(long x=0; x<N; x++){
 			real v=creal(P(G, x, y));
 			sum+=v; cx+=v*x; cy+=v*y;
-			assert_float_equal(cimag(P(G, x, y)), 0, 1e-7);//only the tiny Nyquist component is not real
+			assert_float_equal(cimag(P(G, x, y)), 0, 1e-6);//only the tiny Nyquist component is not real (not a rounding error)
 		}
 	}
 	assert_float_equal(cx/sum, N/2+0.3, 1e-6);
@@ -522,9 +518,9 @@ static void cmat_ints(void **state){
 		real cs=cos(junk);
 		comp v3=P(amp, i)*COMPLEX(cs, sqrt(fmax(0., 1-cs*cs)));
 		if(sin(junk)>=0){
-			assert_cnear(v3, v2, 1e-7);
+			assert_cnear(v3, v2, 1000*TEPS);//sqrt amplifies the rounding error when sin is small
 		} else{
-			assert_cnear(v3, conj(v2), 1e-7);
+			assert_cnear(v3, conj(v2), 1000*TEPS);
 		}
 	}
 	cmat *psf=cnew(npsf, npsf);

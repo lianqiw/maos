@@ -25,11 +25,7 @@
 #include <sys/socket.h>
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 
 static dmat *randmat(long nx, long ny, rand_t *rstat){
 	dmat *A=dnew(nx, ny);
@@ -714,7 +710,7 @@ static void cell_addI(void **state){
 	dmat *after=dcell2m(A);
 	for(long i=0; i<5; i++) P(before, i, i)+=2.5;
 	assert_dmat_near(after, before, TOL);
-	assert_int_equal(P(A, 1, 1)->id, M_DSP);
+	assert_int_equal(P(A, 1, 1)->id, M_REALSP);
 	dfree(before); dfree(after);
 	dcelladdI((cell *)NULL, 1);
 	cellfree(A);
@@ -773,7 +769,7 @@ static void cell_mm(void **state){
 	//sparse times sparse into sparse result
 	dspcell *Ss=NULL;
 	dcellmm(&Ss, As, As, "nn", 1);
-	assert_int_equal(P(Ss, 0, 0)->id, M_DSP);
+	assert_int_equal(P(Ss, 0, 0)->id, M_REALSP);
 	dmat *Ssm=dcell2m(Ss), *Asm=dcell2m(As), *ref=NULL;
 	dmm(&ref, 0, Asm, Asm, "nn", 1);
 	assert_dmat_near(Ssm, ref, TOL);
@@ -889,16 +885,16 @@ static void cell_inverse(void **state){
 	d2cell(&Sc, S, NULL);
 	dmat *Si=dinv(S);
 	dcell *Ci=dcellinvspd(Sc);
-	assert_cell_dense(Ci, Si, 1e-8);
+	assert_cell_dense(Ci, Si, 100*TEPS);
 	dcellfree(Ci);
 	Ci=dcellinv(Sc);
-	assert_cell_dense(Ci, Si, 1e-8);
+	assert_cell_dense(Ci, Si, 100*TEPS);
 	dcellfree(Ci);
 	assert_null(dcellinvspd(NULL));
 	//cellsvd_pow on a full block matrix
 	dcell *Sp=dcelldup(Sc);
 	dcellsvd_pow(Sp, -1);
-	assert_cell_dense(Sp, Si, 1e-8);
+	assert_cell_dense(Sp, Si, 100*TEPS);
 	dcellfree(Sp);
 	//block diagonal: each block is processed independently
 	dcell *Sd=dcelldup(Sc);
@@ -907,7 +903,7 @@ static void cell_inverse(void **state){
 	dcellsvd_pow(Sdp, -1);
 	for(int i=0; i<2; i++){
 		dmat *inv=dinv(P(Sd, i, i));
-		assert_dmat_near(P(Sdp, i, i), inv, 1e-8);
+		assert_dmat_near(P(Sdp, i, i), inv, 100*TEPS);
 		dfree(inv);
 	}
 	assert_int_equal(PN(Sdp, 1, 0), 0);
@@ -919,7 +915,7 @@ static void cell_inverse(void **state){
 	dcell *Sde=dcellinvspd_each(Se);
 	for(int i=0; i<2; i++){
 		dmat *inv=dinv(P(Se, i));
-		assert_dmat_near(P(Sde, i), inv, 1e-8);
+		assert_dmat_near(P(Sde, i), inv, 100*TEPS);
 		dfree(inv);
 	}
 	assert_int_equal(PN(Sde, 2), 0);
@@ -934,7 +930,7 @@ static void cell_inverse(void **state){
 	dcell *Tp=dcellpinv(Tc, NULL);
 	dmat *Tpm=dcell2m(Tp);
 	dmat *Tpref=dpinv(T, NULL);
-	assert_dmat_near(Tpm, Tpref, 1e-8);
+	assert_dmat_near(Tpm, Tpref, 100*TEPS);
 	dfree(Tpm); dfree(Tpref); dcellfree(Tp);
 	//with diagonal weighting given per block
 	dcell *W=dcellnew(2, 1);
@@ -944,7 +940,7 @@ static void cell_inverse(void **state){
 	Tp=dcellpinv(Tc, W);
 	Tpm=dcell2m(Tp);
 	Tpref=dpinv(T, Wm);
-	assert_dmat_near(Tpm, Tpref, 1e-8);
+	assert_dmat_near(Tpm, Tpref, 100*TEPS);
 	dfree(Tpm); dfree(Tpref); dcellfree(Tp);
 	//with a full weighting matrix as a 2x2 cell
 	dmat *Wf=dnew(8, 8);
@@ -957,7 +953,7 @@ static void cell_inverse(void **state){
 	Tp=dcellpinv(Tc, Wc);
 	Tpm=dcell2m(Tp);
 	Tpref=dpinv(T, Wf);
-	assert_dmat_near(Tpm, Tpref, 1e-8);
+	assert_dmat_near(Tpm, Tpref, 100*TEPS);
 	dfree(Tpm); dfree(Tpref); dcellfree(Tp);
 	assert_null(dcellpinv(NULL, NULL));
 	dcellfree(Wc); dfree(Wf);
@@ -1264,8 +1260,8 @@ static void cell_io_convert(void **state){
 	zsp *zs=zspnewrandu(3, 3, FCOMPLEX(1.f, 1.f), 0.5, &rstat);
 	csp *cs=cspnewrandu(3, 3, COMPLEX(1., 1.), 0.5, &rstat);
 	const cell *arr[1]={(cell *)ss};
-	cell *B=pipe_roundtrip(arr, 1, M_DSP, 0);
-	assert_int_equal(B->id, M_DSP);
+	cell *B=pipe_roundtrip(arr, 1, M_REALSP, 0);
+	assert_int_equal(B->id, M_REALSP);
 	dmat *bf=NULL;
 	dspfull(&bf, (dsp *)B, 'n', 1);
 	smat *sf=NULL;
@@ -1273,8 +1269,8 @@ static void cell_io_convert(void **state){
 	for(long i=0; i<PN(sf); i++) assert_float_equal(P(bf, i), P(sf, i), 0);
 	dfree(bf); sfree(sf); cellfree(B);
 	arr[0]=(cell *)zs;
-	B=pipe_roundtrip(arr, 1, M_CSP, 0);
-	assert_int_equal(B->id, M_CSP);
+	B=pipe_roundtrip(arr, 1, M_COMPSP, 0);
+	assert_int_equal(B->id, M_COMPSP);
 	cmat *cf=NULL;
 	cspfull(&cf, (csp *)B, 'n', 1);
 	zmat *zf=NULL;

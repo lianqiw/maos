@@ -116,7 +116,11 @@ static void map_keywords(void **state){
 	assert_non_null(A->make_keywords);
 	A->make_keywords((cell *)A);
 	assert_non_null(A->keywords);
+#if CPU_SINGLE
+	assert_float_equal(search_keyword_num(A->keywords, "ox"), A->ox, 0);//float -0.7 prints with more digits
+#else
 	assert_non_null(strstr(A->keywords, "ox=-0.7\n"));
+#endif
 	assert_non_null(strstr(A->keywords, "h=500\n"));
 	//regenerate replaces the old string
 	A->vx=11;

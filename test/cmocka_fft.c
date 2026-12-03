@@ -23,11 +23,7 @@
 */
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 
 /*Maximum absolute difference between two complex arrays of the same size.*/
 static real cmaxdiff(const cmat *A, const cmat *B){

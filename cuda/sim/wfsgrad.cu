@@ -236,13 +236,15 @@ wcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2,
 	__syncthreads();//is this necessary?
 	int isa=blockIdx.x;
 	ints+=isa*nx*ny;
+	const Real cx=(nx-1)*0.5f;//moments about the center: replacing sum[0] by scale only scales the result.
+	const Real cy=(ny-1)*0.5f;
 	//loop can be replaced if block dimension matches nx, ny exactly.
 	for(int iy=threadIdx.y; iy<ny; iy+=blockDim.y){
 		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
 			Real im=(ints[ix+iy*nx]-bkgrnd)*cogmask[ix+iy*nx];
 			atomicAdd(&sum[0], im);
-			atomicAdd(&sum[1], im*ix);
-			atomicAdd(&sum[2], im*iy);
+			atomicAdd(&sum[1], im*(ix-cx));
+			atomicAdd(&sum[2], im*(iy-cy));
 		}
 	}
 	__syncthreads();
@@ -252,8 +254,8 @@ wcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2,
 			sum[0]=sum2; //replace intensity by constant.
 		}
 		if(sum[0]>0){
-			Real gx=(sum[1]/sum[0]-(nx-1)*0.5)*pixthetax;
-			Real gy=(sum[2]/sum[0]-(ny-1)*0.5)*pixthetay;
+			Real gx=sum[1]/sum[0]*pixthetax;
+			Real gy=sum[2]/sum[0]*pixthetay;
 			if(srot){
 				Real s, c;
 				Z(sincos)(srot[isa], &s, &c);
@@ -267,6 +269,38 @@ wcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2,
 			grad[isa]=0;
 			grad[isa+nsa]=0;
 		}
+	}
+}
+/**
+   Accumulate the sum of the pixels that are included in CoG (above the threshold
+   or weighted by the mask, after background subtraction) of all subapertures.
+   One thread block per subaperture.
+
+   @param[in,out] res Result in device memory, accumulated into.
+   @param[in] ints Subaperture images, nx*ny per subaperture.
+   @param[in] nxy Number of pixels per subaperture.
+   @param[in] cogmask Pixel weighting mask, nx*ny. If set, thres is ignored.
+   @param[in] thres Pixels not exceeding thres after background subtraction are excluded.
+   @param[in] bkgrnd Background to subtract from each pixel.
+*/
+__global__ static void
+cogsum_do(Real* res, const Real* restrict ints, int nxy, const Real* cogmask, Real thres, Real bkgrnd){
+	__shared__ Real sum;
+	if(threadIdx.x==0&&threadIdx.y==0) sum=0.f;
+	__syncthreads();
+	ints+=blockIdx.x*nxy;
+	if(cogmask) cogmask+=blockIdx.x*nxy;
+	for(int i=threadIdx.x+threadIdx.y*blockDim.x; i<nxy; i+=blockDim.x*blockDim.y){
+		Real im=ints[i]-bkgrnd;
+		if(cogmask){
+			atomicAdd(&sum, im*cogmask[i]);
+		}else if(im>thres){
+			atomicAdd(&sum, im);
+		}
+	}
+	__syncthreads();
+	if(threadIdx.x==0&&threadIdx.y==0){
+		atomicAdd(res, sum);
 	}
 }
 /**
@@ -293,14 +327,16 @@ tcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2,
 	__syncthreads();//is this necessary?
 	int isa=blockIdx.x;
 	ints+=isa*nx*ny;
+	const Real cx=(nx-1)*0.5f;//moments about the center: replacing sum[0] by scale only scales the result.
+	const Real cy=(ny-1)*0.5f;
 	//loop can be replaced if block dimension matches nx, ny exactly.
 	for(int iy=threadIdx.y; iy<ny; iy+=blockDim.y){
 		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
 			Real im=ints[ix+iy*nx]-bkgrnd;
 			if(im>thres){
 				atomicAdd(&sum[0], im);
-				atomicAdd(&sum[1], im*ix);
-				atomicAdd(&sum[2], im*iy);
+				atomicAdd(&sum[1], im*(ix-cx));
+				atomicAdd(&sum[2], im*(iy-cy));
 			}
 		}
 	}
@@ -311,8 +347,8 @@ tcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2,
 			sum[0]=sum2; //replace intensity by constant.
 		}
 		if(sum[0]>thres){
-			Real gx=(sum[1]/sum[0]-(nx-1)*0.5)*pixthetax;
-			Real gy=(sum[2]/sum[0]-(ny-1)*0.5)*pixthetay;
+			Real gx=sum[1]/sum[0]*pixthetax;
+			Real gy=sum[2]/sum[0]*pixthetay;
 			if(srot){
 				Real s, c;
 				Z(sincos)(srot[isa], &s, &c);
@@ -601,6 +637,7 @@ static void shwfs_grad(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>& cu
 		int pixpsay=powfs[ipowfs].pixpsay;
 		Real scale1=0;
 		Real* scale2=0;
+		Real* cogmask=cuwfs[iwfs].cogmask();
 		switch(parms->powfs[ipowfs].sigmatch){
 		case 0://No signal level match. Use sum(i0) as denominator. Linear.
 			if(cuwfs[iwfs].i0sum){
@@ -613,15 +650,21 @@ static void shwfs_grad(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>& cu
 			break;
 		case 1://Use instantaneous intensity of each sa
 			break;
-		case 2://Use averaged instantaneous intensity.
-			scale1=cursum(ints.M(), stream)/PR(powfs[ipowfs].saasum, wfsind);
+		case 2:{//Use averaged instantaneous intensity of pixels included in CoG.
+			Real cogsum;
+			curmat res(1, 1);
+			cogsum_do<<<nsa, dim3(MIN(pixpsax, 32), MIN(pixpsay, 32)), 0, stream>>>
+				(res, ints[0], pixpsax*pixpsay, cogmask, cogthres, cogoff);
+			DO(cudaMemcpyAsync(&cogsum, res(), sizeof(Real), D2H, stream));
+			CUDA_SYNC_STREAM;
+			scale1=cogsum/PR(powfs[ipowfs].saasum, wfsind);
 			scale2=cupowfs[ipowfs].saa.R(wfsind)();
+		}
 			break;
 		default:
 			error("Invalid sigmatch\n");
 		}
 		Real* srot=parms->powfs[ipowfs].radpix?cuwfs[iwfs].srot():NULL;
-		Real* cogmask=cuwfs[iwfs].cogmask();
 		if(cogmask){
 			wcog_do<<<nsa, dim3(pixpsax, pixpsay), 0, stream>>>
 			(gradcalc, ints[0], scale1, scale2,

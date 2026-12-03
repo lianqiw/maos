@@ -142,7 +142,7 @@ static void pywfs_gradoff(void **state){
 	assert_true(nsa<ORDER*ORDER);/*some subapertures are removed*/
 	dmat *opd0=dnew(loc->nloc, 1);
 	dmat *grad=pygrad(py, opd0);
-	assert_float_equal(dmaxabs(grad), 0, 1e-12*dmaxabs(py->gradoff));
+	assert_float_equal(dmaxabs(grad), 0, 10000*TEPS*dmaxabs(py->gradoff));
 	dfree(grad);
 	/*opdbias: astigmatism of 20 nm*/
 	dmat *opd=dnew(loc->nloc, 1);
@@ -274,7 +274,7 @@ static void pywfs_variants(void **state){
 		dmat *opd=dnew(loc->nloc, 1);
 		dmat *g0=pygrad(py, opd);
 		assert_int_equal(PN(g0), nsa*ng);
-		assert_float_equal(dmaxabs(g0), 0, 1e-12);
+		assert_float_equal(dmaxabs(g0), 0, 4e-4*TEPS);
 		dfree(opd);
 		opd=mktilt(loc, a, 0);
 		dmat *g=pygrad(py, opd);

@@ -774,8 +774,13 @@ void shwfs_grad(dmat** pgrad, dmat* ints[], const parms_t* parms, const powfs_t*
 		i0sum=&PR(powfs[ipowfs].intstat->i0sum, 0, wfsind);
 		i0sumg=PR(powfs[ipowfs].intstat->i0sumsum, wfsind, 0);
 	}
-	if(phytype==PTYPE_COG && powfs[ipowfs].intstat && powfs[ipowfs].intstat->cogmask){
-		cogmask=&PR(powfs[ipowfs].intstat->cogmask, 0, wfsind);
+	if(phytype==PTYPE_COG && powfs[ipowfs].intstat){
+		if(powfs[ipowfs].intstat->cogmask){
+			cogmask=&PR(powfs[ipowfs].intstat->cogmask, 0, wfsind);
+		}
+		if(powfs[ipowfs].intstat->cogsum){//sum of i0 included in CoG
+			i0sum=&PR(powfs[ipowfs].intstat->cogsum, 0, wfsind);
+		}
 	}
 	const real* srot=(parms->powfs[ipowfs].radpix)?PR(powfs[ipowfs].srot, wfsind, 0)->p:NULL;
 	const real pixthetax=parms->powfs[ipowfs].radpixtheta;
@@ -794,9 +799,16 @@ void shwfs_grad(dmat** pgrad, dmat* ints[], const parms_t* parms, const powfs_t*
 	   1: normalize measurement per subaperture by intensity
 	   2: normalize measurement globally for all subapertures
 	 */
+	const real cogthres=cogmask?0:parms->powfs[ipowfs].cogthres;
+	const real cogoff=parms->powfs[ipowfs].cogoff;
 	if(parms->powfs[ipowfs].sigmatch==2){
 		for(long isa=0; isa<nsa; isa++){
-			i1sum+=dsum(ints[isa]);
+			if(phytype==PTYPE_COG){//only pixels included in CoG
+				real gtmp[2];
+				i1sum+=dcog(gtmp, ints[isa], 0, 0, cogthres, cogoff, 0, cogmask?cogmask[isa]:NULL);
+			}else{
+				i1sum+=dsum(ints[isa]);
+			}
 		}
 	}
 	//sigtot: expected total signal level for full subapertures
@@ -809,8 +821,6 @@ void shwfs_grad(dmat** pgrad, dmat* ints[], const parms_t* parms, const powfs_t*
 		sigtot=i1sum/PR(powfs[ipowfs].saasum, wfsind);
 		break;
 	}
-	const real cogthres=cogmask?0:parms->powfs[ipowfs].cogthres;
-	const real cogoff=parms->powfs[ipowfs].cogoff;
 	for(long isa=0; isa<nsa; isa++){
 		real geach[3]={0,0,1};
 		if(P(saa,isa)<saat) continue; //do not compute gradients for vignetted subapertures

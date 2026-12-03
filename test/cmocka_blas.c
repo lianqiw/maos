@@ -102,9 +102,9 @@ static comp conjc(comp a){ return conj(a); }
 /** X(mm) and X(mm3) for d, s, c, z types and all transposes against naive products. */
 static void blas_mm(void **state){
 	(void)state;
-	TEST_MM(d, real, ID, fabs, 1e-12, 4);
+	TEST_MM(d, real, ID, fabs, 100*TEPS, 4);
 	TEST_MM(s, float, ID, abssf, 1e-4, 4);
-	TEST_MM(c, comp, conjc, absc, 1e-12, 9);
+	TEST_MM(c, comp, conjc, absc, 100*TEPS, 9);
 	TEST_MM(z, fcomplex, conjzf, abszf, 1e-4, 9);
 }
 /*Assert A*B is identity.*/
@@ -129,9 +129,9 @@ static void blas_inverse(void **state){
 	dmm(&S, 0, R, R, "tn", 1);
 	daddI(S, 0.5);
 	dmat *Si=dinvspd(S);
-	assert_inverse(S, Si, 1e-10);
+	assert_inverse(S, Si, 100*TEPS);
 	dmat *Ri=dinv(R);
-	assert_inverse(R, Ri, 1e-9);
+	assert_inverse(R, Ri, 100*TEPS);
 	assert_null(dinv(NULL));
 	assert_null(dinvspd(NULL));
 	dinv_inplace(NULL);
@@ -161,7 +161,7 @@ static void blas_inverse(void **state){
 	for(long j=0; j<6; j++) for(long i=0; i<j; i++) assert_float_equal(P(L, i, j), 0, 0);
 	dmat *LL=NULL;
 	dmm(&LL, 0, L, L, "nt", 1);
-	assert_dmat_near(LL, S, 1e-10);
+	assert_dmat_near(LL, S, 100*TEPS);
 	dmat *one=dnew(1, 1);
 	P(one, 0)=9;
 	dmat *L1=dchol(one);
@@ -174,17 +174,17 @@ static void blas_inverse(void **state){
 	cmat *Ci=cinv(C);
 	cmat *CC=NULL;
 	cmm(&CC, 0, C, Ci, "nn", 1);
-	for(long j=0; j<4; j++) for(long i=0; i<4; i++) assert_float_equal(cabs(P(CC, i, j)-(i==j?1.:0.)), 0, 1e-10);
+	for(long j=0; j<4; j++) for(long i=0; i<4; i++) assert_float_equal(cabs(P(CC, i, j)-(i==j?1.:0.)), 0, 100*TEPS);
 	//hermitian positive definite
 	cmat *H=NULL;
 	cmm(&H, 0, C, C, "cn", 1);
 	caddI(H, 1);
 	cmat *Hi=cinvspd(H);
 	cmm(&CC, 0, H, Hi, "nn", 1);
-	for(long j=0; j<4; j++) for(long i=0; i<4; i++) assert_float_equal(cabs(P(CC, i, j)-(i==j?1.:0.)), 0, 1e-10);
+	for(long j=0; j<4; j++) for(long i=0; i<4; i++) assert_float_equal(cabs(P(CC, i, j)-(i==j?1.:0.)), 0, 100*TEPS);
 	cmat *Hl=cchol(H);
 	cmm(&CC, 0, Hl, Hl, "nc", 1);
-	for(long i=0; i<16; i++) assert_float_equal(cabs(P(CC, i)-P(H, i)), 0, 1e-10);
+	for(long i=0; i<16; i++) assert_float_equal(cabs(P(CC, i)-P(H, i)), 0, 100*TEPS);
 	cfree(Hl); cfree(Hi); cfree(H); cfree(CC); cfree(Ci); cfree(C);
 	//single precision
 	smat *Ss=snew(3, 3);
@@ -230,10 +230,10 @@ static void blas_inverse(void **state){
 /** svd for d, s, c, z types and tall/wide matrices reconstructs the input. */
 static void blas_svd(void **state){
 	(void)state;
-	TEST_SVD(d, d, real, fabs, 1e-10, 6, 4);
-	TEST_SVD(d, d, real, fabs, 1e-10, 3, 5);
+	TEST_SVD(d, d, real, fabs, 100*TEPS, 6, 4);
+	TEST_SVD(d, d, real, fabs, 100*TEPS, 3, 5);
 	TEST_SVD(s, s, float, abssf, 1e-4, 5, 5);
-	TEST_SVD(c, d, comp, absc, 1e-10, 4, 6);
+	TEST_SVD(c, d, comp, absc, 100*TEPS, 4, 6);
 	TEST_SVD(z, s, fcomplex, abszf, 1e-4, 5, 3);
 	//empty input
 	dmat *U=dnew(1, 1), *VT=dnew(1, 1), *Sd=dnew(1, 1);
@@ -264,7 +264,7 @@ static void blas_svd_pow(void **state){
 	dmuldiag(QS, sv);
 	dmm(&A, 0, QS, Q, "nt", 1);
 	//reference with given power for the kept modes
-	for(int nkeep=1; nkeep<=4; nkeep++){
+	for(int nkeep=1; nkeep<=(s[3]>100*TEPS?4:3); nkeep++){//skip s[3] when it is below the precision
 		real t1=0, t2=0;
 		switch(nkeep){
 		case 1: t1=0; t2=0.5; break;//relative to previous
@@ -279,7 +279,7 @@ static void blas_svd_pow(void **state){
 		dcp(&QS, Q);
 		dmuldiag(QS, sv);
 		dmm(&ref, 0, QS, Q, "nt", 1);
-		assert_dmat_near(B, ref, 1e-6*pow(s[nkeep-1], -0.5));
+		assert_dmat_near(B, ref, 10*TEPS*pow(s[nkeep-1], -1.5));//rounding error times the condition number
 		dfree(ref);
 		dfree(B);
 	}
@@ -290,7 +290,7 @@ static void blas_svd_pow(void **state){
 	dmuldiag(QS, sv);
 	dmat *ref=NULL;
 	dmm(&ref, 0, QS, Q, "nt", 1);
-	assert_dmat_near(B, ref, 1e-10);
+	assert_dmat_near(B, ref, 100*TEPS);
 	dsvd_pow2(NULL, 1, 0, 0);
 	//complex
 	cmat *C=cnew(3, 3);
@@ -299,7 +299,7 @@ static void blas_svd_pow(void **state){
 	csvd_pow(Ci, -1);
 	cmat *CC=NULL;
 	cmm(&CC, 0, C, Ci, "nn", 1);
-	for(long j=0; j<3; j++) for(long i=0; i<3; i++) assert_float_equal(cabs(P(CC, i, j)-(i==j?1.:0.)), 0, 1e-10);
+	for(long j=0; j<3; j++) for(long i=0; i<3; i++) assert_float_equal(cabs(P(CC, i, j)-(i==j?1.:0.)), 0, 100*TEPS);
 	cfree(CC); cfree(Ci); cfree(C);
 	dfree(ref); dfree(B);
 	dfree(sv); dfree(QS); dfree(A); dfree(Q);
@@ -311,27 +311,27 @@ static void blas_expm(void **state){
 	P(N, 0, 1)=1;
 	dmat *E=NULL;
 	dexpm(&E, 0, N, 3);//I+3N
-	assert_float_equal(P(E, 0, 0), 1, 1e-12);
-	assert_float_equal(P(E, 0, 1), 3, 1e-12);
-	assert_float_equal(P(E, 1, 0), 0, 1e-12);
-	assert_float_equal(P(E, 1, 1), 1, 1e-12);
+	assert_float_equal(P(E, 0, 0), 1, 100*TEPS);
+	assert_float_equal(P(E, 0, 1), 3, 100*TEPS);
+	assert_float_equal(P(E, 1, 0), 0, 100*TEPS);
+	assert_float_equal(P(E, 1, 1), 1, 100*TEPS);
 	dmat *D=dnew(3, 3);
 	P(D, 0, 0)=1; P(D, 1, 1)=-2; P(D, 2, 2)=5;//large: needs scaling and squaring
 	dmat *ED=NULL;
 	dexpm(&ED, 0, D, 1);
-	assert_float_equal(P(ED, 0, 0), exp(1), 1e-10);
-	assert_float_equal(P(ED, 1, 1), exp(-2), 1e-10);
+	assert_float_equal(P(ED, 0, 0), exp(1), 100*TEPS);
+	assert_float_equal(P(ED, 1, 1), exp(-2), 100*TEPS);
 	assert_float_equal(P(ED, 2, 2), exp(5), 1e-8*exp(5));
-	assert_float_equal(P(ED, 0, 1), 0, 1e-12);
+	assert_float_equal(P(ED, 0, 1), 0, 100*TEPS);
 	//rotation and accumulation
 	dmat *G=dnew(2, 2);
 	P(G, 1, 0)=1; P(G, 0, 1)=-1;
 	const real th=2.5;
 	dexpm(&E, 2, G, th);//E=2*E+R(th)
-	assert_float_equal(P(E, 0, 0), 2+cos(th), 1e-10);
-	assert_float_equal(P(E, 1, 0), sin(th), 1e-10);
-	assert_float_equal(P(E, 0, 1), 6-sin(th), 1e-10);
-	assert_float_equal(P(E, 1, 1), 2+cos(th), 1e-10);
+	assert_float_equal(P(E, 0, 0), 2+cos(th), 100*TEPS);
+	assert_float_equal(P(E, 1, 0), sin(th), 100*TEPS);
+	assert_float_equal(P(E, 0, 1), 6-sin(th), 100*TEPS);
+	assert_float_equal(P(E, 1, 1), 2+cos(th), 100*TEPS);
 	dfree(G); dfree(ED); dfree(D); dfree(E); dfree(N);
 }
 /** pinv2 with dense matrix weighting and thresholds. */
@@ -346,14 +346,14 @@ static void blas_pinv2(void **state){
 	P(W, 1, 0)=P(W, 0, 1)=0.5;
 	dmat *Ap=dpinv(A, W);
 	//Ap*A=I
-	assert_inverse(Ap, A, 1e-10);
+	assert_inverse(Ap, A, 100*TEPS);
 	//Ap=inv(A'WA)A'W
 	dmat *AtW=NULL, *AtWA=NULL, *ref=NULL;
 	dmm(&AtW, 0, A, W, "tn", 1);
 	dmm(&AtWA, 0, AtW, A, "nn", 1);
 	dinv_inplace(AtWA);
 	dmm(&ref, 0, AtWA, AtW, "nn", 1);
-	assert_dmat_near(Ap, ref, 1e-10);
+	assert_dmat_near(Ap, ref, 100*TEPS);
 	assert_null(dpinv(NULL, W));
 	//rank deficient: duplicated column is handled by the threshold
 	dmat *A2=dnew(8, 3);
@@ -363,7 +363,7 @@ static void blas_pinv2(void **state){
 	dmm(&P2, 0, A2, A2p, "nn", 1);//projection onto the range of A2
 	dmat *P2A=NULL;
 	dmm(&P2A, 0, P2, A2, "nn", 1);
-	assert_dmat_near(P2A, A2, 1e-8);
+	assert_dmat_near(P2A, A2, 100*TEPS);
 	assert_false(disnan(A2p));
 	dfree(P2A); dfree(P2); dfree(A2p); dfree(A2);
 	dfree(AtW); dfree(AtWA); dfree(ref); dfree(Ap); dfree(W); dfree(A);

@@ -492,8 +492,7 @@ static void readcfg_powfs(parms_t *parms){
 					info("Adjust Sodium LGS range %g by telescope altitude %gm.\n", powfsi->hs, parms->sim.htel);
 					powfsi->hs-=parms->sim.htel;
 				}else{
-					dbg("Telescope altitude is not used.\n");
-					parms->sim.htel=0;
+					dbg("powfs%d: telescope altitude is not used for range %g.\n", ipowfs, powfsi->hs);
 				}
 			}
 			if(!powfsi->fnllt){
@@ -658,11 +657,6 @@ static void readcfg_powfs(parms_t *parms){
 			}
 			if(powfsi->sigmatch==-1){
 				powfsi->sigmatch=1;
-			}
-			if(powfsi->phytype_sim==2||powfsi->phytype_sim2==2){//COG
-				if((powfsi->cogthres||powfsi->cogoff)&&powfsi->sigmatch!=1){
-					error("When cogthres or cogoff is set, only sigmatch==1 is supported but is %d\n", powfsi->sigmatch);
-				}
 			}
 		}
 
@@ -1307,7 +1301,9 @@ static void readcfg_atm(parms_t *parms){
 	}
 	if(parms->atm.dtrat){
 		int nps=1;
-		if(parms->atm.interp>0 && parms->atm.interp<=2){
+		if(parms->atm.interp==0){
+			nps=1;//stepwise: no interpolation
+		}else if(parms->atm.interp>0 && parms->atm.interp<=2){
 			nps=2;//1: do not interpolate, 2: interpolate between two frames.
 		}else if(parms->atm.interp==3){
 			nps=4;//p-chip interpolation with four frames
@@ -1938,7 +1934,7 @@ static void readcfg_sim(parms_t *parms){
 	READ_INT(sim.skysim);
 	READ_DBL_SCALE(sim.fov,sim.fov,AS2RAD);
 	READ_DBL_SCALE(sim.za,sim.zadeg,M_PI/180);
-	READ_INT(sim.htel);
+	READ_DBL(sim.htel);
 	READ_INT(sim.evlol);
 	READ_INT(sim.noatm);
 	READ_INT(sim.idealtomo);
@@ -2265,11 +2261,15 @@ static void setup_parms_postproc_za(parms_t *parms){
 	dscale(parms->fit.hs,secz);
 }
 /**
-   Process simulation parameters to find incompatibility.
+   Settle the simulation modes that other parameters depend on. It runs first
+   among the setup_parms_postproc_* functions and finalizes sim.closeloop,
+   atm.frozenflow, sim.dt (0 without frozen flow), recon.split, recon.glao (0
+   in evlol), sim.dmproj, and the modes forced by sim.idealtomo and
+   sim.skysim. Later functions may rely on these and must not change them.
 
-   @param[in,out] parms The parameter struct. Simulation flags are checked and adjusted.
+   @param[in,out] parms The parameter struct.
 */
-static void setup_parms_postproc_sim(parms_t *parms){
+static void setup_parms_postproc_modes(parms_t *parms){
 	if(parms->sim.skysim){
 		if(disable_save){
 			error("sim.skysim requires saving. Please specify output folder\n");
@@ -2290,12 +2290,6 @@ static void setup_parms_postproc_sim(parms_t *parms){
 			}
 		}
 		parms->save.extra=1;
-	}
-	if(parms->tomo.ahst_idealngs){
-		if(parms->sim.fuseint){
-			info("Disabling sim.fuseint\n");
-			parms->sim.fuseint=0;
-		}
 	}
 	if(NX(parms->dbg.tomo_maxit)){
 		warning("dbg.tomo_maxit is set. Will run in open loop mode\n to repeat the simulations"
@@ -2350,6 +2344,41 @@ static void setup_parms_postproc_sim(parms_t *parms){
 		parms->gpu.tomo=0;
 	}
 
+	if(parms->sim.wfsalias||parms->sim.idealwfs||parms->sim.idealevl){
+		parms->sim.dmproj=1;/*need dmproj */
+	}
+	if(parms->sim.closeloop && !parms->atm.frozenflow){
+		error("sim.closeloop=1 requires atm.frozenflow=1.\n");
+		parms->atm.frozenflow=1;
+	}
+	if(!parms->atm.frozenflow){
+		parms->sim.dt=0;//time step is not meaningful. Before it is used in postproc_wfs and postproc_dtref.
+	}
+	if(parms->sim.evlol&&parms->recon.glao){
+		parms->recon.glao=0;//no reconstruction in evlol. Avoids using dm (freed in postproc_wfs) in postproc_atm.
+	}
+	/*Determine recon.split before it is used (e.g., in postproc_wfs for the
+	  dtrat check and in make_dirs() for dirrecon).*/
+	if(parms->recon.split){
+		if(!parms->nwfs||!parms->sim.closeloop || !parms->ndm || parms->evl.tomo||parms->sim.evlol){
+			parms->recon.split=0;
+			dbg("Split tomography is not support in current configuration. Changed.\n");
+		}
+	}
+}
+/**
+   Process simulation parameters to find incompatibility.
+
+   @param[in,out] parms The parameter struct. Simulation flags are checked and adjusted.
+*/
+static void setup_parms_postproc_sim(parms_t *parms){
+	if(parms->tomo.ahst_idealngs){
+		if(parms->sim.fuseint){
+			info("Disabling sim.fuseint\n");
+			parms->sim.fuseint=0;
+		}
+	}
+
 	if(parms->sim.wfsalias){
 		if(parms->sim.idealwfs){
 			error("sim.wfsalias conflicts with sim.idealwfs. Do not enable both.\n");
@@ -2357,10 +2386,6 @@ static void setup_parms_postproc_sim(parms_t *parms){
 		if(parms->sim.idealevl){
 			error("sim.wfsalias conflicts with sim.idealevl. Do not enable both.\n");
 		}
-	}
-
-	if(parms->sim.wfsalias||parms->sim.idealwfs||parms->sim.idealevl){
-		parms->sim.dmproj=1;/*need dmproj */
 	}
 	/*if(parms->ncpa.calib && !(parms->nsurf || parms->ntsurf || parms->load.ncpa)){
 	info2("No surface found. ncpa.calib is reset to 0.\n");
@@ -2504,14 +2529,19 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 		powfs_cfg_t *powfsi=&parms->powfs[ipowfs];
 		pywfs_cfg_t *pycfg=powfsi->pycfg;
 		llt_cfg_t *lltcfg=powfsi->llt;
+		if(parms->recon.split&&powfsi->lo){//low order WFS are not used in split tomography. Needed by calib_i0 below.
+			powfsi->skip=1;
+		}
 
 		if(powfsi->dtrat<=0){
 			error("powfs[%d].dtrat=%d is invalid.\n", ipowfs, powfsi->dtrat);
-		}else if(powfsi->step<parms->sim.start 
-			|| (parms->sim.end>parms->sim.start && powfsi->step>=parms->sim.end)){//powfs is disabled.
+		}
+		if(powfsi->step<parms->sim.start){//steps before sim.start are not simulated.
+			powfsi->step=parms->sim.start;
+		}
+		if(parms->sim.end>parms->sim.start && powfsi->step>=parms->sim.end){//powfs is disabled.
 			info("powfs %d is not used.\n", ipowfs);
 			powfsi->use=0;
-			if(powfsi->step<parms->sim.start) powfsi->step=parms->sim.end+1;//not used
 		}else{/*round step to be multiple of dtrat. */
 			powfsi->step=((powfsi->step+powfsi->dtrat-1)/powfsi->dtrat)*powfsi->dtrat;
 			powfsi->use=1;
@@ -2526,7 +2556,7 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 		} 
 		/*Do we ever do physical optics.*/
 		if(powfsi->phystep!=-1 && powfsi->use
-			&&(powfsi->phystep<parms->sim.end||parms->sim.end==parms->sim.start)){
+			&&(powfsi->phystep<parms->sim.end||parms->sim.end<=parms->sim.start)){//sim.end<=sim.start: setup only
 			powfsi->usephy=1;
 			parms->nphypowfs++;
 			if(!parms->sim.closeloop){
@@ -2861,6 +2891,9 @@ static void setup_parms_postproc_dtref(parms_t *parms){
 			parms->powfs[ipowfs].siglev*=sigscale;
 			dscale(parms->powfs[ipowfs].siglevs,sigscale);
 			parms->powfs[ipowfs].bkgrnd*=sigscale;
+			if(parms->powfs[ipowfs].pycfg){//copied in postproc_wfs
+				parms->powfs[ipowfs].pycfg->siglev=parms->powfs[ipowfs].siglev;
+			}
 		}
 	}
 
@@ -3027,11 +3060,6 @@ static void setup_parms_postproc_atm(parms_t *parms){
 			parms->atmr.hmax=P(parms->atmr.ht,ips);
 		}
 	}
-	if(parms->sim.closeloop && !parms->atm.frozenflow){
-		error("sim.closeloo=1 requires atm.frozenflow=1.\n");
-		parms->atm.frozenflow=1;
-	}
-
 	if(!parms->atm.frozenflow||parms->dbg.atm){
 		parms->atm.r0evolve=0;/*disable r0 evolution*/
 	}
@@ -3041,7 +3069,6 @@ static void setup_parms_postproc_atm(parms_t *parms){
 			dbg("Disable turbulence file based sharing in open loop nonfrozenflow simulation\n");
 			parms->atm.share=0;
 		}
-		parms->sim.dt=0;
 	}
 }
 /**
@@ -3315,7 +3342,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 
 		if(P(parms->sim.ephi, 0)<=0){
 			real g=0.5;
-			if(parms->npowfs>0){
+			if(parms->npowfs>0&&parms->sim.dtrat_hi>0){
 				g=servo_optim_margin(parms->sim.dt, parms->sim.dtrat_hi, parms->sim.alhi,
 					M_PI/4, parms->sim.f0dm, parms->sim.zetadm);
 			}
@@ -3375,13 +3402,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 			parms->moao=NULL;
 		}
 	}
-	if(parms->recon.split){
-		if(!parms->nwfs||!parms->sim.closeloop || !parms->ndm || parms->evl.tomo||parms->sim.evlol){
-			parms->recon.split=0;
-			dbg("Split tomography is not support in current configuration. Changed.\n");
-		}
-	}
-	if(parms->recon.split){
+	if(parms->recon.split){//recon.split is determined in postproc_sim
 		parms->evl.split=1;//force 1
 	}else if(parms->sim.evlol){
 		parms->evl.split=0;//force 0
@@ -3463,9 +3484,6 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		if(parms->powfs[ipowfs].L0<=0){
 			parms->powfs[ipowfs].L0=dsum(parms->atm.L0)/parms->atm.nps;
 		}
-		if(parms->recon.split&&parms->powfs[ipowfs].lo){
-			parms->powfs[ipowfs].skip=1;
-		}
 
 		if(parms->save.ngcov>0||(parms->cn2.pair&&!parms->powfs[ipowfs].lo&&!parms->powfs[ipowfs].skip)){
 			/*focus tracking or cn2 estimation, or save gradient covariance.  */
@@ -3521,6 +3539,9 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		parms->atmr.dx=dxbase;
 	}
 	if(parms->recon.alg==RECON_MVR){//MVM: tomo+fit
+		if(parms->tomo.minwt<0||parms->tomo.minwt*parms->atmr.nps>=1){
+			error("tomo.minwt=%g is invalid: it must be in [0, 1/atmr.nps) with %d reconstruction layers.\n", parms->tomo.minwt, parms->atmr.nps);
+		}
 		if(parms->tomo.alg==-1){//default to CG
 			parms->tomo.alg=ALG_CG;
 		}
@@ -3542,6 +3563,8 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}else{
 			parms->tomo.precond=PCG_NONE;
 		}
+	}
+	if(parms->recon.alg==RECON_MVR||parms->sim.dmproj){//DM fitting is also used by dmproj (with LSR)
 		if(parms->fit.alg==-1){
 			if(parms->recon.modal){
 				parms->fit.alg=parms->recon.mvm?ALG_SVD:ALG_CG;
@@ -3672,6 +3695,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 				maxit*=ratio;
 			}
 			parms->tomo.maxit=ceil(maxit);
+			parms->tomo.maxit_auto=1;
 		}
 		/*if(parms->recon.mvm==1&&parms->recon.split&&parms->tomo.splitlrt){
 			warning("recon.mvm==1 require tomo.splitlrt=0 due to stability issue. Changed\n");
@@ -3756,6 +3780,20 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		parms->recon.psd=0;
 	}
 
+	if(parms->ilgspowfs!=-1&&parms->powfs[parms->ilgspowfs].dither==-1
+		&&parms->powfs[parms->ilgspowfs].phytype_sim2==PTYPE_COG&&parms->recon.twfs_rmin>2){
+		/*Sodium profile fitting with CoG projects the gradient offset onto the
+		  Zernike modes from recon.twfs_rmin to recon.twfs_rmax (see
+		  twfs_setup_GR()), which must include focus. It does not need a truth
+		  WFS; the default recon.twfs_rmin=3 is meant for the truth WFS.*/
+		if(parms->itpowfs==-1){
+			info("Sodium profile fitting with CoG uses recon.twfs_rmin=2 (was %d) for gradient offset projection.\n", parms->recon.twfs_rmin);
+			parms->recon.twfs_rmin=2;
+		}else{
+			error("Sodium profile fitting with CoG projects the gradient offset onto Zernike modes starting at "
+				"recon.twfs_rmin, which must be 1 or 2, but the truth WFS uses recon.twfs_rmin=%d.\n", parms->recon.twfs_rmin);
+		}
+	}
 	switch(parms->recon.twfs_rmin){
 	case 1:
 		parms->itwfssph=parms->recon.twfs_radonly?1:9; break;
@@ -3856,7 +3894,7 @@ static void setup_parms_postproc_misc(parms_t *parms){
 	if(parms->save.ngcov>0&&parms->save.gcovp<10){
 		warning("parms->save.gcovp=%d is too small. It may fill your disk!\n", parms->save.gcovp);
 	}
-	if(parms->save.gcovp>parms->sim.end){
+	if(parms->sim.end>parms->sim.start&&parms->save.gcovp>parms->sim.end){
 		parms->save.gcovp=parms->sim.end;
 	}
 	if(!parms->atm.frozenflow){
@@ -4232,6 +4270,7 @@ parms_t *setup_parms(const char *mainconf, const char* extraconf, int override){
 	  Postprocess the parameters for integrity. The ordering of the following
 	  routines are critical.
 	*/
+	setup_parms_postproc_modes(parms);
 	setup_parms_postproc_za(parms);
 	setup_parms_postproc_sim(parms);
 	setup_parms_postproc_wfs(parms);
@@ -4242,12 +4281,31 @@ parms_t *setup_parms(const char *mainconf, const char* extraconf, int override){
 	setup_parms_postproc_dm(parms);
 	setup_parms_postproc_recon(parms);
 	setup_parms_postproc_misc(parms);
-
 	if(parms->sim.nseed>0){
 		print_parms(parms);
 		print_mem("After setup_parms");
 	}
 	return parms;
+}
+/**
+   Use the square grid for tomography as the GPU code does.
+
+   @param[in,out] parms The parameter struct.
+   @param[in] maxit Whether to increase tomo.maxit when it is set automatically.
+   @param[in] reason What requires the square grid.
+*/
+static void tomo_square(parms_t *parms, int maxit, const char *reason){
+	if(parms->tomo.square) return;
+	info("%s requires tomo.square=1. Changed\n", reason);
+	parms->tomo.square=1;
+	if(maxit&&parms->tomo.maxit_auto&&parms->tomo.alg==ALG_CG){
+		/*The square grid includes points outside of the meta
+		  pupil that are only constrained by the regularization,
+		  which converge slowly (NGS MCAO at D=30: 149.0 vs 146.2
+		  nm with 6 FDPCG iterations; 146.6 with 9).*/
+		parms->tomo.maxit=(int)ceil(parms->tomo.maxit*1.5);
+		info("tomo.maxit is increased to %d for the square grid.\n", parms->tomo.maxit);
+	}
 }
 /**
    Additional setup_parms code to run when maos is running. It only contains GPU
@@ -4323,26 +4381,41 @@ void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
 #else
 	use_cuda=0; (void)gpus; (void)ngpu;
 #endif
+	if(parms->dbg.cmpgpu&&parms->recon.alg==RECON_MVR){
+		tomo_square(parms, 1, "dbg.cmpgpu");
+	}
 	//Other flags that depends on GPU enabling flags
 	if(use_cuda){
 		if(parms->recon.alg==RECON_MVR){/*MV*/
 			if((parms->gpu.tomo&&(!parms->tomo.assemble||parms->tomo.precond==1))||parms->gpu.fit==2||parms->evl.tomo){
-				if(!parms->tomo.square){
-					info("Cuda code requires tomo.square=1. Changed\n");
-					parms->tomo.square=1;
-				}
+				tomo_square(parms, parms->gpu.tomo, "Cuda code");
 			} 
 			if(parms->evl.tomo && !parms->tomo.square){
 				warning("evl.tomo without tomo.square is not implemented in gpu. disable gpu.evl\n");
 				parms->gpu.evl=0;
 			}
+#if !CUDA_DOUBLE
+			if(parms->gpu.tomo&&parms->tomo.maxit_auto&&parms->tomo.alg==ALG_CG&&!parms->recon.split&&!parms->recon.mvm){
+				/*Integrated tomography is badly conditioned. CG in single
+				  precision needs about 1.5 times as many iterations to give the
+				  same result (LTAO: 115.9 nm with 32 vs 123.6 nm with 16; CPU
+				  gives 117.5 with 16).*/
+				parms->tomo.maxit*=2;
+				info("GPU integrated tomography in single precision: tomo.maxit is doubled to %d.\n", parms->tomo.maxit);
+			}
+#endif
 			if(parms->gpu.fit==1&&!parms->fit.assemble){
 				info("GPU fitting=1 requries fit.assemble. Changed\n");
 				parms->fit.assemble=1;
 			}
 			if(parms->gpu.fit==2&&!parms->fit.square){
-				info("GPU fitting=2 requires fit.square=1. Changed\n");
-				parms->fit.square=1;
+				if(parms->load.aloc){//fit.square is disabled in postproc_recon
+					warning("GPU fitting=2 requires fit.square=1, which load.aloc does not support. Use CPU fitting.\n");
+					parms->gpu.fit=0;
+				}else{
+					info("GPU fitting=2 requires fit.square=1. Changed\n");
+					parms->fit.square=1;
+				}
 			}
 			if(parms->gpu.tomo&&parms->tomo.bgs){
 				error("BGS in GPU is not implemented yet\n");
@@ -4352,6 +4425,11 @@ void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
 				parms->fit.cachex=0;
 			}
 			if(parms->nmoao>0){
+				if((parms->gpu.moao||parms->gpu.fit)&&!parms->fit.square&&parms->load.aloc){
+					warning("GPU MOAO requires fit.square=1, which load.aloc does not support. Use CPU for MOAO and fitting.\n");
+					parms->gpu.moao=0;
+					parms->gpu.fit=0;
+				}
 				if(parms->gpu.moao||parms->gpu.fit){
 					if(!parms->fit.square){
 						info("GPU moao=1 requires fit.square=1. Changed\n");
