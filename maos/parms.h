@@ -929,6 +929,7 @@ typedef struct arg_t{
 }arg_t;
 parms_t* setup_parms(const char *mainconf, const char *extracmd, int override);
 void setup_parms_gpu(parms_t *parms, int *gpus, int ngpu);
+void parms_yaml(const parms_t *parms, const char *format, ...) CHECK_ARG(2);
 void free_parms(parms_t *parms);
 /*The following are here so that we don't have to include type.h or utils.h */
 /**

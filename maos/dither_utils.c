@@ -681,12 +681,14 @@ void dither_post(sim_t* simu){
 				if(ptype2==PTYPE_MF){
 					parms->powfs[ipowfs].phytype_recon=PTYPE_MF;//Make sure nea is used for reconstruction.
 					mtch_wrap(parms, powfs, ipowfs);
-#if USE_CUDA
-					if(parms->gpu.wfs){
-						gpu_wfsgrad_update_ref(parms, powfs, ipowfs);
-					}
-#endif
+				}else if(ptype2==PTYPE_COG){//CoG mask, pixel sum, and NEA from the new i0
+					cog_wrap(parms, powfs, ipowfs, 1);
 				}
+#if USE_CUDA
+				if(parms->gpu.wfs&&(ptype2==PTYPE_MF||ptype2==PTYPE_COG)){
+					gpu_wfsgrad_update_ref(parms, powfs, ipowfs);
+				}
+#endif
 				if(focus_old){//see above
 					dmat* grad=NULL;
 					dmat* focus=NULL;

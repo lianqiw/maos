@@ -248,6 +248,12 @@ scale, focus, etc. depending on the configuration).
   `maos_done.conf` (an older one is renamed to `maos_done.1.conf`, etc.).
   `maos_recent.conf` links to the file of the most recent run.
 
+- `maos_[HOST]_[PID].yaml`: The parameters (`parms_t`) in YAML format after
+  maos has checked and processed the configuration, including derived values,
+  in internal units (e.g., radian). Values can differ from the `.conf` file when
+  maos adjusts or disables options for the configuration. It is renamed to
+  `maos_done.yaml` with the `.conf` file, and `maos_recent.yaml` links to it.
+
 - `run_[HOST]_[PID].log`: The log file. It is renamed to `run_done.log` when
   the simulation finishes successfully, or to `run_[HOST]_[PID].err` if it
   fails. `run_recent.log` links to the file of the most recent run.

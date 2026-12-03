@@ -31,14 +31,7 @@ void free_arg(arg_t** parg);
 char *evl_keywords(const parms_t *parms, const aper_t *aper, int ievl, int iwvl, int isim);
 void evl_psf_push(zfarr *ca, long i, const dmat *psf, real psfcrop, real psftot, long *pcrop);
 
-void maxapriori(real *g, const dmat *ints, const parms_t *parms, 
-		const powfs_t *powfs, int iwfs, long isa, int noisy,
-		real bkgrnd, real rne);
-void wfslinearity(const parms_t *parms, powfs_t *powfs, const int iwfs);
-void lgs_wfs_sph_psd(const parms_t *parms, powfs_t *powfs, recon_t *recon, const int iwfs);
 real wfsfocusadj(sim_t *simu, int iwfs);
-void shwfs_grad(dmat **pgrad, dmat *ints[], const parms_t *parms, const powfs_t *powfs, int iwfs, int phytype);
-dcell *readwfs(const char *file, const parms_t *parms, int ipowfs);
 
 /**
    Create first order low pass filter coeffcient $\alpha$ from cross over frequency $f_c$ and sampling rate $T_s$. With exponential smoothing we have

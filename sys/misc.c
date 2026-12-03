@@ -1245,8 +1245,9 @@ static int rename_done(const char *prefix, const char *suffix, int count_in){
 }
 /**
    Rename the log file of the current process upon exit. If sig is 0 (success),
-   rename run_host_pid.log and exe_host_pid.conf to *_done.*. Otherwise rename
-   the log to run_host_pid.err and link run_recent.log to it.
+   rename run_host_pid.log, exe_host_pid.conf, and exe_host_pid.yaml (if any)
+   to *_done.*. Otherwise rename the log to run_host_pid.err and link
+   run_recent.log to it.
 
    @param[in] sig Signal number, 0 for success.
    @param[in] exe Prefix of the conf file, usually the executable name.
@@ -1257,6 +1258,7 @@ void rename_log(int sig, const char *exe){
 		int count=rename_done("run", "log", -1);
 		if(count!=-1){
 			rename_done(exe, "conf", count);
+			rename_done(exe, "yaml", count);
 		}
 	}else{//killed or error
 		char fn[PATH_MAX];
