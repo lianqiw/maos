@@ -95,10 +95,11 @@ replaces the placeholder \ref page96_unittest.
 
 \subsection devel-regression End-to-end Regression
 
-\c scripts/maos_check.sh runs \c maos for 100 steps in many configurations
+\c scripts/maos_check.sh runs \c maos for 200 steps (500 for the pyramid WFS) in many configurations
 (NGS and LGS SCAO, GLAO, LTAO, MOAO, MCAO with various tomography algorithms,
-pyramid WFS, NCPA calibration, and others) and compares the mean
-wavefront error with reference values. Run it from the \c bin folder of a
+pyramid WFS, NCPA calibration, and others, with less common options added
+to some of them) and compares the mean wavefront error and the mean tip/tilt
+error with reference values. Run it from the \c bin folder of a
 build directory:
 
 ```
@@ -110,14 +111,19 @@ cd ../optim/bin
 The first argument is the telescope diameter: 30 uses \c tmt.conf, 10 uses
 \c keck.conf, and other values set \c aper.d. The remaining arguments are
 passed to \c maos. \c scripts/maos_check_all.sh runs it for 5, 10, and 30 m,
-on GPU and CPU (with \c maos_check.sh in \c PATH). A configuration fails if
-the result differs from the reference by more than about 10%; the script
-exits with the number of failures. The reference values are the \c REF_GPU
-and \c REF_CPU arrays in the script, one pair per diameter. When a change
-intentionally alters the results, update these arrays: each run appends a
-line with the new \c REF_GPU=(...) or \c REF_CPU=(...) array to
-\c maos_check.ref in the current directory, which can be copied into the
-script. The results and logs are saved to \c maos_check_*.* files.
+on GPU and CPU (with \c maos_check.sh in \c PATH). A configuration fails
+(flag \c F) if maos fails or either result differs from the reference by more
+than about 10%, and is marked \c ? if it differs by more than 3%. The script
+runs maos with \c MAOS_MEM_DEBUG=1: a configuration also fails if more than
+64 kB is not freed (\c L), while smaller leaks are only reported (\c l). The
+number of warnings is shown as well. The script exits with the number of
+failures. The reference values are the \c REF_GPU and \c REF_CPU arrays (wavefront
+error) and \c REF_GPU_TT and \c REF_CPU_TT (tip/tilt) in the script, one set per
+diameter; the tip/tilt is not compared when its reference is missing. When a
+change intentionally alters the results, update these arrays: each run
+appends lines with the new arrays to \c maos_check.ref in the current
+directory, which can be copied into the script. The results and logs are
+saved to \c maos_check_*.* files.
 
 \subsection devel-workflow Contribution Checklist
 
