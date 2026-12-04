@@ -21,5 +21,5 @@
 #ifndef AOS_LIB_BESSEL_MODE_H
 #define AOS_LIB_BESSEL_MODE_H
 #include "loc.h"
-dmat* bessel_modes(loc_t *loc, double D, double k_cutoff, int type);
+dmat* bessel_modes(const loc_t *loc, double D, double k_cutoff, int type);
 #endif

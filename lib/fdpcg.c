@@ -80,7 +80,7 @@ typedef struct fdpcg_work_t{
    @return Newly allocated Fourier domain convolution operator of the selection function. The caller frees it.
 */
 csp*
-fdpcg_saselect(long nx, long ny, real dx, loc_t* saloc, real* saa){
+fdpcg_saselect(long nx, long ny, real dx, const loc_t* saloc, real* saa){
 	const long threas=1;
 	cmat* xsel=cnew(nx, ny);
 	//cfft2plan(xsel,-1);
@@ -388,7 +388,7 @@ fdpcg_prop_trans(long nps, long nxp, long nyp, long* nx, long* ny, real dx, real
    @param[in] save Save the intermediate matrices to files fdpcg_*.
    @return Newly allocated matrix. The caller frees it.
 */
-csp* fdpcg_mhat(long nps, long* nx, long* ny, long nxp, long nyp, real dxp, loc_t* saloc, real* saa, const cmat* invpsd, long nwfs, const dmat* dispx, const dmat* dispy, const real* neai, const long* iwfs, int save){
+csp* fdpcg_mhat(long nps, long* nx, long* ny, long nxp, long nyp, real dxp, const loc_t* saloc, real* saa, const cmat* invpsd, long nwfs, const dmat* dispx, const dmat* dispy, const real* neai, const long* iwfs, int save){
 	long nxtot=0;
 	for(long ips=0; ips<nps; ips++){
 		nxtot+=nx[ips]*ny[ips];

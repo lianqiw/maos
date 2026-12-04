@@ -40,11 +40,11 @@ typedef struct genatm_t{
     mapcell *screen;  /**<The destination screen pointer*/
 }genatm_t;
 map_t *genatm_simple(real r0, real L0, real slope, real dx, long nx, int seed);
-dmat *genatm_loc(loc_t *loc, real r0, real L0, real slope, int seed);
+dmat *genatm_loc(const loc_t *loc, real r0, real L0, real slope, int seed);
 //mapcell* genatm_from_spect(genatm_t *data);
 mapcell* genscreen(genatm_t *data);
 mapcell* genscreen_str(const char *keywords, int seed_default);
-dmat* turbcov(dmat *r, real rmax, real r0, real L0);
+dmat* turbcov(const dmat *r, real rmax, real r0, real L0);
 void spatial_psd(dmat **out, long nx, long ny, real dx, real strength, real L0,
 		 real fmin, real fmax, real slope, real power);
 dmat* turbpsd(long nx, long ny, real dx, real r0, real L0, real slope, real power);

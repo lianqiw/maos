@@ -22,5 +22,5 @@
    Compute combination
 */
 #include "../math/mathdef.h"
-lmat* comb_stars(lmat* nwfsmax, lmat *starvalid, int flag);
+lmat* comb_stars(const lmat* nwfsmax, const lmat *starvalid, int flag);
 #endif

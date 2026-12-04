@@ -23,11 +23,11 @@
    Routines to compute interpolation matrices for stuck and floating actuators.
 */
 dcell *genactcpl(const_anyarray HA, const dmat *W1);
-dspcell *slaving(loccell *aloc, const dcell *actcpl, const lcell *actstuck, const lcell *actfloat, real thres, real scale, int mode);
-void act_stuck(loccell *aloc, anyarray HA, const lcell *stuck);
-void act_zero(loccell *aloc, const dcell *HB, const lcell *dead);
-void act_float(loccell *aloc, dspcell **HA, const dcell *HB, const lcell *actfloat);
-void act_stuck_cmd(loccell *aloc, const dcell *adm, const lcell *stuck);
+dspcell *slaving(loccell *aloc, dcell *actcpl, const lcell *actstuck, const lcell *actfloat, real thres, real scale, int mode);
+void act_stuck(const loccell *aloc, anyarray HA, const lcell *stuck);
+void act_zero(const loccell *aloc, dcell *HB, const lcell *dead);
+void act_float(loccell *aloc, dspcell **HA, dcell *HB, const lcell *actfloat);
+void act_stuck_cmd(const loccell *aloc, dcell *adm, const lcell *stuck);
 dspcell* act_float_interp(loccell *aloc, const lcell *actfloat);
 dsp* act_extrap_lor(loc_t *aloc,const dmat *actcpl, real scl);
 dsp* act_extrap_each(loc_t *aloc,const dmat *actcpl, real scl);

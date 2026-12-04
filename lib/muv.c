@@ -402,7 +402,7 @@ void muv_direct_diag_solve(dmat** xout, const muv_t* A, dmat* xin, int ib){
    @param[in] A The muv_t struct prepared by muv_direct_prep().
    @param[in] xin The input. Nothing is done if NULL.
 */
-void muv_direct_solve(dcell** xout, const muv_t* A, dcell* xin){
+void muv_direct_solve(dcell** xout, const muv_t* A, const dcell* xin){
 	if(!xin) return;
 	if(NX(xin)*NY(xin)==1){/*there is only one cell. */
 		cellinit(xout, 1, 1);
@@ -480,13 +480,13 @@ void muv_bgs_solve(dcell** px, const muv_t* A, const dcell* b){
    @param[in] b The right hand side vector to solve. NULL is special case.
    @return The residual from pcg() for CG; 0 otherwise.
 */
-real muv_solve(dcell** px, const muv_t* L, const muv_t* R, dcell* b){
-	dcell* rhs=NULL;
+real muv_solve(dcell** px, const muv_t* L, const muv_t* R, const dcell* b){
+	dcell* rhs2=NULL;//right hand side computed with R
+	const dcell* rhs=b;
 	real res=0;
 	if(R){
-		muv(&rhs, R, b, 1);
-	} else{
-		rhs=b;
+		muv(&rhs2, R, b, 1);
+		rhs=rhs2;
 	}
 	if(L->bgs){
 		muv_bgs_solve(px, L, rhs);
@@ -503,7 +503,7 @@ real muv_solve(dcell** px, const muv_t* L, const muv_t* R, dcell* b){
 			error("Invalid alg=%d\n", L->alg);
 		}
 	}
-	if(rhs!=b) dcellfree(rhs);
+	dcellfree(rhs2);
 	return res;
 }
 

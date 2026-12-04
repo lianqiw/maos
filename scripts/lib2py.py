@@ -152,8 +152,11 @@ def handle_type(argtype, argname, leading, isconst=False):
 
     if argtype=='loccell' and isref and not isout: #grids
         return (f'py2loccellref({argname})', None, '', '', '', '')
-    if argtype[-4:]=='cell':
-        argtype='cell'
+    if argtype[-4:]=='cell': #a typed cell (dcell, dccell, lcell, dspcell, ...) gives the type of its elements
+        elem=argtype[:-4]
+        while len(elem)>1 and elem[-1]=='c': #nested cell: dccell, cccell
+            elem=elem[:-1]
+        argtype={'d':'dmat','l':'lmat','c':'cmat','s':'smat','z':'zmat','dsp':'dsp','csp':'csp','ssp':'ssp','zsp':'zsp','map':'map_t'}.get(elem, 'cell')
 
     pytype,tid=aotype2py.get(argtype, (None,None))
     prep_type=None #make classes

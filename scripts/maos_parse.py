@@ -182,7 +182,7 @@ def parse_func(srcdir, files):
     funcs=dict()
     lines=parse_file(srcdir, files)
     for fn, ln in zip(files, lines):
-        ln=ln.replace('const_','')
+        ln=re.sub(r'\bconst_(?=\w)', '\x01', ln) #const_anyarray: const
         ln=re.sub(r'\bconst\s+', '\x01', ln) #mark the const qualifiers that are words
         ln=ln.replace('const','')
         ln=ln.replace('* *','**') #remove space between **

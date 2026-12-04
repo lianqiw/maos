@@ -69,13 +69,13 @@ typedef struct muv_t{
 void muv(dcell **xout, const void *A, const dcell *xin, const real alpha);
 void muv_trans(dcell **xout, const void *A, const dcell *xin, const real alpha);
 void muv_ib(dcell **xout, const void *A, const dcell *xin, const real alpha);
-void muv_direct_solve(dcell **xout, const muv_t *A, dcell *xin);
+void muv_direct_solve(dcell **xout, const muv_t *A, const dcell *xin);
 void muv_direct_solve_mat(dmat **xout, const muv_t *A, dmat *xin);
 void muv_direct_prep(muv_t *muv, real svd);
 void muv_direct_free(muv_t *muv);
 void muv_direct_diag_solve(dmat **xout, const muv_t *A, dmat *xin, int ib);
 void muv_bgs_solve(dcell **px, const muv_t *A, const dcell *b);
-real muv_solve(dcell **px, const muv_t *L, const muv_t *R, dcell *b);
+real muv_solve(dcell **px, const muv_t *L, const muv_t *R, const dcell *b);
 void* muv_direct_spsolve(const muv_t *A, const dsp *xin);
 void muv_direct_diag_prep(muv_t *muv, real svd);
 void muv_direct_diag_free(muv_t *muv);

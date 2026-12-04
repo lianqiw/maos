@@ -92,7 +92,7 @@ int cmp_alpha(const void *a, const void *b) {
    @param[in] type 0 for Dirichlet (Jm=0 at boundary), 1 for Neumann (Jm'=0 at boundary).
    @return Modes OPD with one mode per column. Newly allocated; the caller frees it.
 */
-dmat* bessel_modes(loc_t *loc, double D, double k_cutoff, int type) {
+dmat* bessel_modes(const loc_t *loc, double D, double k_cutoff, int type) {
     const long nloc = loc->nloc;
     //double **out_phi, int *out_n_modes
     // 1. Pre-calculate polar coordinates

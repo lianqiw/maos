@@ -22,10 +22,10 @@
    \file mkg.h
    Contains function that creates average gradient operator
 */
-dsp *mkg(loc_t* xloc, loc_t *ploc, dmat *amp, loc_t *saloc, dmat *saa, real saat,
+dsp *mkg(loc_t* xloc, loc_t *ploc, dmat *amp, const loc_t *saloc, const dmat *saa, real saat,
 	real scale, real dispx, real dispy, int do_partial);
-dsp *mkgt(loc_t *xloc, loc_t *ploc, dmat *amp, loc_t *saloc, dmat *saa, real saat,
+dsp *mkgt(loc_t *xloc, loc_t *ploc, dmat *amp, const loc_t *saloc, const dmat *saa, real saat,
 	real scale, real dispx, real dispy, int do_partial);
-dmat* mkg_ngs(dmat *sacent, real thetax, real thetay, real hc, real hs, 
+dmat* mkg_ngs(const dmat *sacent, real thetax, real thetay, real hc, real hs, 
 	int indps, int indastig, int indfocus, int ahstfocus);
 #endif

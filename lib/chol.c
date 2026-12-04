@@ -636,7 +636,7 @@ static void* chol_solve_thread(thread_t* info){
    @param[in] A Cholesky factor.
    @param[in] y Right hand side.
 */
-void chol_solve(dmat** x, spchol* A, dmat* y){
+void chol_solve(dmat** x, spchol* A, const dmat* y){
 	if(y->ny==1){
 		chol_solve_each(x, A, y, 0, 0);
 	} else{//Multi-threaded call

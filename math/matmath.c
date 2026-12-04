@@ -1859,7 +1859,7 @@ R X(fwhm)(X(mat)* A){
    @param[in] A The irradiance (intensity).
    @param[in] thres The threshold relative to peak for computing the second moments.
 */
-void X(gauss_fit)(R* mr, R* ma, R* mb, R* angle, R* amp, X(mat)**img, X(mat)*A, R thres){
+void X(gauss_fit)(R* mr, R* ma, R* mb, R* angle, R* amp, X(mat)**img, const X(mat)*A, R thres){
 	long ny=NY(A);
 	long nx=NX(A);
 
@@ -1935,7 +1935,7 @@ void X(gauss_fit)(R* mr, R* ma, R* mb, R* angle, R* amp, X(mat)**img, X(mat)*A, 
    @param[in] thres The threshold relative to peak.
    @return The equivalent sigma (pixel).
 */
-R X(gauss_sigma)(X(mat)*A, R thres){
+R X(gauss_sigma)(const X(mat)*A, R thres){
 	R mr;
 	X(gauss_fit)(&mr, 0, 0, 0, 0, NULL, A, thres);
 	return mr;
@@ -1946,7 +1946,7 @@ R X(gauss_sigma)(X(mat)*A, R thres){
    @param[in] A The image.
    @return The FWHM (pixel) as 2*sqrt(2*log(2)) times the equivalent sigma.
 */
-R X(fwhm_gauss)(X(mat)* A){
+R X(fwhm_gauss)(const X(mat)* A){
 	return X(gauss_sigma)(A, 0.01)*2*1.17741;
 }
 #ifndef COMP_COMPLEX

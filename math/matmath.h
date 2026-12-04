@@ -93,9 +93,9 @@
     void X(embed)(X(mat) *restrict A, const X(mat) *restrict B, const R theta); \
     void X(embedd)(X(mat) *restrict A, const XR(mat) *restrict B, const R theta); \
     R X(fwhm)(X(mat) *A);						\
-    void X(gauss_fit)(R*mr, R*ma, R*mb, R*theta, R*amp, X(mat)**img, X(mat)*A, R thres);\
-    R X(gauss_sigma)(X(mat)*A, R thres);\
-    R X(fwhm_gauss)(X(mat) *A);\
+    void X(gauss_fit)(R*mr, R*ma, R*mb, R*theta, R*amp, X(mat)**img, const X(mat)*A, R thres);\
+    R X(gauss_sigma)(const X(mat)*A, R thres);\
+    R X(fwhm_gauss)(const X(mat) *A);\
     X(mat) *X(enc)(const X(mat) *A, const X(mat) *dvec, int type, int nthread) CHECK_UNUSED_RESULT;	\
 	typedef T (*X(minsearch_fun))(const T *x, void *info);		\
     int X(minsearch)(T *x, int nmod, T ftol, int nmax, X(minsearch_fun) fun, void *info); \

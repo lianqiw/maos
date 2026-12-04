@@ -160,7 +160,7 @@ void loc_create_map(const loc_t* loc);
    @param[in] iy Index along y.
    @return Value of the map at (ix, iy), converted to long; 0 if out of range.
 */
-static inline long loc_map_get(map_t* map, long ix, long iy){
+static inline long loc_map_get(const map_t* map, long ix, long iy){
 	if(ix>=0&&ix<map->nx&&iy>=0&&iy<map->ny){
 		return (long)map->p[ix+iy*map->nx];
 	} else{
@@ -171,8 +171,8 @@ uint32_t lochash(const loc_t* loc, uint32_t key);
 void loc_embed(anydmat _dest, const loc_t *loc, const_anydmat in, int expanded, int add);
 dcell* loc_embed2(const loc_t* loc, const dmat* arr);
 void loc_embed_cell(dcell** dest, const loc_t* loc, const dcell* in);
-void loc_extract(dmat* dest, const loc_t* loc, map_t* in);
-loc_t* loc_from_map(map_t* amp, real thres);
+void loc_extract(dmat* dest, const loc_t* loc, const map_t* in);
+loc_t* loc_from_map(const map_t* amp, real thres);
 
 void loc_free_map(loc_t* loc);
 void locfree_do(cell* loc);
@@ -180,7 +180,7 @@ void locfree_do(cell* loc);
 real loc_diam(const loc_t* loc);
 int loccenter(const loc_t* loc);
 loc_t* locnew(long nloc, real dx, real dy);
-loc_t* locref(loc_t* in);
+loc_t* locref(const loc_t* in);
 pts_t* ptsnew(long nsa, real dsax, real dsay, long nxsa, long nysa, real dx, real dy);
 void loc_calc_ptt(real rmsout[3], real coeffout[3],
 	const loc_t* loc, real ipcc,
@@ -212,16 +212,16 @@ void loc_reduce(loc_t* loc, dmat* amp, real thres, int cont, int** skipout);
 void loc_reduce_spcell(loc_t* loc, dspcell* sp, int dim, int cont);
 void loc_reduce_sp(loc_t* loc, dsp* sp, int dim, int cont);
 
-void loc_add_focus(const dmat* opd, const loc_t* loc, real val);
+void loc_add_focus(dmat* opd, const loc_t* loc, real val);
 void loc_add_focus_rms(dmat *opd, const loc_t *loc, const dmat *amp, real rms);
 void loc_remove_pttf(dmat *opd, const loc_t *loc, const dmat *wt, int focus);
-void loc_add_focus_offset(const dmat* opd, const loc_t* loc, real val, real ox, real oy);
+void loc_add_focus_offset(dmat* opd, const loc_t* loc, real val, real ox, real oy);
 dmat* loc2mat(loc_t* loc, int piston);
-loc_t* pts2loc(pts_t* pts);
+loc_t* pts2loc(const pts_t* pts);
 void locrot(loc_t* loc, const real theta);
 real loc_angle(const loc_t* loc1, const loc_t* loc2);
 void locstretch(loc_t* loc, const real theta, const real frac);
-loc_t* locdup(loc_t* loc);
+loc_t* locdup(const loc_t* loc);
 void locmean(real* xm, real* ym, const loc_t* loc);
 dmat *parse_poly(const char *_ps);
 loc_t* loctransform(const loc_t* loc, const char* ps);
@@ -231,8 +231,8 @@ void loc_nxny(long* nx, long* ny, const loc_t* loc);
 
 void locresize(loc_t* loc, long nloc);
 #define ptsresize(pts, nsa) if(pts) locresize(pts->loc, nsa)
-void dembed_locstat(dmat** out, real alpha, loc_t* loc, real* oin, real beta, int reverse);
-void cembed_locstat(cmat** out, real alpha, loc_t* loc, real* oin, real beta, int reverse);
+void dembed_locstat(dmat** out, real alpha, const loc_t* loc, real* oin, real beta, int reverse);
+void cembed_locstat(cmat** out, real alpha, const loc_t* loc, real* oin, real beta, int reverse);
 void loc_dxdy(loc_t* loc);
 loc_t* locreaddata(file_t* fp, header_t* header);
 void loc_keywords(cell *loc);

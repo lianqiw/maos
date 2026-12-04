@@ -920,7 +920,7 @@ void servo_output(const servo_t* st, panyarray out_){
    @param[in] gain Servo gain.
    @return Newly allocated residual time series. The caller frees it.
 */
-dmat* servo_test(dmat* input, real dt, int dtrat, dmat* sigma2n, dmat* gain){
+dmat* servo_test(dmat* input, real dt, int dtrat, const dmat* sigma2n, const dmat* gain){
 	if(NY(input)==1){/*single mode. each column is for a mode.*/
 		reshape(input, 1, NX(input));
 	}

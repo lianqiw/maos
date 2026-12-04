@@ -435,7 +435,7 @@ map_t* genatm_simple(real r0, real L0, real slope, real dx, long nx, int seed){
    @param[in] seed Random seed.
    @return Newly allocated OPD (m) defined on loc. The caller frees it.
 */
-dmat* genatm_loc(loc_t* loc, real r0, real dsa, real slope, int seed){
+dmat* genatm_loc(const loc_t* loc, real r0, real dsa, real slope, int seed){
 	real D=loc_diam(loc);
 	dmat* opd=dnew(loc->nloc, 1);
 	map_t* atm=genatm_simple(r0, dsa, slope, loc->dx, ceil(D/loc->dx)*2, seed);
@@ -455,7 +455,7 @@ dmat* genatm_loc(loc_t* loc, real r0, real dsa, real slope, int seed){
    @param[in] L0 Outer scale (m). Infinity means kolmogorov spectrum.
    @return Newly allocated OPD covariance (m^2) with the same size as r. The caller frees it.
 */
-dmat* turbcov(dmat* r, real rmax, real r0, real L0){
+dmat* turbcov(const dmat* r, real rmax, real r0, real L0){
 	real tg1=tgamma(11./6)*pow(24./5*tgamma(6./5.), 5./6.)
 		*pow(2*M_PI/0.5e-6, -2)/pow(M_PI, 8./3.);
 	real vkcoeff=tg1/pow(2, 5./6.);

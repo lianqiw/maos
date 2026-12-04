@@ -80,7 +80,7 @@ static int comb_next(int* comb, long n, long k){
    @return Newly allocated nwfstot*ncomb array with the star index of each wfs (wfs of powfs 0 first)
    for each combination, or NULL if none is valid. The caller frees it.
 */
-lmat* comb_stars(lmat* nwfsmax, lmat *starvalid, int flag){
+lmat* comb_stars(const lmat* nwfsmax, const lmat *starvalid, int flag){
 	lmat *res=NULL;
 	const int npowfs=(int)NX(nwfsmax);
 	const int nstar=(int)NX(starvalid);

@@ -25,7 +25,7 @@
    @param[in] ng Number of gradients per subaperture. If ng>2, treat as diagonal matrix (for raw PWFS).
    @return The (nsa*ng) x (nsa*ng) sparse matrix. Newly allocated; the caller frees it.
 */
-dsp* nea2sp(dmat* nea, int ll, int ur, int ng){
+dsp* nea2sp(const dmat* nea, int ll, int ur, int ng){
 	if(NY(nea) != ng && NY(nea)!=3){
 		error("nea has wrong format:%ldx%ld. Expect 2 or 3 columns.\n", NX(nea), NY(nea));
 	}

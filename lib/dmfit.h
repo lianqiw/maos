@@ -96,7 +96,7 @@ struct dmfit_t{
 dmfit_t *dmfit_new(const dmfit_cfg_t *cfg);
 dmfit_t *dmfit_alloc(const dmfit_cfg_t *cfg);
 void dmfit_setup(dmfit_t *fit);
-void dmfit_solve(dcell **a, dmfit_t *fit, dcell *x);
+void dmfit_solve(dcell **a, dmfit_t *fit, const dcell *x);
 void dmfit_free(dmfit_t *fit);
 void dmfit_rhs(dcell **xout, const void *A, const dcell *xin, const real alpha);
 void dmfit_lhs(dcell **xout, const void *A, const dcell *xin, const real alpha);

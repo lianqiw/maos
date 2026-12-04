@@ -134,7 +134,7 @@ loc_t* locnew(long nloc, real dx, real dy){
    @param[in] in The loc to reference.
    @return Newly allocated loc sharing coordinates with in; the caller frees it with locfree(). NULL if in is NULL.
 */
-loc_t* locref(loc_t* in){
+loc_t* locref(const loc_t* in){
 	if(!in) return NULL;
 	loc_t* loc=dmat2loc_inplace(dref(in->dmat));
 	loc->dx=in->dx;
@@ -523,7 +523,7 @@ void loc_embed_cell(dcell** pdest, const loc_t* loc, const dcell* in){
   @param[in] loc The loc. Its map must exist.
   @param[in] in 2-d array with the same dimension as loc->map.
 */
-void loc_extract(dmat* dest, const loc_t* loc, map_t* in){
+void loc_extract(dmat* dest, const loc_t* loc, const map_t* in){
 	if(!dest||!loc||!in) return;
 	map_t* map=loc->map;
 	if(!map){
@@ -550,7 +550,7 @@ void loc_extract(dmat* dest, const loc_t* loc, map_t* in){
    @param[in] thres Threshold relative to the maximum of map. Points above it are valid.
    @return Newly allocated loc; the caller frees it with locfree(). NULL if map is NULL.
 */
-loc_t* loc_from_map(map_t* map, real thres){
+loc_t* loc_from_map(const map_t* map, real thres){
 	if(!map) return NULL;
 	const real dx=map->dx;
 	const real dy=map->dy;
@@ -1419,13 +1419,13 @@ void loc_reduce_sp(loc_t* loc, dsp* sp, int dim, int cont){
    Add val amount of focus to opd. The unit is in radian like.
    Piston is removed. The focus is centered at ox, oy
 
-   @param[in,out] opd OPD on loc. Modified in place despite const.
+   @param[in,out] opd OPD on loc. Modified in place.
    @param[in] loc The loc.
    @param[in] val Coefficient a of focus a*(x^2+y^2).
    @param[in] ox Center along x (m).
    @param[in] oy Center along y (m).
 */
-void loc_add_focus_offset(const dmat* opd, const loc_t* loc, const real val, const real ox, const real oy){
+void loc_add_focus_offset(dmat* opd, const loc_t* loc, const real val, const real ox, const real oy){
 	if(!opd||!loc||!val) return;
 	if(loc->nloc!=opd->nx*opd->ny){
 		error("Invalid dimensions. loc has %ld, opd has %ldx%ld\n", loc->nloc, opd->nx, opd->ny);
@@ -1450,11 +1450,11 @@ void loc_add_focus_offset(const dmat* opd, const loc_t* loc, const real val, con
    Add val amount of focus (radian like unit) centered at the origin to opd.
    Piston is removed. See loc_add_focus_offset().
 
-   @param[in,out] opd OPD on loc. Modified in place despite const.
+   @param[in,out] opd OPD on loc. Modified in place.
    @param[in] loc The loc.
    @param[in] val Coefficient a of focus a*(x^2+y^2).
 */
-void loc_add_focus(const dmat* opd, const loc_t* loc, const real val){
+void loc_add_focus(dmat* opd, const loc_t* loc, const real val){
 	loc_add_focus_offset(opd, loc, val, 0, 0);
 }
 /**
@@ -1490,7 +1490,7 @@ dmat* loc2mat(loc_t* loc, int piston){
    @param[in] pts The subaperture points.
    @return Newly allocated loc of all points in all subapertures; the caller frees it with locfree(). NULL if pts is NULL.
 */
-loc_t* pts2loc(pts_t* pts){
+loc_t* pts2loc(const pts_t* pts){
 	if(!pts) return NULL;
 	long nsa=pts->nsa;
 	long npsa=pts->nxsa*pts->nysa;
@@ -1587,7 +1587,7 @@ void locstretch(loc_t* loc, const real theta, const real frac){
    @param[in] loc The loc to copy.
    @return Newly allocated loc; the caller frees it with locfree(). NULL if loc is NULL.
 */
-loc_t* locdup(loc_t* loc){
+loc_t* locdup(const loc_t* loc){
 	if(!loc) return NULL;
 	loc_t* res=locnew(loc->nloc, loc->dx, loc->dy);
 	memcpy(res->locx, loc->locx, sizeof(real)*loc->nloc);
@@ -1920,7 +1920,7 @@ void locresize(loc_t* loc, long nloc){
 
 #define LOC_EMBED_DEF(X, T, R, OPX)					\
     void X(embed_locstat)(X(mat) **restrict out, real alpha,		\
-			  loc_t *restrict loc, R *restrict oin, real beta, int reverse){	\
+			  const loc_t *restrict loc, R *restrict oin, real beta, int reverse){	\
 	if(!loc ||!oin) return ;\
 	locstat_t *restrict locstat=loc->stat;				\
 	if(!*out){							\

@@ -32,7 +32,7 @@ typedef struct spchol{
 /* assume large file support.  If problems occur, compile with -DNLARGEFILE */
 spchol* chol_factorize(const dsp* A_in);
 dsp* chol_factorize2(lmat** Cp, const dsp* A_in);
-void chol_solve(dmat** x, spchol* A, dmat* y);
+void chol_solve(dmat** x, spchol* A, const dmat* y);
 dsp* chol_spsolve(spchol* A, const dsp* y);
 void chol_free_do(spchol* A);
 #define chol_free(A) ({chol_free_do(A);A=NULL;})

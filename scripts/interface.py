@@ -460,7 +460,8 @@ class cell(Structure):
 
     Args:
         arr: numpy array, list, or None (empty cell).
-        tid: expected MAOS type id (0 or 0x6421 for no conversion).
+        tid: expected MAOS type id (0 or 0x6421 for no conversion). For a cell
+            (object array), the type of the elements (e.g., 0x6402 for dcell).
 
     Raises:
         TypeError: if the dtype is not supported or cannot be converted to tid.
@@ -503,7 +504,7 @@ class cell(Structure):
             tmpid=dtype2id.get(arr.dtype.type)
             if tmpid is None:
                 raise TypeError(f'cell: unsupported data type {arr.dtype}. Supported are {[np.dtype(key).name for key in dtype2id]}')
-            if tid!=0 and tmpid != tid and tid!=0x6421 : #and tmpid !=0x6421:
+            if tid!=0 and tmpid != tid and tid!=0x6421 and arr.dtype.kind!='O': #a cell passes tid to its elements
                 dtp = next((key for key, value in dtype2id.items() if value == tid), None)
                 if dtp is None:
                     raise TypeError(f'cell: cannot convert {arr.dtype} array to MAOS type {tid:#x} (sparse input is expected?)')
@@ -543,7 +544,7 @@ class cell(Structure):
                         else:
                             arri=arr[iy,ix]
                         if arri is not None:
-                            self.qarr[iy,ix]=py2cell(arri) #object array
+                            self.qarr[iy,ix]=py2cell(arri, tid) #object array: elements are converted to tid (e.g., dmat for dcell)
                         if self.qarr[iy,ix] is None or isinstance(self.qarr[iy,ix], int): #None or empty element
                             self.parr[iy,ix]=0
                         elif isinstance(self.qarr[iy,ix], Structure):
@@ -586,7 +587,9 @@ class loc(Structure):
     meter) as loc_t. The data is borrowed if it is C contiguous double,
     otherwise a converted copy is kept in the object. dx, dy, ht, and iac are
     taken from the header keys (aoarray) if present; otherwise dx and dy are
-    estimated as the median of the nonzero spacing between consecutive points.
+    estimated as the median of the nonzero spacing between consecutive points
+    (along the other axis for points on a line). The map and stat that C may
+    add (e.g., loc_create_map) are freed with the object.
 
     Raises:
         ValueError: if arr is not of shape (2, n).
@@ -645,8 +648,11 @@ class loc(Structure):
                 self.locstat_t=None
                 self.map=None
                 keys=parse_header(header) #dx, dy, ht, iac from the header if it has them (e.g., a loc from C)
-                self.dx=float(keys['dx']) if 'dx' in keys else np.median(dlocx[dlocx>0])
-                self.dy=float(keys['dy']) if 'dy' in keys else (self.dx if 'dx' in keys else np.median(dlocy[dlocy>0]))
+                #median of the nonzero spacing; a line of points uses the spacing along the other axis
+                spx=np.median(dlocx[dlocx>0]) if np.any(dlocx>0) else 0.
+                spy=np.median(dlocy[dlocy>0]) if np.any(dlocy>0) else 0.
+                self.dx=float(keys['dx']) if 'dx' in keys else (spx or spy)
+                self.dy=float(keys['dy']) if 'dy' in keys else (self.dx if 'dx' in keys else (spy or spx))
                 self.ht=float(keys.get('ht', 0))
                 self.iac=float(keys.get('iac', 0))
                 self.dratio=1
@@ -656,6 +662,10 @@ class loc(Structure):
                 #print(f'loc: locx={self.locx:x} locy={self.locy:x}')
                 #print('loc: dx={0}, dy={1}'.format(self.dx, self.dy))
         #default initialization to zero
+    def __del__(self):
+        #C may add the map (loc_create_map) or stat to a const loc: free them
+        if (self.map or self.locstat_t) and lib is not None:
+            lib.locfree_do(byref(self))
     def __array_finalize__(self, obj):
         if obj is None:
             return

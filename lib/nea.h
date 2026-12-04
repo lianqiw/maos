@@ -24,7 +24,7 @@
    subapertures is stored as nsa x 2 (xx, yy) or nsa x 3 (xx, yy, xy) matrix,
    or nsa x ng for ng>2 (diagonal, for raw PWFS).
 */
-dsp *nea2sp(dmat *nea, int ll, int ur, int ng);
+dsp *nea2sp(const dmat *nea, int ll, int ur, int ng);
 void nea_chol(dmat **pout, const dmat *in, int ng);
 void nea_inv(dmat **pout, const dmat *in, int ng, real scale);
 void nea_mm(dmat **pout, const dmat *in, int ng);
