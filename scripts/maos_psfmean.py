@@ -67,7 +67,7 @@ def auto_crop_roi(img, fraction=0.9, total=None):
     Parameters
     ----------
     img : 2-D array
-        The image, indexed as img[y, x]. A cell_ndarray from libaos read()
+        The image, indexed as img[y, x]. An aoarray from libaos read() or readbin()
         keeps its header and keywords in the output.
     fraction : float
         Fraction of the total energy to enclose, in (0, 1].
@@ -93,8 +93,8 @@ def auto_crop_roi(img, fraction=0.9, total=None):
     #largest even half-size-symmetric square around (cy, cx) that fits
     nmax = 2 * min(cy, cx, ny - cy, nx - cx)
     if total is None:
-        total = getattr(img, 'SUM', None)
-        if not isinstance(total, float):
+        total = getattr(img, 'SUM', None) #a header key (int or float)
+        if not isinstance(total, (int, float)):
             total = np.sum(img)
     #integral image: cs[i, j] is the sum of img[:i, :j]
     cs = np.zeros((ny + 1, nx + 1))
@@ -139,7 +139,7 @@ def average_psf(fn):
     Returns
     -------
     datas : array
-        One PSF per wavelength (object array of cell_ndarray as read by
+        One PSF per wavelength (object array of aoarray as read by
         libaos read()), each with the header of the first valid file.
     headers : list
         The header of each PSF.

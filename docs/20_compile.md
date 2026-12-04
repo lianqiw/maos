@@ -293,7 +293,8 @@ path, e.g., `export PYTHONPATH=$src_dir/scripts`. They need `numpy` and
 `scipy`; `draw.py` also needs `matplotlib`.
 
 - `readbin.py`: `readbin(filename)` reads `.bin` and `.fits` files (also
-  gzip compressed).
+  gzip compressed). The arrays carry the header in `.header`, and its
+  key=value entries in `.keys` and as attributes (e.g., `psf.wvl`).
 - `maos_result.py`: `maos_res()` and related functions read and average the
   wavefront error results in result folders (see \ref page40_results).
 - `draw.py`: `draw(loc, opd)` plots an OPD defined on coordinates `loc`;
@@ -302,7 +303,8 @@ path, e.g., `export PYTHONPATH=$src_dir/scripts`. They need `numpy` and
   (through `interface.py`). It includes `read()` and `write()` for `.bin`
   and `.fits` files. Set the environment variable `MAOS_AOLIB` to the full
   path of `aolib.so`, e.g., `export MAOS_AOLIB=~/work/maos/optim/bin/aolib.so`.
-  `libaos.py` must match the headers of the build; see \ref devel-bindings.
+  `libaos.py` is not in the repository; the build generates it from the
+  headers (with `python3`); see \ref devel-bindings.
 - `maos_client.py`: an interface to a running `maos`, see
   \ref compile-maos-client.
 

@@ -28,6 +28,22 @@ ___bin_aolib_so_LDFLAGS+=-Wl,-force_load,.libs/libaos.a,../math/.libs/libaomath.
 endif
 endif
 
+#Python bindings of aolib.so (scripts/libaos.py in the source tree, ignored by git), generated
+#from the headers when they change. It does not depend on the configuration, so build folders share it.
+#It is written to a temporary file first, as several build folders may generate it at the same time.
+LIBAOS_PY=$(SRC_DIR)/scripts/libaos.py
+all-local: $(LIBAOS_PY)
+$(LIBAOS_PY): $(nobase_include_HEADERS) ../mex/aolib.h ../sys/scheduler_client.h ../scripts/lib2py.py ../scripts/maos_parse.py
+	@echo "  GEN      scripts/libaos.py"; \
+	if command -v python3 >/dev/null 2>&1; then \
+		tmp=$@.$$$$; \
+		if python3 $(SRC_DIR)/scripts/lib2py.py $(SRC_DIR) $$tmp >/dev/null && mv -f $$tmp $@; then :; else \
+			rm -f $$tmp; echo "Warning: failed to generate $@"; \
+		fi; \
+	else \
+		echo "Warning: python3 is not found. $@ is not generated"; \
+	fi
+
 #BUILT_SOURCES=aolib.h
 #aolib.h:$(nobase_include_HEADERS)
 #	gcc -E $(SRC_DIR)/lib/aos.h > $(SRC_DIR)/lib/aolib.h

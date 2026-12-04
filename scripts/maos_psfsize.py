@@ -32,7 +32,7 @@ import numpy as np
 import glob
 
 
-from warnings import warn
+from aoarray import parse_header
 import libaos as aos #this uses maos libaos.so
 from maos_psfmean import average_psf, auto_crop_roi
 from moffat_utils import moffat_fit, moffat_fwhm, moffat_square_width
@@ -154,11 +154,10 @@ def parse_header_float(headers, key):
     Parameters
     ----------
     headers : list
-        One header per PSF. Each is either a FITS header string made of
-        80-character cards "KEY     = value / comment", or a dict mapping the
-        key to a "value / comment" string.
+        One header per PSF (the header string of the array as read by
+        readbin() or libaos read(), e.g., FITS cards "KEY     = value / comment").
     key : str
-        The upper case keyword, e.g., 'DP', 'WVL' or 'SUM'.
+        The keyword (regardless of case), e.g., 'DP', 'WVL' or 'SUM'.
 
     Returns
     -------
@@ -167,25 +166,10 @@ def parse_header_float(headers, key):
 
     Raises
     ------
-    Exception
-        If the value cannot be parsed (no '/' after the value).
+    KeyError
+        If a header does not have the key.
     """
-    res=[]
-    for hh in headers:
-        dp=''
-        if isinstance(hh, str):
-            s1=hh.find(f'{key} ')
-            if s1!=-1:
-                dp=hh[s1+10:]
-            
-        elif isinstance(hh, dict):
-            dp=hh[key]
-        if dp.find('/')==-1:
-            warn(f'dp: {dp}')
-            raise(Exception('Unable to parse header'))
-        dp=float(dp[:dp.find('/')])
-        res.append(dp)
-    return np.stack(res)
+    return np.array([float(parse_header(hh)[key]) for hh in headers])
 def proc_psf_fit(fn, fn_cache=None, EEs=(0.5, 0.8), **kargs):
     """
     Read PSFs and compute their size by fitting a model with moffat_fit().

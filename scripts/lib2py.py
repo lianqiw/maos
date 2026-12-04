@@ -96,7 +96,7 @@ aotype2py={
     'void':('',0),
 }
 #process variable type
-def handle_type(argtype, argname, leading):
+def handle_type(argtype, argname, leading, isconst=False):
     """Map one C function argument to Python wrapper code.
 
     Parameters:
@@ -104,9 +104,13 @@ def handle_type(argtype, argname, leading):
         argname: argument name, possibly with a "[n]" array suffix.
         leading: true if all preceding arguments were outputs. A real* or
             double* argument is then taken as a scalar output.
+        isconst: the argument is declared const. An array argument that is
+            not const may be modified by C: it is converted to a variable
+            before the call and written back to the Python array after the
+            call if the conversion made a copy (see cell.writeback()).
 
     Returns:
-        (py2c, prep_type, prep_in, prep_out, pyarg_out):
+        (py2c, prep_type, prep_in, prep_out, pyarg_out, post_call):
         py2c: expression passed to the C function.
         prep_type: struct type name if the argument is a struct (its
             make_class definition must be emitted), else None or ''.
@@ -114,6 +118,7 @@ def handle_type(argtype, argname, leading):
         prep_out: code line(s) allocating storage for an output argument.
             Non-empty means the argument is an output, not a Python input.
         pyarg_out: expression returning the output value to Python, or ''.
+        post_call: code line(s) to run after the call, or ''.
         If the type is not supported, every element (or py2c/argname) is
         'Unknown', which makes the caller skip the function.
     """
@@ -121,14 +126,14 @@ def handle_type(argtype, argname, leading):
         nel=argname[argname.find('[')+1:-1]
         if nel.isdigit(): #fixed size array is output
             argname=argname[:argname.find('[')]
-            return (argname, None, '', f'    {argname}=(c_double*{nel})()\n', f'np.array({argname})')
+            return (argname, None, '', f'    {argname}=(c_double*{nel})()\n', f'np.array({argname})', '')
     if argtype=='anyarray':
         argtype='cell*'
     elif argtype=='panyarray':
         argtype='cell**'
 
     if (len(argtype)>3 and argtype[-3:]=='***') or argname.count('[')>0: #unknown
-        return ('Unknown', 'Unknown','Unknown','Unknown', 'Unknown')
+        return ('Unknown', 'Unknown','Unknown','Unknown', 'Unknown', '')
     elif argtype[-2:]=='**': #output
         isout=1
         isref=1
@@ -146,7 +151,7 @@ def handle_type(argtype, argname, leading):
         isref=0
 
     if argtype=='loccell' and isref and not isout: #grids
-        return (f'py2loccellref({argname})', None, '', '', '')
+        return (f'py2loccellref({argname})', None, '', '', '', '')
     if argtype[-4:]=='cell':
         argtype='cell'
 
@@ -155,6 +160,7 @@ def handle_type(argtype, argname, leading):
     prep_in=''  #convert input
     prep_out='' #allocation storage for C output 
     pyarg_out='' #return output value
+    post_call='' #after the call
     if pytype is None and argtype in opaque and isref and not isout: #opaque handle from C
         py2c=argname
     elif pytype is None: #represent as a struct
@@ -171,7 +177,11 @@ def handle_type(argtype, argname, leading):
             argname='Unknown'
         
     elif pytype=='cell':#arbitrary array
-        if isref:
+        if isref and not isout and not isconst: #C may modify it: write back to a converted copy
+            prep_in=f'    {argname}_c=py2cell({argname},{tid})\n'
+            py2c=f'py2ref({argname}_c)'
+            post_call=f'    writeback({argname}_c)\n'
+        elif isref:
             py2c='py2cellref({},{})'.format(argname, tid)
         else:
             py2c='py2cell({},{})'.format(argname, tid)
@@ -201,7 +211,7 @@ def handle_type(argtype, argname, leading):
         prep_out=f'    {argname}={pytype}()\n'
         pyarg_out=argname+'.value'
 
-    return (py2c, prep_type, prep_in, prep_out, pyarg_out)
+    return (py2c, prep_type, prep_in, prep_out, pyarg_out, post_call)
 
 #process function return type
 def handle_output(funtype, funname):
@@ -267,6 +277,7 @@ for funname in funcs: #loop over functions
     argin=''   #arguments passing to C function
     pyargout=''  #output from python function
     prepin=''
+    postcall='' #code after the C call
     if funtype!='void': #with C outupt
         fun_rtn, fun_val, str_def=handle_output(funtype, funname2)
         pyargout+=fun_val+','
@@ -290,7 +301,8 @@ for funname in funcs: #loop over functions
             argin+=('c_char_p(b'+argname+')' if argname.startswith('"') else argname)+','
             leading=0
         else: #variables
-            py2c, prep_type, prep_in, prep_out, pyarg_out=handle_type(argtype, argname, leading)
+            py2c, prep_type, prep_in, prep_out, pyarg_out, post_call=handle_type(argtype, argname, leading, len(arg)>2 and arg[2])
+            postcall+=post_call
             if not prep_out:
                 leading=0
             argin+=py2c+',' #input argument to C function
@@ -318,7 +330,7 @@ for funname in funcs: #loop over functions
     #C definition as documentation
     fundef+='\n    """'+funtype+' '+funname2+'('
     for arg in funargs:
-        fundef+=(arg[1] if arg[0]=='number' else arg[0]+' '+arg[1])+', '
+        fundef+=(arg[1] if arg[0]=='number' else ('const ' if len(arg)>2 and arg[2] else '')+arg[0]+' '+arg[1])+', '
     if len(funargs)>0:
         fundef=fundef[:-2]
     fundef+=');"""'
@@ -337,6 +349,8 @@ for funname in funcs: #loop over functions
         fundef+='\n    if out: out._keep=_args'
     else:
         fundef+='\n    '+argout+'lib.'+funname2+'('+argin+')'
+    if postcall:
+        fundef+='\n'+postcall.rstrip('\n')
     if len(pyargout)>0:
         fundef+='\n    return '+pyargout
 

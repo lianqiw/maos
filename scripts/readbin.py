@@ -17,11 +17,13 @@ Conventions:
       shape (ny, nx); one with ny==1 is returned as a 1-d array of shape (nx,).
     - A cell array is returned as a numpy object array with the same convention.
       Empty elements are returned as empty arrays.
-    - Sparse matrices (MAOS CSC) are returned as scipy.sparse.csr_matrix of
+    - Sparse matrices (MAOS CSC) are returned as aosparse (scipy.sparse.csr_array) of
       shape (ny, nx), i.e., the transpose convention as dense arrays.
-    - Each returned dense or sparse array carries the header in its ``header``
-      attribute: a string (or numpy array of strings, one per line) for .bin
-      files, a dict of keyword/value strings for .fits files.
+    - Dense and cell arrays are returned as aoarray (numpy.ndarray). Each
+      returned array carries the header string in ``header`` and its key=value
+      entries in ``keys`` and as attributes (see aoarray.py). For .fits files,
+      the header is the FITS cards (KEY     = value / comment), one per line,
+      as read by MAOS.
     - A FITS file with several images (HDUs) is returned as an object array of
       them, each with its own header.
 
@@ -33,28 +35,12 @@ Requirements: numpy, scipy.
 """
 import sys
 import numpy as np
-import scipy.sparse as sparse
 import os
 import gzip
 import struct
 import socket
 from warnings import warn
-
-class cell_ndarray(np.ndarray):
-    '''numpy.ndarray subclass that can carry extra attributes such as ``header``.
-
-    Args:
-        input_array: anything accepted by numpy.asarray (not copied if possible).
-        **attrs: attributes to attach to the new array.
-    '''
-    def __new__(cls, input_array, **attrs):
-        obj = np.asarray(input_array).view(cls)
-        obj.__dict__.update(attrs)
-        return obj
-
-    def __array_finalize__(self, obj):
-        if obj is not None:
-            self.__dict__.update(getattr(obj, "__dict__", {}))
+from aoarray import aoarray, aosparse, parse_header
 
 # magic number are used in bin files to indicate data type (last 2 bytes; see sys/bin.h)
 # dname describes data type. M_ types are fundamental types.
@@ -188,9 +174,9 @@ def readbin(file):
             in turn, like MAOS does.
 
     Returns:
-        The data: numpy array (cell_ndarray with a ``header`` attribute),
-        scipy.sparse.csr_matrix, or numpy object array for cell arrays (see the
-        module docstring for the shape conventions). A FITS file with several
+        The data with its header: aoarray (numpy array; object array for
+        cell arrays) or aosparse (scipy.sparse.csr_array) (see the module
+        docstring for the shape conventions). A FITS file with several
         images returns an object array of them, each with its own header.
 
         If the file does not exist, is zstd compressed, or cannot be parsed, a
@@ -269,7 +255,7 @@ def readbin_auto(fp, isfits, scan=0):
             out2=np.empty(len(out), dtype=object)
             for i, out_i in enumerate(out):
                 out2[i]=out_i
-            out=out2
+            out=aoarray(out2, '')
     else:
         [out, err]=readbin_do(fp, isfits)
 
@@ -340,7 +326,7 @@ def readbin_do(fp, isfits):
         if len(Jc)!=ny+1 or len(Ir)!=nz or len(P)!=nz:
             raise ValueError('readbin: sparse matrix is truncated')
         #MAOS CSC of nx*ny is python CSR of ny*nx
-        out=sparse.csr_matrix((P, Ir, Jc), shape=(ny, nx))
+        out=aosparse((P, Ir, Jc), shape=(ny, nx), header=header)
     elif dname[0:2]=='M_' and nx>0 and ny>0: #dense matrix
         datatype=np.dtype(dname2type[dname])
         if isfits:
@@ -357,17 +343,17 @@ def readbin_do(fp, isfits):
             byteleft=byteread%2880
             if byteleft:
                 fp.read(2880-byteleft) #avoid seek, which doesn't work with gzip
-            bscale=float(header.get('BSCALE', '1').split('/')[0])
-            bzero=float(header.get('BZERO', '0').split('/')[0])
+            keys=parse_header(header)
+            bscale=float(keys.get('BSCALE', 1))
+            bzero=float(keys.get('BZERO', 0))
             if bscale!=1 or bzero!=0: #physical value
                 out=out*bscale+bzero
                 if datatype.kind in 'iu' and bscale==1 and bzero==int(bzero): #keep integer type, e.g., signed 8 bit
                     out=out.astype(np.int64 if bzero<0 or datatype.itemsize>4 else np.uint64)
     else:
         out=np.array(())
-    if isinstance(out, np.ndarray):
-        out=out.view(cell_ndarray)
-    out.header=header #scipy sparse matrices also accept attributes
+    if not isinstance(out, aosparse):
+        out=aoarray(out, header)
     return (out, err)
 
 
@@ -377,8 +363,10 @@ def readfits_header(fp):
     Returns:
         (magic, nx, ny, header): MAOS magic number (M_EOD at the end of file),
         dimensions (NAXIS1, NAXIS2; for NAXIS=3, NAXIS1 must be 2 for complex
-        numbers or 1), and a dict of the other keywords (values are the raw
-        strings after '= ', including any comment).
+        numbers or 1), and the header string as read_fits_header() in
+        sys/bin.c gives it: the cards after the NAXISn cards, one per line,
+        without trailing spaces, except EXTEND, PCOUNT, GCOUNT, and END; the
+        text of COMMENT cards; and CONTINUE cards appended to the previous line.
 
     Raises:
         ValueError: for unsupported or corrupted headers.
@@ -389,7 +377,7 @@ def readfits_header(fp):
     nx=0
     ny=0
     nc=1
-    header={}
+    lines=[]
     while END==0:
         start=0
         if page==0: #first page
@@ -425,24 +413,26 @@ def readfits_header(fp):
             res=fp.read(80)
             if len(res)!=80:
                 raise ValueError('readbin: fits header is truncated')
-            if not END:
-                key=res[0:7].strip().decode('ascii')
-                value=res[9:].strip().decode('ascii')
-                if key=='END':
-                    END=1 #do not break. let all data be read
-                elif key=='COMMENT' or key == 'HISTORY':
-                    header[key]=header.get(key,'')+value
-                elif key=='PCOUNT':
-                    value=int(value.split('/')[0])
-                    if value != 0:
-                        raise(ValueError('readbin only support PCOUNT=0, but is {}'.format(value)))
-                elif key=='GCOUNT':
-                    value=int(value.split('/')[0])
-                    if value != 1:
-                        raise(ValueError('readbin only support GCOUNT=1, but is {}'.format(value)))
-                elif key!='EXTEND':
-                    header[key]=value
+            if END:
+                continue #read the rest of the page
+            card=res.decode('ascii', errors='replace')
+            key=card[0:8].strip()
+            if key=='END':
+                END=1
+            elif key=='PCOUNT' or key=='GCOUNT':
+                value=int(card[10:].split('/')[0])
+                if value != (0 if key=='PCOUNT' else 1):
+                    raise ValueError(f'readbin only support PCOUNT=0 and GCOUNT=1, but {key} is {value}')
+            elif key!='EXTEND':
+                text=card[10:] if key in ('COMMENT', 'CONTINUE') else card
+                text=text.rstrip()
+                if text:
+                    if key=='CONTINUE' and lines:
+                        lines[-1]+=text
+                    else:
+                        lines.append(text)
         page=page+1
+    header='\n'.join(lines)
     if END == 1:
         try:
             if nc==2:#complex
@@ -474,8 +464,7 @@ def readbin_header(fp):
     (uint64), all little endian. M_EOD (end of data) has no dimensions.
 
     Returns:
-        (magic, nx, ny, header): header is a string, or a numpy array of
-        strings if it has several lines.
+        (magic, nx, ny, header): header is a string (lines separated by newline).
 
     Raises:
         ValueError: if a keyword block is corrupted.
@@ -497,9 +486,6 @@ def readbin_header(fp):
     else:
         nx=0
         ny=0
-    header=header.strip('\n')
-    if header.find('\n')!=-1:
-        header=np.array(header.split('\n'))
     return (magic, nx, ny, header)
 
 if __name__ == '__main__':
