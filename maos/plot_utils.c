@@ -669,7 +669,7 @@ void plot_psf(const_anycell _psf2s, const char *psfname, int type, int ievl, dma
 				if(psftemp&&NX(psftemp)!=c->nx){
 					dfree(psftemp);
 				}
-				cabs22d(&psftemp, 0, cmat_cast(c), 1);
+				cabs2_to(&psftemp, 0, cmat_cast(c), 1);
 				psfreal=psftemp;
 			}
 			draw(topname, (plot_data){.image=psfreal},

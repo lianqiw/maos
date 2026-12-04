@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef __UTILS_MEM_H
-#define __UTILS_MEM_H
+#ifndef AOS_SYS_MEM_H
+#define AOS_SYS_MEM_H
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif

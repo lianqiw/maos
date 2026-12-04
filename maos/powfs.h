@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_POWFS_H
-#define AOS_POWFS_H
+#ifndef AOS_MAOS_POWFS_H
+#define AOS_MAOS_POWFS_H
 #include "common.h"
 #include "powfs_utils.h"
 powfs_t * setup_powfs_init(const parms_t *parms, map_t *aper);

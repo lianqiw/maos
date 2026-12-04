@@ -20,8 +20,8 @@
    Routines for hysteresis modeling
 */
 
-#ifndef SKYC_HYST_H
-#define SKYC_HYST_H
+#ifndef AOS_LIB_HYST_H
+#define AOS_LIB_HYST_H
 
 #include "../math/mathdef.h"
 

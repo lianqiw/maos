@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_SKYSIM_H
-#define SKYC_SKYSIM_H
+#ifndef AOS_SKYC_SKYSIM_H
+#define AOS_SKYC_SKYSIM_H
 #include "parms.h"
 #include "types.h"
 void skysim(const parms_s *parms);

@@ -72,7 +72,7 @@ X(cell)* X(cellnew_mmap)(long nx, long ny, long* nnx, long* nny, const char* key
 	if(disable_save&&!IS_SHM(fn)){
 		//dbg("File saving is disabled\n");
 		fn=NULL;
-		//return X(cellnew3)(nx, ny, nnx, nny);
+		//return X(cellnew_dims)(nx, ny, nnx, nny);
 	}
 	
 	long metasize=3*8;
@@ -119,7 +119,7 @@ X(cell)* X(cellnew_mmap)(long nx, long ny, long* nnx, long* nny, const char* key
    @return The cell with zero initialized blocks, or NULL if nx or ny is 0 or mmap failed. Newly allocated; the
    caller frees it.
 */
-X(cell)* X(cellnewsame_mmap)(long nx, long ny, long mx, long my, const char* keywords, const char* format, ...){
+X(cell)* X(cellnew_same_mmap)(long nx, long ny, long mx, long my, const char* keywords, const char* format, ...){
 	format2fn;
 	return X(cellnew_mmap)(nx, ny, (long*)-mx, (long*)-my, keywords, fn?"%s":NULL, fn);
 }

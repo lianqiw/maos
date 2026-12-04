@@ -38,7 +38,7 @@ extern int KEEP_MEM;
 
 int sim_pipe[2]={0,0};
 /**
-   \file sim.h
+   \file sim.c
 
    Contains main simulation blocks.
 */

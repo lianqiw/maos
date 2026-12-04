@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_PHOTON_H
-#define SKYC_PHOTON_H
+#ifndef AOS_SKYC_PHOTON_H
+#define AOS_SKYC_PHOTON_H
 typedef struct ZB_S{
   dmat *wvl;        /**<Center wavelength*/
   dmat *Z;          /**<Zero magnitude flux (#photon/s/m^2)*/

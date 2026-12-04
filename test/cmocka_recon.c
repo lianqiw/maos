@@ -129,13 +129,13 @@ static void problem_muv(muv_t *A, const problem_t *p, int sparse, int lowrank){
 static void assert_cell_near_vec(const dcell *x, const dmat *ref, real tol){
 	dmat *xm=dcell2m(x);
 	reshape(xm, PN(xm), 1);
-	assert_dmat_near(xm, ref, tol*(1+dmaxabs(ref)));
+	assert_dmat_near(xm, ref, tol*(1+dabsmax(ref)));
 	dfree(xm);
 }
 /** Diagonal (Jacobi) preconditioner. M is a dcell of the inverse diagonal of each block. */
 static void jacobi_pre(dcell **xout, const void *M, const dcell *xin){
 	const dcell *D=(const dcell *)M;
-	if(!*xout) *xout=dcellnew2(xin);
+	if(!*xout) *xout=dcellnew_like(xin);
 	for(int ib=0; ib<NX(xin); ib++){
 		for(long i=0; i<PN(P(xin, ib)); i++){
 			P(P(*xout, ib), i)=P(P(D, ib), i)*P(P(xin, ib), i);
@@ -148,7 +148,7 @@ static void fun_mul(dcell **xout, const void *A, const dcell *xin, const real al
 	dmat *x=dcell2m(xin); reshape(x, PN(x), 1);
 	dmat *y=NULL;
 	dmm(&y, 0, Af, x, "nn", alpha);
-	if(!*xout) *xout=dcellnew2(xin);
+	if(!*xout) *xout=dcellnew_like(xin);
 	dmat *yo=dcell2m(*xout); reshape(yo, PN(yo), 1);
 	dadd(&yo, 1, y, 1);
 	d2cell(xout, yo, xin);
@@ -202,7 +202,7 @@ static void recon_muv_apply(void **state){
 	/*block application with muv_ib: output block xb gets A(xb,yb)*x(yb). The
 	  argument has the layout of the private MUV_IB_T struct in muv.c.*/
 	struct{const muv_t *A; int xb; int yb;} B={&A, 0, 1};
-	dcell *x1=dcellnew2(xc);
+	dcell *x1=dcellnew_like(xc);
 	dcp(&P(x1, 1), P(xc, 1));/*only block 1 nonzero*/
 	dcell *yfull=NULL;
 	muv(&yfull, &A, x1, 1);
@@ -297,10 +297,10 @@ static void recon_pcg(void **state){
 	pcg(&x3, muv, &A, NULL, NULL, b, 0, 1);
 	dmat *x3m=dcell2m(x3);
 	dmat *xm=dcell2m(x);
-	assert_true(ddiff(x3m, xm)>1e-6);
+	assert_true(dreldiff(x3m, xm)>1e-6);
 	dfree(x3m); dfree(xm);
 	/*zero rhs: terminates early with zero solution and zero residual*/
-	dcell *b0=dcellnew2(b);
+	dcell *b0=dcellnew_like(b);
 	dcell *x0=NULL;
 	real r0=pcg(&x0, muv, &A, NULL, NULL, b0, 0, 5);
 	assert_float_equal(r0, 0, 0);
@@ -483,7 +483,7 @@ static void recon_laplacian_map(void **state){
 	/*constant*/
 	dset(opd, 3);
 	laplacian_apply_map(out, opd, dx, r0, wt);
-	assert_float_equal(dmaxabs(out), 0, 1e-12*cf);
+	assert_float_equal(dabsmax(out), 0, 1e-12*cf);
 	/*cosine along x with k=2 periods, and along y with 1 period*/
 	for(long iy=0; iy<ny; iy++){
 		for(long ix=0; ix<nx; ix++){
@@ -511,10 +511,10 @@ static void recon_laplacian_map(void **state){
 	assert_dmat_near(y, outv, 20*TEPS*cf);
 	/*symmetric*/
 	dsp *Lt=dsptrans(L);
-	dsp *diff=dspadd2(L, 1, Lt, -1);
+	dsp *diff=dspadd_new(L, 1, Lt, -1);
 	dmat *fd=NULL;
 	dspfull(&fd, diff, 'n', 1);
-	assert_float_equal(dmaxabs(fd), 0, 1e-12*cf);
+	assert_float_equal(dabsmax(fd), 0, 1e-12*cf);
 	dfree(fd); dspfree(diff); dspfree(Lt);
 	dfree(y); dfree(v); dfree(outv); dspfree(L); dfree(opd); dfree(out);
 }
@@ -558,7 +558,7 @@ static void recon_laplacian_loc(void **state){
 	dmat *ones=dnew(n*n, 1); dset(ones, 1);
 	dmat *y=NULL;
 	dspmm(&y, L, ones, "nn", 1);
-	assert_float_equal(dmaxabs(y), 0, 10*TEPS*cf);
+	assert_float_equal(dabsmax(y), 0, 10*TEPS*cf);
 	dmat *lin=dnew(n*n, 1);
 	for(long i=0; i<n*n; i++){
 		P(lin, i)=2*loc->locx[i]-3*loc->locy[i];
@@ -582,7 +582,7 @@ static void recon_laplacian_loc(void **state){
 	assert_int_equal(NX(L2), 2);
 	dmat *L2f=NULL;
 	dspfull(&L2f, L2, 'n', 1);
-	assert_float_equal(dmaxabs(L2f), 0, 0);
+	assert_float_equal(dabsmax(L2f), 0, 0);
 	dfree(L2f); dspfree(L2); locfree(loc2);
 }
 /** Square actuator grid of n*n with unit spacing centered at origin. */
@@ -609,10 +609,10 @@ static dmat *spmulvec(const dsp *A, const dmat *x){
 }
 static void assert_sp_symmetric(const dsp *A, real tol){
 	dsp *At=dsptrans(A);
-	dsp *diff=dspadd2(A, 1, At, -1);
+	dsp *diff=dspadd_new(A, 1, At, -1);
 	dmat *fd=NULL;
 	dspfull(&fd, diff, 'n', 1);
-	assert_float_equal(dmaxabs(fd), 0, tol);
+	assert_float_equal(dabsmax(fd), 0, tol);
 	dfree(fd); dspfree(diff); dspfree(At);
 }
 /**
@@ -674,7 +674,7 @@ static void recon_slaving(void **state){
 		assert_int_equal(NX(S0), nact);
 		assert_sp_symmetric(S0, 1e-12);
 		dmat *y=spmulvec(S0, ones);
-		assert_float_equal(dmaxabs(y), 0, 10*TEPS);
+		assert_float_equal(dabsmax(y), 0, 10*TEPS);
 		dfree(y);
 		/*center actuator is far from inactive ones: not constrained*/
 		dmat *Sf=NULL;
@@ -985,7 +985,7 @@ static void recon_dmclip(void **state){
 	long nout=0;
 	for(long i=0; i<nact; i++) nout+=fabs(P(cmd, i))>0.5;
 	assert_int_equal(dmclip_stroke(cmd2, stroke), nout);
-	assert_true(dmaxabs(cmd2)<=0.5);
+	assert_true(dabsmax(cmd2)<=0.5);
 	/*per actuator stroke*/
 	dfree(stroke);
 	stroke=dnew(nact, 2);

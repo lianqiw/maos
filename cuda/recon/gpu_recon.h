@@ -21,7 +21,7 @@
 #include "config.h"
 #endif
 /**
- * \file gpu_math.h
+ * \file gpu_recon.h
  * Routines that can be used by CPU for simulation.
  * */
 #if defined(__cplusplus) && !USE_CPP

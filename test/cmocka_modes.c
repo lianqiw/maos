@@ -33,7 +33,7 @@ static real ortho_err(const dmat *A, real n){
 	dmat *C=NULL;
 	dmm(&C, 0, A, A, "tn", 1./n);
 	daddI(C, -1);
-	real e=dmaxabs(C);
+	real e=dabsmax(C);
 	dfree(C);
 	return e;
 }
@@ -254,7 +254,7 @@ static void modes_kl(void **state){
 	/*tip/tilt removed*/
 	dmat *kl2=kl_vonkarman(loc, 1, 30);
 	dmm(&proj, 0, tt, kl2, "tn", 1./nloc);
-	assert_float_equal(dmaxabs(proj), 0, 10*TEPS);
+	assert_float_equal(dabsmax(proj), 0, 10*TEPS);
 	assert_float_equal(ortho_err(kl2, nloc), 0, 200*TEPS);
 	dfree(proj); dfree(kl2);
 	/*cubic influence function*/
@@ -482,13 +482,13 @@ static void modes_deblur(void **state){
 	dmat *otf=NULL;
 	dtf_otf(&otf, n, n, 1, 1, 0, 0.3, 2);/*peak in corner*/
 	cmat *wvf=NULL;
-	ccpd(&wvf, psf);
+	ccp_real(&wvf, psf);
 	cfft2(wvf, -1);
 	for(long i=0; i<PN(wvf); i++) P(wvf, i)*=P(otf, i);
 	cfft2(wvf, 1);
 	dmat *blur=NULL;
-	creal2d(&blur, 0, wvf, 1./PN(wvf));
-	assert_true(ddiff(blur, psf)>1e-3);
+	creal_to(&blur, 0, wvf, 1./PN(wvf));
+	assert_true(dreldiff(blur, psf)>1e-3);
 	deblur(blur, otf);
 	assert_dmat_near(blur, psf, 30*TEPS);
 	/*smaller psf than otf: embedded*/
@@ -497,14 +497,14 @@ static void modes_deblur(void **state){
 	dmat *small0=ddup(small);
 	dmat *se=dnew(n, n);
 	dembed(se, small, 0);
-	ccpd(&wvf, se);
+	ccp_real(&wvf, se);
 	cfft2(wvf, -1);
 	for(long i=0; i<PN(wvf); i++) P(wvf, i)*=P(otf, i);
 	cfft2(wvf, 1);
-	creal2d(&se, 0, wvf, 1./PN(wvf));
+	creal_to(&se, 0, wvf, 1./PN(wvf));
 	dembed(small, se, 0);
 	deblur(small, otf);/*only an approximate inverse since the blurred wings are cropped*/
-	assert_true(ddiff(small, small0)<0.2);
+	assert_true(dreldiff(small, small0)<0.2);
 	dfree(se); dfree(small); dfree(small0);
 	dfree(blur); cfree(wvf); dfree(otf); dfree(psf);
 }
@@ -516,7 +516,7 @@ static dmat *mkpsf(const dmat *amp, const dmat *phi, long npsf){
 	cfft2(wvf, -1);
 	cfftshift(wvf);
 	dmat *psf0=NULL;
-	cabs22d(&psf0, 0, wvf, 1);
+	cabs2_to(&psf0, 0, wvf, 1);
 	dmat *psf=dnew(npsf, npsf);
 	dembed(psf, psf0, 0);
 	dfree(psf0);
@@ -579,12 +579,12 @@ static void modes_petal_solve(void **state){
 			dmat *otf=NULL;
 			dtf_otf(&otf, npsf, npsf, 1, 1, 0, 0.2, 2);
 			cmat *wvf=NULL;
-			ccpd(&wvf, P(ints, 0));
+			ccp_real(&wvf, P(ints, 0));
 			cfft2(wvf, -1);
 			for(long i=0; i<PN(wvf); i++) P(wvf, i)*=P(otf, i);
 			cfft2(wvf, 1);
 			dcell *ints2=dcellnew(1, 1);
-			creal2d(&P(ints2, 0), 0, wvf, 1./PN(wvf));
+			creal_to(&P(ints2, 0), 0, wvf, 1./PN(wvf));
 			petal_t *p2=petal_new(NULL, 1, amp, 1, 0.2, 6, 0, npsf, withtt);
 			dmat *mphi4=NULL;
 			petal_solve(NULL, &mphi4, p2, ints2, NULL, 50);

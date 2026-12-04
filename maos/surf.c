@@ -693,7 +693,7 @@ void setup_surf(const parms_t* parms, aper_t* aper, powfs_t* powfs, recon_t* rec
 		int any_ncpa=0;
 		if(aper->opdbias){
 			for(int i=0; i<parms->ncpa.ndir; i++){
-				if(dmaxabs(P(aper->opdbias, i))>1e-15){
+				if(dabsmax(P(aper->opdbias, i))>1e-15){
 					any_ncpa=1;
 					break;
 				}

@@ -128,9 +128,9 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 				writebin(NW, "lsrNW");
 			}
 
-			dcellcat2(&recon->LL.U, NW, 2);
+			dcellcat_to(&recon->LL.U, NW, 2);
 			dcellscale(NW, -1);
-			dcellcat2(&recon->LL.V, NW, 2);
+			dcellcat_to(&recon->LL.V, NW, 2);
 			dcellfree(NW);
 		}
 
@@ -173,8 +173,8 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 		}
 
 
-		dcellcat2(&recon->LL.U, ULo, 2);
-		dcellcat2(&recon->LL.V, VLo, 2);
+		dcellcat_to(&recon->LL.U, ULo, 2);
+		dcellcat_to(&recon->LL.V, VLo, 2);
 
 		dcellfree(ULo);
 		dcellfree(VLo);

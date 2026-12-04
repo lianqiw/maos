@@ -528,7 +528,7 @@ void mkw_annular(loc_t* loc, real cx, real cy, real cri, real cro, dsp** W0, dma
 		dadd(W1, 1, W1i, -1);
 		real sc=1./dsum(*W1);
 		dscale(*W1, sc);
-		*W0=dspadd2(W0o, sc, W0i, -sc);
+		*W0=dspadd_new(W0o, sc, W0i, -sc);
 
 		dspfree(W0o);
 		dspfree(W0i);

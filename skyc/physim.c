@@ -20,7 +20,7 @@
 #include "types.h"
 #include "physim.h"
 /**
-   \file skyc/skysim_utils.c
+   \file skyc/physim.c
    Utilities for skysim.c
 */
 
@@ -140,9 +140,9 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 	const long nstep=aster->nstep?aster->nstep:parms->maos.nstep;//number of simulation steps
 	dmat* mres=dnew(nmod, nstep);//residual mode history
 	dmat* rnefs=parms->skyc.rnefs;//read out noise at each sampling frequency
-	dcell* zgradc=dcellnew3(aster->nwfs, 1, aster->ngrad, 0);//zernike gradient accumulation
-	dcell* gradout=dcellnew3(aster->nwfs, 1, aster->ngrad, 0);
-	dcell *gradslow=dcellnew3(aster->nwfs, 1, aster->ngrad, 0);//for multirate slow rate
+	dcell* zgradc=dcellnew_dims(aster->nwfs, 1, aster->ngrad, 0);//zernike gradient accumulation
+	dcell* gradout=dcellnew_dims(aster->nwfs, 1, aster->ngrad, 0);
+	dcell *gradslow=dcellnew_dims(aster->nwfs, 1, aster->ngrad, 0);//for multirate slow rate
 	dmat* gradsave=0;
 	if(parms->skyc.dbg>1){
 		gradsave=dnew(aster->tsa*2, nstep);
@@ -325,7 +325,7 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 							ngsmod2wvf(P(wvfc,iwfs), wvl, merr, powfs+ipowfs, isa, thetax, thetay, parms);
 							cembed(P(wvf,iwfs), P(wvfc,iwfs), 0);
 							cfft2(P(wvf,iwfs), -1); /*peak in corner. */
-							cabs22d(&P(psf[iwfs],isa,iwvl), 1., P(wvf,iwfs), 1.);
+							cabs2_to(&P(psf[iwfs],isa,iwvl), 1., P(wvf,iwfs), 1.);
 						}/*isa */
 					}/*iwvl */
 					/*Form detector image from accumulated PSFs*/
@@ -338,7 +338,7 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 							//Compute subaperture image
 							for(long iwvl=0; iwvl<nwvl; iwvl++){
 								real siglev=P(aster->wfs[iwfs].siglev,iwvl);
-								ccpd(&P(otf,iwfs), P(psf[iwfs],isa,iwvl));
+								ccp_real(&P(otf,iwfs), P(psf[iwfs],isa,iwvl));
 								cfft2i(P(otf,iwfs), 1); /*turn to OTF, peak in corner */
 								ccwm(P(otf,iwfs), powfs[ipowfs].dtf[iwvl].nominal);
 								cfft2(P(otf,iwfs), -1);
@@ -378,7 +378,7 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 								break;
 							case 3:
 								dcorr(&corr, P(ints[iwfs],isa), P(i0s[iwfs],isa));
-								dpara3(igrad, corr);
+								dparabolic_peak_3x3(igrad, corr);
 								igrad[0]*=pixtheta;
 								igrad[1]*=pixtheta;
 								break;

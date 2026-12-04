@@ -98,7 +98,7 @@ static void* psfiris_do(thread_t* info){
 	ccwdiv(P(otf2,0), P(otf0,0), 0);
 	/*used to up-sample OTF.*/
 	map_t* otf_coarse=mapnew(notf1, notf1, dx1/wvl, dx1/wvl);
-	creal2d((dmat**)&otf_coarse, 0, P(otf2,0), 1);/*otf2 should be real. confirmed.*/
+	creal_to((dmat**)&otf_coarse, 0, P(otf2,0), 1);/*otf2 should be real. confirmed.*/
 	map_t* otf_fine=mapnew(notf2, notf2, dx2/wvl, dx2/wvl);
 	prop(ADDR((propdata_t){.mapin=otf_coarse, .mapout=otf_fine}));
 	mapfree(otf_coarse);
@@ -106,7 +106,7 @@ static void* psfiris_do(thread_t* info){
 	ccellfree(otf2);
 
 	dfftshift(DMAT(otf_fine));/*peak in corner*/
-	ccpd(&otf, P(psf_lgs,iwvl));
+	ccp_real(&otf, P(psf_lgs,iwvl));
 	dfree(P(psf_lgs,iwvl));
 	cfftshift(otf);
 	cfft2(otf, 1);
@@ -129,7 +129,7 @@ static void* psfiris_do(thread_t* info){
 	} else{
 		cfft2(otf, -1);
 		cfftshift(otf);
-		creal2d(&P(output,iwvl), 0, otf, impst);
+		creal_to(&P(output,iwvl), 0, otf, impst);
 	}
 	char keywords[500];
 	snprintf(keywords, 500, "%s"

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_PARMS_H
-#define SKYC_PARMS_H
+#ifndef AOS_SKYC_PARMS_H
+#define AOS_SKYC_PARMS_H
 #include "photon.h"
 /**
    \file skyc/parms.h

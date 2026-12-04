@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_SOCKET_H
-#define AOS_SOCKET_H
+#ifndef AOS_SYS_SOCK_H
+#define AOS_SYS_SOCK_H
 /**
    \file sock.h
    Routines to establish socket connection

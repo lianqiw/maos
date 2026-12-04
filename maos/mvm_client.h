@@ -23,8 +23,8 @@
   For testing MVM across two machines.
 */
 
-#ifndef MVM_CLIENT_H
-#define MVM_CLIENT_H
+#ifndef AOS_MAOS_MVM_CLIENT_H
+#define AOS_MAOS_MVM_CLIENT_H
 #define USE_SHORT 0
 #if USE_SHORT
 #define GSCALE 2062650000. //convert grad to int

@@ -36,7 +36,7 @@
 void psf2i0gxgy(dmat* i0, dmat* gx, dmat* gy, dmat* psf, dtf_s* dtf, int deriv){
 	cmat* otf=cnew(psf->nx, psf->ny);
 	cmat* otfsave=0;
-	ccpd(&otf, psf);//loaded psf has peak in corner 
+	ccp_real(&otf, psf);//loaded psf has peak in corner 
 	cfft2i(otf, -1);//turn to OTF, peak in corner.
 	ccwm(otf, dtf->nominal);//apply pixel transfer function
 	if(deriv){

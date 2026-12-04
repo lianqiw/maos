@@ -47,10 +47,10 @@ static void check_w(const dsp *W0, const dmat *W1, const loc_t *loc, real vartt,
 	assert_float_equal(dsum(W1), 1, 1e-10);
 	assert_true(dmin(W1)>=0);
 	dsp *W0t=dsptrans(W0);
-	dsp *diff=dspadd2(W0, 1, W0t, -1);
+	dsp *diff=dspadd_new(W0, 1, W0t, -1);
 	dmat *Fd=NULL;
 	dspfull(&Fd, diff, 'n', 1);
-	assert_float_equal(dmaxabs(Fd), 0, 0.03*TEPS);
+	assert_float_equal(dabsmax(Fd), 0, 0.03*TEPS);
 	dfree(Fd); dspfree(diff); dspfree(W0t);
 	dmat *s1=dspsum(W0, 1);
 	dmat *s2=dspsum(W0, 2);
@@ -857,7 +857,7 @@ static void loc_ptt(void **state){
 	dmat *cov=NULL;
 	dmm(&cov, 0, o, o, "nt", 1);
 	loc_remove_ptt(cov, small, NULL, NULL, 1);
-	assert_float_equal(dmaxabs(cov), 0, 10*TEPS);
+	assert_float_equal(dabsmax(cov), 0, 10*TEPS);
 	dfree(cov); dfree(o); locfree(small);
 	//loc_calc_mod with orthonormal modes
 	dmat *mod=dnew(nloc, 2);

@@ -139,7 +139,7 @@ static void* calc_pistat(void *pdata){
 						ccp(&wvfc, P(wvfi, isa, iwvl));
 						cembed(wvf, wvfc, 0);
 						cfft2(wvf, -1);
-						cabs22d(&psf, 0, wvf, 1);//peak in corner.
+						cabs2_to(&psf, 0, wvf, 1);//peak in corner.
 						dfftshift(psf);//peak in center
 
 						real grad[2]={0,0};
@@ -173,7 +173,7 @@ static void* calc_pistat(void *pdata){
 							ngsmod2wvf(wvfc, wvl, mapply, powfs+ipowfs, isa, thetax, thetay, parms);
 							cembed(wvf, wvfc, 0);
 							cfft2(wvf, -1);
-							cabs22d(&P(ppistat, isa, iwvl), 1, wvf, 1);
+							cabs2_to(&P(ppistat, isa, iwvl), 1, wvf, 1);
 						}
 					}
 
@@ -200,11 +200,11 @@ static void* calc_pistat(void *pdata){
 				for(int iwvl=0; iwvl<nwvl; iwvl++){
 					long i=isa+nsa*iwvl;
 					psf=P(pistat,i);//peak in corner
-					ccpd(&otf, psf);
+					ccp_real(&otf, psf);
 					cfft2(otf, -1);//turn to otf. peak in corner
 					ctilt(otf, P(pgmean, 0, isa)/dtheta[iwvl], P(pgmean, 1, isa)/dtheta[iwvl], 0);
 					cfft2i(otf, 1);//turn to psf, peak in corner
-					creal2d(&psf, 0, otf, 1);
+					creal_to(&psf, 0, otf, 1);
 				}
 			}
 			dfree(gmean);
@@ -385,13 +385,13 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 			for(int isa=0; isa<nsa; isa++){
 				pixpsas[isa]=pixpsa;
 			}
-			dcell* i0=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gx=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gy=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* i0s=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gxs=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gys=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* is=dcellnew3(nsa, 1, pixpsas, pixpsas);
+			dcell* i0=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gx=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gy=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* i0s=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gxs=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gys=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* is=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
 			dcell* mtche=0;
 			dmat* sanea=0;
 			ccell* otf1=ccellnew(nsa, nwvl);
@@ -440,7 +440,7 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 					/*Assume each WVL has same weighting*/
 						for(long iwvl=0; iwvl<nwvl; iwvl++){
 							psf2i0gxgy(P(i0,isa), P(gx,isa), P(gy,isa), P(pavgpi, isa, iwvl), powfs[ipowfs].dtf+iwvl, 1);
-							ccpd(&P(otf1,isa,iwvl), P(pavgpi, isa, iwvl));
+							ccp_real(&P(otf1,isa,iwvl), P(pavgpi, isa, iwvl));
 							cfft2(P(otf1,isa,iwvl), -1);//turn to otf, peak in corner
 						}
 					}

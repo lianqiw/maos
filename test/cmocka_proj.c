@@ -215,7 +215,7 @@ static void test_amp_and_bounds(void **state){
 	//Too much tilt is rejected and output is untouched
 	dset(phi2, 5);
 	proj_rect_grid(P(phi2), map, 0.04, M_PI/2, loc, ratio, ratio, NULL, 1, hs, ht, 0, 0);
-	assert_float_equal(dmaxabs(phi2), 5, 0);
+	assert_float_equal(dabsmax(phi2), 5, 0);
 	assert_float_equal(dmin(phi2), 5, 0);
 	rmapfree(small);
 	dfree(amp);
@@ -248,7 +248,7 @@ static void test_m3proj(void **state){
 		loc, -r_exitpupil/r_pupil, r_exitpupil/r_pupil,
 		NULL, -2, d_exitpupil_f, D_EXITPUPIL_M3, bx, by);
 	assert_dmat_near(phi1, phi2, TOL);
-	assert_true(dmaxabs(phi1)>0.1);
+	assert_true(dabsmax(phi1)>0.1);
 	//m3proj_dmat takes the parameters from the keywords string (rmap_make_keywords round trip)
 	rmap_make_keywords((cell*)map);
 	char *keywords=strdup(map->keywords);

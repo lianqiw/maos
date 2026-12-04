@@ -773,7 +773,7 @@ void setup_recon_GA(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 							info("PyWFS mkg from aloc to saloc\n");
 							dmat* tmp=pywfs_mkg(powfs[ipowfs].pywfs, aloc, parms->recon.distortion_dm2wfs[iwfs+idm*parms->nwfs],
 								0, opdadd, dispx, dispy);
-							P(recon->GA, iwfsr, idm)=(cell*)d2sp(tmp, dmaxabs(tmp)*1e-6);
+							P(recon->GA, iwfsr, idm)=(cell*)d2sp(tmp, dabsmax(tmp)*1e-6);
 							dfree(tmp);
 						} else{
 							info("PyWFS mkg from amod to saloc\n");

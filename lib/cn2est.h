@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_MAOS_CN2EST_H
-#define AOS_MAOS_CN2EST_H
+#ifndef AOS_LIB_CN2EST_H
+#define AOS_LIB_CN2EST_H
 /**
    \file cn2est.h
 */

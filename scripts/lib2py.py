@@ -74,6 +74,7 @@ verbose=1 #verbose message
 aotype2py={
     'dmat':('cell',0x6402),
     'lmat':('cell',0x6403),
+    'imat':('cell',0x6405),
     'cmat':('cell',0x6404),
     'smat':('cell',0x6408),
     'zmat':('cell',0x6409),
@@ -156,7 +157,7 @@ def handle_type(argtype, argname, leading, isconst=False):
         elem=argtype[:-4]
         while len(elem)>1 and elem[-1]=='c': #nested cell: dccell, cccell
             elem=elem[:-1]
-        argtype={'d':'dmat','l':'lmat','c':'cmat','s':'smat','z':'zmat','dsp':'dsp','csp':'csp','ssp':'ssp','zsp':'zsp','map':'map_t'}.get(elem, 'cell')
+        argtype={'d':'dmat','l':'lmat','i':'imat','c':'cmat','s':'smat','z':'zmat','dsp':'dsp','csp':'csp','ssp':'ssp','zsp':'zsp','map':'map_t'}.get(elem, 'cell')
 
     pytype,tid=aotype2py.get(argtype, (None,None))
     prep_type=None #make classes

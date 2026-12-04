@@ -437,7 +437,7 @@ void setup_recon_update_cn2(recon_t* recon, const parms_t* parms){
 			if(!LL){
 				error("L2 is empty!!\n");
 			}
-			dsp* LLdiff=dspadd2(LL, 1, LLold, -1);/*adjustment to RLM */
+			dsp* LLdiff=dspadd_new(LL, 1, LLold, -1);/*adjustment to RLM */
 			dspadd(&P(RLM, ips, ips), 1, LLdiff, 1);
 			dspfree(LLdiff);
 			dspfree(LL);

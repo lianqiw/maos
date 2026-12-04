@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_CUDA_DATA_H
-#define AOS_CUDA_DATA_H
+#ifndef AOS_CUDA_CUDATA_H
+#define AOS_CUDA_CUDATA_H
 #include <map>
 #include "../math/cumath.h"
 #include "../recon/recon.h"

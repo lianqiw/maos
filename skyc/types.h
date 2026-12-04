@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_SYPES_H
-#define SKYC_SYPES_H
+#ifndef AOS_SKYC_TYPES_H
+#define AOS_SKYC_TYPES_H
 #include "parms.h"
 /**
    \file skyc/types.h

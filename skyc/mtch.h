@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_MTCH_H
-#define SKYC_MTCH_H
+#ifndef AOS_SKYC_MTCH_H
+#define AOS_SKYC_MTCH_H
 #include "skyc.h"
 #include "types.h"
 void psf2i0gxgy(dmat *i0, dmat *gx, dmat *gy, dmat *psf, dtf_s *dtf, int deriv);

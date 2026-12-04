@@ -93,7 +93,7 @@ void stfun_push(stfun_t* A, const dmat* opd){
 */
 dmat* stfun_result(stfun_t* A){
 	cscale(A->hattot, 2./A->count);//2 was omitted in accumulation
-	cabs2toreal(A->hat0, 1); //hat0 * hat0^*
+	cabs2_inplace(A->hat0, 1); //hat0 * hat0^*
 	cfft2i(A->hattot, 1);	
 	cfft2i(A->hat0, 1);
 	cfftshift(A->hattot);//fftshift is necessary

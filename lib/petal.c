@@ -410,10 +410,10 @@ void deblur(dmat *psf, const dmat *otf){
 	}
 	cfft2(wvf, 1);
 	if(NX(psf)==NX(otf)){
-		creal2d(&psf, 0, wvf, 1./PN(wvf));//cancel FFT scaling effect.
+		creal_to(&psf, 0, wvf, 1./PN(wvf));//cancel FFT scaling effect.
 	} else{
 		dmat *tmp=NULL;
-		creal2d(&tmp, 0, wvf, 1./PN(wvf));
+		creal_to(&tmp, 0, wvf, 1./PN(wvf));
 		dembed(psf, tmp, 0);
 		dfree(tmp);
 	}

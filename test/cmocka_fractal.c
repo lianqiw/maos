@@ -123,7 +123,7 @@ static void test_accuracy(void **state){
 			dmat *Au=ddup(u);
 			fractal_do(Au, dx, r0, L0, ninit);
 			dadd(&Au, 2, Av, -3);
-			assert_float_equal(ddiff(uv, Au), 0, TOL);
+			assert_float_equal(dreldiff(uv, Au), 0, TOL);
 			//Output is an OPD: rms is of the order of r0 based turbulence
 			assert_true(sqrt(dsumsq(Av)/PN(Av))<1e-5);
 			dfree(uv); dfree(Au);

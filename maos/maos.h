@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef __MAOS_H
-#define __MAOS_H
+#ifndef AOS_MAOS_MAOS_H
+#define AOS_MAOS_MAOS_H
 #include "common.h"
 #include "powfs.h"
 #include "recon.h"

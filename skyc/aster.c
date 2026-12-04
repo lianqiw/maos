@@ -23,7 +23,7 @@
 #include "utils.h"
 #include "star.h"
 /**
-   \file skyc/setup_aster.c
+   \file skyc/aster.c
    Routines to handle asterisms.
  */
 /**
@@ -506,7 +506,7 @@ static void setup_aster_servo(sim_s* simu, aster_s* aster, const parms_s* parms)
 	dmat* gmfast=NULL;
 	const long nmod=parms->maos.nmod;
 	
-	dcell* nea=dcellnew3(aster->nwfs, 1, aster->ngrad, 0);
+	dcell* nea=dcellnew_dims(aster->nwfs, 1, aster->ngrad, 0);
 	lmat* fast_mask=multirate?lnew(aster->nwfs, 1):0;
 	real res_ngs=0;/*residual error due to signal after servo rejection. */
 	real res_ngsn=0;/*residual error due to noise. */

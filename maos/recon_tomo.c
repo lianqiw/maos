@@ -274,8 +274,8 @@ void setup_recon_tomo_matrix(recon_t* recon, const parms_t* parms){
 					}
 				}
 			}
-			dcellcat2(&recon->RL.U, ULo, 2);
-			dcellcat2(&recon->RL.V, VLo, 2);
+			dcellcat_to(&recon->RL.U, ULo, 2);
+			dcellcat_to(&recon->RL.V, VLo, 2);
 		
 			dcellfree(ULo);
 			dcellfree(VLo);

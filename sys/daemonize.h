@@ -18,8 +18,8 @@
 /*
   System specific routines to interact with the system to daemonize a program.
 */
-#ifndef AOS_PROCESS_H
-#define AOS_PROCESS_H
+#ifndef AOS_SYS_DAEMONIZE_H
+#define AOS_SYS_DAEMONIZE_H
 /**
    \file daemonize.h
    Handling process creation.

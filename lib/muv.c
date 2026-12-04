@@ -214,7 +214,7 @@ void muv_direct_prep(muv_t* A, real svd){
 			dfree(V);
 		}
 		info("muv_direct_prep: (%s) on %ldx%ld array ", use_svd?"svd":"chol", NX(A->MI), NY(A->MI));
-		dsvd_pow2(A->MI, -1, fabs(svd)<1?svd:2e-4, 1e-4);
+		dsvd_pow_thres(A->MI, -1, fabs(svd)<1?svd:2e-4, 1e-4);
 	} else{/*Do Cholesky decomposition. */
 		dsp* muvM=dspcell2sp((const dspcell*)A->M);
 		info("muv_direct_prep: (%s) on %ldx%ld array ", use_svd?"svd":"chol", NX(muvM), NY(muvM));
@@ -275,7 +275,7 @@ void muv_direct_diag_prep(muv_t* A, real svd){
 			} else{
 				dspfull(&P(A->MIB,ib), dsp_cast(P(A->M,ib,ib)), 'n', 1);
 			}
-			dsvd_pow2(P(A->MIB,ib), -1, svd<1?svd:2e-4, 1e-4);
+			dsvd_pow_thres(P(A->MIB,ib), -1, svd<1?svd:2e-4, 1e-4);
 		} else{
 			A->CB[ib]=chol_factorize(dsp_cast(P(A->M,ib,ib)));
 		}
@@ -427,12 +427,12 @@ void muv_bgs_solve(dcell** px, const muv_t* A, const dcell* b){
 	int nb=(int)NX(b);
 	assert(NY(b)==1);
 	if(!*px){
-		*px=dcellnew2(b); /*initialize the output array. */
+		*px=dcellnew_like(b); /*initialize the output array. */
 	} else if(!A->warm){
 		dcellzero(*px);
 	}
 	dcell* x0=*px; /*Just a convenient pointer. */
-	dcell* c0=dcellnew2(b);/*Auxillary array */
+	dcell* c0=dcellnew_like(b);/*Auxillary array */
 	MUV_IB_T B={A,-1,-1};
 	dcell* x0b=dcellnew(nb, 1);
 	dcell* c0b=dcellnew(nb, 1);

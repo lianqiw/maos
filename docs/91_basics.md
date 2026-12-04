@@ -178,14 +178,40 @@ writebin() and cellfree().
 
 Functions for the fundamental math types are written once and compiled for
 each type, similar to C++ templates. \c math/defs.h defines the macro \c X(name)
-that expands to \c dname, \c sname, \c cname, \c zname, or \c lname, and the
-element type \c T and its real counterpart \c R, depending on the flags
-\c COMP_COMPLEX, \c COMP_SINGLE, and \c COMP_LONG. The files \c math/dmath.c,
-\c smath.c, \c cmath.c, \c zmath.c, and \c lmath.c each set these flags and
-include the same template sources (\c mat.c, \c matmath.c, \c blas.c,
-\c sp.c, ...). To add a function, write it once in the template file as
-\c X(foo) using \c T and \c R, and declare it in the corresponding header
-macro (for example \c math/mat.h). Do not edit the per-type wrapper files.
+that expands to \c dname, \c sname, \c cname, \c zname, \c lname (long), or
+\c iname (int), and the element type \c T and its real counterpart \c R
+(\c XR(name) and \c XC(name) name the real and complex types of the same
+precision), depending on the flags \c COMP_COMPLEX, \c COMP_SINGLE,
+\c COMP_LONG, and \c COMP_INT (\c COMP_INTEGER is set for both integer
+types). The files \c math/dmath.c, \c smath.c, \c cmath.c, \c zmath.c,
+\c lmath.c, and \c imath.c each set these flags and include the template
+sources, which are grouped by topic:
+
+- \c mat.c: creating, referencing, copying, resizing, and showing arrays and
+  cell arrays.
+- \c matreduce.c: reductions (sum, mean, minimum and maximum, sorting).
+- \c matarith.c: element-wise arithmetic, norms, and conversions between real
+  and complex arrays.
+- \c linalg.c: linear algebra (multiplication, inverse, pseudo-inverse, SVD,
+  Cholesky).
+- \c matinterp.c: interpolation, splines, polynomials, and integration.
+- \c matimage.c: image and geometry operations (shapes, rotation, embedding,
+  centroid and peak finding, Gaussian fit, encircled energy).
+- \c matfft.c: FFT and the layout of FFT arrays.
+- \c cellmath.c: arithmetic and linear algebra of cell arrays, which may hold
+  dense or sparse arrays.
+- \c sp.c, \c spmm.c: sparse arrays. \c matbin.c, \c spbin.c, \c matmmap.c:
+  reading and writing.
+
+The integer types (\c lmat, \c imat) use only \c mat.c, \c matreduce.c, and
+the file I/O. Each template file has a header (for example \c math/matinterp.h)
+with a macro that declares its functions for all types, and macros for the
+functions that exist only for real types (\c AOS_R..._DEF, such as sorting and
+fitting of coordinates) or only for complex types (\c AOS_C..._DEF). Functions
+that take coordinates and values, such as interp1() and spline(), take real
+coordinates (\c XR(mat)) for complex values. To add a function, write it once
+in the template file as \c X(foo) using \c T and \c R, and declare it in the
+macro of the header. Do not edit the per-type wrapper files.
 
 \subsection sect-specific-type Specific Types
 
@@ -200,7 +226,12 @@ are in \c maos/parms.h and \c maos/types.h (see \ref page93_maos).
 The \c bin file format is a simple binary format developed to save telemetry
 data for \c maos. The data are stored with the native endianness to allow
 memory mapping. MAOS writes and reads data with writebin() and readbin() (or
-typed versions such as dread() and dcellread()). The format is selected by the
+typed versions such as dread(), dcellread(), lread(), and iread(), which
+convert the data to the type; \c math/cellbin.c). readbin() returns the type in
+the file, with 64 bit integers as \c lmat and 32, 16, and 8 bit integers as
+\c imat. When reading, real and integer data are converted to any real,
+integer, or complex type, and complex data to the other complex precision;
+complex data is not converted to a real type. The format is selected by the
 file name suffix (see \c zfopen() in \c sys/bin.c):
 
 - \c .bin: the \c bin format described below. If a file name has no recognized

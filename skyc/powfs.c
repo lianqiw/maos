@@ -20,7 +20,7 @@
 #include "types.h"
 #include "powfs.h"
 /**
-   \file skyc/setup_powfs.c
+   \file skyc/powfs.c
 */
 /**
    Setup the detector transfer functions. See maos/setup_powfs.c
@@ -103,7 +103,7 @@ static void setup_powfs_dtf(powfs_s* powfs, const parms_s* parms){
 				writebin(psf2, "powfs%d_psf2_%d", ipowfs, iwvl);
 				cmat* otf2=cnew(ncomp, ncomp);
 				//cfft2plan(otf2, -1);
-				ccpd(&otf2, psf2);//peak in center
+				ccp_real(&otf2, psf2);//peak in center
 				cfftshift(otf2);//peak in corner
 				cfft2(otf2, -1);
 				cfftshift(otf2);//peak in center

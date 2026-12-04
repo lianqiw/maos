@@ -46,15 +46,15 @@ long double factorial(long n1, long n2){
    @param[in] b Another value. The order of a and b does not matter.
    @return The greatest common divisor of a and b (non-negative).
 */
-long calc_gcd(long a, long b){
+long gcd(long a, long b){
 	if(a<0) a=-a;
 	if(b<0) b=-b;
 	if(a==b || b==0){
 		return a;
 	}else if(a>b){
-		return calc_gcd(b, a%b);
+		return gcd(b, a%b);
 	}else{
-		return calc_gcd(b, a);
+		return gcd(b, a);
 	}
 }
 /**
@@ -64,13 +64,13 @@ long calc_gcd(long a, long b){
    @param[in] b Another value.
    @return The least common multiple of a and b (non-negative), or 0 if both are 0.
 */
-long calc_lcm(long a, long b){
+long lcm(long a, long b){
 	if(a<0) a=-a;
 	if(b<0) b=-b;
 	if(a==0&&b==0){
 		return 0;
 	}else{
-		return a*(b/calc_gcd(a,b));
+		return a*(b/gcd(a,b));
 	}
 }
 /**
@@ -90,26 +90,6 @@ long* invperm(long* p, long np){
 	return pi;
 }
 
-/**
-   Compute max and min of a long vector.
-
-   @param[in] p The vector.
-   @param[in] N Length of p.
-   @param[out] max The maximum value. Can be NULL. Not modified if p is NULL or empty.
-   @param[out] min The minimum value. Can be NULL. Not modified if p is NULL or empty.
-*/
-void maxminlong(const long* restrict p, long N, long* restrict max, long* restrict min){
-	if(!p||N<=0) return;
-	long a=p[0];
-	long b=p[0];
-	long i=0;
-	for(i=0; i<N; i++){
-		if(p[i]>a) a=p[i];
-		if(p[i]<b) b=p[i];
-	}
-	if(max)*max=a;
-	if(min)*min=b;
-}
 
 /**
    Find the next number that is power of 2.
@@ -174,7 +154,7 @@ long nextfftsize(long n){
    @param[in] n The input number. Must be a power of 2.
    @return m so that pow(2,m)==n.
 */
-unsigned long mylog2(unsigned long n){/*find m so that pow(2,m)==n. */
+unsigned long ilog2(unsigned long n){/*find m so that pow(2,m)==n. */
 	assert((n&(n-1))==0);
 	unsigned long m=-1;
 	for(;n;n>>=1){
@@ -229,142 +209,6 @@ real golden_section_search(golden_section_fun f, void* param, real x1, real x4, 
 	return f2<f3?x2:x3;
 }
 
-/**
-   Read spint array of size nx*ny from file and do optional data conversion.
-
-   @param[in,out] fp The file to read from.
-   @param[out] nx Number of rows read. Can be NULL.
-   @param[out] ny Number of columns read. Can be NULL.
-   @return The array, or NULL if reading failed. Newly allocated; the caller frees it.
-*/
-spint* readspint(file_t* fp, long* nx, long* ny){
-	header_t header;
-	read_header(&header, fp);
-	free(header.str);
-	spint* out=NULL;
-	size_t len=(size_t)header.nx*header.ny;
-	if(nx) *nx=len?(long)header.nx:0;
-	if(ny) *ny=len?(long)header.ny:0;
-	if(len){
-		out=mymalloc(len, spint);
-		if(readvec(out, M_SPINT, header.id, sizeof(spint), len, fp)){
-			free(out);
-			return NULL;
-		}
-	}
-	return out;
-}
-/**
-   Read nmemb elements of type magic from file. Complex numbers are read as
-   pairs of real numbers so that the byte swapping for fits files is done on
-   each real component.
-
-   @param[out] p The output array.
-   @param[in] magic Magic number (data type) of the data in the file and p.
-   @param[in] size Size in bytes of each element.
-   @param[in] nmemb Number of elements to read.
-   @param[in,out] fp The file to read from.
-   @return 0 if succeeded, nonzero if failed.
-*/
-static int readvec_do(void* p, uint32_t magic, size_t size, size_t nmemb, file_t* fp){
-	if(magic_iscomplex(magic)){
-		return zfread(p, size/2, nmemb*2, fp);
-	}else{
-		return zfread(p, size, nmemb, fp);
-	}
-}
-/**
-   Read a vector from file and perform conversion if type mismatches.
-
-   @param[out] p The output array.
-   @param[in] magic_p Magic number (data type) of p.
-   @param[in] magic_file Magic number (data type) of data in the file.
-   @param[in] size Size in bytes of each element of p. Only used if no conversion is needed.
-   @param[in] nmemb Number of elements to read.
-   @param[in,out] fp The file to read from.
-   @return 0 if succeeded, nonzero if failed.
-*/
-int readvec(void* p, uint32_t magic_p, uint32_t magic_file, size_t size, size_t nmemb, file_t* fp){
-	if(!p||!fp) return -1;
-	if(nmemb==0) return 0;
-	int ans=0;
-	magic_p&=0xFFFF;
-	magic_file&=0xFFFF;
-#define TEST_CONVERT(M1, T1, M2, T2)		\
-    else if(magic_p==M1 && magic_file==M2){	\
-		T2 *p2=mymalloc(nmemb,T2);			\
-		if(!(ans=readvec_do(p2, M2, sizeof(T2), nmemb, fp))){\
-		for(size_t i=0; i<nmemb; i++){		\
-			((T1*)p)[i]=(T1)(p2[i]);		\
-		}}							        \
-		free(p2);					        \
-    }
-
-	if(magic_p==magic_file){
-		ans=readvec_do(p, magic_file, size, nmemb, fp);
-	}
-		TEST_CONVERT(M_DBL, double, M_FLT, float)
-		//TEST_CONVERT(M_DBL, double, M_CMP, dcomplex)
-		//TEST_CONVERT(M_DBL, double, M_ZMP, fcomplex)
-		TEST_CONVERT(M_DBL, double, M_INT32, int)
-		TEST_CONVERT(M_DBL, double, M_INT64, int64_t)
-		TEST_CONVERT(M_DBL, double, M_SPINT, spint)
-		TEST_CONVERT(M_FLT, float, M_DBL, double)
-		//TEST_CONVERT(M_FLT, float, M_CMP, dcomplex)
-		//TEST_CONVERT(M_FLT, float, M_ZMP, fcomplex)
-		TEST_CONVERT(M_FLT, float, M_INT32, int)
-		TEST_CONVERT(M_FLT, float, M_INT64, int64_t)
-		TEST_CONVERT(M_FLT, float, M_SPINT, spint)
-		TEST_CONVERT(M_CMP, dcomplex, M_DBL, double)
-		TEST_CONVERT(M_CMP, dcomplex, M_FLT, float)
-		TEST_CONVERT(M_CMP, dcomplex, M_ZMP, fcomplex)
-		TEST_CONVERT(M_CMP, dcomplex, M_INT32, int)
-		TEST_CONVERT(M_CMP, dcomplex, M_INT64, int64_t)
-		TEST_CONVERT(M_CMP, dcomplex, M_SPINT, spint)
-		TEST_CONVERT(M_ZMP, fcomplex, M_DBL, double)
-		TEST_CONVERT(M_ZMP, fcomplex, M_FLT, float)
-		TEST_CONVERT(M_ZMP, fcomplex, M_CMP, dcomplex)
-		TEST_CONVERT(M_ZMP, fcomplex, M_INT32, int)
-		TEST_CONVERT(M_ZMP, fcomplex, M_INT64, int64_t)
-		TEST_CONVERT(M_ZMP, fcomplex, M_SPINT, spint)
-		TEST_CONVERT(M_INT32, int, M_DBL, double)
-		TEST_CONVERT(M_INT32, int, M_FLT, float)
-		//TEST_CONVERT(M_INT32, int, M_CMP, dcomplex)
-		//TEST_CONVERT(M_INT32, int, M_ZMP, fcomplex)
-		TEST_CONVERT(M_INT32, int, M_INT64, int64_t)
-		TEST_CONVERT(M_INT32, int, M_SPINT, spint)
-		TEST_CONVERT(M_INT64, int64_t, M_DBL, double)
-		TEST_CONVERT(M_INT64, int64_t, M_FLT, float)
-		//TEST_CONVERT(M_INT64, int64_t, M_CMP, dcomplex)
-		//TEST_CONVERT(M_INT64, int64_t, M_ZMP, fcomplex)
-		TEST_CONVERT(M_INT64, int64_t, M_INT32, int)
-		TEST_CONVERT(M_INT64, int64_t, M_SPINT, spint)
-		TEST_CONVERT(M_SPINT, spint, M_DBL, double)
-		TEST_CONVERT(M_SPINT, spint, M_FLT, float)
-		//TEST_CONVERT(M_SPINT, spint, M_CMP, dcomplex)
-		//TEST_CONVERT(M_SPINT, spint, M_ZMP, fcomplex)
-		TEST_CONVERT(M_SPINT, spint, M_INT32, int)
-		TEST_CONVERT(M_SPINT, spint, M_INT64, int64_t)
-		TEST_CONVERT(M_DBL, double, M_INT16, int16_t)
-		TEST_CONVERT(M_DBL, double, M_UINT8, uint8_t)
-		TEST_CONVERT(M_FLT, float, M_INT16, int16_t)
-		TEST_CONVERT(M_FLT, float, M_UINT8, uint8_t)
-		TEST_CONVERT(M_CMP, dcomplex, M_INT16, int16_t)
-		TEST_CONVERT(M_CMP, dcomplex, M_UINT8, uint8_t)
-		TEST_CONVERT(M_ZMP, fcomplex, M_INT16, int16_t)
-		TEST_CONVERT(M_ZMP, fcomplex, M_UINT8, uint8_t)
-		TEST_CONVERT(M_INT32, int, M_INT16, int16_t)
-		TEST_CONVERT(M_INT32, int, M_UINT8, uint8_t)
-		TEST_CONVERT(M_INT64, int64_t, M_INT16, int16_t)
-		TEST_CONVERT(M_INT64, int64_t, M_UINT8, uint8_t)
-		TEST_CONVERT(M_SPINT, spint, M_INT16, int16_t)
-		TEST_CONVERT(M_SPINT, spint, M_UINT8, uint8_t)
-	else{
-		ans=-1;
-		warning("Please implement conversion from %x to %x\n", magic_file, magic_p);
-	}
-	return ans;
-}
 /**
    Force MKL to treat CPU as Intel
    https://danieldk.eu/Posts/2020-08-31-MKL-Zen.html

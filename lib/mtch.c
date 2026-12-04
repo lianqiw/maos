@@ -192,7 +192,7 @@ void mtch(dmat** mtche, dmat** neaout, const dmat* i0, const dmat* gx, const dma
 	//Rotate mtched filter to x/y
 		drotvect(*mtche, pixrot);
 		//Rotate NEA to (x/y)
-		if(neaout) drotvecnn(neaout, nea2, pixrot);
+		if(neaout) drotcov(neaout, nea2, pixrot);
 	} else{//Already in x/y
 		if(neaout) dcp(neaout, nea2);
 	}

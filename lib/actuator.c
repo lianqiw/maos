@@ -872,7 +872,7 @@ dsp* act_extrap_each(loc_t* aloc, const dmat* actcplc, const real thres){
 		out=tmp;
 		dzero(y2);
 		dspmm(&y2, out, x, "tn", 1);
-		diff=ddiff(y1, y2);
+		diff=dreldiff(y1, y2);
 		dcp(&y1, y2);
 		count++;
 	} while(diff>EPS);

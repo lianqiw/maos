@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef __AOS_SKYC_H
-#define __AOS_SKYC_H
+#ifndef AOS_SKYC_SKYC_H
+#define AOS_SKYC_SKYC_H
 
 #include <sys/time.h>
 #include <sys/times.h>

@@ -16,7 +16,7 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /**
-   \file skyc/setup_star.c
+   \file skyc/star.c
   setup stars.
 */
 #include <alloca.h>

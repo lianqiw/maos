@@ -67,7 +67,7 @@ void FRACTAL(dmat* p0, real dx, real r0, real L0, long ninit){
 	dmat* pcov=cov;
 	const long nx1=nx-1;
 	const long ny1=ny-1;
-	const long norder=mylog2(step0);
+	const long norder=ilog2(step0);
 	const double c0=P(pcov, 0, 0);
 #if FORWARD == 1
 	{

@@ -130,7 +130,7 @@ static void matops_cellpinv(void **state){
 	for(int iy=0; iy<nwfs; iy++){
 		for(int ix=0; ix<nwfs; ix++){
 			if(ix!=iy){
-				assert_true(!P(PTT, ix, iy)||dmaxabs(P(PTT, ix, iy))==0);
+				assert_true(!P(PTT, ix, iy)||dabsmax(P(PTT, ix, iy))==0);
 				continue;
 			}
 			dmat *ptt=dpinv(P(TT, ix, ix), P(saneai, ix, ix));
@@ -212,14 +212,14 @@ static void matops_cellreduce(void **state){
 	dcellfree(A); dcellfree(B); dcellfree(C); dcellfree(D); dfree(full);
 }
 
-/** dcellnew3/dcellnew_file/dnew_file allocate zeroed, contiguous blocks of the requested shapes without files when the name starts with '-' (test_save, test_async). */
+/** dcellnew_dims/dcellnew_file/dnew_file allocate zeroed, contiguous blocks of the requested shapes without files when the name starts with '-' (test_save, test_async). */
 static void matops_cellnew(void **state){
 	(void)state;
 	rand_t rstat;
 	seed_rand(&rstat, 1);
 	long nnx[6]={2, 3, 4, 5, 6, 0};
 	long nny[6]={3, 4, 2, 5, 6, 3};
-	dcell *b=dcellnew3(2, 3, nnx, nny);
+	dcell *b=dcellnew_dims(2, 3, nnx, nny);
 	assert_int_equal(NX(b), 2);
 	assert_int_equal(NY(b), 3);
 	assert_non_null(b->m);
@@ -423,7 +423,7 @@ static void matops_svd(void **state){
 	assert_identity(I1, 1000*TEPS);
 	//inverting twice (the old test called dsvd_pow twice on a matrix read from "SVD")
 	dsvd_pow(Ai, -1);
-	assert_dmat_near(Ai, A, P(S, 0)/P(S, n-1)*TEPS*dmaxabs(A));//the error grows with the condition number
+	assert_dmat_near(Ai, A, P(S, 0)/P(S, n-1)*TEPS*dabsmax(A));//the error grows with the condition number
 	//sparse input converted to dense, as in the old test.
 	dsp *As=d2sp(A, 0);
 	dmat *Af=NULL;
@@ -581,7 +581,7 @@ static void matops_sho(void **state){
 	//zero input gives zero output
 	dmat *x0=dnew(10, 1);
 	dmat *y0=sho_filter(x0, dt, f0, zeta, 0);
-	assert_float_equal(dmaxabs(y0), 0, 0);
+	assert_float_equal(dabsmax(y0), 0, 0);
 	dfree(x); dfree(y); dfree(x2); dfree(y2); dfree(x3); dfree(y3); dfree(x0); dfree(y0);
 }
 
@@ -685,7 +685,7 @@ static void matops_expm(void **state){
 	dmat *E3=ddup(E1);
 	dexpm(&E3, 2, A, 1);
 	dscale(E1, 3);
-	assert_dmat_near(E3, E1, 1e-9*dmaxabs(E1));
+	assert_dmat_near(E3, E1, 1e-9*dabsmax(E1));
 	dfree(B); dfree(Z); dfree(D); dfree(N); dfree(G); dfree(A); dfree(E1); dfree(E2); dfree(EE); dfree(E3);
 }
 

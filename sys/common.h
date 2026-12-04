@@ -20,8 +20,8 @@
    Every source file in this folder should include this file
 */
 
-#ifndef AOS_COMMON_H
-#define AOS_COMMON_H
+#ifndef AOS_SYS_COMMON_H
+#define AOS_SYS_COMMON_H
 //C standard headers
 
 #ifdef HAVE_CONFIG_H

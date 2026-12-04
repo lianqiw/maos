@@ -21,8 +21,8 @@
 
    Contains utility routines for plotting
 */
-#ifndef AOS_PLOT_UTILS_H
-#define AOS_PLOT_UTILS_H
+#ifndef AOS_MAOS_PLOT_UTILS_H
+#define AOS_MAOS_PLOT_UTILS_H
 #include "common.h"
 void plot_loc(const char *fig, const parms_t *parms, int show_recon, int show_evl, loc_t *loc, real ht, const char *format,...) CHECK_ARG(7);
 void plot_dir(const char* fig, const parms_t* parms, real totfov, const char* format, ...) CHECK_ARG(4);

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef __MAOS_COMMON_H
-#define __MAOS_COMMON_H
+#ifndef AOS_MAOS_COMMON_H
+#define AOS_MAOS_COMMON_H
 #include <sys/time.h>
 #include <sys/times.h>
 #include <search.h>

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_PYWFS_H
-#define AOS_PYWFS_H
+#ifndef AOS_LIB_PYWFS_H
+#define AOS_LIB_PYWFS_H
 #include "loc.h"
 #include "locfft.h"
 #include "mkh.h"

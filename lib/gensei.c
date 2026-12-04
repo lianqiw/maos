@@ -34,7 +34,7 @@
 static int count_unique(const dcell* opdbias){
 	if(!opdbias) return 1;
 	for(int iwfs=1; iwfs<PN(opdbias); iwfs++){
-		real diff=ddiff(P(opdbias, 0), P(opdbias, iwfs));
+		real diff=dreldiff(P(opdbias, 0), P(opdbias, iwfs));
 		if(diff>0.005){
 			dbg("opdbias[%d] is different from opdbias[0] by %g.\n", iwfs, diff);
 			return (int)PN(opdbias);
@@ -217,9 +217,9 @@ void gensepsf(dccell** psepsfs, const cccell* otfs, const cccell* lotf, const_an
 				cfft2(sepsf, 1);   /*turn to psf. FFT 1th */
 				cfftshift(sepsf); /*psf with peak in center */
 				if(notfx==npsfx && notfy==npsfy){
-					creal2d(&P(P(sepsfs, isepsf, iwvl), isa, 0), 0, sepsf, norm);/*copy to output. */
+					creal_to(&P(P(sepsfs, isepsf, iwvl), isa, 0), 0, sepsf, norm);/*copy to output. */
 				}else{
-					creal2d(&sepsftmp, 0, sepsf, norm);/*copy to output. */
+					creal_to(&sepsftmp, 0, sepsf, norm);/*copy to output. */
 					dembed(P(P(sepsfs, isepsf, iwvl), isa, 0), sepsftmp, 0);
 				}
 			}

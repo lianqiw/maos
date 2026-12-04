@@ -93,7 +93,7 @@ static void perfevl_psfcl(const parms_t* parms, const aper_t* aper, const char* 
 	if(parms->evl.psfmean){
 		dcell* pevlpsfmean=evlpsfmean/*PDELL*/;
 		for(int iwvl=0; iwvl<nwvl; iwvl++){
-			cabs22d(&P(pevlpsfmean, iwvl, ievl), 1, P(psf2s,iwvl), 1);
+			cabs2_to(&P(pevlpsfmean, iwvl, ievl), 1, P(psf2s,iwvl), 1);
 		}
 	}
 	if(parms->evl.psfhist){
@@ -271,7 +271,7 @@ void* perfevl_ievl(thread_t* info){
 				int nwvl=parms->evl.nwvl;
 				LOCK(mutex_psfol);
 				for(int iwvl=0; iwvl<nwvl; iwvl++){
-					cabs22d(&P(simu->evlpsfolmean,iwvl), 1, P(psf2s,iwvl), 1);
+					cabs2_to(&P(simu->evlpsfolmean,iwvl), 1, P(psf2s,iwvl), 1);
 				}
 				UNLOCK(mutex_psfol);
 				if(parms->plot.run){

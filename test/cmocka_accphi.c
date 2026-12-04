@@ -155,7 +155,7 @@ static void test_linear_agree(void **state){
 	dcell *out=prop_all(&g, 1, 0);
 	assert_all_agree(out, TOL);
 	//the result is not trivial
-	assert_true(dmaxabs(P(out, 0))>0.1);
+	assert_true(dabsmax(P(out, 0))>0.1);
 	cellfree(out);
 	geom_free(&g);
 }
@@ -167,7 +167,7 @@ static void test_cubic_agree(void **state){
 	dcell *outc=prop_all_cubic(&g, 1, 0.3);
 	assert_all_agree(outc, TOL);
 	dcell *outl=prop_all(&g, 1, 0);
-	real diff=ddiff(P(outc, 0), P(outl, 0));
+	real diff=dreldiff(P(outc, 0), P(outl, 0));
 	assert_true(diff>0);//cubic is different
 	assert_dmat_near(P(outc, 0), P(outl, 0), 1e-2);//but close for a smooth screen
 	cellfree(outc);
@@ -199,13 +199,13 @@ static void test_alpha(void **state){
 	prop(&pd);
 	pd.alpha=-1;
 	prop(&pd);
-	assert_float_equal(dmaxabs(phi), 0, TOL);
+	assert_float_equal(dabsmax(phi), 0, TOL);
 	//pts and stat
 	pd=pd_base(&g); pd.mapin=g.screen; pd.ptsout=g.pts; pd.phiout=P(phi); prop(&pd);
 	pd.alpha=-1; prop(&pd);
 	pd=pd_base(&g); pd.mapin=g.screen; pd.ostat=g.locout->stat; pd.phiout=P(phi); prop(&pd);
 	pd.alpha=-1; prop(&pd);
-	assert_float_equal(dmaxabs(phi), 0, TOL);
+	assert_float_equal(dabsmax(phi), 0, TOL);
 	//accumulate into existing value
 	dset(phi, 3);
 	pd=pd_base(&g); pd.mapin=g.screen; pd.locout=g.locout2; pd.phiout=P(phi); prop(&pd);
@@ -329,7 +329,7 @@ static void test_wrap(void **state){
 	for(long i=1; i<4; i++){
 		assert_dmat_near(P(out2, 0), P(out2, i), TOL);
 	}
-	assert_true(ddiff(P(out1, 0), P(out2, 0))>0.1);
+	assert_true(dreldiff(P(out1, 0), P(out2, 0))>0.1);
 	cellfree(out2);
 	//equivalent shift by -period is identical
 	g.shiftx-=NX(g.screen)*g.dx;
@@ -394,9 +394,9 @@ static void test_transpose(void **state){
 		assert_int_equal(NX(Ht), g.locin->nloc);
 		assert_int_equal(NY(Ht), nloc);
 		dsp *Htt=dsptrans(Ht);
-		dsp *Hd=dspadd2(H, 1, Htt, -1);
+		dsp *Hd=dspadd_new(H, 1, Htt, -1);
 		dmat *sa=dspsumabs(Hd, 1);
-		assert_float_equal(dmaxabs(sa), 0, TOL);
+		assert_float_equal(dabsmax(sa), 0, TOL);
 		dfree(sa);
 		//and the matrix is consistent with prop
 		dmat *hx2=dnew(nloc, 1);
@@ -430,7 +430,7 @@ static void test_above_source(void **state){
 	pd.hs=g.ht/2;
 	pd.mapin=g.screen; pd.locout=g.locout2; pd.phiout=P(phi);
 	prop(&pd);
-	assert_float_equal(dmaxabs(phi), 0, 0);
+	assert_float_equal(dabsmax(phi), 0, 0);
 	pd=pd_base(&g);
 	pd.hs=g.ht/2;
 	pd.locin=g.locin; pd.locout=g.locout;

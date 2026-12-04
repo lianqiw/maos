@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_AHST_H
-#define AOS_AHST_H
+#ifndef AOS_MAOS_AHST_H
+#define AOS_MAOS_AHST_H
 #include "parms.h"
 #include "types.h"
 void ngsmod_prep(const parms_t *parms, recon_t *recon,  const aper_t *aper);

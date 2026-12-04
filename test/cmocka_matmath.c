@@ -129,10 +129,10 @@ static void test_norm_std(void **state){
 	assert_float_equal(dmean(NULL), 0, 0);
 	assert_float_equal(dnorm(NULL), 0, 0);
 	assert_float_equal(dstd(NULL), 0, 0);
-	assert_false(disnan(A));
+	assert_false(dhasnan(A));
 	P(A, 7)=NAN;
-	assert_true(disnan(A));
-	assert_false(disnan(NULL));
+	assert_true(dhasnan(A));
+	assert_false(dhasnan(NULL));
 	P(A, 7)=1;
 	dnormalize_sum(A, 3);
 	assert_float_equal(dsum(A), 3, TOL);
@@ -150,7 +150,7 @@ static void test_norm_std(void **state){
 	cnormalize_sumabs(C, 1);
 	assert_float_equal(csumabs(C), 1, TOL);
 	P(C, 2)=COMPLEX(NAN, 0.);
-	assert_true(cisnan(C));
+	assert_true(chasnan(C));
 	//single precision
 	smat *S=snew(4, 1);
 	srandn(S, 1, &rstat);
@@ -319,7 +319,7 @@ static void test_geometry(void **state){
 	P(M, 0, 0)=3; P(M, 1, 0)=1; P(M, 0, 1)=1; P(M, 1, 1)=2;
 	dmat *Mr=NULL;
 	real th=0.4;
-	drotvecnn(&Mr, M, th);
+	drotcov(&Mr, M, th);
 	dmat *R=dnew(2, 2);
 	P(R, 0, 0)=cos(th); P(R, 0, 1)=-sin(th); P(R, 1, 0)=sin(th); P(R, 1, 1)=cos(th);
 	dmat *RM=NULL, *RMR=NULL;
@@ -327,7 +327,7 @@ static void test_geometry(void **state){
 	dmm(&RMR, 0, RM, R, "nt", 1);
 	assert_dmat_near(Mr, RMR, TOL);
 	dmat *M3=dnew(3, 3);
-	drotvecnn(&Mr, M3, th);//wrong size: no change
+	drotcov(&Mr, M3, th);//wrong size: no change
 	assert_dmat_near(Mr, RMR, TOL);
 	dfree(M3); dfree(M); dfree(Mr); dfree(R); dfree(RM); dfree(RMR);
 
@@ -351,7 +351,7 @@ static void test_geometry(void **state){
 	}
 	assert_float_equal(P(cc, n-1+2, n-1+1), r, TOL);
 	real grad[2];
-	dpara3(grad, cc);
+	dparabolic_peak_3x3(grad, cc);
 	assert_float_equal(grad[0], 2, 0.05);
 	assert_float_equal(grad[1], -1, 0.05);
 	dcorr(&cc, g2, g1);//reuse output
@@ -712,6 +712,72 @@ static void test_blend(void **state){
 	dfree(C); dfree(D);
 	dfree(A); dfree(B);
 }
+/** Interpolation, splines, polynomial fit, blending, and FFT derivative of complex values (with real coordinates). */
+static void test_complex_values(void **state){
+	(void)state;
+	const comp a=COMPLEX(1., 2.);
+	dmat *x=dlinspace(0, 0.25, 5);//0 to 1
+	dmat *xn=dnew(3, 1);
+	P(xn, 0)=0.1; P(xn, 1)=0.5; P(xn, 2)=0.9;
+	cmat *y=cnew(5, 1);
+	for(int i=0; i<5; i++) P(y, i)=a*P(x, i)+COMPLEX(0., 1.);
+	//linear interpolation of a linear function is exact
+	cmat *yn=cinterp1(x, y, xn, COMPLEX(NAN, 0));
+	for(int i=0; i<3; i++){
+		assert_float_equal(creal(P(yn, i)), P(xn, i), TOL);
+		assert_float_equal(cimag(P(yn, i)), 2*P(xn, i)+1, TOL);
+	}
+	cfree(yn);
+	yn=cinterp1(x, y, xn, COMPLEX(NAN, 0));
+	cfree(yn);
+	assert_null(cinterp1(x, NULL, xn, 0));//the values are required for complex
+	//the cubic spline reproduces a linear function
+	yn=cspline(x, y, xn);
+	for(int i=0; i<3; i++){
+		assert_float_equal(creal(P(yn, i)), P(xn, i), TOL);
+		assert_float_equal(cimag(P(yn, i)), 2*P(xn, i)+1, TOL);
+	}
+	cfree(yn);
+	//polynomial fit recovers the complex coefficients
+	cmat *coeff=cpolyfit(x, y, 1);
+	assert_float_equal(creal(P(coeff, 0)), 1, 100*TOL);
+	assert_float_equal(cimag(P(coeff, 0)), 2, 100*TOL);
+	assert_float_equal(creal(P(coeff, 1)), 0, 100*TOL);
+	assert_float_equal(cimag(P(coeff, 1)), 1, 100*TOL);
+	cmat *yv=cpolyval(y, coeff, 0);//complex x also works for polyval
+	cfree(yv);
+	cfree(coeff);
+	//blend of complex values agrees with blending the real and imaginary parts
+	cmat *A=cnew(8, 8), *B=cnew(6, 6);
+	dmat *Ar=dnew(8, 8), *Br=dnew(6, 6);
+	for(int i=0; i<36; i++){
+		P(B, i)=COMPLEX(i, -i);
+		P(Br, i)=i;
+	}
+	cblend(A, B, 2);
+	dblend(Ar, Br, 2);
+	for(int i=0; i<64; i++){
+		assert_float_equal(creal(P(A, i)), P(Ar, i), TOL);
+		assert_float_equal(cimag(P(A, i)), -P(Ar, i), TOL);
+	}
+	cfree(A); cfree(B); dfree(Ar); dfree(Br);
+	//FFT derivative (with respect to a shift, as for real values) of exp(i*2*pi*m*ix/n) is -i*2*pi*m/n times the function
+	const int n=16, m=3;
+	cmat *e=cnew(n, n);
+	for(int iy=0; iy<n; iy++){
+		for(int ix=0; ix<n; ix++){
+			P(e, ix, iy)=EXPI(2*M_PI*m*ix/n);
+		}
+	}
+	cmat *de=cfft_derivative(e, 0);
+	for(int i=0; i<n*n; i++){
+		comp expect=COMPLEX(0, -2*M_PI*m/n)*P(e, i);
+		assert_float_equal(creal(P(de, i)), creal(expect), 100*TOL);
+		assert_float_equal(cimag(P(de, i)), cimag(expect), 100*TOL);
+	}
+	cfree(de); cfree(e);
+	cfree(y); dfree(x); dfree(xn);
+}
 /** 1-d and 2-d cubic splines reproduce the data at nodes and linear functions everywhere. */
 static void test_spline(void **state){
 	(void)state;
@@ -861,6 +927,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(test_interp1),
 	cmocka_unit_test(test_blend),
 	cmocka_unit_test(test_spline),
+	cmocka_unit_test(test_complex_values),
 	cmocka_unit_test(test_gauss),
 	cmocka_unit_test(test_enc_types),
 	cmocka_unit_test(test_trapz),

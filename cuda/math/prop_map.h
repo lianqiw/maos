@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_CUDA_PROP_WRAP_H
-#define AOS_CUDA_PROP_WRAP_H
+#ifndef AOS_CUDA_PROP_MAP_H
+#define AOS_CUDA_PROP_MAP_H
 #include "types.h"
 /**
    data to be used by kernel

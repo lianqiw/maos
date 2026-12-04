@@ -18,8 +18,8 @@
 /**
    \file lib/libmisc.h
 */
-#ifndef AOS_LIB_MISC_H
-#define AOS_LIB_MISC_H
+#ifndef AOS_LIB_LIBMISC_H
+#define AOS_LIB_LIBMISC_H
 #include "../math/mathdef.h"
 #include "accphi.h"
 extern const real RAD2AS;

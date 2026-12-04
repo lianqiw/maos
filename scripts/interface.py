@@ -3,7 +3,7 @@
 
 This module loads aolib.so (built in the bin folder of a MAOS build directory)
 and converts between numpy/scipy objects and the MAOS C types:
-    - dense numpy arrays <-> dmat/smat/cmat/zmat/lmat (math/type.h)
+    - dense numpy arrays <-> dmat/smat/cmat/zmat/lmat/imat (math/type.h)
     - numpy object arrays <-> cell arrays (nested)
     - scipy sparse arrays <-> dsp/ssp/csp/zsp (MAOS CSC; see csr below)
     - numpy arrays of shape (2, n) -> loc_t (lib/loc.h)
@@ -449,7 +449,7 @@ def ct2py(var):
 class cell(Structure):
     '''To interface numpy.array with C cell (and dense matrix) types.
 
-    cell(arr, tid=0) wraps numpy array arr as a C dmat/smat/cmat/zmat/lmat
+    cell(arr, tid=0) wraps numpy array arr as a C dmat/smat/cmat/zmat/lmat/imat
     (numeric dtype) or cell (object dtype, converted recursively) with the
     same memory layout as the C struct (math/type.h). Numeric data is
     borrowed, not copied (unless a dtype conversion or C order copy is

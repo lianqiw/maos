@@ -21,8 +21,8 @@
    Simulated random segment errors in the pupil (aper.segment_rms) and segment
    control with pseudo open loop gradients (recon.segment).
 */
-#ifndef AOS_SEGMENT_UTILS_H
-#define AOS_SEGMENT_UTILS_H
+#ifndef AOS_MAOS_SEGMENT_UTILS_H
+#define AOS_MAOS_SEGMENT_UTILS_H
 #include "common.h"
 void segment_screen_setup(const parms_t *parms, aper_t *aper, powfs_t *powfs);
 void segment_screen_seed(sim_t *simu);

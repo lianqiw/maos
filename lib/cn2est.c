@@ -376,7 +376,7 @@ cn2est_t* cn2est_new(const dmat* wfspair, const dmat* wfstheta, const loc_t* sal
 		cfree(mc);
 	}/*iwfspair */
 /*stores estimated weight of layers during simulation and output to file finally. */
-	cn2est->wt=dcellnew3(nwfspair, 1, nhtsx, nhtsy);
+	cn2est->wt=dcellnew_dims(nwfspair, 1, nhtsx, nhtsy);
 /*stores estimated r0 during simulation */
 	cn2est->r0=dnew(nwfspair, 1);
 	return cn2est;
@@ -501,7 +501,7 @@ void cn2est_est(cn2est_t* cn2est, int verbose){
 		cadd(&covi, 0, P(cn2est->covc,iwfspair), 1./(cn2est->count*cn2est->nembed*cn2est->nembed));
 		cfft2(covi, 1);
 		cfftshift(covi);
-		creal2d(&P(cn2est->cov2,iwfspair), 0, covi, 1);
+		creal_to(&P(cn2est->cov2,iwfspair), 0, covi, 1);
 #if COV_ROTATE
 	//roate and embed;
 		dembed(covr, P(cn2est->cov2,iwfspair), -cn2est->pair[iwfspair].beta);
@@ -678,7 +678,7 @@ cn2est_t* cn2est_all(const dmat* wfspair, dmat* wfstheta, const loc_t* saloc,
 	const dmat* saa, const real saat,
 	const dmat* hs, const dmat* htrecon, int keepht, real l0, dcell* grad){
 	dmat* wfstheta2=NULL;
-	if(dmaxabs(wfstheta)>1){
+	if(dabsmax(wfstheta)>1){
 		//Don't scale the caller's array.
 		wfstheta=wfstheta2=ddup(wfstheta);
 		dscale(wfstheta, 1.*AS2RAD);

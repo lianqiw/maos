@@ -613,10 +613,10 @@ void skysim(const parms_s* parms){
 		simu->res_iaster=0;
 		int ng=parms->skyc.ngain;
 		if(parms->skyc.servo>0&&!parms->skyc.multirate){
-			simu->gain=dcellnewsame_mmap(nsky, 1, ng, parms->maos.nmod,
+			simu->gain=dcellnew_same_mmap(nsky, 1, ng, parms->maos.nmod,
 				NULL, "Res%d_%d_gain", seed_maos, parms->skyc.seed);
 		}
-		simu->mres=dcellnewsame_mmap(nsky, 1, parms->maos.nmod, parms->maos.nstep,
+		simu->mres=dcellnew_same_mmap(nsky, 1, parms->maos.nmod, parms->maos.nstep,
 			NULL, "Res%d_%d_mres", seed_maos, parms->skyc.seed);
 		simu->isky_start=parms->skyc.start;
 		simu->isky_end=nsky;

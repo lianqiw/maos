@@ -20,8 +20,8 @@
 
    Truth WFS related
 */
-#ifndef AOS_TWFS_H
-#define AOS_TWFS_H
+#ifndef AOS_MAOS_TWFS_H
+#define AOS_MAOS_TWFS_H
 #include "common.h"
 void twfs_setup_GR(recon_t* recon, const parms_t* parms);
 void twfs_setup_RR(recon_t* recon, const parms_t* parms);
