@@ -72,7 +72,12 @@
     void X(svd_pow2)(X(mat) *A, R power, R thres1, R thres2);			\
 	void X(svd_pow)(X(mat) *A, R power);\
     void X(expm)(X(mat) **out, R alpha, const X(mat) *A, R beta);	\
-    void X(polyval)(X(mat) *A, XR(mat)*p);				\
+    X(mat)* X(polyval)(const X(mat) *x, const X(mat) *coeff, int separate) CHECK_UNUSED_RESULT;\
+    X(mat)* X(polyfit)(const X(mat) *x, const X(mat) *y, int maxorder) CHECK_UNUSED_RESULT;\
+    X(mat)* X(poly2fit)(const X(mat) *in, const X(mat) *out, int maxorder) CHECK_UNUSED_RESULT;\
+    R X(parabolic_peak_1d)(const X(mat) *corr);\
+    void X(parabolic_peak_sum)(R *grad, const X(mat) *corr, int nbox);\
+    X(mat)* X(fft_derivative)(const X(mat) *i0, R theta) CHECK_UNUSED_RESULT;\
     void X(addI)(X(mat) *A, T val);					\
     void X(add)(X(mat) **B0, T bc,const X(mat) *A, const T ac);		\
     void X(add_relax)(X(mat) **B0, T bc,const X(mat) *A, const T ac);		\

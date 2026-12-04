@@ -54,14 +54,14 @@ aper_t* setup_aper(const parms_t* const parms){
 			aper->locs=loc_from_map(parms->aper.amp, 0);
 		}else{
 			map_t* smap=0;
-			create_metapupil(&smap, 0, 0, parms->dirs, parms->aper.d, 0, parms->evl.dx, parms->evl.dx, 0, parms->evl.dx, 0, 0, 0, 0);
+			map_metapupil(&smap, 0, 0, parms->dirs, parms->aper.d, 0, parms->evl.dx, parms->evl.dx, 0, parms->evl.dx, 0, 0, 0, 0);
 			aper->locs=loc_from_map(smap, 0);
 			mapfree(smap);
 		}
 	}
 	if(!aper->amp){
 		/*Use negative misreg.pupil because it is the misreg of telescope entrace, not our pupil.*/
-		aper->amp=mkamp(aper->locs, parms->aper.amp, 
+		aper->amp=loc_amp(aper->locs, parms->aper.amp, 
 			-P(parms->aper.misreg, 0), -P(parms->aper.misreg, 1),
 			parms->aper.d, parms->aper.din);
 	}
@@ -96,7 +96,7 @@ aper_t* setup_aper(const parms_t* const parms){
 				if(parms->distortion.dm2sci[ievl+idm*nevl])
 				{
 					P(aper->locs_dm, ievl, idm)
-						=loctransform(aper->locs, parms->distortion.dm2sci[ievl+idm*nevl]);
+						=loc_transform(aper->locs, parms->distortion.dm2sci[ievl+idm*nevl]);
 					isset=1;
 				}
 			}
@@ -134,7 +134,7 @@ aper_t* setup_aper(const parms_t* const parms){
 	}
 
 	if(parms->evl.psfmean||parms->evl.psfhist){
-		aper->locfft=locfft_init(aper->locs, aper->amp, parms->evl.wvl,
+		aper->locfft=locfft_new(aper->locs, aper->amp, parms->evl.wvl,
 			parms->evl.psfgridsize, 2, 0);
 		aper->psftot=dnew(parms->evl.nwvl, 1);
 		aper->psfcrop=lnew(parms->evl.nwvl, parms->evl.nevl);

@@ -322,7 +322,7 @@ dcell* shwfs_cog_mask(const dcell* i0, real thres){
 }
 /**
    Compute the noise equivalent angle (NEA) of the CoG of each subaperture of
-   a WFS with a Monte Carlo simulation of the noise with cog_nea().
+   a WFS with a Monte Carlo simulation of the noise with shwfs_cog_nea_sa().
 
    @param[in] i0 Subaperture images of the WFS (nsa).
    @param[in] cogmask Mask for the CoG of each subaperture (nsa). May be NULL.
@@ -349,7 +349,7 @@ dmat* shwfs_cog_nea(dmat** i0, dmat** cogmask, dmat** bkgrnd2, dmat** bkgrnd2c, 
 		dmat* bkgrnd2i=bkgrnd2?bkgrnd2[isa]:NULL;
 		dmat* bkgrnd2ic=bkgrnd2c?bkgrnd2c[isa]:NULL;
 		dzero(nea);
-		cog_nea(P(nea), i0[isa], cogmask?cogmask[isa]:NULL, cogthres, cogoff, ntry, rstat, bkgrnd, bkgrndc, bkgrnd2i, bkgrnd2ic, rne);
+		shwfs_cog_nea_sa(P(nea), i0[isa], cogmask?cogmask[isa]:NULL, cogthres, cogoff, ntry, rstat, bkgrnd, bkgrndc, bkgrnd2i, bkgrnd2ic, rne);
 		P(nea, 0)=P(nea, 0)*pixthetax*pixthetax;
 		P(nea, 3)=P(nea, 3)*pixthetay*pixthetay;
 		P(nea, 1)=P(nea, 1)*pixthetax*pixthetay;
@@ -547,7 +547,7 @@ void shwfs_grad(dmat **pgrad, const dcell *ints_in, const shwfs_grad_cfg_t *cfg)
 			break;
 		case PTYPE_CORRS:{//Correlation. Sum first (to be removed. Not working well)
 			dcorr(&corr, ints[isa], i0[isa]);
-			parabolic_peak_sum(geach, corr, 5);
+			dparabolic_peak_sum(geach, corr, 5);
 			geach[0]*=pixthetax;
 			geach[1]*=pixthetay;
 		}
@@ -565,4 +565,46 @@ void shwfs_grad(dmat **pgrad, const dcell *ints_in, const shwfs_grad_cfg_t *cfg)
 		pgrady[isa]=geach[1];
 	}//for isa
 	dfree(corr);
+}
+/**
+   compute cog NEA using Monte Carlo realizations of noise
+
+   @param[out] nea The NEA covariance (xx, xy, yx, yy) in pixel^2.
+   @param[in] ints Noise free subaperture image.
+   @param[in] cogmask Mask for CoG computation. May be NULL.
+   @param[in] cogthres Threshold for CoG.
+   @param[in] cogoff Offset (subtracted) for CoG.
+   @param[in] ntry Number of Monte Carlo realizations.
+   @param[in,out] rstat The random stream. Reseeded with 1 at start.
+   @param[in] bkgrnd Real background in PDEs per pixel per frame.
+   @param[in] bkgrndc Removed background in PDEs per pixel per frame.
+   @param[in] bkgrnd2i Real background in PDEs of each pixel per frame. May be NULL.
+   @param[in] bkgrnd2ic Removed background in PDEs of each pixel per frame. May be NULL.
+   @param[in] rne Read out noise per pixel per read.
+*/
+void shwfs_cog_nea_sa(real* nea, const dmat* ints, const dmat* cogmask, real cogthres, real cogoff, int ntry,
+	rand_t* rstat, real bkgrnd, real bkgrndc, const dmat* bkgrnd2i, const dmat* bkgrnd2ic, real rne
+){
+	dmat* ints2=dnew(NX(ints), NY(ints));
+	real gnf[2]={0,0};
+	real gny[2]={0,0};
+	dcog(gnf, ints, 0, 0, cogthres, cogoff, 0, cogmask);
+	seed_rand(rstat, 1);/*reset the seed each time.*/
+	nea[0]=0; nea[1]=0; nea[2]=0; nea[3]=0;
+	for(int i=0; i<ntry; i++){
+		dcp(&ints2, ints);
+		addnoise(ints2, rstat, bkgrnd, bkgrndc, bkgrnd2i, bkgrnd2ic, 0, rne, 1);
+		dcog(gny, ints2, 0, 0, cogthres, cogoff, 0, cogmask);
+		real errx=gny[0]-gnf[0];
+		real erry=gny[1]-gnf[1];
+		nea[0]+=errx*errx;
+		nea[1]+=errx*erry;
+		nea[3]+=erry*erry;
+	}
+	dfree(ints2);
+	real stry=1./ntry;
+	nea[0]=nea[0]*stry;
+	nea[3]=nea[3]*stry;
+	nea[1]=nea[1]*stry;
+	nea[2]=nea[1];
 }

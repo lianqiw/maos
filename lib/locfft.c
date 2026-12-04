@@ -40,7 +40,7 @@
    @param[in] fieldstop Size of field stop (radian) if used. 0 to disable.
    @return Newly allocated struct; free with locfft_free().
 */
-locfft_t* locfft_init(loc_t* loc, const dmat* amp, const dmat* wvl, const lmat* fftsize, const real oversize, real fieldstop){
+locfft_t* locfft_new(loc_t* loc, const dmat* amp, const dmat* wvl, const lmat* fftsize, const real oversize, real fieldstop){
 	const int nwvl=(int)(NX(wvl)*NY(wvl));
 	locfft_t* locfft=mycalloc(1, locfft_t);
 	locfft->embed=lcellnew(nwvl, 1);

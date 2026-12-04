@@ -72,7 +72,7 @@ typedef struct powfs_t{
     pts_t *pts;         /**<records lower left-most point of each sa in a regular grid.*/
 	loc_t *loc;         /**<concatenated points for all subapertures.*/
 	loccell *loc_dm;    /**<distorted loc mapped onto DM. size: (nwfs, ndm)*/
-	loccell *loc_tel;   /**<distorted loc mapped onto pupil. size: (nwfs, 1). used for mkamp and ray trace. do not use in mkg*/
+	loccell *loc_tel;   /**<distorted loc mapped onto pupil. size: (nwfs, 1). used for loc_amp and ray trace. do not use in mkg*/
 
 	dcell *amp;     /**<The real (after misregisteration/distortion) amplitude map defined on loc. nx is powfs.nwfs or 1.*/
 	dcell *saa;     /**<The real (after misregisteration/distortion) subaperture area. same dimension as amp*/
@@ -309,7 +309,7 @@ typedef struct recon_t{
 	dsp *apetal;       /**<Petal mode defined at the ground DM*/
 	//for segment control with pseudo open loop gradients
 	dspcell *GSseg;    /**<Segment p/t/t modes to gradients of each high order reconstruction WFS (NULL for others).*/
-	spchol *RSseg;     /**<Cholesky factor of the segment mode normal matrix.*/
+	spchol_t *RSseg;     /**<Cholesky factor of the segment mode normal matrix.*/
 	dmat *segglb;      /**<Global piston, tip, tilt, and focus in segment mode space (3nseg*4).*/
 	dmat *segglbr;     /**<Projection to the global modes (4*3nseg). segglb*segglbr*m is the global component of m.*/
 

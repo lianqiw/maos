@@ -25,7 +25,7 @@
 real sde_fit(dmat **pcoeff, const dmat *psdin, real tmax_fit, int vibid);
 real sde_fit_auto(dmat **pcoeff, const_anyarray psdin, real tfit);
 void sde_psd(dmat **psd, const dmat *f, const real *coeff, int ncoeff, int nmod);
-dmat *sde_psd2(const dmat *ff, const dmat *coeff);
+dmat *sde_psd_mat(const dmat *ff, const dmat *coeff);
 typedef struct{
     dmat *AdM; /**<discrete state propagation at dthi*/
     dmat *BM; /**<From discrete state to averaged mode for dthi*/
@@ -52,16 +52,16 @@ typedef struct{
 	dcell *xout;/**<output */
 	dcell *psol;/**<current correction for psol */
 }kalman_t;
-real reccati(dmat **Kinf, dmat **Pout, const dmat *A, const dmat *Qn, const dmat *C, const dmat *Rn);
-//dcell* reccati_mr(dmat **Pout, const dmat *A, const dmat *Qn, const dcell *C, const dcell *Rn);
-kalman_t* sde_kalman(const dmat *coeff, const real dthi, const lmat* dtrat_wfs, const lmat *mdirect, 
+real riccati(dmat **Kinf, dmat **Pout, const dmat *A, const dmat *Qn, const dmat *C, const dmat *Rn);
+//dcell* riccati_mr(dmat **Pout, const dmat *A, const dmat *Qn, const dcell *C, const dcell *Rn);
+kalman_t* kalman_new(const dmat *coeff, const real dthi, const lmat* dtrat_wfs, const lmat *mdirect, 
 	const dcell *Gwfs, const dcell *Cnn, const dmat *Proj);
 void kalman_free(kalman_t *kalman);
 dmat *kalman_test(kalman_t *kalman, const dcell *goff, const dmat *input, int flag);
 dmat* kalman_test2(const dmat *coeff, const real dthi, const lmat* dtrat, const lmat* mdirect,
 	const dcell *Gwfs, const dcell *Cnn, const dmat *Proj, const dcell *goff, const dmat *input, int flag);
 dmat* kalman_test3(const dmat* input, int flag, const char* fn);
-void kalman_init(kalman_t *kalman);
+void kalman_reset(kalman_t *kalman);
 void kalman_update(kalman_t *kalman, dcell *meas, int idtrat);
 void kalman_output(kalman_t *kalman, dmat **out, real alpha, real beta, int idtrat);
 void kalman_write(kalman_t *kalman, const char *format, ...) CHECK_ARG(2);

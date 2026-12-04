@@ -249,11 +249,11 @@ static void test_m3proj(void **state){
 		NULL, -2, d_exitpupil_f, D_EXITPUPIL_M3, bx, by);
 	assert_dmat_near(phi1, phi2, TOL);
 	assert_true(dmaxabs(phi1)>0.1);
-	//m3proj2 takes the parameters from the keywords string (rmap_make_keywords round trip)
+	//m3proj_dmat takes the parameters from the keywords string (rmap_make_keywords round trip)
 	rmap_make_keywords((cell*)map);
 	char *keywords=strdup(map->keywords);
 	dmat *data=ddup(map->dmat);
-	dmat *phi3=m3proj2(data, keywords, loc, thx, thy, INFINITY);
+	dmat *phi3=m3proj_dmat(data, keywords, loc, thx, thy, INFINITY);
 	assert_dmat_near(phi1, phi3, 1e3*TOL);
 	dfree(phi3);
 	dfree(data);

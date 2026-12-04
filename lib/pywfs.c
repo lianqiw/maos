@@ -107,7 +107,7 @@ static void pywfs_mksi(pywfs_t *pywfs, loc_t *loc_fft, loc_t *saloc0, real pupel
 			real frac=1.-pupelong;
 			saloc=P(pywfs->msaloc, ind)=locdup(saloc0);
 			//squeeze the detector pixel coordinate radially to simulate pupil elongation
-			locstretch(saloc, angle, frac);
+			loc_stretch(saloc, angle, frac);
 		} else{
 			saloc=saloc0;
 		}
@@ -128,13 +128,13 @@ static void pywfs_mksi(pywfs_t *pywfs, loc_t *loc_fft, loc_t *saloc0, real pupel
 static uint32_t pywfs_ints_hash(const pywfs_t *pywfs, real pupelong){
 	const pywfs_cfg_t *pycfg=pywfs->cfg;
 	uint32_t key=0;
-	key=lochash(pywfs->loc, key);
+	key=loc_hash(pywfs->loc, key);
 	key=dhash(pywfs->amp, key);
 	key=dhash(pycfg->wvl, key);
 	key=dhash(pycfg->wvlwts, key);
 	key=cellhash(pywfs->pyramid, key);
 	key=chash(pywfs->nominal, key);
-	key=lochash(pywfs->saloc, key);
+	key=loc_hash(pywfs->saloc, key);
 	if(pywfs->pupilshift){
 		key=dhash(pywfs->pupilshift, key);
 	}
@@ -150,7 +150,7 @@ static uint32_t pywfs_ints_hash(const pywfs_t *pywfs, real pupelong){
 }
 /**
    Whether to cache the results of pywfs_new(). Small cases are fast to compute
-   and are not cached, like KL_vonkarman_full() and dsvd_cache().
+   and are not cached, like kl_vonkarman_full() and dsvd_cache().
 
    @param[in] pywfs PYWFS parameters.
    @return 1 to cache, 0 otherwise.
@@ -297,7 +297,7 @@ pywfs_t *pywfs_new(pywfs_cfg_t *pycfg, loc_t *loc, const dmat *amp, const dmat *
 	}
 	pywfs->loc=loc_new?loc:locref(loc);
 	int nwvl=(int)NX(pycfg->wvl);
-	pywfs->locfft=locfft_init(loc, pywfs->amp, pycfg->wvl, 0, PYWFS_PSIZE, 0);
+	pywfs->locfft=locfft_new(loc, pywfs->amp, pycfg->wvl, 0, PYWFS_PSIZE, 0);
 
 	long npsf=P(pywfs->locfft->nembed, 0);//size of PSF at the Pyramid tip.
 	pywfs->gain=1;
@@ -528,7 +528,7 @@ void pywfs_ints(dmat **ints, const pywfs_t *pywfs, const dmat *opd, real siglev)
 	locfft_psf(&psfs, locfft, opd, NULL, 1);//psfs.^2 sum to 1. peak in center
 	/*if(global->setupdone&&global->parms->plot.run){
 		draw("Ints", (plot_data){.cimage=P(psfs, 0)},
-			(plot_opts){.zlog=1, .ctype=0, .title="PWFS PSF", .xlabel="x", .ylabel="y"}, "wfs %d focus", pywfs->iwfs0);
+			(plot_opts_t){.zlog=1, .ctype=0, .title="PWFS PSF", .xlabel="x", .ylabel="y"}, "wfs %d focus", pywfs->iwfs0);
 	}*/
 	const int nwvl=(int)NX(locfft->wvl);
 	const real dx=locfft->loc->dx;
@@ -587,7 +587,7 @@ void pywfs_ints(dmat **ints, const pywfs_t *pywfs, const dmat *opd, real siglev)
 	}//for ir
 	/*if(global&&global->setupdone&&global->parms->plot.run){
 		draw("Ints", (plot_data){.image=pupraw},
-			(plot_opts){.zlog=1, .title="PWFS Pupil", .xlabel="x", .ylabel="y"}, "wfs %d pupil", pywfs->iwfs0);
+			(plot_opts_t){.zlog=1, .title="PWFS Pupil", .xlabel="x", .ylabel="y"}, "wfs %d pupil", pywfs->iwfs0);
 	}*/
 	//writebin(pupraw, "cpu_psf"); exit(0);
 	ccpd(&otf, pupraw);//pupraw sum to one.
@@ -763,7 +763,7 @@ dmat *pywfs_tt(const pywfs_t *pywfs){
 */
 static uint32_t pywfs_hash(const pywfs_t *pywfs, uint32_t key){
 	const pywfs_cfg_t *pycfg=pywfs->cfg;
-	key=lochash(pywfs->loc, key);
+	key=loc_hash(pywfs->loc, key);
 	key=dhash(pywfs->amp, key);
 	key=dhash(pywfs->saa, key);
 	key=dhash(pycfg->wvl, key);
@@ -873,7 +873,7 @@ static dmat *pywfs_mkg_do(const pywfs_t *pywfs, const loc_t *locin, const loc_t 
 
    @param[in,out] pywfs PYWFS parameters. pywfs->opdadd is replaced if opdadd is set.
    @param[in] locin The grid of the input OPD, on pupil.
-   @param[in] distortion The pupil distortion transform string for loctransform(). Can be NULL.
+   @param[in] distortion The pupil distortion transform string for loc_transform(). Can be NULL.
    @param[in] mod The modes defined on locin. If NULL, use zonal poke.
    @param[in] opdadd Additional OPD on pywfs->loc as the operating point. Can be NULL.
    @param[in] displacex Displacement along x of locin from pupil (m).
@@ -891,13 +891,13 @@ dmat *pywfs_mkg(pywfs_t *pywfs, const loc_t *locin, const char *distortion, cons
 	}
 	loc_t *locfft=pywfs->locfft->loc;
 	if(distortion){
-		locfft=loctransform(locfft, distortion);
+		locfft=loc_transform(locfft, distortion);
 	}
 	/*if(mod && NY(mod)<=6){
 	return pywfs_mkg_do(pywfs, locin, locfft, mod, displacex, displacey);
 	}*/
 	uint32_t key=0;
-	key=lochash(locin, key);
+	key=loc_hash(locin, key);
 	key=pywfs_hash(pywfs, key);
 	if(mod) key=dhash(mod, key);
 	if(opdadd) key=dhash(opdadd, key);
@@ -941,7 +941,7 @@ void pywfs_free(pywfs_t *pywfs){
 
    @param[in] pycfg The configuration to free. Can be NULL.
 */
-void pycfg_free(pywfs_cfg_t *pycfg){
+void pywfs_cfg_free(pywfs_cfg_t *pycfg){
 	if(!pycfg) return;
 	cellfree(pycfg->wvl);
 	cellfree(pycfg->wvlwts);
@@ -974,7 +974,7 @@ void pywfs_simu(dmat **ints, dmat **grad, pywfs_cfg_t *pycfg, int order, const d
 	
 	pywfs_t *pywfs=pywfs_new(pycfg, loc, amp, NULL);
 	if(!pywfs){
-		if(free_pycfg) pycfg_free(pycfg);
+		if(free_pycfg) pywfs_cfg_free(pycfg);
 		return;
 	}
 	dmat *ints2=NULL;
@@ -983,7 +983,7 @@ void pywfs_simu(dmat **ints, dmat **grad, pywfs_cfg_t *pycfg, int order, const d
 	pywfs_grad(grad, pywfs, *ints);
 	pywfs_free(pywfs);
 	dfree(ints2);
-	if(free_pycfg) pycfg_free(pycfg);
+	if(free_pycfg) pywfs_cfg_free(pycfg);
 }
 /**
    PYWFS gain calibrate using measurements.

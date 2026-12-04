@@ -68,7 +68,7 @@ static void geom_init(geom_t *g){
 	loc_create_stat(g->locout);
 	loc_create_map(g->locout);
 	g->locout2=pts2loc(g->pts);
-	g->mapout=mapnew2(g->locout->map);
+	g->mapout=map_new_like(g->locout->map);
 }
 static void geom_free(geom_t *g){
 	mapfree(g->screen);
@@ -368,13 +368,13 @@ static void test_transpose(void **state){
 	//map to locstat
 	dmat *hx=dnew(nloc, 1);
 	propdata_t pd=pd_base(&g); pd.mapin=g.screen; pd.ostat=g.locout->stat; pd.phiout=P(hx); prop(&pd);
-	map_t *hty=mapnew2(g.screen);
+	map_t *hty=map_new_like(g.screen);
 	pd=pd_base(&g); pd.mapin=hty; pd.ostat=g.locout->stat; pd.phiout=P(y); pd.transpose=1; prop(&pd);
 	real d1=ddot(y, hx);
 	real d2=ddot(hty->dmat, g.screen->dmat);
 	assert_float_equal(d1, d2, TOL*fabs(d1));
 	//map to map
-	map_t *ymap=mapnew2(g.mapout);
+	map_t *ymap=map_new_like(g.mapout);
 	drandn(ymap->dmat, 1, &rstat);
 	dzero(g.mapout->dmat);
 	pd=pd_base(&g); pd.mapin=g.screen; pd.mapout=g.mapout; prop(&pd);

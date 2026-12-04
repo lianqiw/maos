@@ -64,12 +64,12 @@ setup_recon_tomo_reg(recon_t* recon, const parms_t* parms){
 			recon->L2=dspcellnew(npsr, npsr);
 			for(int ips=0; ips<npsr; ips++){
 				if(parms->tomo.square){/*periodic bc */
-					P(recon->L2,ips,ips)=mklaplacian_map
+					P(recon->L2,ips,ips)=laplacian_map
 					(P(recon->xmap,ips)->nx, P(recon->xmap,ips)->ny,
 						P(recon->xloc,ips)->dx, recon->r0,
 						P(recon->wt,ips));
 				} else{/*reflecive bc */
-					P(recon->L2,ips,ips)=mklaplacian_loc
+					P(recon->L2,ips,ips)=laplacian_loc
 					(P(recon->xloc,ips), recon->r0,	P(recon->wt,ips));
 				}
 			}
@@ -115,7 +115,7 @@ setup_recon_tomo_reg(recon_t* recon, const parms_t* parms){
 			real val=pow(laplacian_coef(r0, wt, dx), 2)*1e-6;
 			/*dbg("Scaling of ZZT is %g\n",val); */
 			/*piston mode eq 47 in Brent 2002 paper */
-			int icenter=loccenter(P(recon->xloc,ips));
+			int icenter=loc_center(P(recon->xloc,ips));
 			long nloc=P(recon->xloc,ips)->nloc;
 			dsp* ZZT=P(recon->ZZT, ips, ips)=dspnew(nloc, nloc, 1);
 			long icol;

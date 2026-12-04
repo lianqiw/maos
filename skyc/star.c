@@ -322,8 +322,8 @@ static void setup_star_mtch(const parms_s* parms, powfs_s* powfs, star_s* star, 
 						P(psf, isa, iwvl), powfs[ipowfs].dtf+iwvl, !parms->skyc.mtchfft);
 					if(parms->skyc.mtchfft){
 						info_once("Using derivative by FFT\n");
-						P(gx, isa, iwvl)=derive_by_fft(P(i0, isa, iwvl), 0);
-						P(gy, isa, iwvl)=derive_by_fft(P(i0, isa, iwvl), M_PI/2);
+						P(gx, isa, iwvl)=dfft_derivative(P(i0, isa, iwvl), 0);
+						P(gy, isa, iwvl)=dfft_derivative(P(i0, isa, iwvl), M_PI/2);
 						dscale(P(gx, isa, iwvl), 1./pixtheta);
 						dscale(P(gy, isa, iwvl), 1./pixtheta);
 					}

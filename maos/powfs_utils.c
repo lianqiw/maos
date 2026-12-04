@@ -508,7 +508,7 @@ void wfslinearity(const parms_t* parms, powfs_t* powfs, const int iwfs){
 					cfft2(P(otf,iwvl), 1);
 					dspmulcreal(P(ints), sis, P(P(otf,iwvl)), wvlsig);
 				}
-				//draw("ints", (plot_data){.image=ints}, (plot_opts){.title="ints", .xlabel="x", .ylabel="y"}, "ints"); PAUSE;
+				//draw("ints", (plot_data){.image=ints}, (plot_opts_t){.title="ints", .xlabel="x", .ylabel="y"}, "ints"); PAUSE;
 				real g[3]={0,0,0};
 				//notice that all the following gives gradients in x/y coord only.
 				switch(type){

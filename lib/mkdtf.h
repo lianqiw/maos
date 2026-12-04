@@ -86,6 +86,6 @@ void etf_free_do(etf_t* etfs);
 #define dtf_free(dtfs) if(dtfs){dtf_free_do(dtfs); dtfs=NULL;}
 /**frees etf_t */
 #define etf_free(etfs) if(etfs){etf_free_do(etfs); etfs=NULL;}
-dmat* smooth(const dmat* profile, real dxnew);
-dcell* smooth_cell(const dcell* profile, real dxnew);
+dmat* sodium_smooth(const dmat* profile, real dxnew);
+dcell* sodium_smooth_cell(const dcell* profile, real dxnew);
 #endif

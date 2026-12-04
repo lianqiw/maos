@@ -325,7 +325,7 @@ void zfarr_push_scale(struct zfarr *ca, int i, const curmat &A, Real scale, cuda
 void zfarr_push_scale(struct zfarr *ca, int i, const cucmat &A, Real scale, cudaStream_t stream=0);
 void zfarr_push_scale(struct zfarr *ca, int i, const curcell &A, Real scale, cudaStream_t stream=0);
 void zfarr_push_scale(struct zfarr *ca, int i, const cuccell &A, Real scale, cudaStream_t stream=0);
-void drawopdamp_gpu(const char* fig, loc_t* loc, const curmat& opd,  cudaStream_t stream,
+void draw_opdamp_gpu(const char* fig, loc_t* loc, const curmat& opd,  cudaStream_t stream,
 	const dmat* amp, real zlim,
 	const char* title, const char* xlabel, const char* ylabel,
 	const char* format, ...) CHECK_ARG(10);

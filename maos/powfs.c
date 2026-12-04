@@ -287,7 +287,7 @@ setup_shwfs_geom(powfs_t* powfs, const parms_t* parms, map_t* aper, int ipowfs){
 		}
 		powfs[ipowfs].fieldstop=mycalloc(PN(powfs[ipowfs].amp), locfft_t*);
 		for(int jwfs=0; jwfs<PN(powfs[ipowfs].amp); jwfs++){
-			powfs[ipowfs].fieldstop[jwfs]=locfft_init(powfs[ipowfs].loc, P(powfs[ipowfs].amp, jwfs),
+			powfs[ipowfs].fieldstop[jwfs]=locfft_new(powfs[ipowfs].loc, P(powfs[ipowfs].amp, jwfs),
 				parms->powfs[ipowfs].wvl, NULL, 2,
 				parms->powfs[ipowfs].fieldstop);
 		}
@@ -384,16 +384,16 @@ OMP_FOR(nwfsp)
 		int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
 		loc_t *loc=powfs[ipowfs].loc;
 		if(HAS_TEL2WFS(iwfs) || parms->wfs[iwfs].misregc){
-			//loc_tel: account for distortion as well as rotation misregistration, but not shift in x/y which is done in mkamp.
+			//loc_tel: account for distortion as well as rotation misregistration, but not shift in x/y which is done in loc_amp.
 			if(HAS_TEL2WFS(iwfs)){
 				P(powfs[ipowfs].loc_tel, jwfs)
-					=loctransform(powfs[ipowfs].loc, parms->distortion.tel2wfs[iwfs]);
+					=loc_transform(powfs[ipowfs].loc, parms->distortion.tel2wfs[iwfs]);
 			}else{//misregc is set. need to rotate grid, so duplicate it.
 				P(powfs[ipowfs].loc_tel, jwfs)=locdup(powfs[ipowfs].loc);
 			}
 			loc=P(powfs[ipowfs].loc_tel, jwfs);
 			if(parms->wfs[iwfs].misregc){
-				locrot(loc, -parms->wfs[iwfs].misregc);
+				loc_rotate(loc, -parms->wfs[iwfs].misregc);
 			}
 		}else if(powfs[ipowfs].loc_tel){
 			//Other WFS of this powfs need loc_tel. Users of loc_tel expect every entry to be valid.
@@ -430,7 +430,7 @@ OMP_FOR(nwfsp)
 	for(int jwfs=0; jwfs<nwfsp; jwfs++){
 		int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
 		loc_t *loc=powfs[ipowfs].loc_tel?P(powfs[ipowfs].loc_tel, jwfs):powfs[ipowfs].loc;
-		P(powfs[ipowfs].amp, jwfs)=mkamp(loc, aper,
+		P(powfs[ipowfs].amp, jwfs)=loc_amp(loc, aper,
 			parms->wfs[iwfs].misregx-PRR(amisreg,0), parms->wfs[iwfs].misregy-PRR(amisreg,1),
 			parms->aper.d, parms->aper.din);
 	}
@@ -459,10 +459,10 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
 				int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
 				if(parms->distortion.dm2wfs[iwfs+idm*parms->nwfs]){
 					P(powfs[ipowfs].loc_dm, jwfs, idm)
-						=loctransform(powfs[ipowfs].loc, parms->distortion.dm2wfs[iwfs+idm*parms->nwfs]);
+						=loc_transform(powfs[ipowfs].loc, parms->distortion.dm2wfs[iwfs+idm*parms->nwfs]);
 					isset=1;
 					if(parms->wfs[iwfs].misregc){
-						locrot(P(powfs[ipowfs].loc_dm, jwfs, idm), -parms->wfs[iwfs].misregc);
+						loc_rotate(P(powfs[ipowfs].loc_dm, jwfs, idm), -parms->wfs[iwfs].misregc);
 					}
 				}
 			}
@@ -970,7 +970,7 @@ static void setup_powfs_sodium(powfs_t* powfs, const parms_t* parms, int ipowfs)
 		/*minimum sampling required. */
 		dxnew=pow(parms->powfs[ipowfs].hs, 2)/rsamax*dthetamin;
 	}
-	powfs[ipowfs].sodium=smooth_cell(Nains, dxnew);
+	powfs[ipowfs].sodium=sodium_smooth_cell(Nains, dxnew);
 	dcellfree(Nains);
 	if(parms->save.setup){
 		writebin(powfs[ipowfs].sodium, "powfs%d_sodium", ipowfs);
@@ -984,7 +984,7 @@ static void setup_powfs_sodium(powfs_t* powfs, const parms_t* parms, int ipowfs)
 		if(nprof!=1&&nprof!=parms->powfs[ipowfs].nwfs){
 			error("The sodium profile input %s is in wrong fromat\n", fnprof);
 		}
-		powfs[ipowfs].sodiumprep=smooth_cell(Nains, dxnew);
+		powfs[ipowfs].sodiumprep=sodium_smooth_cell(Nains, dxnew);
 		dcellfree(Nains);
 
 		if(parms->save.setup){
@@ -1374,7 +1374,7 @@ void setup_powfs_calib(const parms_t* parms, powfs_t* powfs){
 void setup_pywfs(const pywfs_cfg_t *pycfg, powfs_t *powfs, const parms_t *parms, map_t *aper, int ipowfs){
 	pywfs_free(powfs[ipowfs].pywfs);
 	//map_t *map=0;
-	//create_metapupil(&map, 0, 0, parms->dirs, parms->aper.d, 0, dx, dx, 0, 0, 0, 0, 0, 0);
+	//map_metapupil(&map, 0, 0, parms->dirs, parms->aper.d, 0, dx, dx, 0, 0, 0, 0, 0, 0);
 	powfs[ipowfs].loc=mkannloc(parms->aper.d, 0, pycfg->dx, 0);
 	setup_powfs_misreg_tel(powfs, parms, ipowfs);
 	setup_powfs_amp(powfs, parms, aper, parms->aper.misreg, ipowfs);

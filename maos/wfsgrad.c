@@ -376,8 +376,8 @@ void* wfsgrad_iwfs(thread_t* info){
 			zfarr_push(simu->save->wfsopd[iwfs], isim, opd);
 		}
 		if(parms->plot.run){
-			drawopdamp("Opdwfs", powfs[ipowfs].loc, opd, amp,
-				(plot_opts){.zlim=parms->plot.opdmax, .title="WFS OPD", .xlabel="x (m)", .ylabel="y (m)"}, "WFS %2d", iwfs);
+			draw_opdamp("Opdwfs", powfs[ipowfs].loc, opd, amp,
+				(plot_opts_t){.zlim=parms->plot.opdmax, .title="WFS OPD", .xlabel="x (m)", .ylabel="y (m)"}, "WFS %2d", iwfs);
 		}
 		dmat* lltopd=NULL;
 		if(powfs[ipowfs].llt){//If there is LLT, apply FSM onto LLT
@@ -644,11 +644,11 @@ void* wfsgrad_post(thread_t* info){
 		}
 		if(simu->wfsflags[ipowfs].gradout){
 			if(parms->plot.run){
-				/*drawgrad("Gcl", simu->powfs[ipowfs].saloc, NULL, gradcl, parms->plot.grad2opd, parms->powfs[ipowfs].trs,
-					(plot_opts){.zlim=parms->plot.gmax, .title="WFS Closeloop Gradients", .xlabel="x (m)", .ylabel="y (m)"}, "Gcl %d", iwfs);*/
+				/*draw_grad("Gcl", simu->powfs[ipowfs].saloc, NULL, gradcl, parms->plot.grad2opd, parms->powfs[ipowfs].trs,
+					(plot_opts_t){.zlim=parms->plot.gmax, .title="WFS Closeloop Gradients", .xlabel="x (m)", .ylabel="y (m)"}, "Gcl %d", iwfs);*/
 				if(do_phy){
-					drawints("Ints", simu->powfs[ipowfs].saloc, P(simu->ints, iwfs),
-						(plot_opts){.title="WFS Subaperture Images", .xlabel="x", .ylabel="y"}, "WFS %2d", iwfs);
+					draw_ints("Ints", simu->powfs[ipowfs].saloc, P(simu->ints, iwfs),
+						(plot_opts_t){.title="WFS Subaperture Images", .xlabel="x", .ylabel="y"}, "WFS %2d", iwfs);
 				}
 			}
 
@@ -726,9 +726,9 @@ void* wfsgrad(sim_t* simu){
 		for(int iwfs=0; iwfs<parms->nwfs; iwfs++){
 			int ipowfs=parms->wfs[iwfs].powfs;
 			int jwfs=(int)P(parms->powfs[ipowfs].wfsind, iwfs);
-			drawgrad("Gcl", simu->powfs[ipowfs].saloc, PR(simu->powfs[ipowfs].saa,jwfs),P(simu->gradcl, iwfs),
+			draw_grad("Gcl", simu->powfs[ipowfs].saloc, PR(simu->powfs[ipowfs].saa,jwfs),P(simu->gradcl, iwfs),
 				parms->plot.grad2opd, parms->powfs[ipowfs].trs,
-					(plot_opts){.zlim=parms->plot.gmax, .title="WFS Closeloop Gradients Calibrated", .xlabel="x (m)", .ylabel="y (m)"}, "WFS %d", iwfs);
+					(plot_opts_t){.zlim=parms->plot.gmax, .title="WFS Closeloop Gradients Calibrated", .xlabel="x (m)", .ylabel="y (m)"}, "WFS %d", iwfs);
 		}
 	}
 	//todo: split filter_fsm to per WFS.

@@ -36,9 +36,9 @@ struct stfun_t{
    @param[in] nx Number of points along x of the OPD.
    @param[in] ny Number of points along y of the OPD.
    @param[in] amp Amplitude map of nx*ny points. If NULL, a uniform amplitude of 1 is used.
-   @return Newly allocated stfun_t. It is freed by stfun_finalize().
+   @return Newly allocated stfun_t. It is freed by stfun_result().
 */
-stfun_t* stfun_init(long nx, long ny, real* amp){
+stfun_t* stfun_new(long nx, long ny, real* amp){
 	stfun_t* A=mycalloc(1, struct stfun_t);
 	A->count=0;
 	A->hat0=cnew(nx*2, ny*2);
@@ -91,7 +91,7 @@ void stfun_push(stfun_t* A, const dmat* opd){
    @param[in] A The stfun data. It is freed by this function.
    @return Newly allocated structure function of size 2nx*2ny. The caller frees it.
 */
-dmat* stfun_finalize(stfun_t* A){
+dmat* stfun_result(stfun_t* A){
 	cscale(A->hattot, 2./A->count);//2 was omitted in accumulation
 	cabs2toreal(A->hat0, 1); //hat0 * hat0^*
 	cfft2i(A->hattot, 1);	
@@ -132,15 +132,15 @@ dmat *stfun_batch(const_anyarray opd_, const dmat *amp){
 	}
 	stfun_t *A=NULL;
 	if(iscell(opd)){
-		A=stfun_init(NX(P(opd,0)), NY(P(opd,0)), amp?P(amp):NULL);
+		A=stfun_new(NX(P(opd,0)), NY(P(opd,0)), amp?P(amp):NULL);
 		for(long i=0; i<PN(opd); i++){
 			stfun_push(A, dmat_cast(P(opd, i)));
 		}
 	}else{
-		A=stfun_init(NX(opd), NY(opd), amp?P(amp):NULL);
+		A=stfun_new(NX(opd), NY(opd), amp?P(amp):NULL);
 		stfun_push(A, dmat_cast(opd));
 	}
-	return stfun_finalize(A);
+	return stfun_result(A);
 }
 /**
    Generate the structure function of the phase of kolmogorov spectrum.

@@ -40,7 +40,7 @@ dcell* shwfs_cog_mask(const dcell* i0, real thres);
 dmat* shwfs_cog_nea(dmat** i0, dmat** cogmask, dmat** bkgrnd2, dmat** bkgrnd2c, const real* srot, long nsa, real cogthres, real cogoff, int ntry, rand_t* rstat, real bkgrnd, real bkgrndc, real rne, real pixthetax, real pixthetay);
 void shwfs_cog_gradoff(dmat* gradoff, dmat** i0, dmat** cogmask, long nsa, real cogthres, real cogoff, real pixthetax, real pixthetay);
 /**
-   Algorithm to compute the gradients from the subaperture images (powfs.phytype_recon and powfs.phytype_sim).
+   Algorithm to compute the gradients from the subaperture images (shwfs_grad_cfg_t.type).
 */
 enum PTYPE{
     PTYPE_MF=1,    /**<Matched filter.*/
@@ -117,4 +117,7 @@ shwfs_ints_work_t *shwfs_ints_work_new(void);
 void shwfs_ints_work_free(shwfs_ints_work_t *work);
 void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_t *cfg,
 	long isa0, long isa1, shwfs_ints_work_t *work);
+void shwfs_cog_nea_sa(real* nea, const dmat* ints, const dmat* cogmask, real cogthres, real cogoff, int ntry,
+  rand_t* rstat, real bkgrnd, real bkgrndc, const dmat* bkgrnd2i, const dmat* bkgrnd2ic, real rne
+);
 #endif

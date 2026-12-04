@@ -791,7 +791,7 @@ static void setup_aster_kalman(sim_s* simu, aster_s* aster, const parms_s* parms
 			lfree(idtrats);
 		}
 		if(!skip){
-			aster->kalman[idtrat]=sde_kalman(simu->sdecoeff, parms->maos.dt, dtrats, aster->mdirect, aster->g, neam, 0);
+			aster->kalman[idtrat]=kalman_new(simu->sdecoeff, parms->maos.dt, dtrats, aster->mdirect, aster->g, neam, 0);
 		}
 		if(!aster->kalman[idtrat]){//failed to converge
 			P(aster->res_ngs, idtrat, 0)=simu->varol;

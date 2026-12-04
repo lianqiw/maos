@@ -1093,25 +1093,28 @@ void X(cwpow_thres)(X(mat)* restrict A, R power, R thres){
 	}
 }
 /**
-   Compute polynomial functional value inplace: A=p(0)*A^(np-1)+...+p(np-1).
+   Evaluate the polynomial with coefficients coeff (descending order, as from
+   X(polyfit)) at x.
 
-   @param[in,out] A The input values, replaced by the polynomial value.
-   @param[in,out] p The polynomial coefficients, highest order first. Reshaped in place to a column vector if it is a row vector.
+   @param[in] x input vector
+   @param[in] coeff the coefficient from X(polyfit)
+   @param[in] separate if set, separately for each order
+   @return Newly allocated column vector, or one column per term if separate is set. The caller frees it.
 */
-void X(polyval)(X(mat)* A, XR(mat)* p){
-	if(p->nx==1&&p->ny>1){
-		p->nx=p->ny;
-		p->ny=1;
-	}
-	long np=p->nx;
-	for(long i=0; i<A->nx*A->ny; i++){
-		T tmp=0;
-		OMP_SIMD_R(reduction(+:tmp))
-		for(long ip=0; ip<np; ip++){
-			tmp+=P(p, ip)*(T)POW(P(A, i), (R)(np-ip-1));
+X(mat)* X(polyval)(const X(mat) *x, const X(mat) *coeff, const int separate){
+	int mul=separate?1:0;//column multiplier
+	long nmod=separate?PN(coeff):1;
+	X(mat) *out=X(new)(PN(x), nmod);
+	for(long iy=0; iy<PN(coeff); iy++){
+		long icol=iy*mul;
+		T pc=P(coeff,iy); //coefficient
+		R po=(R)(PN(coeff)-1-iy);//descending order
+		for(long ix=0; ix<PN(x); ix++){
+			//not optimized for speed.
+			P(out, ix, icol)+=POW(P(x,ix),po)*pc;
 		}
-		P(A, i)=tmp;
 	}
+	return out;
 }
 /**
    Add val to diagonal values of A.
@@ -2548,3 +2551,160 @@ X(mat)* X(bspline_eval)(X(cell)* coeff, X(mat)* x, X(mat)* y, X(mat)* xnew, X(ma
 	}
 	return zz;
 }
+#ifndef COMP_COMPLEX
+/**
+   Determine the polynomial coefficients that transforms 2-d coordinate (of a grid) in to out.
+
+   @param[in] in input grid. n*2
+   @param[in] out distorted grid, n*2
+   @param[in] maxorder Maximum order. Positive to limit the total power of x and y; negative to limit the power of each.
+   @return Newly allocated nmod*4 array with the power of x, power of y, coefficient for x, and coefficient for y
+   of each term. The caller frees it.
+*/
+X(mat)* X(poly2fit)(const X(mat)* in, const X(mat)* out, int maxorder){
+	if(!(NX(in)==NX(out)&&NY(in)==2&&NY(out)==2)){
+		error("poly2fit: in and out mismatch\n");
+		return 0;
+	}
+	const int limitmax=maxorder>0?1:0;
+	maxorder=abs(maxorder);
+	const int nmod=(maxorder+1)*(maxorder*(limitmax?1:2)+2)/2;
+	X(mat)* coeff=X(new)(nmod, 4);
+	int ic=0;
+	for(int order=0; order<=maxorder; order++){
+		int xmax=limitmax?order:maxorder;
+		for(int xo=0; xo<=xmax; xo++){
+			int yo=order+(limitmax?(-xo):0);
+			P(coeff, ic, 0)=xo;//order of x
+			P(coeff, ic, 1)=yo;//order of y.
+			ic++;
+		}
+	}
+	if(ic!=nmod){
+		error("incorrect calculation %d vs %d\n", ic, nmod);
+	}
+	X(mat)* M=X(new)(NX(in), nmod);
+	for(long ip=0; ip<NX(in); ip++){
+		const T x=P(in, ip, 0);
+		const T y=P(in, ip, 1);
+		for(ic=0; ic<nmod; ic++){
+			const int xo=(int)P(coeff, ic, 0);
+			const int yo=(int)P(coeff, ic, 1);
+			P(M, ip, ic)=POW(x, xo)*POW(y, yo);
+		}
+	}
+
+	X(mat)* MI=X(pinv)(M, 0);
+	X(mulvec)(PCOL(coeff, 2), MI, PCOL(out, 0), 1);//x
+	X(mulvec)(PCOL(coeff, 3), MI, PCOL(out, 1), 1);//y
+
+	X(free)(M);
+	X(free)(MI);
+	return coeff;
+}
+/**
+   Determine the polynomial coefficients that transforms vector in to out.
+   Both column and row vectors are allowed.
+
+   @param[in] x input vector
+   @param[in] y output
+   @param[in] maxorder maximum order to fit
+   @return Newly allocated coefficients in descending order (for X(polyval)). The caller frees it.
+*/
+X(mat) *X(polyfit)(const X(mat) *x, const X(mat) *y, const int maxorder){
+	if(!(PN(x)==PN(y) && (NX(x)==1 || NY(x)==1) && (NX(y)==1 || NY(y)==1))){
+		error("polyfit: in and out must be vector\n");
+		return NULL;
+	}
+	X(mat) *coeff=X(new)(maxorder+1,1);
+	X(set)(coeff, 1);
+	X(mat) *mod=X(polyval)(x, coeff, 1);
+	X(mat) *my=0;//M^T * y
+	X(mat) *mm=0;//M^T * M
+	X(mm)(&my, 1, mod, y, "tn", 1);
+	X(mm)(&mm, 1, mod, mod, "tn", 1);
+	X(invspd_inplace)(mm);
+	X(zero)(coeff);
+	X(mm)(&coeff, 1, mm, my, "nn", 1);
+	X(free)(mod);
+	X(free)(my);
+	X(free)(mm);
+	return coeff;
+}
+/**
+   Fit 3 points around the peak of a 1-d profile.
+
+   @param[in] corr The 1-d profile.
+   @return Peak location (in pixels) relative to the center.
+*/
+R X(parabolic_peak_1d)(const X(mat)* corr){
+	if(corr->nx<3) return 0;
+	R valmax=-INFINITY;
+	int jx=1;
+	for(int ix=1; ix<corr->nx-1; ix++){
+		if(P(corr, ix)>valmax){
+			jx=ix;
+			valmax=P(corr, ix);
+		}
+	}
+	//Parabolic fit.
+	R px[2];
+	px[0]=(P(corr, jx+1)+P(corr, jx-1))*0.5-P(corr, jx);
+	px[1]=(P(corr, jx+1)-P(corr, jx-1))*0.5;
+	return px[0]==0?0:(-px[1]/(2*px[0])+jx-(corr->nx-1)*0.5);
+}
+/**
+   First sum along 1 dimension, then fit 3 points around the peak. More robust than X(para3).
+
+   @param[out] grad Peak location along x and y (in pixels) relative to the center.
+   @param[in] corr The 2-d correlation.
+   @param[in] nbox Size of the central box to use. Use the full array if not positive or too large.
+*/
+void X(parabolic_peak_sum)(R* grad, const X(mat)* corr, int nbox){
+	const long nx=NX(corr);
+	const long ny=NY(corr);
+	if(nbox<=0||nbox>nx) nbox=(int)nx;
+	if(nbox<=0||nbox>ny) nbox=(int)ny;
+	X(mat)* corrx=X(new)(nbox, 1);
+	X(mat)* corry=X(new)(nbox, 1);
+	const long offx=(nx-nbox)/2;
+	const long offy=(ny-nbox)/2;
+	for(int iy=0; iy<nbox; iy++){
+		for(int ix=0; ix<nbox; ix++){
+			P(corrx, ix)+=P(corr, ix+offx, iy+offy);
+			P(corry, iy)+=P(corr, ix+offx, iy+offy);
+		}
+	}
+	grad[0]=X(parabolic_peak_1d)(corrx);
+	grad[1]=X(parabolic_peak_1d)(corry);
+	X(free)(corrx);
+	X(free)(corry);
+}
+/**
+   Compute the derivative using FFT method along direction specified by theta (radian).
+
+   @param[in] i0 The image.
+   @param[in] theta Direction of the derivative (radian).
+   @return Newly allocated derivative per pixel; the caller frees it.
+*/
+X(mat)* X(fft_derivative)(const X(mat)* i0, R theta){
+	XC(mat)* otf=0;
+	XC(cpd)(&otf, i0);
+	XC(fft2)(otf, -1);
+	const RD sx=cos(theta)*2.*M_PI/NX(i0);
+	const RD sy=sin(theta)*2.*M_PI/NY(i0);
+	long ny2=NY(i0)/2;
+	long nx2=NX(i0)/2;
+	for(long iy=0; iy<NY(i0); iy++){
+		for(long ix=0; ix<NX(i0); ix++){
+			const RD k=(ix<nx2?ix:(ix-NX(i0)))*sx+(iy<ny2?iy:(iy-NY(i0)))*sy;
+			P(otf, ix, iy)*=(RC)(-I*k);
+		}
+	}
+	XC(fft2)(otf, 1);
+	X(mat)* gx=0;
+	XC(real2d)(&gx, 0, otf, 1./(PN(i0)));
+	XC(free)(otf);
+	return gx;
+}
+#endif

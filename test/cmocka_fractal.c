@@ -302,16 +302,16 @@ static void test_stfun(void **state){
 	dmat *st[2]={NULL, NULL};
 	{
 		map_t *atm=mapnew(N+1, N+1, dx, dx);
-		stfun_t *data=stfun_init(N, N, NULL);
+		stfun_t *data=stfun_new(N, N, NULL);
 		for(long i=0; i<nframe; i++){
 			fractal_rand(atm->dmat, dx, INFINITY, 2, &rstat);
 			stfun_push(data, atm->dmat);
 		}
-		st[0]=stfun_finalize(data);
+		st[0]=stfun_result(data);
 		mapfree(atm);
 	}
 	{
-		stfun_t *data=stfun_init(N, N, NULL);
+		stfun_t *data=stfun_new(N, N, NULL);
 		dmat *spect=turbpsd(N, N, dx, r0, 100, 0, 0.5);
 		cmat *atm=cnew(N, N);
 		dmat *atmr=dnew(N, N);
@@ -321,7 +321,7 @@ static void test_stfun(void **state){
 			stfun_push(data, atmr);
 			stfun_push(data, atmi);
 		}
-		st[1]=stfun_finalize(data);
+		st[1]=stfun_result(data);
 		dfree(spect); cfree(atm); dfree(atmr); dfree(atmi);
 	}
 	//Exact structure function of the periodic FFT screens: 2*(R(0)-R(r)) with R=Re(FFT(spect^2)).

@@ -18,7 +18,7 @@
 #include "dmfit.h"
 #include "mkh.h"
 #include "mkw.h"
-#include "slaving.h"
+#include "actuator.h"
 /**
    \file dmfit.c
 
@@ -71,7 +71,7 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
 			//const real ht=P(fit->cfg.aloc,idm)->ht-fit->cfg.floc->ht;
 			loc_t* loc=fit->cfg.floc;
 			if(fit->misreg&&fit->misreg[ifit+idm*nfit]){
-				loc=loctransform(loc, fit->misreg[ifit+idm*nfit]);
+				loc=loc_transform(loc, fit->misreg[ifit+idm*nfit]);
 			}
 			dsp *ha=mkh(ADDR((propdata_t){
 				.locin=P(fit->cfg.aloc,idm),
@@ -93,7 +93,7 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
 	}
 	toc2("HA");
 	if(!fit->cfg.modal){
-		fit->actcpl=genactcpl(fit->HA, fit->cfg.W1);
+		fit->actcpl=act_coupling(fit->HA, fit->cfg.W1);
 		if(fit->cfg.actfloat){//zero coupling for floating actuators. Do not zero for sutck actuators.
 			act_stuck(fit->cfg.aloc, fit->actcpl, fit->cfg.actfloat);
 		}

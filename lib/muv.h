@@ -42,13 +42,13 @@ typedef struct muv_t{
     exfun_t exfun;   /**<Optionally attach an extra function that applies extra data*/
     void *extra;   /**<Data used by fun to apply: (*exfun)(y,extra,x,alpha) to compute*/
     /*And the following are the inversion of above */
-    spchol *C;     /**<Cholesky factor.*/
+    spchol_t *C;     /**<Cholesky factor.*/
     dmat  *Up;     /**<\f$M^{-1}U\f$*/
     dmat  *Vp;     /**<\f$M^{-1}[V*(I-Up'*V)^{-1}]\f$*/
     dmat  *MI;     /**<Inverse of M via svd*/
     /*The following are for Block Gaussian Seidel Method. */
     dcell *MIB;    /**<Inverse of each diagonal element of M via svd*/
-    spchol**CB;     /**<Cholesky factor of each diagonal element of M*/
+    spchol_t**CB;     /**<Cholesky factor of each diagonal element of M*/
     dcell *UpB;    /**<Up for each diagonal component*/
     dcell *VpB;    /**<Vp for each diagonal component*/
     int nb;        /**<Number of blocks in CB;*/

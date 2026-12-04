@@ -107,7 +107,7 @@ void sde_psd(dmat** psd, const dmat* f, const real* coeff, int ncoeff, int nmod)
    @param[in] coeff SDE coefficients. One column per mode.
    @return Newly allocated PSD summed over modes. The caller frees it.
 */
-dmat* sde_psd2(const dmat* ff, const dmat* coeff){
+dmat* sde_psd_mat(const dmat* ff, const dmat* coeff){
 	dmat* psd=0;
 	sde_psd(&psd, ff, P(coeff), (int)NX(coeff), (int)NY(coeff));
 	return psd;
@@ -506,7 +506,7 @@ real sde_fit_auto(dmat **pcoeff, const_anyarray psdin_, real tfit){
 }
 
 /**
-   Compute the reccati equation. When noise (Rn) is too large, the iteration will fail to converge.
+   Compute the riccati equation. When noise (Rn) is too large, the iteration will fail to converge.
 
    @param[in,out] Kinf Asymptotic Kalman gain \f$K_\infty\f$. Allocated if NULL; otherwise overwritten.
    @param[in,out] Pout If not NULL, the Sigma_infty: Estimation error covariance matrix. Allocated if NULL; otherwise overwritten.
@@ -516,7 +516,7 @@ real sde_fit_auto(dmat **pcoeff, const_anyarray psdin_, real tfit){
    @param[in] Rn Measurement error covariance matrix
    @return Convergence indicator: relative change of the last iteration.
 */
-real reccati(dmat**Kinf, dmat** Pout, const dmat* A, const dmat* Qn, const dmat* C, const dmat* Rn){
+real riccati(dmat**Kinf, dmat** Pout, const dmat* A, const dmat* Qn, const dmat* C, const dmat* Rn){
 	real diff=100;
 	dmat* P2=dnew(NX(A), NY(A)); daddI(P2, P(Qn,0));//Initialize P to identity
 	dmat* AP=0, * CP=0, * P=0, * CPAt=0, * CCinv=0, * APCt=0, * tmp=0;
@@ -543,7 +543,7 @@ real reccati(dmat**Kinf, dmat** Pout, const dmat* A, const dmat* Qn, const dmat*
 		dadd(&P, 1, P2, -1);
 		diff=sqrt(dsumsq(P)/diff);
 		if(diff>0.1 && count>100){
-			info_once("reccati: count=%d, diff=%g. not converging, break. (shown once)\n", count, diff);
+			info_once("riccati: count=%d, diff=%g. not converging, break. (shown once)\n", count, diff);
 			break;
 		}
 	}
@@ -606,7 +606,7 @@ static dmat* calc_Qn(dmat *Ac, const dmat *Sigma_ep, real dT, int nsec){
    @param[in] Proj Project modes in statespace to DM/correction space. Can be identity or NULL.
    @return Newly allocated Kalman filter, or NULL if the Riccati equation does not converge. Free with kalman_free().
 */
-kalman_t* sde_kalman(const dmat *coeff, const real dthi, const lmat* dtrat_wfs,const lmat *mdirect,
+kalman_t* kalman_new(const dmat *coeff, const real dthi, const lmat* dtrat_wfs,const lmat *mdirect,
 	const dcell *Gwfs, const dcell *Cnn, const dmat *Proj){
 	const long nmod=NY(coeff);//number of modes
 	const long order=coeff->nx-1;
@@ -779,7 +779,7 @@ kalman_t* sde_kalman(const dmat *coeff, const real dthi, const lmat* dtrat_wfs,c
 		dcellfree(GwfsU);
 		dcellfree(neai);
 		dmat *Sigma_infty=0;//Sigma_infty, estimation error covariance. convert to error in modes.
-		real diff=reccati(&P(res->M, idtrat), &Sigma_infty, P(res->Ad,idtrat), Qn, P(res->Cd, idtrat), P(res->Rn, idtrat));
+		real diff=riccati(&P(res->M, idtrat), &Sigma_infty, P(res->Ad,idtrat), Qn, P(res->Cd, idtrat), P(res->Rn, idtrat));
 		dmm3(&P(res->P, idtrat), 0, Pd, Sigma_infty, Pd, "nnt", 1);
 		if(diff>0.1){//not converging. mark failed.
 			failed=1;
@@ -837,7 +837,7 @@ void kalman_free(kalman_t* kalman){
 
    @param[in,out] kalman Kalman filter.
 */
-void kalman_init(kalman_t* kalman){
+void kalman_reset(kalman_t* kalman){
 	if(!kalman->xhat){
 		long nstat=NX(kalman->AdM);
 		long ndtrat=NX(kalman->M);
@@ -955,7 +955,7 @@ dmat* kalman_test(kalman_t* kalman, const dcell *goff, const dmat* input, int fl
 	dcell* meas_slow=dcellnew3(nwfs, 1, ngs, 0);//measurement at slow rate
 	const int nmod=(int)NX(input);
 	dmat* mres=ddup(input);	//store correction residual
-	kalman_init(kalman);
+	kalman_reset(kalman);
 	rand_t rstat;
 	seed_rand(&rstat, 1);
 	dcell *outc=dcellnew(1,1); 
@@ -1068,7 +1068,7 @@ dmat* kalman_test(kalman_t* kalman, const dcell *goff, const dmat* input, int fl
 	return mres;
 }
 /**
-   Create a Kalman filter with sde_kalman() and test it with kalman_test().
+   Create a Kalman filter with kalman_new() and test it with kalman_test().
 
    @param[in] coeff SDE coefficients
    @param[in] dthi Loop sampling period (s).
@@ -1084,7 +1084,7 @@ dmat* kalman_test(kalman_t* kalman, const dcell *goff, const dmat* input, int fl
 */
 dmat* kalman_test2(const dmat* coeff, const real dthi, const lmat* dtrat_wfs, const lmat* mdirect, const dcell* Gwfs,
 	const dcell* Cnn, const dmat* Proj, const dcell *goff, const dmat* input, int flag){
-	kalman_t *kalman=sde_kalman(coeff, dthi, dtrat_wfs, mdirect, Gwfs, Cnn, Proj);
+	kalman_t *kalman=kalman_new(coeff, dthi, dtrat_wfs, mdirect, Gwfs, Cnn, Proj);
 	dmat* res=kalman_test(kalman, goff, input, flag);
 	kalman_free(kalman);
 	return res;
@@ -1184,6 +1184,6 @@ kalman_t* kalman_read(const char* format, ...){
 		tmp->p[ic]=0;
 	}
 	cellfree(tmp);
-	kalman_init(kalman);
+	kalman_reset(kalman);
 	return kalman;
 }

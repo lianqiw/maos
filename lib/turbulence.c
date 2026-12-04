@@ -564,7 +564,7 @@ dmat* turbpsd(long nx, long ny, real dx, real r0, real L0, real slope, real powe
    @param[in] wt Layer weights. Layers with weight below 0.01 are ignored.
    @return Isoplanatic angle (radian).
 */
-real calc_aniso(real r0, int nps, real* ht, real* wt){
+real turb_theta0(real r0, int nps, real* ht, real* wt){
 	real wh=0;
 	for(int ips=0; ips<nps; ips++){
 		if(wt[ips]>0.01){//only account for positive and significant layers, slodar may give negative results.
@@ -582,7 +582,7 @@ real calc_aniso(real r0, int nps, real* ht, real* wt){
    @param[in] wt Layer weights.
    @return Greenwood frequency (Hz).
 */
-real calc_greenwood(real r0, int nps, real* ws, real* wt){
+real turb_greenwood(real r0, int nps, real* ws, real* wt){
 	real wv=0;
 	for(int ips=0; ips<nps; ips++){
 		wv+=pow(fabs(ws[ips]), 5./3.)*wt[ips];
@@ -602,7 +602,7 @@ real calc_greenwood(real r0, int nps, real* ws, real* wt){
    @param[in] hc2 Conjugation height (m) of the altitude DM.
    @return Generalized isoplanatic angle (radian).
 */
-real calc_aniso2(real r0, int nps, real* ht, real* wt, real hc1, real hc2){
+real turb_theta2(real r0, int nps, real* ht, real* wt, real hc1, real hc2){
 	real wh=0;
 	real hh=pow(fabs(hc2-hc1), 5./3.);//symmetric in hc1 and hc2
 	for(int ips=0; ips<nps; ips++){
@@ -613,3 +613,30 @@ real calc_aniso2(real r0, int nps, real* ht, real* wt, real hc1, real hc2){
 	return 0.3144*r0*pow(wh, -3./5.);
 }
 
+/**
+   Compute dome seeing turbulence interpolation parameters
+
+   @param[out] wt Returned weight
+   @param[in] ips Current layer index
+   @param[in] isim Current simulation frame index
+   @param[in] dtrat Turbulence dtrat
+   @param[in] natm Turbulence frame count
+   @param[in] interp Interpolation method: 0: no interpolation. 1: linear. 2: sin^2. 3: p-chip.
+   @return Turbulence frame to use
+*/
+int atm_interp(real *wt, int ips, int isim, int dtrat, int natm, int interp){
+	if(interp==3) ips=ips-1;
+	int iframe=(int)wrap_seq(isim/dtrat+ips, natm);
+	if(interp<=0){
+		*wt=0;
+	} else{
+		*wt=(real)(isim%dtrat)/dtrat;
+		if(interp==2){
+			*wt=pow(sin(*wt*M_PI*0.5), 2);
+		} else if(interp==3){
+			*wt=pchip_wt(ips, *wt);
+		}
+	}
+	if(ips==0&&interp<3) *wt=1.-*wt;
+	return iframe;
+}

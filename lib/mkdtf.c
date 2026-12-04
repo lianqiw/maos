@@ -456,7 +456,7 @@ void etf_free_do(etf_t* etfs){
    @param[in] dxnew The new coordinate spacing.
    @return Newly allocated smoothed profile, or a reference to prof if no smoothing is needed. The caller frees it.
 */
-dmat* smooth(const dmat* prof, real dxnew){
+dmat* sodium_smooth(const dmat* prof, real dxnew){
 	const long nxin=NX(prof);
 	const real x0in=P(prof,0);
 	const real dxin=(P(prof,nxin-1)-x0in)/(nxin-1);
@@ -487,16 +487,16 @@ dmat* smooth(const dmat* prof, real dxnew){
 	return out;
 }
 /**
-   Apply smooth() to each sodium profile in profs.
+   Apply sodium_smooth() to each sodium profile in profs.
 
    @param[in] profs The profiles.
    @param[in] dxnew The new coordinate spacing.
    @return Newly allocated dcell; the caller frees it.
 */
-dcell *smooth_cell(const dcell *profs, real dxnew){
+dcell *sodium_smooth_cell(const dcell *profs, real dxnew){
 	dcell *out=dcellnew(NX(profs), NY(profs));
 	for(int ix=0; ix<PN(profs); ix++){
-		P(out,ix)=smooth(P(profs, ix), dxnew);
+		P(out,ix)=sodium_smooth(P(profs, ix), dxnew);
 	}
 	return out;
 }

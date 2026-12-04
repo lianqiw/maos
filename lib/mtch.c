@@ -40,32 +40,6 @@ static void mki0sh(real* i0x1, real* i0x2, const dmat* i0, real scale, long sx, 
 	}
 }
 
-/**
-   Compute the derivative using FFT method along direction specified by theta (radian).
-
-   @param[in] i0 The image.
-   @param[in] theta Direction of the derivative (radian).
-   @return Newly allocated derivative per pixel; the caller frees it.
-*/
-dmat* derive_by_fft(const dmat* i0, real theta){
-	cmat* otf=0;
-	ccpd(&otf, i0);
-	cfft2(otf, -1);
-	real sx=cos(theta)*2.*M_PI/NX(i0);
-	real sy=sin(theta)*2.*M_PI/NY(i0);
-	long ny2=NY(i0)/2;
-	long nx2=NX(i0)/2;
-	for(long iy=0; iy<NY(i0); iy++){
-		for(long ix=0; ix<NX(i0); ix++){
-			P(otf, ix, iy)*=-I*((ix<nx2?ix:(ix-NX(i0)))*sx+(iy<ny2?iy:(iy-NY(i0)))*sy);
-		}
-	}
-	cfft2(otf, 1);
-	dmat* gx=0;
-	creal2d(&gx, 0, otf, 1./(PN(i0)));
-	cfree(otf);
-	return gx;
-}
 
 /**
    add two vectors: out=out*alpha+in*beta+theta
@@ -167,8 +141,8 @@ void mtch(dmat** mtche, dmat** neaout, const dmat* i0, const dmat* gx, const dma
 	dmat* gx2=0, * gy2=0;
 	if(!gx){
 		warning_once("Compute derivative using FFT\n");
-		gx=gx2=derive_by_fft(i0, theta); dscale(gx2, kpx);
-		gy=gy2=derive_by_fft(i0, theta+M_PI/2); dscale(gy2, kpy);
+		gx=gx2=dfft_derivative(i0, theta); dscale(gx2, kpx);
+		gy=gy2=dfft_derivative(i0, theta+M_PI/2); dscale(gy2, kpy);
 	}
 	addvec(PCOL(i0g, 0), 1, P(gx), i0n, 1, 0);
 	addvec(PCOL(i0g, 1), 1, P(gy), i0n, 1, 0);
@@ -240,7 +214,7 @@ void mtch(dmat** mtche, dmat** neaout, const dmat* i0, const dmat* gx, const dma
    @param[in] gy Derivative of i0 along y.
    @param[in] cr Constraint flag 0: disable, 1: both axis, 2: x only, 3: y only.
 */
-void mtch2(dmat** mtche, dmat** nea, const dmat* i0, const dmat* gx, const dmat* gy, int cr){
+void mtch_simple(dmat** mtche, dmat** nea, const dmat* i0, const dmat* gx, const dmat* gy, int cr){
 	mtch(mtche, nea, i0, gx, gy, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, cr);
 }
 

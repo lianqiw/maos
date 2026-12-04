@@ -340,7 +340,7 @@ dmat* cov_vonkarman(const loc_t* loc, const dmat* modz,	real L0){
 }
 
 /**
-	Diagnolize the covariance matrix and transform the mode.
+	Diagonalize the covariance matrix and transform the mode.
 	Random vector is expressed as y=mod*x. Its covariance is 
 	<yy'>=mod*<x*x'>*mod=mod*cov*mod'; 
 	The covariance of the coefficient x can be decomposed with svd: cov=U*S*V'. So we have
@@ -350,10 +350,10 @@ dmat* cov_vonkarman(const loc_t* loc, const dmat* modz,	real L0){
 
    @param[in] mod Input mode.
    @param[in] cov Covariance of modes.
-   @return Newly allocated dcell with the diagnolized mode in the first cell and the covariance (variance) of each modal
+   @return Newly allocated dcell with the diagonalized mode in the first cell and the covariance (variance) of each modal
    coefficient in the second, or NULL if mod or cov is NULL. The caller frees it.
 */
-dcell* cov_diagnolize(const dmat* mod, const dmat* cov){
+dcell* cov_diagonalize(const dmat* mod, const dmat* cov){
 	if(!mod || !cov) return NULL;
 	dmat* U=0, * Vt=0, * S=0;
 	dsvd(&U, &S, &Vt, cov);
@@ -382,7 +382,7 @@ dcell* cov_diagnolize(const dmat* mod, const dmat* cov){
 }
 
 /**
-   Compute KL modes from zonal modes. See KL_vonkarman_full().
+   Compute KL modes from zonal modes. See kl_vonkarman_full().
 
    @param[in] loc The location grid.
    @param[in] ttr Whether to remove piston, tip, and tilt from the modes.
@@ -391,7 +391,7 @@ dcell* cov_diagnolize(const dmat* mod, const dmat* cov){
    @return Newly allocated dcell with KL modes in the first cell and their variance in the second, or NULL if loc is
    NULL. The caller frees it.
 */
-static dcell* KL_vonkarman_do(const loc_t* loc, int ttr, real iac, real L0){
+static dcell* kl_vonkarman_do(const loc_t* loc, int ttr, real iac, real L0){
 	if(!loc) return NULL;
 	dcell *kl=NULL;
 	dmat *modz=NULL;
@@ -413,7 +413,7 @@ static dcell* KL_vonkarman_do(const loc_t* loc, int ttr, real iac, real L0){
 	if(iac<=0){//not cubic
 		cov=cov_vonkarman(loc, modz, L0);
 	}else{//handle cubic influence function with over sampling
-		dbg("KL_vonkarman_do: bicubic influence function\n");
+		dbg("kl_vonkarman_do: bicubic influence function\n");
 		real xmin, xmax, ymin, ymax;
 		dvecmaxmin(loc->locx, loc->nloc, &xmax, &xmin);
 		dvecmaxmin(loc->locy, loc->nloc, &ymax, &ymin);
@@ -428,7 +428,7 @@ static dcell* KL_vonkarman_do(const loc_t* loc, int ttr, real iac, real L0){
 		dfree(modu);
 		//locfree(ploc);
 	}
-	kl=cov_diagnolize(modz, cov);
+	kl=cov_diagonalize(modz, cov);
 	dfree(modz);
 	dfree(cov);
 	return kl;
@@ -438,7 +438,7 @@ static dcell* KL_vonkarman_do(const loc_t* loc, int ttr, real iac, real L0){
    independent in von Karman spectrum.
 
    The original method is to compute covariance of zernike modes in von Karman
-   spectrum and diagnolize the covariance matrix. But this methods suffers for
+   spectrum and diagonalize the covariance matrix. But this methods suffers for
    higher order systems because high order zernike modes are hard to generate on
    account of limited resolution of real precision floating point numbers. To
    make matters worse, to generate m KL modes, around 2*m Zernike modes are
@@ -464,33 +464,33 @@ static dcell* KL_vonkarman_do(const loc_t* loc, int ttr, real iac, real L0){
    @return Newly allocated dcell with KL modes in the first cell and their variance in the second, or NULL if loc is
    NULL. The caller frees it.
 */
-dcell *KL_vonkarman_full(const loc_t *loc, int ttr, real iac, real L0){
+dcell *kl_vonkarman_full(const loc_t *loc, int ttr, real iac, real L0){
 	if(!loc) return 0;
 	dcell *res=0;
 	if(loc->nloc<500){
-		res=KL_vonkarman_do(loc, ttr, iac, L0);
+		res=kl_vonkarman_do(loc, ttr, iac, L0);
 	}else{
-		uint32_t key=lochash(loc, 0);
+		uint32_t key=loc_hash(loc, 0);
 		char fn[PATH_MAX];
 		snprintf(fn, sizeof(fn), "KL/KL_vonkarman_%g_%ld_%d_%g_%u", L0, loc->nloc, ttr, iac, key);
-		CACHE_FILE(res, fn, dcellread, ({res=KL_vonkarman_do(loc, ttr, iac, L0);}), writebin);
+		CACHE_FILE(res, fn, dcellread, ({res=kl_vonkarman_do(loc, ttr, iac, L0);}), writebin);
 	}
 	return res;
 }
 /**
-   A convenient wrapper of KL_vonkarman_full() for simplified useage.
+   A convenient wrapper of kl_vonkarman_full() for simplified useage.
 
    @param[in] loc The location grid.
    @param[in] ttr Whether to remove piston, tip, and tilt from the modes.
    @param[in] L0 The outer scale (m).
    @return Newly allocated KL modal matrix, or NULL if loc is NULL. The caller frees it.
 */
-dmat *KL_vonkarman(const loc_t *loc, int ttr, real L0){
+dmat *kl_vonkarman(const loc_t *loc, int ttr, real L0){
 	if(!loc) return NULL;
 	//Note 2025-01-06: KL modal matrix with cubic influenction function needs further
 	//optimization. In current implementation, it does not perform as well as linear
 	//version and needs more mode truncation in PWFS 2xDM case.
-	dcell *res=KL_vonkarman_full(loc, ttr, 0, L0);
+	dcell *res=kl_vonkarman_full(loc, ttr, 0, L0);
 	dmat *kl=P(res, 0);P(res, 0)=NULL;
 	dcellfree(res);
 	return kl;

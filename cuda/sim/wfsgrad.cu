@@ -836,7 +836,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 			}
 			if(parms->plot.run){
 				const dmat* amp=PR(powfs[ipowfs].amp, wfsind);
-				drawopdamp_gpu("Opdwfs", powfs[ipowfs].loc, phiout, stream, amp, 0,
+				draw_opdamp_gpu("Opdwfs", powfs[ipowfs].loc, phiout, stream, amp, 0,
 					"WFS OPD", "x (m)", "y (m)", "WFS %2d", iwfs);
 			}
 			ctoc("opd");

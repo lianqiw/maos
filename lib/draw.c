@@ -682,7 +682,7 @@ typedef float dtype;
    @param[in] format printf style format of the subcategory (name) of the plot, followed by its arguments.
    @return 0 if succeeded or nothing to draw, -1 if sending failed, 1 if serialization failed.
 */
-int draw(const char* fig, const plot_data data, const plot_opts opts, const char* format, ...){
+int draw(const char* fig, const plot_data data, const plot_opts_t opts, const char* format, ...){
 	if(draw_disabled) return 0;
 	format2fn;
 
@@ -914,7 +914,7 @@ end2:
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawmap(const char* fig, const map_t* map, plot_opts opts, const char* format, ...){
+int draw_map(const char* fig, const map_t* map, plot_opts_t opts, const char* format, ...){
 	format2fn;
 	if(!map || (!opts.always && !draw_current(fig, fn))) return 0;
 	real limit[4];
@@ -935,7 +935,7 @@ int drawmap(const char* fig, const map_t* map, plot_opts opts, const char* forma
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawloc(const char* fig, loc_t* loc, plot_opts opts, const char* format, ...){
+int draw_loc(const char* fig, loc_t* loc, plot_opts_t opts, const char* format, ...){
 	format2fn;
 	if(!loc || (!opts.always && !draw_current(fig, fn))) return 0;
 	loc_create_map(loc);
@@ -970,7 +970,7 @@ int drawloc(const char* fig, loc_t* loc, plot_opts opts, const char* format, ...
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawopd(const char* fig, loc_t* loc, const dmat* opd, plot_opts opts, const char* format, ...){
+int draw_opd(const char* fig, loc_t* loc, const dmat* opd, plot_opts_t opts, const char* format, ...){
 	format2fn;
 	if(!loc || !opd || (!opts.always && !draw_current(fig, fn))) return 0;
 	if(loc->nloc!=PN(opd)){
@@ -1058,7 +1058,7 @@ static dmat* grad_prep(const dmat *gradin, const dmat *saa, long nsa, int trs){
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawgrad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* gradin, int grad2opd, int trs, plot_opts opts,
+int draw_grad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* gradin, int grad2opd, int trs, plot_opts_t opts,
 	const char* format, ...){
 	format2fn;
 	if(!saloc || !gradin || (!opts.always && !draw_current(fig, fn))) return 0;
@@ -1110,7 +1110,7 @@ int drawgrad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* gradin,
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawopdamp(const char* fig, loc_t* loc, const dmat* opd, const dmat* amp, plot_opts opts, const char* format, ...){
+int draw_opdamp(const char* fig, loc_t* loc, const dmat* opd, const dmat* amp, plot_opts_t opts, const char* format, ...){
 	format2fn;
 	if(!loc || !opd || !amp || (!opts.always && !draw_current(fig, fn))) return 0;
 	if(loc->nloc!=NX(amp)||loc->nloc!=PN(opd)){
@@ -1154,7 +1154,7 @@ int drawopdamp(const char* fig, loc_t* loc, const dmat* opd, const dmat* amp, pl
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int drawints(const char* fig, const loc_t* saloc, const dcell* ints, plot_opts opts, const char* format, ...){
+int draw_ints(const char* fig, const loc_t* saloc, const dcell* ints, plot_opts_t opts, const char* format, ...){
 	format2fn;
 	if(!saloc || !ints || (!opts.always && !draw_current(fig, fn))) return 0;
 	dmat* ints2=0;
@@ -1162,7 +1162,7 @@ int drawints(const char* fig, const loc_t* saloc, const dcell* ints, plot_opts o
 		if(P(ints, 0)->nx==P(ints, 0)->ny){//TT
 			ints2=dref(P(ints, 0));
 		} else{//PWFS
-			dcell* ints3=loc_embed2(saloc, P(ints, 0));
+			dcell* ints3=loc_embed_cols(saloc, P(ints, 0));
 			if(NX(ints3)*NY(ints3)==4){
 				reshape(ints3, 2, 2);
 			}

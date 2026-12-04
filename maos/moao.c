@@ -77,7 +77,7 @@ void setup_recon_moao(recon_t* recon, const parms_t* parms){
 		map_t* map=0;
 		real offset=((int)round(parms->moao[imoao].order)%2)*0.5;
 		real guard=parms->moao[imoao].guard*MAX(dxr, dyr);
-		create_metapupil(&map, 0, 0, parms->dirs, parms->aper.d, 0, dxr, dyr, offset, guard, 0, 0, 0, parms->fit.square);
+		map_metapupil(&map, 0, 0, parms->dirs, parms->aper.d, 0, dxr, dyr, offset, guard, 0, 0, 0, parms->fit.square);
 		recon->moao[imoao].aloc=loccellnew(1, 1);
 		P(recon->moao[imoao].aloc,0)=loc_from_map(map, 0);
 		P(recon->moao[imoao].aloc,0)->iac=parms->moao[imoao].iac;
@@ -122,7 +122,7 @@ void setup_recon_moao(recon_t* recon, const parms_t* parms){
 		recon->moao[imoao].W0=dspref(recon->W0);
 		recon->moao[imoao].W1=dref(recon->W1);
 		if(parms->moao[imoao].actslave){
-			recon->moao[imoao].actcpl=genactcpl(recon->moao[imoao].HA, recon->moao[imoao].W1);
+			recon->moao[imoao].actcpl=act_coupling(recon->moao[imoao].HA, recon->moao[imoao].W1);
 			recon->moao[imoao].actslave=slaving(recon->moao[imoao].aloc,
 				recon->moao[imoao].actcpl,
 				parms->dbg.recon_stuck?recon->moao[imoao].actstuck:0,
@@ -292,10 +292,10 @@ void moao_recon(sim_t* simu){
 				}
 			}
 			/*if(parms->plot.run){
-				drawopd("MOAO WFS RHS", recon->floc, P(rhsout,0),
-					(plot_opts){.zlim=parms->plot.opdmax, .title="MOAO for WFS", .xlabel="x (m)", .ylabel="y(m)"}, "Wfs rhs %d", iwfs);
-				drawopd("MOAO WFS", P(recon->moao[imoao].aloc,0), P(dmmoao,0),
-					(plot_opts){.zlim=parms->plot.opdmax, .title="MOAO for WFS", .xlabel="x (m)", .ylabel="y(m)"}, "Wfs %d", iwfs);
+				draw_opd("MOAO WFS RHS", recon->floc, P(rhsout,0),
+					(plot_opts_t){.zlim=parms->plot.opdmax, .title="MOAO for WFS", .xlabel="x (m)", .ylabel="y(m)"}, "Wfs rhs %d", iwfs);
+				draw_opd("MOAO WFS", P(recon->moao[imoao].aloc,0), P(dmmoao,0),
+					(plot_opts_t){.zlim=parms->plot.opdmax, .title="MOAO for WFS", .xlabel="x (m)", .ylabel="y(m)"}, "Wfs %d", iwfs);
 			}*/
 			if(parms->save.dm){
 				zfarr_push(simu->save->dm_wfs[iwfs], simu->wfsisim, P(dmmoao,0));
@@ -338,10 +338,10 @@ void moao_recon(sim_t* simu){
 				}
 			}
 			/*if(parms->plot.run){
-				drawopd("MOAO EVL RHS", recon->floc, P(rhsout,0),
-					(plot_opts){.zlim=parms->plot.opdmax, .title="MOAO for WFS", .xlabel="x (m)", .ylabel="y(m)"}, "Evl %d", ievl);
-				drawopd("DM MOAO EVL", P(recon->moao[imoao].aloc,0), P(dmmoao,0),
-					(plot_opts){.zlim=parms->plot.opdmax, .title="MOAO for EVL", .xlabel="x (m)", .ylabel="y(m)"}, "Evl %d", ievl);
+				draw_opd("MOAO EVL RHS", recon->floc, P(rhsout,0),
+					(plot_opts_t){.zlim=parms->plot.opdmax, .title="MOAO for WFS", .xlabel="x (m)", .ylabel="y(m)"}, "Evl %d", ievl);
+				draw_opd("DM MOAO EVL", P(recon->moao[imoao].aloc,0), P(dmmoao,0),
+					(plot_opts_t){.zlim=parms->plot.opdmax, .title="MOAO for EVL", .xlabel="x (m)", .ylabel="y(m)"}, "Evl %d", ievl);
 			}*/
 			if(parms->save.dm){
 				zfarr_push(simu->save->dm_evl[ievl], simu->perfisim, P(dmmoao,0));

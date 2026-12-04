@@ -233,7 +233,7 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 		if(parms->skyc.servo>0){
 			servo_reset(st_fast);
 		}else{
-			kalman_init(kalman);
+			kalman_reset(kalman);
 		}
 		if(st_slow){
 			servo_reset(st_slow);

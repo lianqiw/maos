@@ -132,7 +132,7 @@ cccell* genseotf(const pts_t* pts, const_anyarray amp_, const dcell* opdbias, co
    Upsample the otf in to out while preserving the PSF sampling. It changes the sampling of OTF.
    Do not use this if the sampling of OTFs are needed to be preserved.
  */
-/*void upsample_otf(cmat* out, const cmat* in){
+/*void otf_upsample(cmat* out, const cmat* in){
 	if(NX(in)==NX(out)&&NY(in)==NY(out)){
 		ccp(&out, in);
 	} else{
@@ -196,7 +196,7 @@ void gensepsf(dccell** psepsfs, const cccell* otfs, const cccell* lotf, const_an
 				cmat* lotfi2=P(PR(lotf, isepsf, iwvl), 0);
 				if(NX(lotfi2)!=notfx||NY(lotfi2)!=notfy){
 					lotfi=cnew(notfx, notfy);
-					//upsample_otf(lotfi, lotfi2);//old way, wrong, perturbs otf sampling
+					//otf_upsample(lotfi, lotfi2);//old way, wrong, perturbs otf sampling
 					cembed(lotfi, lotfi2, 0);//OTF sampling.
 				} else{
 					lotfi=cref(lotfi2);
@@ -205,7 +205,7 @@ void gensepsf(dccell** psepsfs, const cccell* otfs, const cccell* lotf, const_an
 			for(long isa=0; isa<nsa; isa++){
 				real norm=(saai?P(saai, isa):1)/((real)(notfx*notfy));
 				if(P(otf, isa, 0)){
-					//upsample_otf(sepsf, P(otf, isa, 0));//old way, wrong, perturbs otf sampling
+					//otf_upsample(sepsf, P(otf, isa, 0));//old way, wrong, perturbs otf sampling
 					cembed(sepsf, P(otf, isa, 0), 0);
 				} else{
 					czero(sepsf);

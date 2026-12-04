@@ -171,7 +171,7 @@ void segment_setup_wrap(recon_t *recon, const parms_t *parms){
 	if(!(r0>0)){
 		error("recon.segment: r0 is not available.\n");
 	}
-	dsp *L=mklaplacian_loc(ploc, r0, 1);
+	dsp *L=laplacian_loc(ploc, r0, 1);
 	dspscale(L, sqrt(TOMOSCALE));//saneai is scaled by TOMOSCALE
 	dsp *LL=dspmulsp(L, L, "tn");
 	dspfree(L);

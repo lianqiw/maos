@@ -223,7 +223,7 @@ void petal_free(petal_t *p){
    @param[in] p The array of petal_t pointers. Can be NULL.
    @param[in] np Number of elements in p.
 */
-void petal_free_arr(petal_t **p, int np){
+void petal_free_all(petal_t **p, int np){
 	if(!p || !np) return;
 	for(int ip=0; ip<np; ip++){
 		petal_free(p[ip]);
@@ -372,7 +372,7 @@ static void petal_setup_sa(petal_t *petal, const dmat *amp, real cx, real cy, in
    @param[in] withtt Whether tip/tilt in included in the reconstruction.
    @return Newly allocated array of nsa petal_t; free with petal_free().
 */
-petal_t *petal_setup(const loc_t *saloc, real dx, const dmat *amp, real pdtheta, real pixblur, int npetal, real theta, int npsf, int withtt){
+petal_t *petal_new(const loc_t *saloc, real dx, const dmat *amp, real pdtheta, real pixblur, int npetal, real theta, int npsf, int withtt){
 	const long nsa=(saloc&&saloc->nloc>0)?saloc->nloc:1;
 	const long nloc=PN(amp)/nsa;
 	const long nx=round(sqrt(nloc));
@@ -490,7 +490,7 @@ void petal_solve_sa(dmat **phi1, dmat **mphi1, const petal_t *petal, const dmat 
 
    @param[out] phi1 The reconstructed pupil phase in zonal space, sorted by subapertures. Can be NULL.
    @param[out] mphi1 The reconstructed pupil phase (if zonal phi1b is specified, the update from phi1b) in modal space for the entire pupil. Can be NULL.
-   @param[in] petal The petal reconstruction parameters from petal_setup().
+   @param[in] petal The petal reconstruction parameters from petal_new().
    @param[in] ints The (subaperture) PSFs sorted by subapertures, each centered at pixel (n/2, n/2). See petal_solve_sa().
    @param[in] phi1b The initial pupil phase estimate in zonal or modal (only nsa==1) space. Can be NULL.
    @param[in] nrep Number of gerchberg saxton iterations. 0 means 8.
@@ -549,7 +549,7 @@ void petal_save(petal_t *petal, const char *format, ...){
 	}
 }
 /**
-   A convenient wrapper for petal_setup and petal_solve to be called by Python.
+   A convenient wrapper for petal_new and petal_solve to be called by Python.
    Phase retrieval setup and reconstruction of petal measurements from PSFs for all subapertures of a WFS.
 
    @param[out] phi1 The reconstructed pupil phase in zonal space, sorted by subapertures. Can be NULL.
@@ -566,7 +566,7 @@ void petal_save(petal_t *petal, const char *format, ...){
    @param[in] withtt Whether tip/tilt in included in the reconstruction.
 */
 void petal_solve_wfs(dcell **phi1, dmat **mphi1, const dcell *ints, const dmat *phi1b, const loc_t *saloc, const dmat *amp, real pdtheta, real pixblur, int npetal, real theta, int nrep, int withtt){
-	petal_t *petal=petal_setup(saloc, 1, amp, pdtheta, pixblur, npetal, theta, 16, withtt);
+	petal_t *petal=petal_new(saloc, 1, amp, pdtheta, pixblur, npetal, theta, 16, withtt);
 	if(petal) petal_solve(phi1, mphi1, petal, ints, phi1b, nrep);
 	if(petal) petal_free(petal);
 }

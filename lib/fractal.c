@@ -65,7 +65,7 @@ static vkcov_t* vkcov_get(real r0, real L0, real dx, long n, long ninit){
 /**
    Free the cached von Karman covariance data used by fractal operators.
 */
-void fractal_vkcov_free(){
+void fractal_cache_free(){
 	for(vkcov_t* p=head; p; p=head){
 		head=p->next;
 		dfree(p->cov);
@@ -87,7 +87,7 @@ void fractal_vkcov_free(){
    @param[in] dx Sampling (m).
    @param[in] n Size of the screen. n-1 must be ninit-1 times a power of 2.
    @param[in] ninit Size of the initial coarse grid.
-   @return Reference to the cached covariance data. Do not free; freed by fractal_vkcov_free().
+   @return Reference to the cached covariance data. Do not free; freed by fractal_cache_free().
 */
 static vkcov_t* vkcov_calc(real r0, real L0, real dx, long n, long ninit){
 	if(L0>9000) L0=INFINITY;/*L0 bigger than 9000 is treated as infinity. */
@@ -105,7 +105,7 @@ static vkcov_t* vkcov_calc(real r0, real L0, real dx, long n, long ninit){
 		error("Illegal parameter: r0=%g, L0=%g\n", r0, L0);
 	}
 	if(!head){
-		register_deinit(fractal_vkcov_free, NULL);
+		register_deinit(fractal_cache_free, NULL);
 	}
 	head=node;
 	dmat* r=dnew(2, nroot+2);

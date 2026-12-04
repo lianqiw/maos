@@ -194,7 +194,7 @@ cusolve_sparse::cusolve_sparse(int _maxit, int _cgwarm, muv_t* _R, muv_t* _L)
    @param[in,out] _A The CPU solver. Its Cholesky factor is converted to the plain sparse format in place by chol_convert. It must outlive this object.
 */
 cusolve_cbs::cusolve_cbs(const muv_t* _A):A(_A){
-	spchol* _C=_A?_A->C:NULL;
+	spchol_t* _C=_A?_A->C:NULL;
 	if(!_C){
 		error("C cannot be empty\n");
 	}

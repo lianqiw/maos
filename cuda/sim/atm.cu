@@ -136,7 +136,7 @@ static long atm_nxn_gpu(const parms_t* parms, int ips){
 		const real cx=ht*parms->wfs[iwfs].thetax+scale*P(llt->ox, illt);
 		const real cy=ht*parms->wfs[iwfs].thetay+scale*P(llt->oy, illt);
 		const real r=MAX(fabs(cx), fabs(cy))+scale*llt->d*0.5;
-		const long nxl=2*(long)ceil(r/dx)+6;//6: guard like create_metapupil
+		const long nxl=2*(long)ceil(r/dx)+6;//6: guard like map_metapupil
 		if(nxn<nxl) nxn=nxl;
 	}
 	return nxn;

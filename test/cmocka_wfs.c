@@ -536,7 +536,7 @@ static dccell *mksepsf(long nsa, dmat *wvl){
 }
 /**
    mkdtf(): dimensions, PSF sampling, nominal and pixel sampling matrix, and
-   frequency vectors. smooth(): resampling of sodium profile preserves the sum.
+   frequency vectors. sodium_smooth(): resampling of sodium profile preserves the sum.
 */
 static void wfs_mkdtf(void **state){
 	(void)state;
@@ -601,7 +601,7 @@ static void wfs_mkdtf(void **state){
 		P(prof, i, 1)=exp(-pow((P(prof, i, 0)-90e3)/1000, 2));
 		P(prof, i, 2)=2*P(prof, i, 1);
 	}
-	dmat *ps=smooth(prof, 100);
+	dmat *ps=sodium_smooth(prof, 100);
 	assert_int_equal(NX(ps), 100);
 	assert_int_equal(NY(ps), 3);
 	assert_float_equal(P(ps, 1, 0)-P(ps, 0, 0), 100, 1e-8);
@@ -618,12 +618,12 @@ static void wfs_mkdtf(void **state){
 	assert_true(fabs(P(ps, imax, 0)-90e3)<=100);
 	dfree(ps);
 	/*fine resampling returns a reference*/
-	ps=smooth(prof, 15);
+	ps=sodium_smooth(prof, 15);
 	assert_ptr_equal(P(ps), P(prof));
 	dfree(ps);
 	dcell *profs=dcellnew(2, 1);
 	P(profs, 0)=dref(prof); P(profs, 1)=dref(prof);
-	dcell *pss=smooth_cell(profs, 100);
+	dcell *pss=sodium_smooth_cell(profs, 100);
 	assert_int_equal(NX(P(pss, 1)), 100);
 	dcellfree(pss); dcellfree(profs);
 	dfree(prof);
@@ -1216,12 +1216,12 @@ static void wfs_mtch(void **state){
 		assert_float_equal(g[0], 1, 1e-8);
 		dfree(ib2); dfree(mt2); dfree(b2); dfree(b2c);
 	}
-	/*constraints: shifted images by one pixel map to +/- one pixel (mtch2 uses unit pixel size)*/
+	/*constraints: shifted images by one pixel map to +/- one pixel (mtch_simple uses unit pixel size)*/
 	dmat *i0p=NULL, *gxp=NULL, *gyp=NULL;
 	mkspot(&i0p, &gxp, &gyp, nx, sigma, 0.2, -0.1, flux, 1);
 	for(int cr=1; cr<=3; cr++){
 		dmat *mt2=NULL;
-		mtch2(&mt2, NULL, i0p, gxp, gyp, cr);
+		mtch_simple(&mt2, NULL, i0p, gxp, gyp, cr);
 		mtch_apply(g, mt2, gxp);
 		assert_float_equal(g[0], 1, 200*TEPS); assert_float_equal(g[1], 0, 200*TEPS);
 		mtch_apply(g, mt2, i0p);
@@ -1273,7 +1273,7 @@ static void wfs_mtch(void **state){
 		dmat *in=ddup(i0);
 		P(in, 0)=-1;
 		dmat *mt2=NULL;
-		mtch2(&mt2, NULL, in, gx, gy, 0);
+		mtch_simple(&mt2, NULL, in, gx, gy, 0);
 		mtch_apply(g, mt2, gy);
 		assert_float_equal(g[1], 1, 10*TEPS);
 		dfree(mt2); dfree(in);
@@ -1282,10 +1282,10 @@ static void wfs_mtch(void **state){
 	dfree(i0); dfree(gx); dfree(gy);
 }
 /**
-   derive_by_fft(): derivative with respect to a shift of a periodic image
+   dfft_derivative(): derivative with respect to a shift of a periodic image
    (-d/dx) is exact for a sinusoid; mtch() without gx/gy uses it.
 */
-static void wfs_derive_by_fft(void **state){
+static void wfs_fft_derivative(void **state){
 	(void)state;
 	const long nx=16, ny=8;
 	dmat *im=dnew(nx, ny);
@@ -1295,9 +1295,9 @@ static void wfs_derive_by_fft(void **state){
 			P(im, ix, iy)=3+cos(kx*ix)+0.5*sin(ky*iy);
 		}
 	}
-	dmat *dx=derive_by_fft(im, 0);
-	dmat *dy=derive_by_fft(im, M_PI/2);
-	dmat *d45=derive_by_fft(im, M_PI/4);
+	dmat *dx=dfft_derivative(im, 0);
+	dmat *dy=dfft_derivative(im, M_PI/2);
+	dmat *d45=dfft_derivative(im, M_PI/4);
 	for(long iy=0; iy<ny; iy++){
 		for(long ix=0; ix<nx; ix++){
 			assert_float_equal(P(dx, ix, iy), kx*sin(kx*ix), 20*TEPS);
@@ -1311,8 +1311,8 @@ static void wfs_derive_by_fft(void **state){
 	dmat *i0=NULL;
 	mkspot(&i0, NULL, NULL, 16, 1.5, 0, 0, 1000, 1);
 	dmat *mt=NULL;
-	mtch2(&mt, NULL, i0, NULL, NULL, 0);
-	dmat *gxf=derive_by_fft(i0, 0);
+	mtch_simple(&mt, NULL, i0, NULL, NULL, 0);
+	dmat *gxf=dfft_derivative(i0, 0);
 	real g[2];
 	mtch_apply(g, mt, gxf);
 	assert_float_equal(g[0], 1, 100*TEPS); assert_float_equal(g[1], 0, 100*TEPS);
@@ -1490,7 +1490,7 @@ static real diff_nopiston(const dmat *a, const dmat *b, const lmat *mask){
 /**
    cure(): the cumulative reconstructor recovers a linear phase exactly (up to
    piston) on a full square grid and on a circular pupil with invalid
-   subapertures, and a smooth phase approximately. cure_loc() and cure_loc2()
+   subapertures, and a smooth phase approximately. cure_loc() and cure_saloc()
    work on subaperture coordinates and gradient vectors.
 */
 static void wfs_cure(void **state){
@@ -1618,9 +1618,9 @@ static void wfs_cure(void **state){
 		dfree(gbad);
 	}
 	dfree(rl2); dfree(g2); dfree(g2t); dfree(gradt); dfree(gradt2);
-	/*cure_loc2: phase at subaperture lower-left corners*/
+	/*cure_saloc: phase at subaperture lower-left corners*/
 	dmat *ps=NULL;
-	cure_loc2(&ps, grad, saloc);
+	cure_saloc(&ps, grad, saloc);
 	assert_int_equal(PN(ps), nsa);
 	dmat *pref=dnew(nsa, 1);
 	for(long i=0; i<nsa; i++){
@@ -1628,7 +1628,7 @@ static void wfs_cure(void **state){
 	}
 	assert_float_equal(diff_nopiston(ps, pref, NULL), 0, 20*TEPS);
 	/*preallocated output is overwritten*/
-	cure_loc2(&ps, grad, saloc);
+	cure_saloc(&ps, grad, saloc);
 	assert_float_equal(diff_nopiston(ps, pref, NULL), 0, 20*TEPS);
 	dfree(pref); dfree(ps); dfree(rl); dfree(grad); locfree(saloc);
 	lfree(valid); lfree(cmask);
@@ -1648,7 +1648,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(wfs_sodium_fit),
 	cmocka_unit_test(wfs_mtch),
 	cmocka_unit_test(wfs_shwfs_grad),
-	cmocka_unit_test(wfs_derive_by_fft),
+	cmocka_unit_test(wfs_fft_derivative),
 	cmocka_unit_test(wfs_mtch_cell),
 	cmocka_unit_test(wfs_phase_retrieval),
 	cmocka_unit_test(wfs_cure)

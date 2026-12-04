@@ -116,9 +116,9 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 					}
 				}
 				if(parms->plot.setup){
-					drawgrad("Gnea", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, 0), P(saneac, 0),
+					draw_grad("Gnea", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, 0), P(saneac, 0),
 						0, 0,
-							(plot_opts){.zlim=neathres*neathres, .title="WFS Subaperture Noise", .xlabel="x (m)", .ylabel="y (m)"}, "Gnea glao%d", ipowfs);
+							(plot_opts_t){.zlim=neathres*neathres, .title="WFS Subaperture Noise", .xlabel="x (m)", .ylabel="y (m)"}, "Gnea glao%d", ipowfs);
 				}
 			}else{
 				saneac=dcelldup(powfs[ipowfs].sanea);
@@ -876,7 +876,7 @@ void free_recon(const parms_t* parms, recon_t* recon){
 	//cellfree(recon->GSF);
 	//cellfree(recon->RSF);
 	cellfree(recon->apetal);
-	petal_free_arr(recon->petal, 2);
+	petal_free_all(recon->petal, 2);
 	cellfree(recon->GSseg);
 	chol_free(recon->RSseg);
 	dfree(recon->segglb);

@@ -137,7 +137,7 @@ void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs
 		//only withtt only for t/t oiwfs unless petaltt>1. 
 		//enable it for TTF OIWFS sometimes results in a clocking gradient pattern.
 		int withtt=(parms->powfs[ipowfs].order==1||parms->recon.petaltt>1)?parms->recon.petaltt:0;
-		recon->petal[ir]=petal_setup(powfs[ipowfs].pts->loc, powfs[ipowfs].loc->dx, P(powfs[ipowfs].amp, 0),
+		recon->petal[ir]=petal_new(powfs[ipowfs].pts->loc, powfs[ipowfs].loc->dx, P(powfs[ipowfs].amp, 0),
 			pdtheta, parms->powfs[ipowfs].pixblur, parms->aper.npetal, parms->aper.petaltheta, parms->recon.petalnpsf, withtt);
 		if(parms->save.setup){
 			petal_save(recon->petal[ir], "petal_%d", ir);
@@ -248,8 +248,8 @@ void petal_recon(sim_t *simu){
 			dcellmm(&P(simu->gradoff, jwfs), P(simu->recon->GA, jwfsr, idm), P(simu->petal_dm, idm), "nn", -gain);
 		}
 		if(parms->plot.run){
-			drawopd("DM", P(simu->recon->aloc, idm), P(simu->petal_dm, idm),
-				(plot_opts){.zlim=parms->plot.opdmax, .title="DM Petal Error Signal (Hi)", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "Petal %d", idm);
+			draw_opd("DM", P(simu->recon->aloc, idm), P(simu->petal_dm, idm),
+				(plot_opts_t){.zlim=parms->plot.opdmax, .title="DM Petal Error Signal (Hi)", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "Petal %d", idm);
 			plot_gradoff(simu, -1);
 		}
 		//dmint is used by filter_cl() which may run in parallel. filter_cl() adds dmint_add to dmint.

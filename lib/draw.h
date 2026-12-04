@@ -40,7 +40,7 @@ typedef struct {
   //For 2-d images
   union{
     const dmat* image;//2-d image. real valued.
-    const cmat* cimage;//2-d image. complex value. plot_opts.ctype determines how to convert to real value
+    const cmat* cimage;//2-d image. complex value. plot_opts_t.ctype determines how to convert to real value
   };
   //For lines or points
   dmat** dd;//array of dmat
@@ -54,7 +54,7 @@ typedef struct {
   const dmat* cir;//circles to draw
 } plot_data;
 /**
-   The options of a plot with draw() or the wrappers (drawopd, etc.).
+   The options of a plot with draw() or the wrappers (draw_opd, etc.).
 */
 typedef struct {
   //For 2-d images
@@ -72,15 +72,15 @@ typedef struct {
   const char* xlabel;//x axis label
   const char* ylabel;//y axis label
   int always;//1: always draw (do not check for active panel). Use for plots that are not updated every step.
-} plot_opts;
+} plot_opts_t;
 
-int draw(const char* fig, const plot_data data, const plot_opts opts, const char* format, ...) CHECK_ARG(4);
+int draw(const char* fig, const plot_data data, const plot_opts_t opts, const char* format, ...) CHECK_ARG(4);
 
-int drawmap(const char *fig, const map_t *map, plot_opts opts, const char* format, ...) CHECK_ARG(4);
-int drawloc(const char *fig, loc_t *loc, plot_opts opts, const char* format, ...) CHECK_ARG(4);
-int drawopd(const char *fig, loc_t *loc, const dmat *opd, plot_opts opts, const char* format, ...) CHECK_ARG(5);
-int drawgrad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* grad, int grad2opd, int trs, plot_opts opts,
+int draw_map(const char *fig, const map_t *map, plot_opts_t opts, const char* format, ...) CHECK_ARG(4);
+int draw_loc(const char *fig, loc_t *loc, plot_opts_t opts, const char* format, ...) CHECK_ARG(4);
+int draw_opd(const char *fig, loc_t *loc, const dmat *opd, plot_opts_t opts, const char* format, ...) CHECK_ARG(5);
+int draw_grad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* grad, int grad2opd, int trs, plot_opts_t opts,
 	const char* format, ...) CHECK_ARG(8);
-int drawopdamp(const char *fig, loc_t *loc, const dmat *opd, const dmat *amp, plot_opts opts, const char* format, ...) CHECK_ARG(6);
-int drawints(const char *fig, const loc_t *saloc, const dcell *ints, plot_opts opts, const char* format, ...) CHECK_ARG(5);
+int draw_opdamp(const char *fig, loc_t *loc, const dmat *opd, const dmat *amp, plot_opts_t opts, const char* format, ...) CHECK_ARG(6);
+int draw_ints(const char *fig, const loc_t *saloc, const dcell *ints, plot_opts_t opts, const char* format, ...) CHECK_ARG(5);
 #endif

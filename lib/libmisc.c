@@ -152,107 +152,15 @@ int cog_multi(dmat** cg, const dmat* im, const dmat* loc, int wsize){
 	return 0;
 }
 
-/**
-   compute cog NEA using Monte Carlo realizations of noise
 
-   @param[out] nea The NEA covariance (xx, xy, yx, yy) in pixel^2.
-   @param[in] ints Noise free subaperture image.
-   @param[in] cogmask Mask for CoG computation. May be NULL.
-   @param[in] cogthres Threshold for CoG.
-   @param[in] cogoff Offset (subtracted) for CoG.
-   @param[in] ntry Number of Monte Carlo realizations.
-   @param[in,out] rstat The random stream. Reseeded with 1 at start.
-   @param[in] bkgrnd Real background in PDEs per pixel per frame.
-   @param[in] bkgrndc Removed background in PDEs per pixel per frame.
-   @param[in] bkgrnd2i Real background in PDEs of each pixel per frame. May be NULL.
-   @param[in] bkgrnd2ic Removed background in PDEs of each pixel per frame. May be NULL.
-   @param[in] rne Read out noise per pixel per read.
-*/
-void cog_nea(real* nea, const dmat* ints, const dmat* cogmask, real cogthres, real cogoff, int ntry,
-	rand_t* rstat, real bkgrnd, real bkgrndc, const dmat* bkgrnd2i, const dmat* bkgrnd2ic, real rne
-){
-	dmat* ints2=dnew(NX(ints), NY(ints));
-	real gnf[2]={0,0};
-	real gny[2]={0,0};
-	dcog(gnf, ints, 0, 0, cogthres, cogoff, 0, cogmask);
-	seed_rand(rstat, 1);/*reset the seed each time.*/
-	nea[0]=0; nea[1]=0; nea[2]=0; nea[3]=0;
-	for(int i=0; i<ntry; i++){
-		dcp(&ints2, ints);
-		addnoise(ints2, rstat, bkgrnd, bkgrndc, bkgrnd2i, bkgrnd2ic, 0, rne, 1);
-		dcog(gny, ints2, 0, 0, cogthres, cogoff, 0, cogmask);
-		real errx=gny[0]-gnf[0];
-		real erry=gny[1]-gnf[1];
-		nea[0]+=errx*errx;
-		nea[1]+=errx*erry;
-		nea[3]+=erry*erry;
-	}
-	dfree(ints2);
-	real stry=1./ntry;
-	nea[0]=nea[0]*stry;
-	nea[3]=nea[3]*stry;
-	nea[1]=nea[1]*stry;
-	nea[2]=nea[1];
-}
-
-/**
-   Determine the polynomial coefficients that transforms 2-d coordinate (of a grid) in to out.
-
-   @param[in] in input grid. n*2
-   @param[in] out distorted grid, n*2
-   @param[in] maxorder Maximum order. Positive to limit the total power of x and y; negative to limit the power of each.
-   @return Newly allocated nmod*4 array with the power of x, power of y, coefficient for x, and coefficient for y
-   of each term. The caller frees it.
-*/
-dmat* poly2fit(const dmat* in, const dmat* out, int maxorder){
-	if(!(NX(in)==NX(out)&&NY(in)==2&&NY(out)==2)){
-		error("poly2fit: in and out mismatch\n");
-		return 0;
-	}
-	const int limitmax=maxorder>0?1:0;
-	maxorder=abs(maxorder);
-	const int nmod=(maxorder+1)*(maxorder*(limitmax?1:2)+2)/2;
-	dmat* coeff=dnew(nmod, 4);
-	int ic=0;
-	for(int order=0; order<=maxorder; order++){
-		int xmax=limitmax?order:maxorder;
-		for(int xo=0; xo<=xmax; xo++){
-			int yo=order+(limitmax?(-xo):0);
-			P(coeff, ic, 0)=xo;//order of x
-			P(coeff, ic, 1)=yo;//order of y.
-			ic++;
-		}
-	}
-	if(ic!=nmod){
-		error("incorrect calculation %d vs %d\n", ic, nmod);
-	}
-	dmat* M=dnew(NX(in), nmod);
-	for(long ip=0; ip<NX(in); ip++){
-		const real x=P(in, ip, 0);
-		const real y=P(in, ip, 1);
-		for(ic=0; ic<nmod; ic++){
-			const int xo=P(coeff, ic, 0);
-			const int yo=P(coeff, ic, 1);
-			P(M, ip, ic)=pow(x, xo)*pow(y, yo);
-		}
-	}
-
-	dmat* MI=dpinv(M, 0);
-	dmulvec(PCOL(coeff, 2), MI, PCOL(out, 0), 1);//x
-	dmulvec(PCOL(coeff, 3), MI, PCOL(out, 1), 1);//y
-
-	dfree(M);
-	dfree(MI);
-	return coeff;
-}
 /**
    Calibrate the distortion as measured using interaction matrix.
 
    @param[in] GA Measured interaction matrix
    @param[in,out] propdata See accphi.h. locin is the actuator grid and locout the subaperture grid.
    Defaults are filled by prop_prep().
-   @param[in] maxorder Maximum order. See poly2fit().
-   @return Newly allocated distortion coefficients as from poly2fit(), or NULL if the layer is above the guide star.
+   @param[in] maxorder Maximum order. See dpoly2fit().
+   @return Newly allocated distortion coefficients as from dpoly2fit(), or NULL if the layer is above the guide star.
    The caller frees it.
 */
 dmat* loc_calib(const dsp* GA, propdata_t *propdata, int maxorder){
@@ -357,158 +265,18 @@ dmat* loc_calib(const dsp* GA, propdata_t *propdata, int maxorder){
 	dresize(cg, jloc, 2);
 
 	//Determine distortion parameter.
-	dmat* coeff=poly2fit(cg, gloc, maxorder);
+	dmat* coeff=dpoly2fit(cg, gloc, maxorder);
 
 	dfree(gloc);
 	dfree(cg);
 
 	return coeff;
 }
-/**
-   Evaluate the polynomial with coefficients coeff (descending order, as from
-   polyfit) at x.
-
-   @param[in] x input vector
-   @param[in] coeff the coefficient from polyfit
-   @param[in] separate if set, separately for each order
-   @return Newly allocated column vector, or one column per term if separate is set. The caller frees it.
-*/
-dmat* polyval(const dmat *x, const dmat *coeff, const int separate){
-	int mul=separate?1:0;//column multiplier
-	long nmod=separate?PN(coeff):1;
-	dmat *out=dnew(PN(x), nmod);
-	for(long iy=0; iy<PN(coeff); iy++){
-		long icol=iy*mul;
-		real pc=P(coeff,iy); //coefficient
-		real po=PN(coeff)-1-iy;//descending order
-		for(long ix=0; ix<PN(x); ix++){
-			//not optimized for speed.
-			P(out, ix, icol)+=pow(P(x,ix),po)*pc;
-		}
-	}
-	return out;
-}
-
-/**
-   Determine the polynomial coefficients that transforms vector in to out.
-   Both column and row vectors are allowed.
-
-   @param[in] x input vector
-   @param[in] y output
-   @param[in] maxorder maximum order to fit
-   @return Newly allocated coefficients in descending order (for polyval). The caller frees it.
-*/
-dmat *polyfit(const dmat *x, const dmat *y, const int maxorder){
-	if(!(PN(x)==PN(y) && (NX(x)==1 || NY(x)==1) && (NX(y)==1 || NY(y)==1))){
-		error("polyfit: in and out must be vector\n");
-		return NULL;
-	}
-	dmat *coeff=dnew(maxorder+1,1);
-	dset(coeff, 1);
-	dmat *mod=polyval(x, coeff, 1);
-	dmat *my=0;//M^T * y
-	dmat *mm=0;//M^T * M
-	dmm(&my, 1, mod, y, "tn", 1);
-	dmm(&mm, 1, mod, mod, "tn", 1);
-	dinvspd_inplace(mm);
-	dzero(coeff);
-	dmm(&coeff, 1, mm, my, "nn", 1);
-	dfree(mod);
-	dfree(my);
-	dfree(mm);
-	return coeff;
-}
 
 
 
-/**
-   Wrap the index for dataset with total of n frames for continuity. For example, if n is 4, the result is 
-   0 1 2 3 2 1 0 1 2 3 2 1 0 ...
 
-   @param[in] index Index to wrap. May be negative.
-   @param[in] n Total number of frames.
-   @return Wrapped index between 0 and n-1. 0 if n<2.
-*/
-long wrap_seq(long index, long n){
-	if(n<2) return 0;
-	long m=n*2-2;
-	index=(index%m+m)%m;
-	if(index>=n) index=m-index;
-	return index;
-}
 
-/**
-   wrap val to between low and high
-   Notice the difference between remainder() and fmod().
-   remainder(a,b) wraps a to [-b/2, b/2)
-   fmod(a,b) wraps a to [-b,b)
-
-   @param[in] val Value to wrap.
-   @param[in] low Lower bound.
-   @param[in] high Upper bound.
-   @return val wrapped to [low, high] (centered at (low+high)/2) where range=|high-low|; low if low==high.
-*/
-real wrap2range(real val, real low, real high){
-	if(low==high){
-		return low;
-	}
-	real med=0.5*(low+high);
-	real range=fabs(high-low);
-	return med+remainder(val-med, range);
-}
-/**
-   compute p-chip interpolation weighting
-   See https://en.wikipedia.org/wiki/Cubic_Hermite_spline
-
-   @param[in] i index into p[], p[i] with i from -1 to 2
-   @param[in] u fractional distance from i. between [0,1)
-   @return the weighting function
-*/
-real pchip_wt(int i, float u){
-	if(i<-1||i>2||u<0||u>1){
-		error("Invalid i=%d, u=%g\n", i, u);
-		return 0;
-	}
-	real ans=0;
-	switch(i){
-	case -1:
-		ans=0.5*(u*u*(2-u)-u); break;
-	case 0:
-		ans=0.5*(u*u*(3*u-5)+2); break;
-	case 1:
-		ans=0.5*(u*u*(4-3*u)+u); break;
-	case 2:
-		ans=0.5*(u*u*(u-1)); break;
-	}
-	return ans;
-}
-/**
-   Compute dome seeing turbulence interpolation parameters
-
-   @param[out] wt Returned weight
-   @param[in] ips Current layer index
-   @param[in] isim Current simulation frame index
-   @param[in] dtrat Turbulence dtrat
-   @param[in] natm Turbulence frame count
-   @param[in] interp Interpolation method: 0: no interpolation. 1: linear. 2: sin^2. 3: p-chip.
-   @return Turbulence frame to use
-*/
-int atm_interp(real *wt, int ips, int isim, int dtrat, int natm, int interp){
-	if(interp==3) ips=ips-1;
-	int iframe=(int)wrap_seq(isim/dtrat+ips, natm);
-	if(interp<=0){
-		*wt=0;
-	} else{
-		*wt=(real)(isim%dtrat)/dtrat;
-		if(interp==2){
-			*wt=pow(sin(*wt*M_PI*0.5), 2);
-		} else if(interp==3){
-			*wt=pchip_wt(ips, *wt);
-		}
-	}
-	if(ips==0&&interp<3) *wt=1.-*wt;
-	return iframe;
-}
 /**
    Compare the first element of two double pairs for qsort in ascending order.
 
@@ -615,81 +383,6 @@ void wfe_fov_fill(dccell *reseach, const dcell *clep, int ipath, int isim){
 		}
 	}
 	
-}
-/**
-   Create WFS amplitude map from coordinate, masked with annular defined by (D,Din).
-
-   @param[in] loc Coordinate of the amplitude map.
-   @param[in] aper Aperture map. If not NULL, it is ray traced to loc instead of using (D,Din).
-   @param[in] misregx Misregistration along x (m).
-   @param[in] misregy Misregistration along y (m).
-   @param[in] D Outer diameter (m).
-   @param[in] Din Inner diameter (m).
-   @return Newly allocated amplitude; the caller frees it.
-*/
-dmat* mkamp(const loc_t* loc, const map_t* aper, real misregx, real misregy, real D, real Din){
-	dmat* amp=dnew(loc->nloc, 1);
-	if(aper){
-		prop(ADDR((propdata_t){.mapin=aper, .locout=loc, .phiout=P(amp), .misregx=misregx, .misregy=misregy}));
-	}else{
-		loc_circle_add(amp, loc, -misregx, -misregy, D*0.5, Din*0.5, 1);
-	}
-	/*if(misregx || misregy){//apply centered circular mask
-		loc_circle_mul(amp, loc, 0, 0, D*0.5, 0, 1);
-	}*/
-	return amp;
-}
-/**
-   Fit 3 points around the peak of a 1-d profile.
-
-   @param[in] corr The 1-d profile.
-   @return Peak location (in pixels) relative to the center.
-*/
-real parabolic_peak_1d(const dmat* corr){
-	if(corr->nx<3) return 0;
-	real valmax=-INFINITY;
-	int jx=1;
-	for(int ix=1; ix<corr->nx-1; ix++){
-		if(P(corr, ix)>valmax){
-			jx=ix;
-			valmax=P(corr, ix);
-		}
-	}
-	//Parabolic fit.
-	real px[2];
-	px[0]=(P(corr, jx+1)+P(corr, jx-1))*0.5-P(corr, jx);
-	px[1]=(P(corr, jx+1)-P(corr, jx-1))*0.5;
-	return px[0]==0?0:(-px[1]/(2*px[0])+jx-(corr->nx-1)*0.5);
-}
-/**
-   First sum along 1 dimension, then fit 3 points around the peak. More robust than the old method.
-
-   @param[out] grad Peak location along x and y (in pixels) relative to the center.
-   @param[in] corr The 2-d correlation.
-   @param[in] nbox Size of the central box to use. Use the full array if not positive or too large.
-*/
-void parabolic_peak_sum(real* grad, const dmat* corr, int nbox){
-	const long nx=NX(corr);
-	const long ny=NY(corr);
-	if(nbox<=0||nbox>nx) nbox=(int)nx;
-	if(nbox<=0||nbox>ny) nbox=(int)ny;
-	dmat* corrx=dnew(nbox, 1);
-	dmat* corry=dnew(nbox, 1);
-	const long offx=(nx-nbox)/2;
-	const long offy=(ny-nbox)/2;
-	for(int iy=0; iy<nbox; iy++){
-		for(int ix=0; ix<nbox; ix++){
-			P(corrx, ix)+=P(corr, ix+offx, iy+offy);
-			P(corry, iy)+=P(corr, ix+offx, iy+offy);
-		}
-	}
-	grad[0]=parabolic_peak_1d(corrx);
-	grad[1]=parabolic_peak_1d(corry);
-	if(0){
-		info2("grad=%g, %g\n", grad[0], grad[1]);
-		writebin(corr, "corr");
-		exit(0);
-	}
 }
 /**
    Remove the projection onto modes: x = x - M * (PM * x).

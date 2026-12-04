@@ -63,7 +63,7 @@ void free_powfs_cfg(powfs_cfg_t *powfscfg){
 		powfscfg->llt=NULL;
 	}
 	if(powfscfg->pywfs){
-		pycfg_free(powfscfg->pycfg);
+		pywfs_cfg_free(powfscfg->pycfg);
 	}
 	lfree(powfscfg->wfs);
 	lfree(powfscfg->wfsr);
@@ -3103,7 +3103,7 @@ static void setup_parms_postproc_atm_size(parms_t *parms){
 	for(int ips=0; ips<nps; ips++){
 		/*The GPU hosts a part of the screen centered on the optical axis
 		  (gpu_atm2gpu), so nxn covers the farthest beam edge on either side
-		  of the axis. This is larger than the meta-pupil (create_metapupil)
+		  of the axis. This is larger than the meta-pupil (map_metapupil)
 		  when the beams are not symmetric about the axis, e.g., evaluation
 		  directions only along +x.*/
 		real rmax=R;
@@ -3923,8 +3923,8 @@ static void print_parms(const parms_t *parms){
 	info2("Aperture is %g m with sampling 1/%g m\n",
 		parms->aper.d,1/parms->evl.dx);
 	if(!parms->sim.noatm){
-		real fgreen=calc_greenwood(parms->atm.r0z, parms->atm.nps, P(parms->atm.ws), P(parms->atm.wt));
-		real theta0z=calc_aniso(parms->atm.r0z,parms->atm.nps,P(parms->atm.ht),P(parms->atm.wt));
+		real fgreen=turb_greenwood(parms->atm.r0z, parms->atm.nps, P(parms->atm.ws), P(parms->atm.wt));
+		real theta0z=turb_theta0(parms->atm.r0z,parms->atm.nps,P(parms->atm.ht),P(parms->atm.wt));
 	
 		info2("Turbulence at %g degree zenith angle: r0=%gm, L0=%gm, %d layers.\n",
 			parms->sim.za*180./M_PI,parms->atm.r0,P(parms->atm.L0,0),parms->atm.nps);
@@ -3933,7 +3933,7 @@ static void print_parms(const parms_t *parms){
 		if(parms->ndm>1 && isfinite(theta0z)){
 			real H1=parms->dm[0].ht;
 			real H2=parms->dm[1].ht;
-			real theta2z=calc_aniso2(parms->atm.r0z,parms->atm.nps,P(parms->atm.ht),P(parms->atm.wt),H1,H2);
+			real theta2z=turb_theta2(parms->atm.r0z,parms->atm.nps,P(parms->atm.ht),P(parms->atm.wt),H1,H2);
 			info(", generalized aa is %.2f as\n",theta2z*RAD2AS);
 		} else{
 			info("\n");

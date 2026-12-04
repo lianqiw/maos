@@ -402,7 +402,7 @@ dmat* gpu_pywfs_mkg(const pywfs_t* pywfs, const loc_t* locin, const loc_t* locff
 	dcell* opdin=dcellnew(1, 1);
 	const Real siglev=100;//irrelevant in noise free case.
 	for(int i=0; i<1; i++){
-		mapinsq->p[i]=mapnew2(locin->map);
+		mapinsq->p[i]=map_new_like(locin->map);
 		opdin->p[i]=dnew(locin->nloc, 1);
 	}
 	cumapcell cumapin(1, 1);

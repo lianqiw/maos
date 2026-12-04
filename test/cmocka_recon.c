@@ -20,7 +20,7 @@
   Tests of the reconstruction building blocks in lib/: preconditioned
   conjugate gradient (pcg.c), sparse plus low rank operators and solvers
   (muv.c), laplacian regularization (laplacian.c), and actuator slaving,
-  stuck/floating actuator handling and extrapolation (slaving.c), DM
+  stuck/floating actuator handling and extrapolation (actuator.c), DM
   fitting (dmfit.c), DM command limits (dmclip.c), and the turbulence
   regularization of tomography (turbreg.c).
 */
@@ -482,7 +482,7 @@ static void recon_laplacian_map(void **state){
 	dmat *out=dnew(nx, ny);
 	/*constant*/
 	dset(opd, 3);
-	apply_laplacian_map(out, opd, dx, r0, wt);
+	laplacian_apply_map(out, opd, dx, r0, wt);
 	assert_float_equal(dmaxabs(out), 0, 1e-12*cf);
 	/*cosine along x with k=2 periods, and along y with 1 period*/
 	for(long iy=0; iy<ny; iy++){
@@ -490,7 +490,7 @@ static void recon_laplacian_map(void **state){
 			P(opd, ix, iy)=cos(2*M_PI*2*ix/nx)+cos(2*M_PI*iy/ny);
 		}
 	}
-	apply_laplacian_map(out, opd, dx, r0, wt);
+	laplacian_apply_map(out, opd, dx, r0, wt);
 	const real ex=0.5*(cos(2*M_PI*2/nx)-1)*cf;
 	const real ey=0.5*(cos(2*M_PI/ny)-1)*cf;
 	for(long iy=0; iy<ny; iy++){
@@ -500,7 +500,7 @@ static void recon_laplacian_map(void **state){
 		}
 	}
 	/*matrix form*/
-	dsp *L=mklaplacian_map(nx, ny, dx, r0, wt);
+	dsp *L=laplacian_map(nx, ny, dx, r0, wt);
 	assert_int_equal(NX(L), nx*ny);
 	assert_int_equal(NY(L), nx*ny);
 	assert_int_equal(L->pp[NY(L)], nx*ny*5);
@@ -528,7 +528,7 @@ static void recon_laplacian_loc(void **state){
 	const real r0=0.3, wt=1, dx=0.5;
 	const long n=5;
 	loc_t *loc=mksqloc(n, n, dx, dx, 0, 0);
-	dsp *L=mklaplacian_loc(loc, r0, wt);
+	dsp *L=laplacian_loc(loc, r0, wt);
 	dmat *Lf=NULL;
 	dspfull(&Lf, L, 'n', 1);
 	const real cf=laplacian_coef(r0, wt, dx);
@@ -578,7 +578,7 @@ static void recon_laplacian_loc(void **state){
 	loc_t *loc2=locnew(2, dx, dx);
 	loc2->locx[0]=0; loc2->locy[0]=0;
 	loc2->locx[1]=dx; loc2->locy[1]=0;
-	dsp *L2=mklaplacian_loc(loc2, r0, wt);
+	dsp *L2=laplacian_loc(loc2, r0, wt);
 	assert_int_equal(NX(L2), 2);
 	dmat *L2f=NULL;
 	dspfull(&L2f, L2, 'n', 1);
@@ -616,10 +616,10 @@ static void assert_sp_symmetric(const dsp *A, real tol){
 	dfree(fd); dspfree(diff); dspfree(At);
 }
 /**
-   genactcpl(): coupling is normalized column sum of |HA| (or HA'*W1), and an
+   act_coupling(): coupling is normalized column sum of |HA| (or HA'*W1), and an
    actuator fully coupled in any direction is clipped to 1.
 */
-static void recon_genactcpl(void **state){
+static void recon_act_coupling(void **state){
 	(void)state;
 	dmat *H=dnew(3, 4);
 	P(H, 0, 0)=1; P(H, 2, 0)=1;
@@ -627,7 +627,7 @@ static void recon_genactcpl(void **state){
 	P(H, 2, 3)=0.5;
 	dspcell *HA=dspcellnew(1, 1);
 	P(HA, 0)=d2sp(H, 0);
-	dcell *cpl=genactcpl(HA, NULL);
+	dcell *cpl=act_coupling(HA, NULL);
 	const real ref1[4]={2./3, 0, 1, 1./6};
 	for(int i=0; i<4; i++){
 		assert_float_equal(P(P(cpl, 0), i), ref1[i], 1e-14);
@@ -635,7 +635,7 @@ static void recon_genactcpl(void **state){
 	dcellfree(cpl);
 	/*with weighting: HA'*W1*/
 	dmat *W1=dnew(3, 1); dset(W1, 1);
-	cpl=genactcpl(HA, W1);
+	cpl=act_coupling(HA, W1);
 	const real ref2[4]={2./1, 0, -1./1, 0.5/1};/*column sum [2,0,-1,0.5], max 2*/
 	for(int i=0; i<4; i++){
 		assert_float_equal(P(P(cpl, 0), i), ref2[i]*0.5, 1e-14);
@@ -645,7 +645,7 @@ static void recon_genactcpl(void **state){
 	dspcell *HA2=dspcellnew(2, 1);
 	P(HA2, 0)=d2sp(H, 0);
 	P(HA2, 1)=d2sp(H, 0);
-	cpl=genactcpl(HA2, NULL);
+	cpl=act_coupling(HA2, NULL);
 	const real ref3[4]={1, 0, 1, 1./3};
 	for(int i=0; i<4; i++){
 		assert_float_equal(P(P(cpl, 0), i), ref3[i], 1e-14);
@@ -1163,7 +1163,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(recon_muv_bgs),
 	cmocka_unit_test(recon_laplacian_map),
 	cmocka_unit_test(recon_laplacian_loc),
-	cmocka_unit_test(recon_genactcpl),
+	cmocka_unit_test(recon_act_coupling),
 	cmocka_unit_test(recon_slaving),
 	cmocka_unit_test(recon_act_stuck),
 	cmocka_unit_test(recon_dmfit),

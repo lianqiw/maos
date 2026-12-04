@@ -41,7 +41,7 @@
 #include "stfun.h"
 #include "servo.h"
 #include "hyst.h"
-#include "slaving.h"
+#include "actuator.h"
 #include "mkdtf.h"
 #include "psd.h"
 #include "kalman.h"
