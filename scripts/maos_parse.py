@@ -157,16 +157,19 @@ def parse_func(srcdir, files):
     single word other than a number, a string literal or "..." (this includes
     "()"). A function declared with "(void)" is returned with no argument.
 
-    'const' is removed everywhere, including inside identifiers, and
-    'const_' type prefixes (const_anyarray) are dropped.
+    'const' is removed from the types, including inside identifiers, and
+    'const_' type prefixes (const_anyarray) are dropped; a leading const of an
+    argument is recorded (isconst below).
 
     Parameters:
         srcdir, files: as in parse_file().
 
     Returns:
         A dict mapping the exported name to [return type, args, C name].
-        args is a list of [type, name] pairs; a literal number or string
-        argument is stored as ['number', value]. In mex/aolib.h a declaration
+        args is a list of [type, name, isconst], where isconst is True if
+        the argument is declared const (the data pointed to by a pointer is
+        not modified); a literal number or string argument is stored as
+        ['number', value]. In mex/aolib.h a declaration
         "type mexname=cname(args);" gives the exported name mexname and the
         C name cname; otherwise both are the same. A later declaration with
         the same exported name replaces an earlier one.
@@ -179,7 +182,9 @@ def parse_func(srcdir, files):
     funcs=dict()
     lines=parse_file(srcdir, files)
     for fn, ln in zip(files, lines):
-        ln=ln.replace('const_','').replace('const','')
+        ln=ln.replace('const_','')
+        ln=re.sub(r'\bconst\s+', '\x01', ln) #mark the const qualifiers that are words
+        ln=ln.replace('const','')
         ln=ln.replace('* *','**') #remove space between **
         end=0
         while True:
@@ -208,7 +213,7 @@ def parse_func(srcdir, files):
             if ln[openp+1:closep].strip()=='void': #no argument
                 args=[]
             #Text between the previous match and '(': "... type name"
-            defs=ln[end:openp].lstrip().rstrip().split(' ')
+            defs=ln[end:openp].replace('\x01','').lstrip().rstrip().split(' ')
             msg=''
             if len(defs)>=2:
                 funtype=defs[-2]
@@ -221,7 +226,9 @@ def parse_func(srcdir, files):
                 funname=''
             funarg=list()
             for arg in args:
-                argpair=arg.lstrip().rstrip().split(' ')
+                arg=arg.strip()
+                isconst=arg.startswith('\x01') #the data pointed to is const
+                argpair=arg.replace('\x01','').split(' ')
                 if len(argpair)==1:
                     if argpair[0]=='...':
                         pass #skip this parameter
@@ -235,7 +242,7 @@ def parse_func(srcdir, files):
                             msg='ill argument:('+arg+')'
                             funname=''
                 elif len(argpair)==2 :
-                    funarg.append(argpair)
+                    funarg.append(argpair+[isconst])
                 else:#failed to parse function
                     msg=fn+': ill argument:('+arg+') in '+ln[end:closep+1].strip()
                     raise(Exception(msg))
