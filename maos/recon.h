@@ -24,7 +24,6 @@ void setup_recon_saneai(recon_t *recon, const parms_t *parms, const powfs_t *pow
 void setup_recon_fit(recon_t *recon, const parms_t *parms);
 void setup_powfs_fit(powfs_t *powfs, const recon_t *recon, const parms_t *parms);
 void free_powfs_fit(powfs_t *powfs, const parms_t *parms);
-void free_fit(fit_t *fit, int nfit);
 void setup_recon_GA(recon_t* recon, const parms_t* parms, const powfs_t *powfs);
 void setup_recon_GF(recon_t* recon, const parms_t* parms);
 void setup_recon_tomo_reg(recon_t *recon, const parms_t *parms);
@@ -47,8 +46,6 @@ void TomoR(dcell **xout, const void *A, const dcell *xin, const real alpha);
 void TomoRt(dcell **gout, const void *A, const dcell *xin, const real alpha);
 void TomoL(dcell **xout, const void *A, const dcell *xin, const real alpha);
 
-void FitL(dcell **xout, const void *A, const dcell *xin, const real alpha);
-void FitR(dcell **xout, const void *A, const dcell *xin, const real alpha);
 
 void tomofit(dcell **dmout, sim_t *simu, dcell *gradin);
 void* reconstruct(sim_t *simu);

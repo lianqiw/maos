@@ -23,28 +23,6 @@
 #include "../cuda/gpu.h"
 #endif
 /**
-   The segment configuration with the pupil rotation (aper.rotdeg) added to the
-   segment orientation.
-
-   @param[in] parms The parameter struct.
-   @return Newly allocated segment configuration; the caller frees it.
-*/
-static dmat *segment_config(const parms_t *parms){
-	dmat *segment=ddup(parms->aper.segment);
-	if(parms->aper.rot){
-		const long n=PN(segment);
-		if(n<7){
-			dresize(segment, 7, 1);
-			for(long i=n; i<6; i++){//fill optional values with their defaults
-				P(segment, i)=(i==5)?1:0;
-			}
-			P(segment, 6)=0;
-		}
-		P(segment, 6)+=parms->aper.rot*180./M_PI;
-	}
-	return segment;
-}
-/**
    Mapping from segment piston, tip, and tilt to OPD on loc.
 
    @param[in] parms The parameter struct.
@@ -52,8 +30,8 @@ static dmat *segment_config(const parms_t *parms){
    @return Newly allocated nloc*(3*nseg) sparse matrix; the caller frees it.
 */
 static dsp *segment_mkh(const parms_t *parms, const loc_t *loc){
-	dmat *segment=segment_config(parms);
-	dsp *hseg=hexptt_loc(segment, loc);
+	dmat *segment=segment_rotate(parms->aper.segment, parms->aper.rot);
+	dsp *hseg=segment_ptt_loc(segment, loc);
 	dfree(segment);
 	if(!hseg){
 		error("aper.segment is invalid or does not overlap with the pupil.\n");
@@ -117,9 +95,9 @@ void segment_screen_seed(sim_t *simu){
 	rand_t rstat;
 	seed_rand(&rstat, lrand(simu->misc_rand));
 	simu->segment_ts=dnew(nmod, tau>0?parms->sim.end:1);
-	mode_ar1(simu->segment_ts, 0, nseg, P(rms, 0), 1, rho, &rstat);
+	ar1_ts(simu->segment_ts, 0, nseg, P(rms, 0), rho, 1, &rstat);
 	if(PN(rms)>1){
-		mode_ar1(simu->segment_ts, nseg, 2*nseg, P(rms, 1), 0, rho, &rstat);
+		ar1_ts(simu->segment_ts, nseg, 2*nseg, P(rms, 1), rho, 0, &rstat);
 	}
 	if(parms->save.extra){
 		writebin(simu->segment_ts, "extra/segment_ts_%d", simu->seed);

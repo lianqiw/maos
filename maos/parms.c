@@ -864,40 +864,6 @@ static void readcfg_wfs(parms_t *parms){
 	}
 }
 /**
-   Compute photon flux for a given magnitude.
-
-   @param[in] bzero 2xn array of zero magnitude flux. Row 0 is wavelength (m or um) and row 1 is the photon flux (per m^2 per second).
-   @param[in] wvl Wavelength (m).
-   @param[in] thruput Throughput.
-   @param[in] dsa Subaperture size (m).
-   @param[in] dtref Integration time (s).
-   @param[in] mag Magnitude of the star.
-   @return Number of photons per subaperture per dtref.
-*/
-static real calc_flux(const dmat *bzero, real wvl, real thruput, real dsa, real dtref, real mag){
-	if(NX(bzero)!=2){
-		error("bzero dimension is %ldx%ld, nx must be 2.\n", NX(bzero), NY(bzero));
-	}
-	int iwvl2=0;
-	real wvldiff2=INFINITY;
-	for(int iwvl=0; iwvl<NY(bzero); iwvl++){
-		real wvli=P(bzero, 0, iwvl);
-		if(wvli>1e-3){
-			wvli*=1e-6;//convert from um to m.
-		}
-		real wvldiff=fabs(wvli-wvl);
-		if(wvldiff<wvldiff2){
-			wvldiff2=wvldiff;
-			iwvl2=iwvl;
-		}
-	}
-	if(wvldiff2>fabs(wvl)*0.5){
-		error("wvl=%g is not found in bzero\n", wvl);
-	}
-
-	return pow(10, -0.4*mag)*P(bzero, 1, iwvl2)*thruput*dsa*dsa*dtref;
-}
-/**
    Read in signal level parameters of wfs.
 
    @param[in,out] parms The parameter struct. Signal levels of powfs[] and wfs[] are filled.
@@ -980,7 +946,7 @@ static void readcfg_siglev(parms_t *parms){
 					const real dsa=parms->powfs[ipowfs].dsa;
 					const real wvl=P(parms->powfs[ipowfs].wvl, iwvl);
 					if(mag){
-						P(parms->wfs[iwfs].wvlwts, iwvl)=calc_flux(bzero, wvl, thruput, dsa, parms->sim.dtref, mag);
+						P(parms->wfs[iwfs].wvlwts, iwvl)=mag2flux(bzero, wvl, mag)*thruput*dsa*dsa*parms->sim.dtref;
 						siglev_mag+=P(parms->wfs[iwfs].wvlwts, iwvl);
 					}
 					if(magb){
@@ -998,7 +964,7 @@ static void readcfg_siglev(parms_t *parms){
 						if(as2>1000){
 							error("incorrect input: Pixel equivalent area is %g arcsec^2 on sky.\n", as2);
 						}
-						bkgrnd_mag+=calc_flux(bzero, wvl, thruput, dsa, parms->sim.dtref, magb)*as2;
+						bkgrnd_mag+=mag2flux(bzero, wvl, magb)*thruput*dsa*dsa*parms->sim.dtref*as2;
 					}
 				}
 			}
@@ -1508,31 +1474,6 @@ static real scale_fov(dmat *thetax,dmat *thetay,dmat *wt,real fov){
 	return fov;
 }
 /**
-   Return the name of the photometric band (U, B, ..., L) closest to wvl.
-   wvl may be in m, um, or nm. The returned string is static.
-
-   @param[in] wvl Wavelength in m, um, or nm.
-   @return Static string of the band name. Do not free.
-*/
-const char *wvl2name(real wvl){
-	if(wvl<0.01){
-		wvl*=1e6; //m -> um
-	}else if(wvl>100){
-		wvl*=1e-3; //nm->um
-	}
-	real wc[]={0.365,0.445,0.464,0.551,0.658,0.8,0.9,1.0,1.25,1.65,2.15,3.45};
-	const char *n[]={"U","B","G","V","R","I","Z","Y","J","H","K","L"};
-	size_t j=0;
-	real dist=1;
-	for(size_t i=0; i<sizeof(wc)/sizeof(real);i++){
-		if(fabs(wc[i]-wvl)<dist){
-			dist=fabs(wc[i]-wvl);
-			j=i;
-		}
-	}
-	return n[j];
-}
-/**
    Read thetax, thetay, and wt definition. Support both a list of points and a string description.
 
    @param[out] thetax Field point x coordinates. Newly allocated.
@@ -1634,7 +1575,7 @@ static void readcfg_evl(parms_t *parms){
 			//info("Assume evl.wvl[%d]=%g is supplied in micron.\n", iwvl, P(parms->evl.wvl,iwvl));
 			P(parms->evl.wvl,iwvl)*=1e-6;
 		}
-		parms->evl.wvlname[iwvl]=wvl2name(P(parms->evl.wvl, iwvl));
+		parms->evl.wvlname[iwvl]=wvl2band(P(parms->evl.wvl, iwvl));
 	}
 	parms->evl.psfgridsize=readcfg_lmat(parms->evl.nwvl,1,"evl.psfgridsize");
 	parms->evl.psfsize=readcfg_lmat(parms->evl.nwvl,1,"evl.psfsize");
@@ -2630,7 +2571,7 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 				dbg_once("There are multiple LGS type. parms->ilgspowfs points to the first one\n");
 			}
 			if(lltcfg->fcfsm){
-				lltcfg->epfsm=fc2lp(lltcfg->fcfsm, parms->sim.dt*powfsi->dtrat);
+				lltcfg->epfsm=lowpass_coeff(lltcfg->fcfsm, parms->sim.dt*powfsi->dtrat);
 				if(lltcfg->fcfsm>0) info("powfs%d.llt.fsm: f0=%g Hz, LPF ep=%g\n", ipowfs, lltcfg->fcfsm, lltcfg->epfsm);
 			}
 		}
@@ -2859,8 +2800,8 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 		}
 	}
 	if(!npowfs_focus) warning("There is no WFS providing focus.\n");
-	parms->sim.lpfocus=fc2lp(parms->sim.fcfocus, parms->sim.dthi);//active only when wfs has output.
-	parms->sim.lpbias=fc2lp(0.05, 1);
+	parms->sim.lpfocus=lowpass_coeff(parms->sim.fcfocus, parms->sim.dthi);//active only when wfs has output.
+	parms->sim.lpbias=lowpass_coeff(0.05, 1);
 	dbg("sim.mffocus=%d, sim.fcfocus=%g Hz, sim.lpfocus=%g\n", parms->sim.mffocus, parms->sim.fcfocus, parms->sim.lpfocus);
 }
 
@@ -3326,7 +3267,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 	}
 	{
 		//moved from postproc_wfs to ensure initialization
-		parms->sim.lpttm=fc2lp(parms->sim.fcttm, parms->sim.dt);//active at every time step. use dt
+		parms->sim.lpttm=lowpass_coeff(parms->sim.fcttm, parms->sim.dt);//active at every time step. use dt
 
 		if(P(parms->sim.ephi, 0)<=0){
 			real g=0.5;

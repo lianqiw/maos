@@ -19,11 +19,6 @@
 #define AOS_RECON_UTILS_H
 #include "common.h"
 
-void apply_invpsd(dcell **xout, const void *extra, const dcell *xin, real alpha, int xb, int yb);
-void apply_fractal(dcell **xout, const void *extra, const dcell *xin, real alpha, int xb, int yb);
-void remove_mode(dcell *x, const dcell *M, const dcell *PM);
-void applyW(dcell *xin, const dsp *W0, const dmat *W1, const real *wt);
-dcell* calcWmcc(const dcell* A, const dcell* B, const dsp* W0, const dmat* W1, const dmat* wt);
 
 
 void psfr_calc(sim_t *simu, dcell *opdr, dcell *dmpsol, dcell *dmerr, dcell *dmerr_lo);

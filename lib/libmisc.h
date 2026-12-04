@@ -49,4 +49,8 @@ real pchip_wt(int i, float u);
 int atm_interp(real *wt, int ips, int isim, int dtrat, int natm, int interp);
 dccell *wfe_fov_prep(const dmat *thetax, const dmat *thetay, real unit, int npath, int nwvl);
 void wfe_fov_fill(dccell *res, const dcell *clep, int ipath, int isim);
+void remove_mode(dcell *x, const dcell *M, const dcell *PM);
+long psf_ee_size(const dmat *psf, real ee, real total);
+real mag2flux(const dmat *bzero, real wvl, real mag);
+const char *wvl2band(real wvl);
 #endif

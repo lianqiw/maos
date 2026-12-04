@@ -139,34 +139,22 @@ setup_recon_mvr_mvm_iact(thread_t* info){
 	long(*curp)[2]=data->curp;
 	dcell* MVMt=data->MVMt;
 	/*
-	  apply_invpsd() and apply_fractal() (tomo.cxxalg=1 or 2) use work space
+	  invpsd_apply() and fractal_apply() (tomo.cxxalg=1 or 2) use work space
 	  in recon->invpsd or recon->fractal, which is not thread safe. Each thread
-	  uses a private copy of the work space through a shallow copy of recon
+	  uses a copy (invpsd_dup(), fractal_dup()) through a shallow copy of recon
 	  and recon->RL. Other data are only read.
 	*/
 	recon_t recon2=*recon;
 	muv_t RL=recon->RL;
-	invpsd_t invpsd2;
-	fractal_t fractal2;
-	if(recon->invpsd){
-		invpsd2=*recon->invpsd;
-		const ccell *src=recon->invpsd->fftxopd;
-		invpsd2.fftxopd=ccellnew(NX(src), NY(src));
-		for(long i=0; i<PN(src); i++){
-			P(invpsd2.fftxopd, i)=cnew(NX(P(src, i)), NY(P(src, i)));
-		}
-		recon2.invpsd=&invpsd2;
-		if(RL.extra==recon->invpsd) RL.extra=&invpsd2;
+	invpsd_t *invpsd2=invpsd_dup(recon->invpsd);
+	fractal_t *fractal2=fractal_dup(recon->fractal);
+	if(invpsd2){
+		recon2.invpsd=invpsd2;
+		if(RL.extra==recon->invpsd) RL.extra=invpsd2;
 	}
-	if(recon->fractal){
-		fractal2=*recon->fractal;
-		const dcell *src=recon->fractal->xopd;
-		fractal2.xopd=dcellnew(NX(src), NY(src));
-		for(long i=0; i<PN(src); i++){
-			P(fractal2.xopd, i)=dnew(NX(P(src, i)), NY(P(src, i)));
-		}
-		recon2.fractal=&fractal2;
-		if(RL.extra==recon->fractal) RL.extra=&fractal2;
+	if(fractal2){
+		recon2.fractal=fractal2;
+		if(RL.extra==recon->fractal) RL.extra=fractal2;
 	}
 	if(RL.Mdata==recon) RL.Mdata=&recon2;
 	if(RL.pdata==recon) RL.pdata=&recon2;
@@ -216,8 +204,8 @@ setup_recon_mvr_mvm_iact(thread_t* info){
 	dcellfree(RRT);
 	dfree(eye);
 	dcellfree(eyec);
-	if(recon->invpsd) ccellfree(invpsd2.fftxopd);
-	if(recon->fractal) dcellfree(fractal2.xopd);
+	invpsd_free(invpsd2);
+	fractal_free(fractal2);
 	return NULL;
 }
 

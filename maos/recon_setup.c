@@ -702,17 +702,8 @@ void setup_recon_misc(recon_t* recon, const parms_t* parms, loc_t* locs, const p
 */
 void 
 free_recon_cxx(recon_t* recon){
-	if(recon->invpsd){
-		dcellfree(recon->invpsd->invpsd);
-		ccellfree(recon->invpsd->fftxopd);
-		free(recon->invpsd);
-		recon->invpsd=NULL;
-	}
-	if(recon->fractal){
-		dcellfree(recon->fractal->xopd);
-		free(recon->fractal);
-		recon->fractal=NULL;
-	}
+	invpsd_free(recon->invpsd); recon->invpsd=NULL;
+	fractal_free(recon->fractal); recon->fractal=NULL;
 }
 
 /**
@@ -764,7 +755,7 @@ void free_recon_unused(const parms_t* parms, recon_t* recon){
 		muv_free(&recon->RL);
 		muv_free(&recon->LR);
 		muv_free(&recon->LL);
-		free_fit(recon->fit, 1); recon->fit=NULL;
+		dmfit_free(recon->fit); recon->fit=NULL;
 		fdpcg_free(recon->fdpcg); recon->fdpcg=NULL;
 		if(parms->gpu.tomo&&parms->gpu.fit){
 			dfree(recon->MVM);//keep GPU copy.
@@ -783,7 +774,7 @@ void free_recon(const parms_t* parms, recon_t* recon){
 	ngsmod_free(recon->ngsmod); recon->ngsmod=0;
 	free_recon_unused(parms, recon);
 	free_recon_moao(recon, parms);
-	free_fit(recon->fit, 1); recon->fit=NULL;
+	dmfit_free(recon->fit); recon->fit=NULL;
 	dfree(recon->ht);
 	dfree(recon->os);
 	dfree(recon->wt);

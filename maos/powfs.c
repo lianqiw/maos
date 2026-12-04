@@ -1004,77 +1004,70 @@ static void setup_powfs_llt(powfs_t* powfs, const parms_t* parms, int ipowfs){
 	if(!parms->powfs[ipowfs].llt) return;
 	const int nwvl=parms->powfs[ipowfs].nwvl;
 	real wvl0=P(parms->powfs[ipowfs].wvl, 0);
-	llt_t* llt=powfs[ipowfs].llt=mycalloc(1, llt_t);
 	const llt_cfg_t* lltcfg=parms->powfs[ipowfs].llt;
-
 	const real dx=powfs[ipowfs].pts->dx;//so that OTF has the same sampling
-	pts_t* lpts=llt->pts=llt_pts(lltcfg->d, powfs[ipowfs].pts->dsa, dx);
-	const int nxsa=lpts->nxsa;
+	beam_t* llt=powfs[ipowfs].llt=beam_new(lltcfg->d, powfs[ipowfs].pts->dsa, dx);
+	const int nxsa=llt->pts->nxsa;
+	dmat *amp=NULL;
 	if(lltcfg->fnamp){
-		llt->amp=dnew(nxsa*nxsa, 1);
+		amp=dnew(nxsa*nxsa, 1);
 		map_t* lltamp=mapread("%s", lltcfg->fnamp);
-		prop(ADDR((propdata_t){.mapin=lltamp, .ptsout=llt->pts, .phiout=P(llt->amp)}));
+		prop(ADDR((propdata_t){.mapin=lltamp, .ptsout=llt->pts, .phiout=P(amp)}));
 		/*normalized so that max(otf)=1 for unclipped beam; */
-		dscale(llt->amp, 1./(sqrt(ddot(llt->amp, llt->amp))));
+		dscale(amp, 1./(sqrt(ddot(amp, amp))));
 		mapfree(lltamp);
 	} else{
-		llt->amp=llt_amp(lpts, lltcfg->d, lltcfg->widthp, P(lltcfg->misreg, 0), P(lltcfg->misreg, 1));
+		amp=beam_amp_gauss(llt, lltcfg->d*0.5*lltcfg->widthp, P(lltcfg->misreg, 0), P(lltcfg->misreg, 1));
 	}
 	if(lltcfg->fnsurf){
 		mapcell* ncpa=genscreen_str(lltcfg->fnsurf, ipowfs+1);
 		int nlotf=(int)(NX(ncpa)*NY(ncpa));
 		assert(nlotf==1||nlotf==parms->powfs[ipowfs].nwfs);
-		llt->ncpa=dcellnew(nlotf, 1);
+		llt->opd=dcellnew(nlotf, 1);
 		for(int ilotf=0; ilotf<nlotf; ilotf++){
-			P(llt->ncpa, ilotf)=dnew(nxsa, nxsa);
-			prop(ADDR((propdata_t){.mapin=P(ncpa, ilotf), .ptsout=llt->pts, .phiout=P(P(llt->ncpa, ilotf))}));
+			P(llt->opd, ilotf)=dnew(nxsa, nxsa);
+			prop(ADDR((propdata_t){.mapin=P(ncpa, ilotf), .ptsout=llt->pts, .phiout=P(P(llt->opd, ilotf))}));
 		}
 		cellfree(ncpa);
 	}
-	/*find negative values in llt->amp and transfer then to surface error.*/
-	for(int i=0; i<NX(llt->amp)*NY(llt->amp); i++){
-		if(P(llt->amp, i)<0){
-			if(!llt->ncpa){
-				llt->ncpa=dcellnew(1, 1);
-				P(llt->ncpa, 0)=dnew(nxsa, nxsa);
+	/*find negative values in amp and transfer then to surface error.*/
+	for(int i=0; i<NX(amp)*NY(amp); i++){
+		if(P(amp, i)<0){
+			if(!llt->opd){
+				llt->opd=dcellnew(1, 1);
+				P(llt->opd, 0)=dnew(nxsa, nxsa);
 			}
-			for(int ic=0; ic<NX(llt->ncpa); ic++){
+			for(int ic=0; ic<NX(llt->opd); ic++){
 				if(nwvl>1) error("Please implement\n");
-				P(P(llt->ncpa, ic), i)+=wvl0/2;
+				P(P(llt->opd, ic), i)+=wvl0/2;
 			}
-			P(llt->amp, i)=-P(llt->amp, i);
+			P(amp, i)=-P(amp, i);
 		}
 	}
-
-	llt->loc=mksqloc(nxsa, nxsa, dx, dx, lpts->origx[0], lpts->origy[0]);
-	llt->mcc=pts_mcc_ptt(llt->pts, P(llt->amp));
-	llt->imcc=dcellinvspd_each(llt->mcc);
+	beam_set_amp(llt, amp);
+	dfree(amp);
 	if(lltcfg->focus){
-		if(!llt->ncpa){
-			llt->ncpa=dcellnew(1, 1);
-			P(llt->ncpa, 0)=dnew(nxsa, nxsa);
+		if(!llt->opd){
+			llt->opd=dcellnew(1, 1);
+			P(llt->opd, 0)=dnew(nxsa, nxsa);
 		}
-		llt_add_focus(llt->ncpa, llt->loc, llt->amp, lltcfg->d, lltcfg->focus);
+		for(int ic=0; ic<PN(llt->opd); ic++){
+			loc_add_focus_rms(P(llt->opd, ic), llt->loc, llt->amp, lltcfg->focus*1e-9);
+		}
 		info("Adding focus %g nm (unweighted) to LLT ncpa\n", lltcfg->focus);
 	}
 	/*Remove tip/tilt/focus from ncpa */
-	if(llt->ncpa&&parms->powfs[ipowfs].llt->ttfr){
-		dmat* pttf=NULL;
-		dmat* proj=NULL;
-		llt_remove_ttf(llt->ncpa, llt->loc, llt->amp, lltcfg->d, lltcfg->ttfr, &pttf, &proj);
-		if(parms->save.setup){
-			writebin(pttf, "powfs%d_llt_pttf", ipowfs);
-			writebin(proj, "powfs%d_llt_proj", ipowfs);
+	if(llt->opd&&parms->powfs[ipowfs].llt->ttfr){
+		for(int ic=0; ic<PN(llt->opd); ic++){
+			loc_remove_pttf(P(llt->opd, ic), llt->loc, llt->amp, lltcfg->ttfr==2);
 		}
-		dfree(pttf);
-		dfree(proj);
 	}
 	if(parms->save.setup){
 		locwrite(llt->loc, "powfs%d_llt_loc", ipowfs);
 		writebin(llt->amp, "powfs%d_llt_amp", ipowfs);
 		writebin(llt->imcc, "powfs%d_llt_imcc", ipowfs);
-		if(llt->ncpa){
-			writebin(llt->ncpa, "powfs%d_llt_ncpa", ipowfs);
+		if(llt->opd){
+			writebin(llt->opd, "powfs%d_llt_ncpa", ipowfs);
 		}
 	}
 	if(parms->save.setup>2){
@@ -1179,7 +1172,7 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 				const int print_psf=2; //1: uplink 2: downlink
 				if(parms->powfs[ipowfs].llt){
 					lotf=genseotf(powfs[ipowfs].llt->pts, powfs[ipowfs].llt->amp,
-						powfs[ipowfs].llt->ncpa, NULL, parms->powfs[ipowfs].wvl,
+						powfs[ipowfs].llt->opd, NULL, parms->powfs[ipowfs].wvl,
 						parms->powfs[ipowfs].r0, parms->powfs[ipowfs].L0,
 						parms->powfs[ipowfs].embfac);
 
@@ -1552,15 +1545,7 @@ static void free_powfs_shwfs(powfs_t* powfs, int ipowfs){
 	dfree(powfs[ipowfs].pixoffy);
 
 	cellfree(powfs[ipowfs].saimcc);
-	if(powfs[ipowfs].llt){
-		ptsfree(powfs[ipowfs].llt->pts);
-		dfree(powfs[ipowfs].llt->amp);
-		locfree(powfs[ipowfs].llt->loc);
-		dcellfree(powfs[ipowfs].llt->mcc);
-		dcellfree(powfs[ipowfs].llt->imcc);
-		dcellfree(powfs[ipowfs].llt->ncpa);
-		free(powfs[ipowfs].llt);
-	}
+	beam_free(powfs[ipowfs].llt);
 	dfree(powfs[ipowfs].focus);
 	dcellfree(powfs[ipowfs].sodium);
 	dcellfree(powfs[ipowfs].sodiumprep);
@@ -1588,7 +1573,8 @@ void free_powfs(const parms_t* parms, powfs_t* powfs){
 		free_powfs_geom(powfs, ipowfs);
 		free_powfs_shwfs(powfs, ipowfs);
 		pywfs_free(powfs[ipowfs].pywfs);
-		fit_cache_free(powfs[ipowfs].fit_cache);
+		cellfree(powfs[ipowfs].sodium_sepsf);
+		sodium_fit_cache_free(powfs[ipowfs].sodium_cache);
 	}
 	free(powfs);
 }

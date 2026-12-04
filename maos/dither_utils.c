@@ -127,7 +127,7 @@ static void wfsgrad_sa_drift(sim_t* simu, int ipowfs){
 		//Compute CoG of i0 + goff and drive it toward gradoff with low gain (0.1)
 		if(1){
 			dzero(goff);
-			shwfs_grad(&goff, PCOL(intstat->i0, jwfs), parms, powfs, iwfs, PTYPE_COG);//force cog
+			shwfs_grad_wrap(&goff, intstat->i0, parms, powfs, iwfs, PTYPE_COG);//force cog
 			dadd(&goff, 1, P(simu->gradoff, iwfs), 1);
 			if(simu->gradoffdrift&&P(simu->gradoffdrift, iwfs)){//cog boot strapped
 				dadd(&goff, 1, P(simu->gradoffdrift, iwfs), -1);
@@ -508,7 +508,7 @@ void dither_post(sim_t* simu){
 							/*Compute the gradient of i0 using old gradient
 							algorithm and subtract from the gradient offset to
 							prevent sudden jump of gradient measurement.*/
-							shwfs_grad(&goff, PCOL(intstat->i0, jwfs), parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
+							shwfs_grad_wrap(&goff, intstat->i0, parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
 							dadd(&P(simu->gradoff, iwfs), 1, goff, -1);
 							dfree(goff);
 							if(parms->powfs[ipowfs].dither_glpf!=1){
@@ -533,7 +533,7 @@ void dither_post(sim_t* simu){
 					dmat *i0grad=0;
 					for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-						shwfs_grad(&i0grad, PCOL(intstat->i0, jwfs), parms, powfs, iwfs, PTYPE_COG);
+						shwfs_grad_wrap(&i0grad, intstat->i0, parms, powfs, iwfs, PTYPE_COG);
 						if(parms->save.dither){
 							writebin(i0grad, "extra/wfs%d_i0grad_%d", iwfs, isim);
 						}
@@ -557,7 +557,7 @@ void dither_post(sim_t* simu){
 					dmat* focus=NULL;
 					for(int jwfs=0; jwfs<nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-						shwfs_grad(&grad, PCOL(i0avg, jwfs), parms, powfs, iwfs, PTYPE_MF);
+						shwfs_grad_wrap(&grad, i0avg, parms, powfs, iwfs, PTYPE_MF);
 						dmm(&focus, 0, P(recon->RFlgsg, iwfs, iwfs), grad, "nn", 1);
 						P(focus_old, jwfs)=P(focus, 0);
 					}
@@ -658,7 +658,7 @@ void dither_post(sim_t* simu){
 					}
 					for(int jwfs=0; jwfs<nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-						shwfs_grad(&P(simu->gradoffdrift, iwfs), PCOLR(powfs[ipowfs].intstat->i0, jwfs), parms, powfs, iwfs, PTYPE_COG);
+						shwfs_grad_wrap(&P(simu->gradoffdrift, iwfs), powfs[ipowfs].intstat->i0, parms, powfs, iwfs, PTYPE_COG);
 						if(parms->powfs[ipowfs].phytype_sim!=PTYPE_MF){
 							dadd(&P(simu->gradoffdrift, iwfs), 1, P(simu->gradoff, iwfs), 1);//added on 2021-08-11
 						}
@@ -694,7 +694,7 @@ void dither_post(sim_t* simu){
 					dmat* focus=NULL;
 					for(int jwfs=0; jwfs<nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-						shwfs_grad(&grad, PCOL(i0avg, jwfs), parms, powfs, iwfs, PTYPE_MF);
+						shwfs_grad_wrap(&grad, i0avg, parms, powfs, iwfs, PTYPE_MF);
 						dmm(&focus, 0, P(recon->RFlgsg, iwfs, iwfs), grad, "nn", 1);
 						const real dfocus=P(focus, 0)-P(focus_old, jwfs);
 						P(simu->lgsfocuslpf, iwfs)+=dfocus;
@@ -842,242 +842,6 @@ void dither_post(sim_t* simu){
 	}
 }
 /**
-   Free the cached data used by sodium_fit().
-
-   @param[in] cache The cache. May be NULL.
-*/
-void fit_cache_free(fit_cache_t *cache){
-	if(!cache) return;
-	cellfree(cache->sepsf);
-	cellfree(cache->i0m);
-	cellfree(cache->i0mv);
-	cellfree(cache->grad);
-	free(cache);
-}
-
-/**
-   Fit i0 to sodium profile using iterative algorithm. The steps are as follows
-   1. Create sub images for each sodium profile bin
-   2. Fit such sub-images against i0 to determine the profile
-   3. Determine subaperture tip/tilt comparing i0 and fitted i0 (using matched filter)
-   4. Repeat 1-4.
-
-   @param[out] sodium The sodium profile determined by fit (height in the first column). Reused (resized) if allocated,
-   otherwise allocated. May be NULL.
-   @param[out] pgrad The gradients determined by fit. Allocated if NULL. May be NULL.
-   @param[out] pi0 The output i0. May be NULL.
-   @param[out] pgx The output gx. May be NULL.
-   @param[out] pgy The output gy. May be NULL.
-   @param[in] i0i The input i0.
-   @param[in] sepsf Short exposure PSF.
-   @param[in] dtf Detector transfer function.
-   @param[in] saloc Subaperture grid.
-   @param[in] saa Subaperture area.
-   @param[in] srsa Subaperture to LLT distance.
-   @param[in] srot Subaperture to LLT clocking.
-   @param[in] siglevs Subaperture signal level.
-   @param[in] wvlwts Wavelength weights.
-   @param[in] gradoff NCPA gradient to be used for pi0,pgx,pgy output and as the initial gradient.
-   @param[in] dh The sodium profile sampling in meters.
-   @param[in] hs LGS focusing height (m).
-   @param[in] htel Telescope height (m).
-   @param[in] za Telescope zenith angle (radian).
-   @param[in] svdthres SVD threshold.
-   @param[in] nrep Number of iterations.
-   @param[in] fnsave Prefix of the files to save intermediate results to. NULL to disable.
-   @param[in,out] cache Cached intermediate results of this powfs. NULL to disable caching.
-*/
-void sodium_fit(dmat** sodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0i,
-	const dccell* sepsf, const dtf_t* dtf, const loc_t* saloc, const dcell* saa, const dcell* srsa, const dcell* srot,
-	const dmat* siglevs, const dmat* wvlwts, const dcell* gradoff, real dh, real hs, real htel, real za,
-	real svdthres, int nrep, const char *fnsave, fit_cache_t *cache){
-	//const real ht=25000;//total thickness
-	const real hmin=80000;
-	const real hmax=105000;//wrapp around happens at 10000 for 10 pixel if alined along x/y.
-
-	long nh=(long)floor((hmax-hmin)/dh)+1;
-	const int radgx=0;
-	dmat *nai=(sodium&&*sodium)?*sodium:NULL;
-	if(!nai){
-		nai=dnew(nh, 2);
-		if(sodium) *sodium=nai;
-	}else if(NX(nai)!=nh || NY(nai)!=2){
-		dresize(nai, nh, 2);
-	}
-
-	for(long ix=0; ix<nh; ix++){
-		P(nai, ix, 0)=hmin+ix*dh;
-	}
-	const long nsa=NX(i0i);
-	const long ni0=NY(i0i);
-	real pixthetax=dtf[0].pixthetax;
-	real pixthetay=dtf[0].pixthetay;
-
-	dcell* i0tmp=0;
-	dcell* gxtmp=0;
-	dcell* gytmp=0;
-	dcell* gradtmp=0;
-	
-	//avoid overriding i0 input. Array for gensei full output to build temporal matched filter
-	dcell **pi0tmp=(pi0 && (nrep==1 || *pi0 != i0i))?pi0:&i0tmp;
-	dcell **pgxtmp=pgx?pgx:&gxtmp;//ok to override input
-	dcell **pgytmp=pgy?pgy:&gytmp;
-	if(!pgrad) pgrad=&gradtmp;
-	if(!*pgrad && (nrep>1 || pgrad!=&gradtmp)){//need output
-		*pgrad=dcellnew_same(ni0, 1, nsa*2, 1);
-	}
-	print_mem("grad");
-	TIC;tic;
-	dcell* i02=dcellnew(1, 1);
-	if(!i0i->m){
-		error("i0i->m is not set\n");
-	}
-	P(i02, 0)=dref(i0i->m);
-	dcell* mtche=0;
-	dcell* res=0;
-	dccell* i0m=cache?cache->i0m:NULL;//sa image for each sodium bin
-	dcell* i0mv=cache?cache->i0mv:NULL;//vectorized i0m
-	dcell *grad=cache?cache->grad:NULL;//model gradient. do not alias *pgrad which is output.
-	int skip_first=0;
-
-	if(!i0m){//prepare to create the sub layer image model
-		i0mv=dcellnew(1, nh);
-		i0m=dccellnew(nh, 1);
-		if(gradoff){
-			dcellcp(&grad, gradoff);
-		}else{
-			grad=dcellnew_same(ni0, 1, nsa*2, 1);
-		}
-		dbg("Initial gradient uses %s.\n", gradoff?"gradoff":"zero");
-		
-		if(cache){
-			cache->i0m=i0m;
-			cache->i0mv=i0mv;
-			cache->grad=grad;
-		}
-		if(fnsave){
-			writebin(grad, "%s_grad_in", fnsave);
-		}
-	}else{
-		skip_first=1;//cache available.
-		dbg("reuse previous grad, i0m, i0mv\n");
-	}
-
-	dbg("svdthres=%g, nrep=%d\n", svdthres, nrep);
-	//don't try to cachc fotf. It is per WFS and uses too much storage.
-	dcell* ata=0, * atb=0;
-	etf_t *etf_full=0;
-	dcell *na2s=dcellnew_same(nh, 1, 1, 2);
-	for(int irep=0; irep<nrep; irep++){
-		dbg("repeat %d of %d\n", irep+1, nrep);
-		if(irep>0 || !skip_first){//Compute subaperture sublayer imaging model
-			if(irep>0 && &grad!=pgrad){
-				dcellcp(&grad, *pgrad);
-			}
-			OMP_FOR(NTHREAD)
-			for(long ix=0; ix<nh; ix++){
-				dmat *na2i=P(na2s, ix);
-				P(na2i, 0, 0)=P(nai, ix, 0);
-				P(na2i, 0, 1)=1;
-				//ETF takes a lot of storage but is inexpensive to build. So we choose to build it on the fly
-				etf_t *etf_i=mketf(dtf, na2i, 0, srot, srsa, hs, htel, za, 1);
-				gensei(&P(i0m, ix), NULL, NULL, NULL, sepsf, dtf, etf_i, saa, radgx?srot:NULL, siglevs, wvlwts, grad, 0, 0);
-				etf_free(etf_i);
-				if(!P(i0mv, 0, ix)||P(P(i0mv, 0, ix))!=P(P(i0m, ix)->m)){
-					dfree(P(i0mv, 0, ix));
-					P(i0mv, 0, ix)=dref(P(i0m, ix)->m);
-				}
-
-			}
-			toc2("gensei each");tic;
-			print_mem("gensei");
-		}
-		dcellzero(ata);
-		dcellzero(atb);
-		dcellmm(&ata, i0mv, i0mv, "tn", 1);
-		dcellmm(&atb, i0mv, i02, "tn", 1);
-		if(fnsave){
-			writebin(ata, "%s_ata_%d", fnsave, irep);
-			writebin(atb, "%s_atb_%d", fnsave, irep);
-			if(irep==0) writebin(i0m, "%s_i0m", fnsave);
-		}
-		dcellsvd_pow2(ata, -1, svdthres, 1e-3);
-		dcellzero(res);
-		dcellmm(&res, ata, atb, "nn", 1);
-		real scale=1./dcellsum(res);//make sure nai sum to 1.
-		for(long ix=0; ix<nh; ix++){
-			P(nai, ix, 1)=P(P(res, ix), 0)*scale;
-		}
-		if(nrep>1 || pgrad!=&gradtmp){//need to determine error in applying gradient offset
-			if(etf_full) etf_free(etf_full);
-			//mketf for full profile must use the same no_interp flag 
-			etf_full=mketf(dtf, nai, 0, srot, srsa, hs, htel, za, 1);
-			toc2("mketf full"); tic;
-			gensei(pi0tmp, pgxtmp, pgytmp, NULL, sepsf, dtf, etf_full, saa, radgx?srot:NULL, siglevs, wvlwts, grad, 0, 0);
-			toc2("gensei full"); tic;
-			mtch_cell(&mtche, NULL, NULL, NULL, *pi0tmp, *pgxtmp, *pgytmp, NULL, NULL, NULL, 0, 0, 3,
-				pixthetax, pixthetay, NULL, radgx, 1, 1);
-			toc2("mtche create"); tic;
-
-			for(long ii0=0; ii0<ni0; ii0++){
-				dmat* grad1=P(grad, ii0);//model
-				dmat* grad2=P(*pgrad, ii0);//output
-OMP_FOR(NTHREAD)
-				for(long isa=0; isa<nsa; isa++){
-					real g[2]={0,0};
-					dmulvec(g, P(mtche, isa, ii0), P(P(i0i, isa, ii0)), 1);
-					P(grad2, isa)    =P(grad1, isa    )+g[0];
-					P(grad2, isa+nsa)=P(grad1, isa+nsa)+g[1];
-				}
-			}
-			toc2("mtche apply"); tic;
-			
-OMP_FOR(NTHREAD)
-			for(long ii0=0; ii0<ni0; ii0++){
-				//Remove focus mode from the gradients as it degenerates with sodium profile shift.
-				loc_remove_focus_grad(P(*pgrad, ii0), saloc, 1);
-			}
-			if(fnsave){
-				writebin(nai, "%s_prof_%d", fnsave, irep);
-				writebin(*pgrad, "%s_grad_%d", fnsave, irep);
-				//writebin(mtche, "%s_mtche_%d", fnsave, irep);
-				//writebin(*pi0tmp, "%s_i0_%d", fnsave, irep);
-			}
-		}
-	}
-
-	//output is desired. build final i0, gx, gy with the final gradient or ncpa gradient.
-	if(pi0 || pgx || pgy){
-		dbg("Replacing i0, gx, gy with fitted value\n");
-		if(!etf_full){
-			etf_full=mketf(dtf, nai, 0, srot, srsa, hs, htel, za, 1);
-			toc2("mketf final");tic;
-		}
-		const dcell *gradf=gradoff?gradoff:(pgrad?(*pgrad):grad);
-		gensei(pi0, pgx, pgy, NULL, sepsf, dtf, etf_full, saa, radgx?srot:NULL, siglevs, wvlwts, gradf, 0, 0);
-		toc2("gensei final");tic;
-	}
-
-	if(etf_full) etf_free(etf_full);
-	dcellfree(ata);
-	dcellfree(atb);
-	if(!cache){
-		cellfree(i0m);
-		cellfree(i0mv);
-		cellfree(grad);
-	}
-	cellfree(mtche);
-	cellfree(i02);
-	cellfree(res);
-	if(!sodium) dfree(nai);
-	cellfree(na2s);
-	cellfree(i0tmp);
-	cellfree(gxtmp);
-	cellfree(gytmp);
-	cellfree(gradtmp);
-}
-
-/**
    Fit i0 to sodium profile and replace i0, gx, gy with derived parameters
 
    @param[out] psodium sodium profile. May be NULL.
@@ -1098,11 +862,7 @@ OMP_FOR(NTHREAD)
 void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0in,
 	const parms_t* parms, powfs_t* powfs, int ipowfs, real r0, real L0, int nrep, int use_cache, int isim){
 	//The cache is per powfs as the data depends on the powfs configuration.
-	if(use_cache&&!powfs[ipowfs].fit_cache){
-		powfs[ipowfs].fit_cache=mycalloc(1, fit_cache_t);
-	}
-	fit_cache_t *cache=use_cache?powfs[ipowfs].fit_cache:NULL;
-	dccell* sepsf=cache?cache->sepsf:NULL;
+	dccell* sepsf=use_cache?powfs[ipowfs].sodium_sepsf:NULL;
 	if(!sepsf){
 		cccell* otf=NULL, * lotf=NULL;
 		//Include the same static aberrations as setup_shwfs_phygrad(), so that
@@ -1112,17 +872,16 @@ void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dc
 			opdbias, powfs[ipowfs].saa, parms->powfs[ipowfs].wvl, r0, L0,
 			parms->powfs[ipowfs].embfac);
 		if(parms->powfs[ipowfs].llt){
-						//genselotf(parms, powfs, ipowfs);
 			lotf=genseotf(powfs[ipowfs].llt->pts, powfs[ipowfs].llt->amp,
-				powfs[ipowfs].llt->ncpa, NULL, parms->powfs[ipowfs].wvl, r0, L0, 
+				powfs[ipowfs].llt->opd, NULL, parms->powfs[ipowfs].wvl, r0, L0, 
 				parms->powfs[ipowfs].embfac);
 		}
 		gensepsf(&sepsf, otf, lotf, powfs[ipowfs].saa,
 			parms->powfs[ipowfs].wvl, powfs[ipowfs].notfx, powfs[ipowfs].notfy);
 		cellfree(otf);
 		cellfree(lotf);
-		if(cache){
-			cache->sepsf=sepsf;
+		if(use_cache){
+			powfs[ipowfs].sodium_sepsf=sepsf;
 		}
 		if(parms->save.dither){
 			if(isim>=0){
@@ -1139,12 +898,28 @@ void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dc
 	}else{
 		snprintf(fnsave, sizeof(fnsave), "powfs%d_sodium_init", ipowfs);
 	}
-	sodium_fit(psodium, pgrad, pi0, pgx, pgy, i0in,
-		sepsf, powfs[ipowfs].dtf, powfs[ipowfs].saloc, powfs[ipowfs].saa,
-		powfs[ipowfs].srsa, powfs[ipowfs].srot,
-		parms->powfs[ipowfs].siglevs, parms->powfs[ipowfs].wvlwts, powfs[ipowfs].gradoff,
-		parms->powfs[ipowfs].llt->na_fit_dh, parms->powfs[ipowfs].hs, parms->sim.htel, parms->sim.za, 
-		parms->powfs[ipowfs].llt->na_fit_svdthres, nrep, parms->save.dither>1?fnsave:NULL, cache);
+	const sodium_fit_cfg_t cfg={
+		.sepsf=sepsf,
+		.dtf=powfs[ipowfs].dtf,
+		.saloc=powfs[ipowfs].saloc,
+		.srot=powfs[ipowfs].srot,
+		.srsa=powfs[ipowfs].srsa,
+		.saa=powfs[ipowfs].saa,
+		.siglev=parms->powfs[ipowfs].siglevs,
+		.wvlwts=parms->powfs[ipowfs].wvlwts,
+		.gradoff=powfs[ipowfs].gradoff,
+		.hs=parms->powfs[ipowfs].hs,
+		.htel=parms->sim.htel,
+		.za=parms->sim.za,
+		.dh=parms->powfs[ipowfs].llt->na_fit_dh,
+		.svdthres=parms->powfs[ipowfs].llt->na_fit_svdthres,
+		.niter=nrep,
+		.fnsave=parms->save.dither>1?fnsave:NULL,
+	};
+	if(use_cache&&!powfs[ipowfs].sodium_cache){
+		powfs[ipowfs].sodium_cache=sodium_fit_cache_new();
+	}
+	sodium_fit(psodium, pgrad, pi0, pgx, pgy, i0in, &cfg, use_cache?powfs[ipowfs].sodium_cache:NULL);
 	
 	/*if(parms->save.setup){
 		if(pi0) writebin(*pi0, "powfs%d_i0_fit", ipowfs);
@@ -1152,7 +927,7 @@ void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dc
 		if(pgy) writebin(*pgy, "powfs%d_gy_fit", ipowfs);
 		if(psodium) writebin(*psodium, "powfs%d_sodium_fit", ipowfs);
 	}*/
-	if(!cache){
-		dcellfree(sepsf);
+	if(!use_cache){
+		cellfree(sepsf);
 	}
 }

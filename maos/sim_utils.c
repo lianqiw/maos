@@ -1062,7 +1062,11 @@ static void init_simu_wfs(sim_t* simu){
 		wfsints_t* data=simu->wfs_intsdata+iwfs;
 		data->iwfs=iwfs;
 		int nthread=NTHREAD;
-		data->work=ccellnew(nthread, WFSINTS_NWORK);
+		data->nwork=nthread;
+		data->work=mycalloc(nthread, shwfs_ints_work_t*);
+		for(int ith=0; ith<nthread; ith++){
+			data->work[ith]=shwfs_ints_work_new();
+		}
 		simu->wfs_ints[iwfs]=thread_prep(0, tot, nthread, wfsints, data);
 	}
 	if(parms->nlgspowfs){
@@ -1635,7 +1639,10 @@ void sim_free(sim_t* simu){
 	free(simu->wfs_propdata_atm);
 	free(simu->wfs_propdata_dm);
 	for(int iwfs=0; simu->wfs_intsdata&&iwfs<parms->nwfs; iwfs++){
-		cellfree(simu->wfs_intsdata[iwfs].work);
+		for(int ith=0; ith<simu->wfs_intsdata[iwfs].nwork; ith++){
+			shwfs_ints_work_free(simu->wfs_intsdata[iwfs].work[ith]);
+		}
+		free(simu->wfs_intsdata[iwfs].work);
 	}
 	free(simu->wfs_intsdata);
 	free(simu->evl_prop_atm);

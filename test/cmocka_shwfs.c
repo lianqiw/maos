@@ -17,7 +17,7 @@
 */
 /*
   Test the Shack-Hartmann WFS subaperture geometry, geometric gradients, and
-  CoG (lib/shwfs.c) and the laser launch telescope (lib/llt.c).
+  CoG (lib/shwfs.c) and launched beams such as the laser launch telescope (lib/beam.c).
 */
 #include "unittest.h"
 
@@ -231,71 +231,106 @@ static void shwfs_grad_test(void **state){
 	locfree(saloc);
 }
 
-/** The LLT pupil, its Gaussian amplitude, focus, and tip/tilt/focus removal. */
-static void llt_test(void **state){
+/**
+   beam_new(), beam_amp_gauss(), beam_set_amp(), and beam_tt(): the grid of the
+   aperture, the clipped Gaussian amplitude, and the weighted tip/tilt;
+   loc_add_focus_rms(), zernike_remove(), and loc_remove_pttf(): focus of a
+   given RMS and the weighted removal of tip/tilt with or without focus.
+*/
+static void beam_test(void **state){
 	(void)state;
-	const real lltd=0.3, dsa=0.5, dx=1./64.;
-	pts_t *pts=llt_pts(lltd, dsa, dx);//as large as the WFS subaperture
-	assert_int_equal(pts->nsa, 1);
-	assert_int_equal(pts->nxsa, 32);
-	assert_float_equal(pts->origx[0], (dx-dsa)*0.5, 1e-15);
-	assert_float_equal(pts->origy[0], (dx-dsa)*0.5, 1e-15);
-	ptsfree(pts);
-	pts=llt_pts(1, dsa, dx);//larger LLT
-	assert_int_equal(pts->nxsa, 64);
-	ptsfree(pts);
+	const real d=0.3, dsa=0.5, dx=1./64.;
+	beam_t *beam=beam_new(d, dsa, dx);//as large as the WFS subaperture
+	assert_int_equal(beam->pts->nsa, 1);
+	assert_int_equal(beam->pts->nxsa, 32);
+	assert_float_equal(beam->pts->origx[0], (dx-dsa)*0.5, 1e-15);
+	assert_float_equal(beam->pts->origy[0], (dx-dsa)*0.5, 1e-15);
+	assert_int_equal(beam->loc->nloc, 32*32);
+	beam_free(beam);
+	beam=beam_new(1, dsa, dx);//larger aperture
+	assert_int_equal(beam->pts->nxsa, 64);
+	beam_free(beam);
 
-	pts=llt_pts(lltd, dsa, dx);
-	const long nxsa=pts->nxsa;
-	dmat *amp=llt_amp(pts, lltd, 1, 0, 0);
+	beam=beam_new(d, dsa, dx);
+	const long nxsa=beam->pts->nxsa;
+	dmat *amp=beam_amp_gauss(beam, d*0.5, 0, 0);
 	assert_int_equal(NX(amp), nxsa*nxsa);
 	real sum2=ddot(amp, amp);
 	assert_true(sum2>0.5 && sum2<1);//clipped part of a beam normalized to 1
-	assert_float_equal(P(amp, 0), 0, 0);//corner is outside of the LLT
+	assert_float_equal(P(amp, 0), 0, 0);//corner is outside of the aperture
 	assert_float_equal(P(amp, nxsa/2*nxsa+nxsa/2-1), P(amp, (nxsa/2-1)*nxsa+nxsa/2), 1e-15);//symmetric
-	dmat *amp2=llt_amp(pts, lltd, 1, 0.05, 0);//misregistration clips the beam
+	dmat *amp2=beam_amp_gauss(beam, d*0.5, 0.05, 0);//decentered beam is clipped more
 	assert_true(ddot(amp2, amp2)<sum2);
 	dfree(amp2);
+	beam_set_amp(beam, amp);
+	assert_non_null(beam->imcc);
 
-	loc_t *loc=mksqloc(nxsa, nxsa, dx, dx, pts->origx[0], pts->origy[0]);
-	dcell *ncpa=dcellnew(1, 1);
-	P(ncpa, 0)=dnew(nxsa, nxsa);
-	llt_add_focus(ncpa, loc, amp, lltd, 100);
+	const loc_t *loc=beam->loc;
+	dcell *opd=dcellnew(1, 1);
+	P(opd, 0)=dnew(nxsa, nxsa);
+	loc_add_focus_rms(P(opd, 0), loc, amp, 100e-9);
 	real var=0, piston=0;
 	long count=0;
 	for(long i=0; i<loc->nloc; i++){
 		if(P(amp, i)>0){
 			count++;
-			var+=P(P(ncpa, 0), i)*P(P(ncpa, 0), i);
-			piston+=P(P(ncpa, 0), i);
+			var+=P(P(opd, 0), i)*P(P(opd, 0), i);
+			piston+=P(P(opd, 0), i);
 		}
 	}
 	assert_float_equal(piston/count, 0, 1e-5*TEPS);
 	assert_float_equal(sqrt(var/count), 100e-9, 1e-4*TEPS);//rms focus in m
 
 	dmat *pttf=NULL, *proj=NULL;
-	llt_remove_ttf(ncpa, loc, amp, lltd, 2, &pttf, &proj);//focus is removed
+	zernike_remove(opd, loc, d, amp, 4, &pttf, &proj);//focus is removed
 	assert_int_equal(NY(pttf), 4);
 	assert_int_equal(NX(proj), 4);
 	real resmax=0;//residual within the beam
 	for(long i=0; i<loc->nloc; i++){
-		if(P(amp, i)>0 && fabs(P(P(ncpa, 0), i))>resmax) resmax=fabs(P(P(ncpa, 0), i));
+		if(P(amp, i)>0 && fabs(P(P(opd, 0), i))>resmax) resmax=fabs(P(P(opd, 0), i));
 	}
 	assert_float_equal(resmax, 0, 1e-5*TEPS);
 	dfree(pttf);
 	dfree(proj);
-	dzero(P(ncpa, 0));
-	llt_add_focus(ncpa, loc, amp, lltd, 100);
-	llt_remove_ttf(ncpa, loc, amp, lltd, 1, NULL, NULL);//focus is kept
+	dzero(P(opd, 0));
+	loc_add_focus_rms(P(opd, 0), loc, amp, 100e-9);
+	zernike_remove(opd, loc, d, amp, 3, NULL, NULL);//focus is kept
 	resmax=0;
 	for(long i=0; i<loc->nloc; i++){
-		if(P(amp, i)>0 && fabs(P(P(ncpa, 0), i))>resmax) resmax=fabs(P(P(ncpa, 0), i));
+		if(P(amp, i)>0 && fabs(P(P(opd, 0), i))>resmax) resmax=fabs(P(P(opd, 0), i));
 	}
 	assert_true(resmax>1e-8);
-	dcellfree(ncpa);
-	locfree(loc);
+	/*loc_remove_pttf: the same as zernike_remove without the modes*/
+	for(int focus=0; focus<2; focus++){
+		dcell *opd2=dcellnew(1, 1);
+		P(opd2, 0)=dnew(nxsa, nxsa);
+		for(long i=0; i<loc->nloc; i++){
+			const real x=loc->locx[i], y=loc->locy[i];
+			P(P(opd2, 0), i)=1e-7*(1+3*x-2*y+5*(x*x+y*y)+7*x*y+11*x*x*x);
+		}
+		dmat *ref=ddup(P(opd2, 0));
+		dcell *refc=dcellnew(1, 1); P(refc, 0)=ref;
+		zernike_remove(refc, loc, d, amp, focus?4:3, NULL, NULL);
+		loc_remove_pttf(P(opd2, 0), loc, amp, focus);
+		const real tol=1e-6*dmaxabs(ref);
+		for(long i=0; i<loc->nloc; i++){//zernike_remove() does not change the points outside of d.
+			if(P(amp, i)>0) assert_float_equal(P(P(opd2, 0), i), P(ref, i), tol);
+		}
+		dcellfree(refc); dcellfree(opd2);
+	}
+	dcellfree(opd);
+	/*beam_tt: tip/tilt of an OPD of pure tip/tilt*/
+	dmat *tt=dnew(loc->nloc, 1);
+	for(long i=0; i<loc->nloc; i++){
+		P(tt, i)=1e-6+2e-6*loc->locx[i]-3e-6*loc->locy[i];
+	}
+	real ttx=0, tty=0;
+	beam_tt(&ttx, &tty, beam, tt);
+	assert_float_equal(ttx, 2e-6, 1e-4*2e-6);
+	assert_float_equal(tty, -3e-6, 1e-4*3e-6);
+	dfree(tt);
 	dfree(amp);
-	ptsfree(pts);
+	beam_free(beam);
 }
 
 /** CoG mask, gradient offset, and noise equivalent angle. */
@@ -357,6 +392,6 @@ UNITTEST_MAIN(
 	cmocka_unit_test(shwfs_saa_test),
 	cmocka_unit_test(shwfs_sa_isolated_test),
 	cmocka_unit_test(shwfs_grad_test),
-	cmocka_unit_test(llt_test),
+	cmocka_unit_test(beam_test),
 	cmocka_unit_test(shwfs_cog_test),
 )

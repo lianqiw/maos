@@ -33,33 +33,6 @@
 */
 
 /**
-   Limit the difference between two neighboring actuators to thres. Stuck actuators are not moved.
-
-   @param[in,out] x1 Command of the first actuator.
-   @param[in,out] x2 Command of the second actuator.
-   @param[in] thres Maximum allowed difference.
-   @param[in] stuck1 Whether the first actuator is stuck.
-   @param[in] stuck2 Whether the second actuator is stuck.
-   @return 1 if the commands are modified, 0 otherwise.
-*/
-static inline int limit_diff(real* x1, real* x2, real thres, long stuck1, long stuck2){
-	real diff=*x2-*x1;
-	if(fabs(diff)>thres){
-		real ratio=signbit(diff)?-.49999:.49999;
-		if(stuck1){
-			*x2=*x1+thres*ratio*2;
-		} else if(stuck2){
-			*x1=*x2-thres*ratio*2;
-		} else{
-			real mean=0.5*(*x1+*x2);
-			*x1=mean-thres*ratio;
-			*x2=mean+thres*ratio;
-		}
-		return 1;
-	}
-	return 0;
-}
-/**
    Send LPF TT to TTM. Use DMTT, DMPTT to take into account possible stuck actuators.
 
    @param[in] recon Reconstructor.
@@ -97,8 +70,7 @@ static inline void ttsplit_do(const recon_t* recon, dcell* dmcmd, dmat* ttm, rea
 }
 
 /**
-   Clip DM commands to the actuator stroke limit.
-
+   Clip DM commands to the actuator stroke limit with dmclip_stroke().
    @param[in] simu Simulation data.
    @param[in,out] dmcmd DM commands to clip in place.
 */
@@ -111,45 +83,16 @@ static inline void clipdm(sim_t* simu, dcell* dmcmd){
 	*/
 	if(!parms->sim.dmclip) return;
 	for(int idm=0; idm<parms->ndm; idm++){
-		const long nact=P(dmcmd, idm)->nx;
-		int nclip=0;
-		if(NX(parms->dm[idm].stroke)==1){
-			if(NY(parms->dm[idm].stroke)!=1){
-				error("dm.stroke is in wrong format\n");
-			}
-			if(P(parms->dm[idm].stroke,0)>0){
-				nclip=dclip(P(dmcmd, idm),-P(parms->dm[idm].stroke, 0),P(parms->dm[idm].stroke, 0));
-			}
-		} else if(NX(parms->dm[idm].stroke)==nact){
-			if(NY(parms->dm[idm].stroke)!=2){
-				error("dm.stroke is in wrong format\n");
-			}
-			real *pcmd=P(P(dmcmd, idm));
-			real *plow=P(parms->dm[idm].stroke);
-			real *phigh=plow+nact;
-			for(long iact=0; iact<nact; iact++){
-				if(pcmd[iact]<plow[iact]){
-					pcmd[iact]=plow[iact];
-					nclip++;
-				} else if(pcmd[iact]>phigh[iact]){
-					pcmd[iact]=phigh[iact];
-					nclip++;
-				}
-			}
-		} else{
-			error("Invalid format\n");
-		}
-		static int nclip0=0;
-		if(simu->reconisim<10) nclip0=0;
-		if(nclip>nclip0){
-			nclip0=nclip;
-			info2("Step %5d DM %d: %d actuators clipped\n",simu->reconisim,idm,nclip);
+		long nclip=dmclip_stroke(P(dmcmd, idm), parms->dm[idm].stroke);
+		if(simu->reconisim<10) simu->nclip_max=0;
+		if(nclip>simu->nclip_max){
+			simu->nclip_max=nclip;
+			info2("Step %5d DM %d: %ld actuators clipped\n", simu->reconisim, idm, nclip);
 		}
 	}
 }
 /**
    Set the command of stuck actuators to their stuck position.
-
    @param[in] simu Simulation data.
    @param[in,out] dmcmd DM commands to modify in place.
 */
@@ -169,11 +112,9 @@ static inline void clipdm_dead(const sim_t* simu, dcell* dmcmd){
 		}
 	}
 }
-
 /**
-   Clip the inter-actuator stroke of DM commands.
-
-   @param[in] simu Simulation data. simu->dmrealsq is used as a work array.
+   Clip the inter-actuator stroke of DM commands with dmclip_ia().
+   @param[in] simu Simulation data.
    @param[in,out] dmcmd DM commands to clip.
 */
 static inline void clipdm_ia(const sim_t* simu, dcell* dmcmd){
@@ -181,12 +122,8 @@ static inline void clipdm_ia(const sim_t* simu, dcell* dmcmd){
 	const parms_t* parms=simu->parms;
 	if(!parms->sim.dmclipia) return;
 	recon_t* recon=simu->recon;
-	/*Clip interactuator stroke*/
 	for(int idm=0; idm<parms->ndm; idm++){
-	/* Embed DM commands to a square array (borrow dmrealsq) */
-		real iastroke, iastroked;
-		long nx=P(recon->anx,idm);
-		dmat* dmr;
+		real iastroke;
 		dmat* dm;
 		if(parms->dm[idm].strokescale){ //convert dm to voltage
 			dm=dinterp1(P(parms->dm[idm].strokescale,0), 0, P(dmcmd,idm), NAN);
@@ -195,55 +132,10 @@ static inline void clipdm_ia(const sim_t* simu, dcell* dmcmd){
 			dm=P(dmcmd,idm);
 			iastroke=parms->dm[idm].iastroke*2;//surface to opd
 		}
-		iastroked=iastroke*1.414;//for diagonal separation.
-		if(!parms->fit.square){
-			loc_embed(P(simu->dmrealsq,idm), P(recon->aloc,idm), dm, 1, 0);
-			dmr=DMAT(P(simu->dmrealsq,idm));
-		} else{
-			dmr=dref_reshape(dm, nx, P(recon->any,idm));
-		}
-		lcell* actstuck=recon->actstuck;
-		//offset point by 1 because map is 1 based index.
-		long* stuck=actstuck&&P(actstuck,idm)?(P(P(actstuck,idm))-1):0;
-		int count=0, trials=0;
-		do{
-			count=0;
-			dmat* map=DMAT(P(recon->amap,idm));
-			for(long iy=0; iy<P(recon->any,idm)-1; iy++){
-				for(long ix=0; ix<nx-1; ix++){
-					int iact1=P(map, ix, iy);
-					if(iact1>0){
-						int iact2=P(map, ix, iy+1);
-						real* dmri=&P(dmr, ix, iy);
-						if(iact2>0){
-							count+=limit_diff(dmri, &P(dmr, ix, iy+1), iastroke,
-								stuck?stuck[iact1]:0, stuck?stuck[iact2]:0);
-						}
-						iact2=P(map, ix+1, iy);
-						if(iact2>0){
-							count+=limit_diff(dmri, &P(dmr, ix+1, iy), iastroke,
-								stuck?stuck[iact1]:0, stuck?stuck[iact2]:0);
-						}
-						iact2=P(map, ix+1, iy+1);
-						if(iact2>0){
-							count+=limit_diff(dmri, &P(dmr, ix+1, iy+1), iastroked,
-								stuck?stuck[iact1]:0, stuck?stuck[iact2]:0);
-						}
-					}
-				}
-			}
-			trials++;
-			if(trials==1&&count>0&&simu->reconisim<10){
-				info2("Step %d, DM %d: %d actuators over ia limit (print will be disabled after 10 steps). ", simu->reconisim, idm, count);
-			}
-		} while(count>0&&trials<100);
-		if(trials>1&&simu->reconisim<10){
-			info2("Fix is %s after %d trials\n", count?"failed.":"success.", trials);
-		}
-		if(!parms->fit.square){//copy data back
-			loc_extract(dm, P(recon->aloc,idm), P(simu->dmrealsq,idm));
-		}else{
-			dfree(dmr);
+		long count=dmclip_ia(dm, P(recon->aloc, idm), iastroke, recon->actstuck?P(recon->actstuck, idm):NULL);
+		if(count>0&&simu->reconisim<10){
+			info2("Step %d, DM %d: %ld actuators over ia limit (print will be disabled after 10 steps).\n",
+				simu->reconisim, idm, count);
 		}
 		if(parms->dm[idm].strokescale){//convert back to opd
 			dmat* dm2=dinterp1(P(parms->dm[idm].strokescale,1), 0, dm, NAN);

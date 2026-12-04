@@ -535,3 +535,84 @@ void mkw_annular(loc_t* loc, real cx, real cy, real cri, real cro, dsp** W0, dma
 		dfree(W1i);
 	}
 }
+/**
+   Apply the weighting to a vector: \f$wt*(W0*x-W1*(W1'*x))\f$.
+
+   @return The weighted vector. Newly allocated.
+*/
+static dmat *mkw_apply_each(const dmat *x, const dsp *W0, const dmat *W1, real wt){
+	dmat *out=NULL;
+	dmat *tmp=NULL;
+	dspmm(&out, W0, x, "nn", wt);
+	dmm(&tmp, 0, W1, x, "tn", -1);
+	dmm(&out, 1, W1, tmp, "nn", wt);
+	dfree(tmp);
+	return out;
+}
+/**
+   Check that W0, W1, and wt can be used with a cell array of nx rows.
+*/
+static void mkw_check(const dsp *W0, const dmat *W1, const dmat *wt, long nx){
+	if(!W0||!W1){
+		error("W0 and W1 are required.\n");
+	}
+	if(NX(W0)!=NY(W0)||PN(W1)!=NX(W0)){
+		error("W0 (%ldx%ld) should be square and W1 (%ldx%ld) should match.\n", NX(W0), NY(W0), NX(W1), NY(W1));
+	}
+	if(wt&&PN(wt)!=nx){
+		error("wt has %ld elements, but there are %ld directions.\n", PN(wt), nx);
+	}
+}
+/**
+   Apply the weighting W=W0-W1*W1' (from mkw_circular() or mkw_amp()) to each
+   vector: \f$x_{ij}=wt_i*W*x_{ij}\f$ where i is the direction.
+
+   @param[in,out] x The vectors, one row per direction. Replaced by the weighted vectors.
+   @param[in] W0 The sparse part of the weighting.
+   @param[in] W1 The low rank part of the weighting.
+   @param[in] wt Weight of each direction (row of x). NULL: 1.
+*/
+void mkw_apply(dcell *x, const dsp *W0, const dmat *W1, const dmat *wt){
+	if(!x) return;
+	mkw_check(W0, W1, wt, NX(x));
+	for(long iy=0; iy<NY(x); iy++){
+		for(long ix=0; ix<NX(x); ix++){
+			if(!P(x, ix, iy)) continue;
+			dmat *out=mkw_apply_each(P(x, ix, iy), W0, W1, wt?P(wt, ix):1);
+			dcp(&P(x, ix, iy), out);
+			dfree(out);
+		}
+	}
+}
+/**
+   Weighted inner products of two sets of vectors, summed over the directions:
+   \f$C_{jk}=\sum_i wt_i A_{ij}'*(W0-W1*W1')*B_{ik}\f$ where i is the direction.
+   For example, the cross coupling matrix of modes with A=B.
+
+   @param[in] A The first set of vectors, ndir x nA.
+   @param[in] B The second set of vectors, ndir x nB.
+   @param[in] W0 The sparse part of the weighting.
+   @param[in] W1 The low rank part of the weighting.
+   @param[in] wt Weight of each direction. NULL: 1.
+   @return nA x nB cell array of 1x1 matrices. Newly allocated.
+*/
+dcell *mkw_mcc(const dcell *A, const dcell *B, const dsp *W0, const dmat *W1, const dmat *wt){
+	if(!A||!B||NX(A)!=NX(B)){
+		error("A and B should have the same number of directions (rows).\n");
+	}
+	mkw_check(W0, W1, wt, NX(B));
+	const long ndir=NX(B);
+	dcell *res=dcellnew(NY(A), NY(B));
+	OMP_FOR(4)
+	for(long iy=0; iy<NY(B); iy++){
+		for(long idir=0; idir<ndir; idir++){
+			dmat *xout=mkw_apply_each(P(B, idir, iy), W0, W1, wt?P(wt, idir):1);
+			OMP_FOR(4)
+			for(long ix=0; ix<NY(A); ix++){
+				dmm(&P(res, ix, iy), 1, P(A, idir, ix), xout, "tn", 1);
+			}
+			dfree(xout);
+		}
+	}
+	return res;
+}

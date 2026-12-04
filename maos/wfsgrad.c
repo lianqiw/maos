@@ -70,9 +70,9 @@ void wfs_ideal_atm(sim_t* simu, dmat* opd, int iwfs, real alpha){
 	//hc is only useful for multi-sublayer raytracing
 	if(parms->sim.wfsalias==2||parms->sim.idealwfs==2){
 		//project turbulence onto lenslet array grid (per direction ideal)
-		loc_t* aloc=P(powfs[ipowfs].fit[wfsind].aloc, 0);
+		loc_t* aloc=P(powfs[ipowfs].fit[wfsind]->cfg.aloc, 0);
 		dcell* wfsopd=dcellnew(1, 1); P(wfsopd, 0)=dnew(aloc->nloc, 1);
-		fit_t* fit=&powfs[ipowfs].fit[wfsind];
+		dmfit_t* fit=powfs[ipowfs].fit[wfsind];
 		muv_solve(&wfsopd, &fit->FL, &fit->FR, 0);
 		loc_t *loc=powfs[ipowfs].loc;
 		if(powfs[ipowfs].loc_tel){
@@ -153,8 +153,8 @@ dmat* wfsgrad_lltopd(sim_t* simu, int iwfs, int isim, real hs){
 	const real atmscale=(simu->atmscale&&!parms->atm.dtrat)?P(simu->atmscale, isim):1;
 	const real dt=parms->sim.dt;
 	dmat* lltopd=P(simu->lltopd, iwfs);
-	if(powfs[ipowfs].llt->ncpa){//start with NCPA
-		dadd(&lltopd, 0, PR(powfs[ipowfs].llt->ncpa, wfsind, 0), 1);
+	if(powfs[ipowfs].llt->opd){//start with NCPA
+		dadd(&lltopd, 0, PR(powfs[ipowfs].llt->opd, wfsind, 0), 1);
 	}else{//start with zero.
 		dzero(lltopd);
 	}
@@ -208,22 +208,6 @@ dmat* wfsgrad_lltopd(sim_t* simu, int iwfs, int isim, real hs){
 		}
 	}
 	return lltopd;
-}
-/**
-   Compute the tip/tilt of the uplink OPD (zernike best fit weighted by the
-   beam amplitude).
-
-   @param[out] ttx Tip (rad).
-   @param[out] tty Tilt (rad).
-   @param[in] llt The LLT.
-   @param[in] lltopd Uplink OPD from wfsgrad_lltopd().
-*/
-void wfsgrad_lltopd_tt(real* ttx, real* tty, const llt_t* llt, const dmat* lltopd){
-	dmat* lltg=dnew(2, 1);
-	pts_ztilt(&lltg, llt->pts, llt->imcc, P(llt->amp), P(lltopd));
-	*ttx=P(lltg, 0);
-	*tty=P(lltg, 1);
-	dfree(lltg);
 }
 /**
    computes close loop and pseudo open loop gradidents for both gometric and
@@ -468,7 +452,7 @@ void* wfsgrad_iwfs(thread_t* info){
 			  the conjugate of the uplink OTF. It is added after wfsints(), which
 			  uses lltopd directly and gradcalc as the tip/tilt reference.*/
 			real ttx=0, tty=0;
-			wfsgrad_lltopd_tt(&ttx, &tty, powfs[ipowfs].llt, lltopd);
+			beam_tt(&ttx, &tty, powfs[ipowfs].llt, lltopd);
 			const long nsa=NX(*gradacc)/2;
 			const dmat* saa=PR(powfs[ipowfs].saa, wfsind);
 			for(long isa=0; isa<nsa; isa++){
@@ -493,7 +477,7 @@ void* wfsgrad_iwfs(thread_t* info){
 				if(noisy){/*add noise */
 					if(P(parms->save.gradnf, iwfs)){//save noise free gradients
 						if(parms->powfs[ipowfs].type==WFS_SH){
-							shwfs_grad(gradout, P(ints), parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
+							shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
 						} else{
 							pywfs_grad(gradout, powfs[ipowfs].pywfs, P(ints, 0));
 						}
@@ -530,7 +514,7 @@ void* wfsgrad_iwfs(thread_t* info){
 				}
 
 				if(parms->powfs[ipowfs].type==WFS_SH){
-					shwfs_grad(gradout, P(ints), parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
+					shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
 				} else{
 					pywfs_grad(gradout, powfs[ipowfs].pywfs, P(ints, 0));
 				}

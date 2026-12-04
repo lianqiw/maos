@@ -1121,3 +1121,23 @@ dmat* sho_filter(const dmat* x, real dt, real f0, real zeta, int avg){
 	sho_free(sho);
 	return yo;
 }
+/**
+   Coefficient of a first order low pass filter $\alpha$ from cross over frequency $f_c$ and sampling rate $T_s$. With exponential smoothing we have
+   $$y[k] =\alpha u[k]+\left(1 - \alpha\right)y[k-1]\quad\text{where}\quad\alpha = 1 - e^{-\omega_{c} \cdot T_{s}}$$
+   The time constant $\tau$ is $1/\omega_{c}$ and the -3dB frequency is $\omega_{c}/(2\pi)$.
+   Can also be used for integrator based offloading with the desired corner frequency.
+   See also https://en.wikipedia.org/wiki/Exponential_smoothing#Time_constant
+
+   @param[in] fc Cross over frequency (Hz).
+   @param[in] dt Sampling period (s).
+   @return Filter coefficient $\alpha$: 1 if fc*dt>=1 and 0 if fc<=0.
+*/
+real lowpass_coeff(real fc, real dt){
+	if(fc*dt>=1){
+		return 1.;
+	}else if(fc>0){
+		return 1.-exp(-2.*M_PI*fc*dt);
+	}else{
+		return 0;
+	}
+}

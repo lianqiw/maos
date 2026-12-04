@@ -514,3 +514,50 @@ dmat* fft_mode(const loc_t* loc, real D, real px, real py){
 	}
 	return opd;
 }
+/**
+   Remove the first nmod Zernike modes (Noll order: piston, tip, tilt, focus,
+   ...) from each OPD, by the least squares fit weighted by wt.
+
+   @param[in,out] opd The OPD on loc of each user (all elements are processed).
+   @param[in] loc The grid.
+   @param[in] D Diameter (m) of the modes (see zernike()).
+   @param[in] wt Weight of each point, e.g., the amplitude.
+   @param[in] nmod Number of modes to remove, e.g., 3 for piston/tip/tilt and 4 with focus.
+   @param[out] pmod The modes removed, nloc*nmod. May be NULL.
+   @param[out] pproj The weighted projection from the OPD to the modes, nmod*nloc. May be NULL.
+*/
+void zernike_remove(dcell *opd, const loc_t *loc, real D, const dmat *wt, int nmod, dmat **pmod, dmat **pproj){
+	if(nmod<1){
+		error("nmod=%d should be positive.\n", nmod);
+	}
+	int rmax=2;//radial order 2 includes focus. Increased if more modes are needed.
+	while((rmax+1)*(rmax+2)/2<nmod) rmax++;
+	dmat *modall=zernike(loc, D, 0, rmax, 0);
+	if(NY(modall)<nmod){
+		error("loc only supports %ld modes.\n", NY(modall));
+	}
+	dmat *mod=drefcols(modall, 0, nmod);
+	dmat *proj=dpinv(mod, wt);
+	dmat *res=dnew(nmod, 1);
+	for(long i=0; opd&&i<PN(opd); i++){
+		if(!P(opd, i)) continue;
+		if(PN(P(opd, i))!=loc->nloc){
+			error("opd %ld has %ld points, but loc has %ld.\n", i, PN(P(opd, i)), loc->nloc);
+		}
+		dzero(res);
+		dmulvec(P(res), proj, P(P(opd, i)), 1);
+		dmulvec(P(P(opd, i)), mod, P(res), -1);
+	}
+	if(pmod){
+		*pmod=mod;
+	} else{
+		dfree(mod);
+	}
+	if(pproj){
+		*pproj=proj;
+	} else{
+		dfree(proj);
+	}
+	dfree(modall);
+	dfree(res);
+}

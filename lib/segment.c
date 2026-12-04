@@ -16,10 +16,19 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include "hexpupil.h"
+#include "segment.h"
 /**
-    Generate center of segments */
-dmat *hexcent(const dmat *segment){
+    Make the center of the segments of a segmented hexagonal pupil.
+
+    @param[in] segment The segment configuration [1 dseg dgap dout din rocscale rotdeg]:
+    1 (hexagonal), the segment vertex to vertex diameter (m), the gap between
+    segments (m), the outer and inner (optional, default 0) pupil diameters (m),
+    the radius of curvature of the mirror relative to 2*dout to scale the gap
+    (optional, default 1), and the pupil rotation counterclockwise (degree,
+    optional, default 0).
+    @return The center (m) of each segment, nseg*2. NULL if the configuration is invalid.
+*/
+dmat *segment_centers(const dmat *segment){
     if(!segment || P(segment, 0)!=1 || PN(segment)<4 || P(segment, 3)<=0){
         warning("segment configuration is invalid.\n");
         dshow(segment, "segment");
@@ -70,7 +79,7 @@ dmat *hexcent(const dmat *segment){
         }
         for(int arot=0; arot<6; arot++){
             if(ic+ring-1>ntot-nskip){
-                warning("hexcent overflows. ic=%d, ring-1=%d, ntot-nskip=%d\n", ic, ring-1, ntot-nskip);
+                warning("segment_centers overflows. ic=%d, ring-1=%d, ntot-nskip=%d\n", ic, ring-1, ntot-nskip);
                 break;
             }
             for(int xsub=0; xsub<ring-1; xsub++){
@@ -96,9 +105,15 @@ dmat *hexcent(const dmat *segment){
     return cents;
 }
 /**
-    Fill a hexagon to A
+    Set the points of a map inside a hexagon (unrotated: vertices along y) to value.
+
+    @param[in,out] A The map.
+    @param[in] cx Center of the hexagon along x (m).
+    @param[in] cy Center of the hexagon along y (m).
+    @param[in] dseg Vertex to vertex diameter of the hexagon (m).
+    @param[in] value The value to set.
 */
-void hexfill(map_t *A, real cx, real cy, real dseg, real value){
+void segment_fill(map_t *A, real cx, real cy, real dseg, real value){
     const real ox=A->ox;
     const real oy=A->oy;
     const real dx=A->dx;
@@ -126,9 +141,16 @@ void hexfill(map_t *A, real cx, real cy, real dseg, real value){
     }
 }
 /**
-    Fill a hexagon to A using gray pixel approach
+    Set the points of a map in a hexagon to value, scaled by the fraction of
+    the pixel inside the hexagon (gray pixels) at the edges. See segment_fill().
+
+    @param[in,out] A The map.
+    @param[in] cx Center of the hexagon along x (m).
+    @param[in] cy Center of the hexagon along y (m).
+    @param[in] dseg Vertex to vertex diameter of the hexagon (m).
+    @param[in] value The value to set.
 */
-void hexfill_gray(map_t *A, real cx, real cy, real dseg, real value){
+void segment_fill_gray(map_t *A, real cx, real cy, real dseg, real value){
     const real ox=A->ox;
     const real oy=A->oy;
     const real dx=A->dx;
@@ -172,13 +194,21 @@ void hexfill_gray(map_t *A, real cx, real cy, real dseg, real value){
     }
 }
 /**
-    Generate amplitude map of segments */
-map_t *hexamp(const dmat *segment, real dx, int nx, int ny, int gray){
+    Make the amplitude of a segmented pupil on a map.
+
+    @param[in] segment The segment configuration. See segment_centers().
+    @param[in] dx Sampling of the map (m).
+    @param[in] nx Size of the map along x. 0: to cover the pupil.
+    @param[in] ny Size of the map along y. 0: to cover the pupil.
+    @param[in] gray Use gray pixels at the edges of the segments.
+    @return The amplitude (1 in the segments). NULL if the configuration is invalid.
+*/
+map_t *segment_amp(const dmat *segment, real dx, int nx, int ny, int gray){
     if(!segment || P(segment, 0)!=1 || PN(segment)<4 || P(segment, 3)<=0){
         warning("segment configuration is invalid.\n");
         return NULL;
     }
-    dmat *cents=hexcent(segment);
+    dmat *cents=segment_centers(segment);
     const real dseg=P(segment, 1);
     const real dout=P(segment, 3);
     const real drot=PN(segment)>6?P(segment, 6)*M_PI/180.:0;
@@ -192,9 +222,9 @@ map_t *hexamp(const dmat *segment, real dx, int nx, int ny, int gray){
     map_t *opd=mapnew(nx, ny, dx, dx);
     for(int iseg=0; iseg<NX(cents); iseg++){
         if(gray){
-            hexfill_gray(opd, P(cents, iseg, 0), P(cents, iseg, 1), dseg, 1);
+            segment_fill_gray(opd, P(cents, iseg, 0), P(cents, iseg, 1), dseg, 1);
         }else{
-            hexfill(opd, P(cents, iseg, 0), P(cents, iseg, 1), dseg, 1);
+            segment_fill(opd, P(cents, iseg, 0), P(cents, iseg, 1), dseg, 1);
         }
     }
     if(drot){
@@ -203,13 +233,14 @@ map_t *hexamp(const dmat *segment, real dx, int nx, int ny, int gray){
     return opd;
 }
 /**
-    Generate p/t/t mode of segments in transposed mode. faster but not accuracy when there is rotation due to interpolation.*/
-dsp *hexptt_trans(const dmat *segment, real dx, int nx, int ny){
+    Make the transpose of segment_ptt(). Faster, but not accurate when there is
+    a rotation (other than multiples of 90 degrees) due to interpolation.*/
+static dsp *segment_ptt_trans(const dmat *segment, real dx, int nx, int ny){
     if(!segment || P(segment, 0)!=1 || PN(segment)<4 || P(segment, 3)<=0){
         warning("segment configuration is invalid.\n");
         return NULL;
     }
-    dmat *cents=hexcent(segment);
+    dmat *cents=segment_centers(segment);
     const real dseg=P(segment, 1);
     const real dout=P(segment, 3);
     const real drot=PN(segment)>6?P(segment, 6)*M_PI/180.:0;
@@ -227,11 +258,11 @@ dsp *hexptt_trans(const dmat *segment, real dx, int nx, int ny){
     map_t *opd=mapnew(nx, ny, dx, dx);
 
     int iseg=0;
-    hexfill(opd, P(cents2, iseg, 0), P(cents2, iseg, 1), dseg, iseg+1);
+    segment_fill(opd, P(cents2, iseg, 0), P(cents2, iseg, 1), dseg, iseg+1);
     const int nzseg=floor(dsum(DMAT(opd))*1.1);//number of non-zeros per segment
     const int nseg=NX(cents);
     for(iseg=1; iseg<nseg; iseg++){
-        hexfill(opd, P(cents2, iseg, 0), P(cents2, iseg, 1), dseg, iseg+1);
+        segment_fill(opd, P(cents2, iseg, 0), P(cents2, iseg, 1), dseg, iseg+1);
     }
     if(drot){
         dmaprot(opd, drot);
@@ -286,20 +317,27 @@ dsp *hexptt_trans(const dmat *segment, real dx, int nx, int ny){
     return ptt;
 }
 /**
-    Generate p/t/t mode of segments */
-dsp *hexptt(const dmat *segment, real dx, int nx, int ny){
+    Make the piston/tip/tilt modes of each segment of a segmented pupil on a map.
+
+    @param[in] segment The segment configuration. See segment_centers().
+    @param[in] dx Sampling of the map (m).
+    @param[in] nx Size of the map along x. 0: to cover the pupil.
+    @param[in] ny Size of the map along y. 0: to cover the pupil.
+    @return The modes, (nx*ny)*(3*nseg). NULL if the configuration is invalid.
+*/
+dsp *segment_ptt(const dmat *segment, real dx, int nx, int ny){
     if(!segment || P(segment, 0)!=1 || PN(segment)<4 || P(segment, 3)<=0){
         warning("segment configuration is invalid.\n");
         return NULL;
     }
     const real drot=PN(segment)>6?P(segment, 6)*M_PI/180.:0;
     if(fmod(drot, (M_PI/2))<1e-5){//faster
-        dsp *ptt_t=hexptt_trans(segment, dx, nx, ny);
+        dsp *ptt_t=segment_ptt_trans(segment, dx, nx, ny);
         dsp *ptt=dsptrans(ptt_t);
         dspfree(ptt_t);
         return ptt;
     }
-    dmat *cents=hexcent(segment);
+    dmat *cents=segment_centers(segment);
     const real dseg=P(segment, 1);
     const real dout=P(segment, 3);
     dmat *cents2=NULL;//unrotated cents
@@ -316,7 +354,7 @@ dsp *hexptt(const dmat *segment, real dx, int nx, int ny){
     map_t *opd=mapnew(nx, ny, dx, dx);
 
     int iseg=0;
-    hexfill(opd, P(cents2, iseg, 0), P(cents2, iseg, 1), dseg, 1);
+    segment_fill(opd, P(cents2, iseg, 0), P(cents2, iseg, 1), dseg, 1);
     const int nzseg=floor(dsum(DMAT(opd))*1.1);//number of non-zeros per segment
     const int nseg=NX(cents);
     if(drot){
@@ -336,7 +374,7 @@ dsp *hexptt(const dmat *segment, real dx, int nx, int ny){
         tx->pp[iseg]=count;
         ty->pp[iseg]=count;
         dzero(DMAT(opd));
-        hexfill(opd, P(cents2, iseg, 0), P(cents2, iseg, 1), dseg, 1);
+        segment_fill(opd, P(cents2, iseg, 0), P(cents2, iseg, 1), dseg, 1);
         if(drot){
             dmaprot(opd, drot);
         }
@@ -382,13 +420,13 @@ dsp *hexptt(const dmat *segment, real dx, int nx, int ny){
     the gaps or outside of the segments have no entries. Tip and tilt are along
     the x and y axis of the (rotated) segments with unit slope.
 
-    @param[in] segment The segment configuration. See hexcent().
+    @param[in] segment The segment configuration. See segment_centers().
     @param[in] loc The points to evaluate the modes on.
     @return nloc*(3*nseg) sparse matrix with columns of piston of all segments, followed by tip and then tilt; the caller frees it.
 */
-dsp *hexptt_loc(const dmat *segment, const loc_t *loc){
+dsp *segment_ptt_loc(const dmat *segment, const loc_t *loc){
     if(!loc || !loc->nloc) return NULL;
-    dmat *cents=hexcent(segment);
+    dmat *cents=segment_centers(segment);
     if(!cents) return NULL;
     const real dseg=P(segment, 1);
     const real drot=PN(segment)>6?P(segment, 6)*M_PI/180.:0;
@@ -412,7 +450,7 @@ dsp *hexptt_loc(const dmat *segment, const loc_t *loc){
     label->ox=umin-dx;
     label->oy=vmin-dx;
     for(long iseg=0; iseg<nseg; iseg++){
-        hexfill(label, P(cents, iseg, 0), P(cents, iseg, 1), dseg, iseg+1);
+        segment_fill(label, P(cents, iseg, 0), P(cents, iseg, 1), dseg, iseg+1);
     }
     dsp *ht=dspnew(3*nseg, nloc, 3*nloc);//transpose of the result
     spint *pp=ht->pp;
@@ -446,4 +484,27 @@ dsp *hexptt_loc(const dmat *segment, const loc_t *loc){
     dfree(uv);
     dfree(cents);
     return h;
+}
+/**
+    Rotate a segment configuration (see segment_centers()) counterclockwise by adding to
+    its rotation. The optional values that are not set take their default.
+
+    @param[in] segment The segment configuration.
+    @param[in] rot The rotation (radian).
+    @return The rotated configuration, 7*1. Newly allocated.
+*/
+dmat *segment_rotate(const dmat *segment, real rot){
+    dmat *out=ddup(segment);
+    if(rot){
+        const long n=PN(out);
+        if(n<7){
+            dresize(out, 7, 1);
+            for(long i=n; i<6; i++){//fill optional values with their defaults
+                P(out, i)=(i==5)?1:0;
+            }
+            P(out, 6)=0;
+        }
+        P(out, 6)+=rot*180./M_PI;
+    }
+    return out;
 }

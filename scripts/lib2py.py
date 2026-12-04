@@ -32,7 +32,7 @@ function, plus unknown types and skipped functions) is printed to stdout.
 #2019-07-18 First version, derived from lib2mex.py
 
 #from __future__ import print_function
-import os, sys
+import os, sys, re
 import maos_parse
 from pathlib import Path
 import json
@@ -59,6 +59,15 @@ headerlist.append(srcdir+'/sys/scheduler_client.h')
 headerlist.append(srcdir+'/mex/aolib.h')
 structs=maos_parse.parse_structs('', headerlist)
 funcs=maos_parse.parse_func('',headerlist)
+#Opaque types: declared (typedef struct X X;) but defined only in the source.
+#They are handled in Python as c_void_p returned by and passed back to C.
+opaque=set()
+for fn in headerlist:
+    with open(fn) as fp:
+        for m in re.finditer(r'typedef\s+struct\s+(\w+)\s+(\w+)\s*;', fp.read()):
+            if m.group(2) not in structs:
+                opaque.add(m.group(2))
+opaque.add('pts_t') #subapertures: kept as a C object as the fields beyond loc_t are lost in numpy
 
 verbose=1 #verbose message
 #map between MAOS C types and python types
@@ -71,7 +80,6 @@ aotype2py={
     'cell':('cell',0x6421),
     'map_t':('cell',0x6402),
     'loc_t':('loc',0x6402),
-    'pts_t':('loc',0x6402),
     'dsp':('cell',0x6401),
     'csp':('cell',0x6400),
     'ssp':('cell',0x6430),#M_SSP64
@@ -137,6 +145,8 @@ def handle_type(argtype, argname, leading):
         isout=0
         isref=0
 
+    if argtype=='loccell' and isref and not isout: #grids
+        return (f'py2loccellref({argname})', None, '', '', '')
     if argtype[-4:]=='cell':
         argtype='cell'
 
@@ -145,7 +155,9 @@ def handle_type(argtype, argname, leading):
     prep_in=''  #convert input
     prep_out='' #allocation storage for C output 
     pyarg_out='' #return output value
-    if pytype is None: #represent as a struct
+    if pytype is None and argtype in opaque and isref and not isout: #opaque handle from C
+        py2c=argname
+    elif pytype is None: #represent as a struct
         if structs.get(argtype,None) :
             #prep_type=argtype+'=make_class(\''+argtype+'\''+','+json.dumps(structs.get(argtype,None))+')'
             prep_type=argtype
@@ -174,6 +186,8 @@ def handle_type(argtype, argname, leading):
                 py2c='np.ascontiguousarray({},dtype={}).ctypes.data_as(c_void_p)'.format(argname, pytype)
             elif pytype=='c_char':
                 py2c='c_char_p('+argname+'.encode("utf-8"))'
+            elif pytype=='': #void*: a C object or the data of a numpy array
+                py2c='py2voidp('+argname+')'
             else:
                 py2c=argname+'.ctypes.data_as(c_void_p)'
 
@@ -213,6 +227,9 @@ def handle_output(funtype, funname):
         funtype='cell'
     fun_rtn,fun_tid=aotype2py.get(funtype, (None,None))
     str_def=None
+    if fun_rtn is None and funtype in opaque and ispointer: #opaque handle
+        #c_void_p(out) keeps the full pointer width when passed back to C.
+        return ('    lib.'+funname+'.restype=c_void_p', 'c_void_p(out)', None)
     if fun_rtn is None:#represent as a struct
         if structs.get(funtype, None):
             str_def=funtype
@@ -240,8 +257,8 @@ for funname in funcs: #loop over functions
     funtype=funcs[funname][0]  #function return type
     funargs=funcs[funname][1]  #Function arguments
     funname2=funcs[funname][2] #C function name
-    if len(funargs)==0 :
-        continue
+    if len(funargs)==0 and not (funtype[-1:]=='*' and funtype[:-1] in opaque):
+        continue #only functions that make an opaque handle may have no argument
     
     fundef='' #definition of functions
 
@@ -291,7 +308,7 @@ for funname in funcs: #loop over functions
         print(funname, pyargin)
     if len(pyargin)>0 and pyargin[-1]==',':
         pyargin=pyargin[0:-1]
-    if argin[-1]==',':
+    if len(argin)>0 and argin[-1]==',':
         argin=argin[0:-1]
     if len(pyargout)>0 and pyargout[-1]==',':
         pyargout=pyargout[0:-1]
@@ -309,7 +326,17 @@ for funname in funcs: #loop over functions
         fundef+='\n'+fun_rtn          #C function return type
     if len(prepin)>0:
         fundef+='\n'+prepin          #C function arguments
-    fundef+='\n    '+argout+'lib.'+funname2+'('+argin+')'
+    if funtype!='void' and (fun_val=='c_void_p(out)' or (fun_val=='out' and 'POINTER(' in fun_rtn)):
+        #The returned C object may keep pointers to the converted arguments
+        #(e.g., a struct that borrows its input). Keep them alive with it.
+        fundef+='\n    _args=('+argin+(',' if argin else '')+')'
+        fundef+='\n    out=lib.'+funname2+'(*_args)'
+        if fun_val=='c_void_p(out)':
+            fundef+='\n    out=c_void_p(out)'
+            pyargout=pyargout.replace('c_void_p(out)', 'out', 1)
+        fundef+='\n    if out: out._keep=_args'
+    else:
+        fundef+='\n    '+argout+'lib.'+funname2+'('+argin+')'
     if len(pyargout)>0:
         fundef+='\n    return '+pyargout
 
