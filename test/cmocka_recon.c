@@ -20,7 +20,9 @@
   Tests of the reconstruction building blocks in lib/: preconditioned
   conjugate gradient (pcg.c), sparse plus low rank operators and solvers
   (muv.c), laplacian regularization (laplacian.c), and actuator slaving,
-  stuck/floating actuator handling and extrapolation (slaving.c).
+  stuck/floating actuator handling and extrapolation (slaving.c), DM
+  fitting (dmfit.c), DM command limits (dmclip.c), and the turbulence
+  regularization of tomography (turbreg.c).
 */
 #define TOL (1000*TEPS)
 static const long NB1=8, NB2=6;/*block sizes*/
@@ -963,6 +965,196 @@ static void recon_act_extrap(void **state){
 	}
 	dfree(x); dfree(ones); dcellfree(cpl); cellfree(aloc);
 }
+/**
+   dmclip_stroke() and dmclip_ia(): the stroke limits, and the limit of the
+   difference between neighbors (sqrt(2) times for diagonal neighbors) without
+   moving stuck actuators.
+*/
+static void recon_dmclip(void **state){
+	(void)state;
+	const long n=6;
+	loc_t *aloc=mksqloc_auto(n, n, 0.5, 0.5);
+	const long nact=aloc->nloc;
+	dmat *cmd=dnew(nact, 1);
+	rand_t rstat;
+	seed_rand(&rstat, 3);
+	drandn(cmd, 1, &rstat);
+	/*scalar stroke*/
+	dmat *stroke=dnew(1, 1); P(stroke, 0)=0.5;
+	dmat *cmd2=ddup(cmd);
+	long nout=0;
+	for(long i=0; i<nact; i++) nout+=fabs(P(cmd, i))>0.5;
+	assert_int_equal(dmclip_stroke(cmd2, stroke), nout);
+	assert_true(dmaxabs(cmd2)<=0.5);
+	/*per actuator stroke*/
+	dfree(stroke);
+	stroke=dnew(nact, 2);
+	for(long i=0; i<nact; i++){ P(stroke, i, 0)=-0.1; P(stroke, i, 1)=0.2; }
+	dcp(&cmd2, cmd);
+	dmclip_stroke(cmd2, stroke);
+	assert_true(dmin(cmd2)>=(real)-0.1&&dmax(cmd2)<=(real)0.2);//the limits as stored in real
+	/*inter-actuator stroke, with a stuck actuator*/
+	lmat *stuck=lnew(nact, 1);
+	const long ist=n+2;
+	P(stuck, ist)=500;
+	dcp(&cmd2, cmd);
+	long count=dmclip_ia(cmd2, aloc, 0.3, stuck);
+	assert_true(count>0);
+	assert_float_equal(P(cmd2, ist), P(cmd, ist), 0);
+	for(long iy=0; iy<n; iy++){
+		for(long ix=0; ix<n; ix++){
+			const long i=ix+iy*n;
+			if(ix+1<n) assert_true(fabs(P(cmd2, i+1)-P(cmd2, i))<=0.3+1e-12);
+			if(iy+1<n) assert_true(fabs(P(cmd2, i+n)-P(cmd2, i))<=0.3+1e-12);
+			if(ix+1<n&&iy+1<n) assert_true(fabs(P(cmd2, i+n+1)-P(cmd2, i))<=0.3*1.414+1e-12);
+		}
+	}
+	/*within the limit: not changed*/
+	dmat *cmd3=ddup(cmd2);
+	assert_int_equal(dmclip_ia(cmd3, aloc, 0.3, NULL), 0);
+	assert_dmat_near(cmd3, cmd2, 0);
+	lfree(stuck); dfree(stroke); dfree(cmd); dfree(cmd2); dfree(cmd3); locfree(aloc);
+}
+/**
+   invpsd_apply() and fractal_apply(): a Fourier mode on a square grid is
+   scaled by the inverse PSD at its frequency; the operators are symmetric and
+   positive on a grid that is embedded; a copy gives the same result; other
+   blocks than the diagonal are not changed.
+*/
+static void recon_turbreg(void **state){
+	(void)state;
+	const long n=16;
+	const real dx=0.5;
+	/*square grid: the Fourier mode is an eigenvector*/
+	loccell *sq=loccellnew(1, 1);
+	P(sq, 0)=mksqloc(n, n, dx, dx, -n/2*dx, -n/2*dx);
+	dmat *wt=dnew(1, 1); P(wt, 0)=1;
+	dcell *psd=invpsd_layers(sq, 0.2, 30, wt);
+	invpsd_t *A=invpsd_new(sq, psd, 1);
+	const long k=3;
+	dcell *x=dcellnew(1, 1); P(x, 0)=dnew(n*n, 1);
+	for(long iy=0; iy<n; iy++){
+		for(long ix=0; ix<n; ix++){
+			P(P(x, 0), ix+iy*n)=cos(2*M_PI*k*ix/n);
+		}
+	}
+	dcell *y=dcellnew(1, 1); P(y, 0)=dnew(n*n, 1);
+	invpsd_apply(&y, A, x, 2, -1, -1);
+	const real eig=2*P(P(psd, 0), k, 0)*n*n;
+	assert_true(eig>0);
+	for(long i=0; i<n*n; i++){
+		assert_float_equal(P(P(y, 0), i), eig*P(P(x, 0), i), fmax(1e-8, 100*TEPS)*eig);//relative to the largest value
+	}
+	/*off diagonal block: no change*/
+	dcell *y2=dcelldup(y);
+	invpsd_apply(&y2, A, x, 1, 0, 1);
+	assert_dmat_near(P(y2, 0), P(y, 0), 0);
+	invpsd_free(A); dcellfree(psd);
+	/*embedded (circular) grid: symmetric and positive; the copy agrees*/
+	loccell *cir=loccellnew(1, 1);
+	P(cir, 0)=mkannloc(n*dx*0.8, 0, dx, 0);
+	psd=invpsd_layers(cir, 0.2, 30, wt);
+	A=invpsd_new(cir, psd, 0);
+	fractal_t *F=fractal_new(cir, 0.2, 30, wt, 1, 2);
+	const long nloc=P(cir, 0)->nloc;
+	rand_t rstat;
+	seed_rand(&rstat, 5);
+	dcell *a=dcellnew(1, 1); P(a, 0)=dnew(nloc, 1); drandn(P(a, 0), 1, &rstat);
+	dcell *b=dcellnew(1, 1); P(b, 0)=dnew(nloc, 1); drandn(P(b, 0), 1, &rstat);
+	for(int ialg=0; ialg<2; ialg++){
+		exfun_t fun=ialg==0?invpsd_apply:fractal_apply;
+		void *dat=ialg==0?(void*)A:(void*)F;
+		void *dup=ialg==0?(void*)invpsd_dup(A):(void*)fractal_dup(F);
+		dcell *Aa=dcellnew_same(1, 1, nloc, 1);
+		dcell *Ab=dcellnew_same(1, 1, nloc, 1);
+		dcell *Aa2=dcellnew_same(1, 1, nloc, 1);
+		fun(&Aa, dat, a, 1, -1, -1);
+		fun(&Ab, dat, b, 1, -1, -1);
+		fun(&Aa2, dup, a, 1, -1, -1);
+		const real ab=ddot(P(b, 0), P(Aa, 0));
+		assert_float_equal(ab, ddot(P(a, 0), P(Ab, 0)), 1e-8*sqrt(ddot(P(a, 0), P(Aa, 0))*ddot(P(b, 0), P(Ab, 0))));
+		assert_true(ddot(P(a, 0), P(Aa, 0))>0);
+		assert_dmat_near(P(Aa2, 0), P(Aa, 0), 0);
+		if(ialg==0) invpsd_free((invpsd_t*)dup); else fractal_free((fractal_t*)dup);
+		dcellfree(Aa); dcellfree(Ab); dcellfree(Aa2);
+	}
+	fractal_free(F); invpsd_free(A); dcellfree(psd);
+	dcellfree(a); dcellfree(b); dcellfree(x); dcellfree(y); dcellfree(y2);
+	dfree(wt); cellfree(sq); cellfree(cir);
+}
+/** Weighted variance of the residual r over the aperture. */
+static real dmfit_wvar(const dsp *W0, const dmat *W1, const dmat *r){
+	return dspwdot(r, W0, r)-pow(ddot(W1, r), 2);
+}
+/** dmfit_t.opd_fun for the test: the OPD of the direction is in opd_data. */
+static void dmfit_test_opd(dcell *opd, const dmfit_t *fit){
+	dadd(&P(opd, 0), 1, (const dmat *)fit->opd_data, 1);
+}
+/**
+   dmfit_new() and dmfit_solve(): a smooth OPD is fitted well by one DM; CG with
+   the function operators (dmfit_rhs(), dmfit_lhs()) agrees with Cholesky with
+   the assembled ones; the OPD from opd_fun gives the same result as from xloc.
+*/
+static void recon_dmfit(void **state){
+	(void)state;
+	const real R=1.5;
+	loc_t *floc=mksqloc_auto(32, 32, 1./8, 1./8);
+	dsp *W0=NULL;
+	dmat *W1=NULL;
+	mkw_circular(floc, 0, 0, R, &W0, &W1);
+	loccell *aloc=loccellnew(1, 1);
+	P(aloc, 0)=mksqloc_auto(9, 9, 0.5, 0.5);
+	loccell *xloc=loccellnew(1, 1);
+	P(xloc, 0)=mksqloc_auto(40, 40, 1./8, 1./8);
+	dcell *x=dcellnew(1, 1);
+	P(x, 0)=dnew(P(xloc, 0)->nloc, 1);
+	for(long i=0; i<P(xloc, 0)->nloc; i++){
+		const real xx=P(xloc, 0)->locx[i], yy=P(xloc, 0)->locy[i];
+		P(P(x, 0), i)=1e-7*(xx*xx-0.5*yy*yy+0.3*xx*yy+0.2*yy);
+	}
+	dmat *thetax=dnew(1, 1), *thetay=dnew(1, 1), *wt=dnew(1, 1), *hs=dnew(1, 1);
+	P(wt, 0)=1; P(hs, 0)=INFINITY;
+	dmfit_cfg_t cfg={.xloc=xloc, .floc=floc, .aloc=aloc, .W0=W0, .W1=W1, .thetax=thetax, .thetay=thetay,
+		.wt=wt, .hs=hs, .alg=0, .tikcr=1e-9, .lrt_piston=1};
+	dmfit_t *fit=dmfit_new(&cfg);
+	assert_non_null(fit->HA);
+	assert_non_null(fit->NW);
+	dcell *a=NULL;
+	dmfit_solve(&a, fit, x);
+	/*residual on floc*/
+	dmat *opd=dnew(floc->nloc, 1);
+	prop(ADDR((propdata_t){.locin=P(xloc, 0), .phiin=P(P(x, 0)), .locout=floc, .phiout=P(opd), .alpha=1, .hs=INFINITY}));
+	dmat *res=ddup(opd);
+	dspmm(&res, (dsp*)P(fit->HA, 0), P(a, 0), "nn", -1);
+	assert_true(dmfit_wvar(W0, W1, res)<1e-3*dmfit_wvar(W0, W1, opd));
+	/*CG with the function operators*/
+	cfg.alg=1;
+	cfg.maxit=200;
+	dmfit_t *fit2=dmfit_new(&cfg);
+	assert_null(fit2->FL.M);
+	dcell *a2=NULL;
+	dmfit_solve(&a2, fit2, x);
+	dmat *res2=ddup(opd);
+	dspmm(&res2, (dsp*)P(fit2->HA, 0), P(a2, 0), "nn", -1);
+	assert_float_equal(dmfit_wvar(W0, W1, res2), dmfit_wvar(W0, W1, res), 1e-3*dmfit_wvar(W0, W1, opd));
+	/*the OPD from opd_fun*/
+	cfg.xloc=NULL;
+	cfg.alg=0;
+	dmfit_t *fit3=dmfit_alloc(&cfg);
+	fit3->opd_fun=dmfit_test_opd;
+	fit3->opd_data=opd;
+	dmfit_setup(fit3);
+	assert_null(fit3->FR.M);
+	dcell *a3=NULL;
+	dmfit_solve(&a3, fit3, NULL);
+	assert_dmat_near(P(a3, 0), P(a, 0), 1e-6*dmax(P(a, 0)));
+	dmfit_free(fit); dmfit_free(fit2); dmfit_free(fit3);
+	dcellfree(a); dcellfree(a2); dcellfree(a3);
+	dfree(res); dfree(res2); dfree(opd);
+	dfree(thetax); dfree(thetay); dfree(wt); dfree(hs);
+	dcellfree(x); cellfree(xloc); cellfree(aloc);
+	dspfree(W0); dfree(W1); locfree(floc);
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(recon_muv_apply),
 	cmocka_unit_test(recon_muv_fun),
@@ -974,6 +1166,9 @@ UNITTEST_MAIN(
 	cmocka_unit_test(recon_genactcpl),
 	cmocka_unit_test(recon_slaving),
 	cmocka_unit_test(recon_act_stuck),
+	cmocka_unit_test(recon_dmfit),
+	cmocka_unit_test(recon_dmclip),
+	cmocka_unit_test(recon_turbreg),
 	cmocka_unit_test(recon_act_float),
 	cmocka_unit_test(recon_act_extrap)
 )

@@ -182,6 +182,19 @@ uint32_t lochash(const loc_t* loc, uint32_t key){
 	return key;
 }
 /**
+   The extent of the points of loc.
+
+   @param[in] loc The loc.
+   @param[out] xmin Minimum along x.
+   @param[out] xmax Maximum along x.
+   @param[out] ymin Minimum along y.
+   @param[out] ymax Maximum along y.
+*/
+static void loc_extent(const loc_t *loc, real *xmin, real *xmax, real *ymin, real *ymax){
+	dvecmaxmin(loc->locx, loc->nloc, xmax, xmin);
+	dvecmaxmin(loc->locy, loc->nloc, ymax, ymin);
+}
+/**
    Create an vector to embed OPD into a square array for FFT purpose. 
    This is reverse operation from loc_create_map which maps 2d array indexing info loc indexing.
 
@@ -194,8 +207,7 @@ uint32_t lochash(const loc_t* loc, uint32_t key){
 lmat* loc_create_embed(long* nembed, const loc_t* loc, real oversize, int fftpad){
 	if(!loc) return NULL;
 	real xmin, xmax, ymin, ymax;
-	dvecmaxmin(loc->locx, loc->nloc, &xmax, &xmin);
-	dvecmaxmin(loc->locy, loc->nloc, &ymax, &ymin);
+	loc_extent(loc, &xmin, &xmax, &ymin, &ymax);
 	const real dx_in1=1./loc->dx;
 	const real dy_in1=1./loc->dy;
 	long nx=(long)round((xmax-xmin)*dx_in1)+1;
@@ -266,8 +278,7 @@ void loc_create_map_npad(const loc_t* loc, int npad, int nx, int ny){
 		return;
 	}
 	real xmin, xmax, ymin, ymax;
-	dvecmaxmin(loc->locx, loc->nloc, &xmax, &xmin);
-	dvecmaxmin(loc->locy, loc->nloc, &ymax, &ymin);
+	loc_extent(loc, &xmin, &xmax, &ymin, &ymax);
 	/*padding the map. normally don't need. */
 	if(npad>0){
 		xmin-=npad*fabs(loc->dx);
@@ -693,8 +704,7 @@ loc_t* mkannloc(real D, real Din, real dx, real thres){
 real loc_diam(const loc_t* loc){
 	if(!loc) return 0;
 	real xmin, xmax, ymin, ymax;
-	dvecmaxmin(loc->locx, loc->nloc, &xmax, &xmin);
-	dvecmaxmin(loc->locy, loc->nloc, &ymax, &ymin);
+	loc_extent(loc, &xmin, &xmax, &ymin, &ymax);
 	return MAX(xmax-xmin, ymax-ymin);
 }
 /**
@@ -1148,48 +1158,9 @@ void loc_create_stat_do(loc_t* loc){
    @param[in] val Value to add inside the annulus.
 */
 void loc_circle_add(dmat* phi, const loc_t* loc, real cx, real cy, real r, real rin, real val){
-	if(!phi||!loc || PN(phi)!=loc->nloc){
-		warning("Invalid usage: requires phi, loc and compatible dimension.\n");
-		return;
-	}
-	/*cx,cy,r are in unit of true unit, as in loc */
-	real dx=loc->dx;
-	real dy=loc->dy;
-	int nres=10;
-	real cres=(nres-1.)/2.;
-	real res=1./nres;
-	real dxres=res*dx;
-	real dyres=res*dy;
-	real res2=res*res;
-	real r2=r*r;
-	real r2l=(r>dx*1.5&&r>dy*1.5)?(r-dx*1.5)*(r-dy*1.5):0;
-	real r2u=(r+dx*1.5)*(r+dy*1.5);
-	real* locx=loc->locx;
-	real* locy=loc->locy;
-	real iix, iiy;
-	for(int iloc=0; iloc<loc->nloc; iloc++){
-		real x=locx[iloc];
-		real y=locy[iloc];
-		real r2r=pow(x-cx, 2)+pow(y-cy, 2);
-		if(r2r<r2l)
-			P(phi,iloc)+=val;
-		else if(r2r<r2u){
-			long tot=0;
-			for(int jres=0; jres<nres; jres++){
-				iiy=y+(jres-cres)*dyres;
-				real rr2y=(iiy-cy)*(iiy-cy);
-				for(int ires=0; ires<nres; ires++){
-					iix=x+(ires-cres)*dxres;
-					real rr2r=(iix-cx)*(iix-cx)+rr2y;
-					if(rr2r<=r2)
-						tot++;
-				}
-			}
-			P(phi,iloc)+=(real)tot*res2*val;
-		}
-	}
+	loc_ellipse_add(phi, loc, cx, cy, r, r, val);
 	if(rin>0){
-		loc_circle_add(phi, loc, cx, cy, rin, 0, -val);
+		loc_ellipse_add(phi, loc, cx, cy, rin, rin, -val);
 	}
 }
 /**
@@ -1222,46 +1193,47 @@ void loc_circle_mul(dmat* phi, const loc_t* loc, real cx, real cy, real r, real 
    @param[in] val Value to add inside the ellipse.
 */
 void loc_ellipse_add(dmat* phi, const loc_t* loc, real cx, real cy, real rx, real ry, real val){
-	if(!phi||!loc) return;
-/*cx,cy,r are in unit of true unit, as in loc */
+	if(!phi||!loc || PN(phi)!=loc->nloc){
+		warning("Invalid usage: requires phi, loc and compatible dimension.\n");
+		return;
+	}
+	/*cx,cy,rx,ry are in unit of true unit, as in loc. y is scaled by rx/ry,
+	  which is 1 for a circle, to make the ellipse a circle of radius rx.*/
+	const real sy=rx/ry;
 	real dx=loc->dx;
-	real dy=loc->dy;
+	real dy=loc->dy*sy;
 	int nres=10;
 	real cres=(nres-1.)/2.;
 	real res=1./nres;
-	real dxres=res*dx;
-	real dyres=res*dy;
+	real dxres=res*loc->dx;
+	real dyres=res*loc->dy;
 	real res2=res*res;
-	real rx1=1./rx;
-	real ry1=1./ry;
-	real rx12=rx1*rx1;
-	real ry12=ry1*ry1;
-	real r2=1.;//normalized radius of the ellipse
-	real dr=MAX(fabs(dx)*rx1, fabs(dy)*ry1);//normalized pixel size
-	real r2l=dr<1?(1-dr)*(1-dr):0;
-	real r2u=(1+dr)*(1+dr);
+	real r=rx;
+	real r2=r*r;
+	real r2l=(r>dx*1.5&&r>dy*1.5)?(r-dx*1.5)*(r-dy*1.5):0;
+	real r2u=(r+dx*1.5)*(r+dy*1.5);
 	real* locx=loc->locx;
 	real* locy=loc->locy;
 	real iix, iiy;
 	for(int iloc=0; iloc<loc->nloc; iloc++){
 		real x=locx[iloc];
 		real y=locy[iloc];
-		real r2r=pow(x-cx, 2)*rx12+pow(y-cy, 2)*ry12;
+		real r2r=pow(x-cx, 2)+pow((y-cy)*sy, 2);
 		if(r2r<r2l)
 			P(phi,iloc)+=val;
 		else if(r2r<r2u){
 			long tot=0;
 			for(int jres=0; jres<nres; jres++){
 				iiy=y+(jres-cres)*dyres;
-				real rr2y=(iiy-cy)*(iiy-cy)*ry12;
+				real rr2y=((iiy-cy)*sy)*((iiy-cy)*sy);
 				for(int ires=0; ires<nres; ires++){
 					iix=x+(ires-cres)*dxres;
-					real rr2r=(iix-cx)*(iix-cx)*rx12+rr2y;
-					if(rr2r<r2)
+					real rr2r=(iix-cx)*(iix-cx)+rr2y;
+					if(rr2r<=r2)
 						tot++;
 				}
 			}
-			P(phi,iloc)+=tot*res2*val;
+			P(phi,iloc)+=(real)tot*res2*val;
 		}
 	}
 }
@@ -1436,34 +1408,11 @@ void loc_reduce_sp(loc_t* loc, dsp* sp, int dim, int cont){
 		error("Mismatch dimension\n");
 		return;
 	}
-	dmat* sum=dspsumabs(sp, 3-dim);
-	int* skip=NULL;
-	loc_reduce(loc, sum, EPS, cont, &skip);
-	dfree(sum);
-	long count=0;
-	if(dim==1){/*opd(loc)=sp*opd(locin); */
-		spint* map=mycalloc(nloc, spint);
-		for(long iloc=0; iloc<nloc; iloc++){
-			map[iloc]=(spint)count;
-			if(!skip[iloc]) count++;
-		}
-		sp->nx=count;
-		for(long iz=0; iz<sp->pp[sp->ny]; iz++){
-			sp->pi[iz]=map[sp->pi[iz]];
-		}
-		free(map);
-	} else if(dim==2){
-		for(long iloc=0; iloc<nloc; iloc++){
-			if(!skip[iloc]){
-				sp->pp[count]=sp->pp[iloc];
-				count++;
-			}
-		}
-		sp->pp[count]=sp->pp[nloc];
-		sp->ny=count;
-		sp->pp=myrealloc(sp->pp, (count+1), spint);
-	}
-	free(skip);
+	dspcell *spc=dspcellnew(1, 1);
+	P(spc, 0)=sp;//borrowed: the struct of sp is modified in place.
+	loc_reduce_spcell(loc, spc, dim, cont);
+	P(spc, 0)=NULL;
+	cellfree(spc);
 }
 
 /**
@@ -1950,8 +1899,7 @@ void locshift(loc_t* loc, real sx, real sy){
 void loc_nxny(long* nx, long* ny, const loc_t* loc){
 	if(!loc) return;
 	real xmax, xmin, ymax, ymin;
-	dvecmaxmin(loc->locx, loc->nloc, &xmax, &xmin);
-	dvecmaxmin(loc->locy, loc->nloc, &ymax, &ymin);
+	loc_extent(loc, &xmin, &xmax, &ymin, &ymax);
 	*nx=(long)round((xmax-xmin)/loc->dx)+1;
 	*ny=(long)round((ymax-ymin)/loc->dy)+1;
 }
@@ -2142,4 +2090,108 @@ lmat* loc_coord2ind(loc_t* aloc, dmat* dead){
 		}
 	}
 	return out;
+}
+/**
+   Add focus to an OPD with the given RMS over the points where the amplitude
+   is positive (piston removed).
+
+   @param[in,out] opd The OPD on loc.
+   @param[in] loc The grid.
+   @param[in] amp The amplitude on loc. Only the points with amp>0 count for the RMS.
+   @param[in] rms The RMS of the focus to add (the unit of opd).
+*/
+void loc_add_focus_rms(dmat *opd, const loc_t *loc, const dmat *amp, real rms){
+	if(!opd||PN(opd)!=loc->nloc||!amp||PN(amp)!=loc->nloc){
+		error("opd and amp should have %ld points.\n", loc->nloc);
+	}
+	dmat *focus=dnew(loc->nloc, 1);
+	loc_add_focus(focus, loc, 1);
+	real var=0, piston=0;
+	long count=0;
+	for(long i=0; i<loc->nloc; i++){
+		if(P(amp, i)>0){
+			count++;
+			var+=P(focus, i)*P(focus, i);
+			piston+=P(focus, i);
+		}
+	}
+	if(!count){
+		error("amp has no positive point.\n");
+	}
+	var/=count;
+	piston/=count;
+	dadds(focus, -piston);
+	var=sqrt(var-piston*piston);
+	dadd(&opd, 1, focus, rms/var);
+	dfree(focus);
+}
+/**
+   Remove piston, tip, tilt, and optionally focus from an OPD by the least
+   squares fit weighted by wt. Without focus, it is loc_remove_ptt(). The modes
+   1, x, y, and x^2+y^2 span the same space as the Zernike piston, tip, tilt,
+   and focus, so the result is the same as zernike_remove() with nmod=3 or 4,
+   without making the modes, except that the fit is removed from all the
+   points, including those outside of the diameter of the Zernike modes.
+
+   @param[in,out] opd The OPD on loc.
+   @param[in] loc The grid.
+   @param[in] wt Weight of each point, e.g., the amplitude. NULL: uniform.
+   @param[in] focus Also remove focus.
+*/
+void loc_remove_pttf(dmat *opd, const loc_t *loc, const dmat *wt, int focus){
+	if(!opd||PN(opd)!=loc->nloc||(wt&&PN(wt)!=loc->nloc)){
+		error("opd and wt should have %ld points.\n", loc->nloc);
+	}
+	if(!focus){//loc_remove_ptt() takes each column as an OPD.
+		dmat *opdv=dref_reshape(opd, loc->nloc, 1);
+		loc_remove_ptt(opdv, loc, wt?P(wt):NULL, NULL, 0);
+		dfree(opdv);
+		return;
+	}
+	const int nmod=4;
+	real A[4][4]={{0}};
+	real b[4]={0};
+	for(long i=0; i<loc->nloc; i++){
+		const real w=wt?P(wt, i):1;
+		if(!w) continue;
+		const real x=loc->locx[i], y=loc->locy[i];
+		const real f[4]={1, x, y, x*x+y*y};
+		for(int im=0; im<nmod; im++){
+			b[im]+=w*f[im]*P(opd, i);
+			for(int jm=0; jm<=im; jm++){
+				A[im][jm]+=w*f[im]*f[jm];
+			}
+		}
+	}
+	//Solve A*c=b by Cholesky decomposition (A is symmetric positive definite).
+	real L[4][4]={{0}};
+	for(int im=0; im<nmod; im++){
+		for(int jm=0; jm<=im; jm++){
+			real sum=A[im][jm];
+			for(int km=0; km<jm; km++) sum-=L[im][km]*L[jm][km];
+			if(im==jm){
+				if(sum<=0){
+					error("The modes are degenerate on the points with positive weight.\n");
+				}
+				L[im][im]=sqrt(sum);
+			} else{
+				L[im][jm]=sum/L[jm][jm];
+			}
+		}
+	}
+	real c[4]={0};
+	for(int im=0; im<nmod; im++){//forward
+		real sum=b[im];
+		for(int km=0; km<im; km++) sum-=L[im][km]*c[km];
+		c[im]=sum/L[im][im];
+	}
+	for(int im=nmod-1; im>=0; im--){//backward
+		real sum=c[im];
+		for(int km=im+1; km<nmod; km++) sum-=L[km][im]*c[km];
+		c[im]=sum/L[im][im];
+	}
+	for(long i=0; i<loc->nloc; i++){
+		const real x=loc->locx[i], y=loc->locy[i];
+		P(opd, i)-=c[0]+c[1]*x+c[2]*y+c[3]*(x*x+y*y);
+	}
 }

@@ -80,49 +80,27 @@ setup_recon_tomo_reg(recon_t* recon, const parms_t* parms){
 		dspcellscale(recon->L2, sqrt(parms->tomo.cxxscale*TOMOSCALE));
 	}
 	if(parms->tomo.cxxalg==1||(parms->tomo.cxxalg==2&&parms->tomo.precond==1)){
-		recon->invpsd=mycalloc(1, invpsd_t);
+		dcell *invpsd=NULL;
 		if(parms->load.cxx){
-			recon->invpsd->invpsd=dcellread("%s", parms->load.cxx);
-			if(NX(recon->invpsd->invpsd)!=npsr||NY(recon->invpsd->invpsd)!=1){
+			invpsd=dcellread("%s", parms->load.cxx);
+			if(NX(invpsd)!=npsr||NY(invpsd)!=1){
 				error("Wrong format of loaded invpsd\n");
 			}
 		} else{
-			dcell* invpsd=recon->invpsd->invpsd=dcellnew(npsr, 1);
-			for(int ips=0; ips<npsr; ips++){
-				long nx=P(recon->xmap,ips)->nx;
-				long ny=P(recon->xmap,ips)->ny;
-				real r0i=recon->r0*pow(P(recon->wt,ips), -3./5.);
-				P(invpsd,ips)=turbpsd(nx, ny, P(recon->xloc,ips)->dx, r0i,
-					recon->L0, 0, -1);
-				dscale(P(invpsd,ips), pow((real)(nx*ny), -2));
-			}
+			invpsd=invpsd_layers(recon->xloc, recon->r0, recon->L0, recon->wt);
 		}
 		if(parms->save.setup){
-			writebin(recon->invpsd->invpsd, "recon_invpsd");
+			writebin(invpsd, "recon_invpsd");
 		}
 		//invpsd is applied once (not as L2'*L2), so it takes the full scaling.
-		dcellscale(recon->invpsd->invpsd, parms->tomo.cxxscale*TOMOSCALE);
-
-		ccell* fftxopd=recon->invpsd->fftxopd=ccellnew(recon->npsr, 1);
-		for(int ips=0; ips<recon->npsr; ips++){
-			P(fftxopd,ips)=cnew(P(recon->xmap,ips)->nx, P(recon->xmap,ips)->ny);
-		}
-		recon->invpsd->xloc=recon->xloc;
-		recon->invpsd->square=parms->tomo.square;
+		dcellscale(invpsd, parms->tomo.cxxscale*TOMOSCALE);
+		recon->invpsd=invpsd_new(recon->xloc, invpsd, parms->tomo.square);
+		dcellfree(invpsd);
 	}
 	if(parms->tomo.cxxalg==2){
-		recon->fractal=mycalloc(1, fractal_t);
-		recon->fractal->xloc=recon->xloc;
-		recon->fractal->r0=parms->atmr.r0;
-		recon->fractal->L0=parms->atmr.L0;
-		recon->fractal->wt=P(parms->atmr.wt);
-		recon->fractal->scale=parms->tomo.cxxscale*TOMOSCALE;//applied once. same as invpsd.
-		recon->fractal->ninit=parms->tomo.ninit;
-		dcell* xopd=recon->fractal->xopd=dcellnew(npsr, 1);
-		for(int ips=0; ips<npsr; ips++){
-			long nn=nextfftsize(MAX(P(recon->xmap,ips)->nx, P(recon->xmap,ips)->ny))+1;
-			P(xopd,ips)=dnew(nn, nn);
-		}
+		//applied once. same scaling as invpsd.
+		recon->fractal=fractal_new(recon->xloc, parms->atmr.r0, parms->atmr.L0, parms->atmr.wt,
+			parms->tomo.cxxscale*TOMOSCALE, parms->tomo.ninit);
 	}
 
 	if(parms->tomo.piston_cr){
@@ -271,11 +249,11 @@ void setup_recon_tomo_matrix(recon_t* recon, const parms_t* parms){
 			break;
 		case 1:/*Need to apply invpsd separately */
 			recon->RL.extra=recon->invpsd;
-			recon->RL.exfun=apply_invpsd;
+			recon->RL.exfun=invpsd_apply;
 			break;
 		case 2:/*Need to apply fractal separately */
 			recon->RL.extra=recon->fractal;
-			recon->RL.exfun=apply_fractal;
+			recon->RL.exfun=fractal_apply;
 		}
 		/*Symmetricize, remove values below 1e-15*max and sort RLM (optional). */
 		/*dspcellsym(recon->RL.M); */
@@ -753,10 +731,10 @@ static void* Tomo_iprop_do(void *pdata){
 			}
 				break;
 			case 1:
-				apply_invpsd(&data->xout, recon->invpsd, data->xin, data->alpha, ips, ips);
+				invpsd_apply(&data->xout, recon->invpsd, data->xin, data->alpha, ips, ips);
 				break;
 			case 2:
-				apply_fractal(&data->xout, recon->fractal, data->xin, data->alpha, ips, ips);
+				fractal_apply(&data->xout, recon->fractal, data->xin, data->alpha, ips, ips);
 				break;
 			}
 			if(recon->ZZT){

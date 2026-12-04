@@ -27,15 +27,16 @@
 #include "powfs_utils.h"
 
 
-/**
-   Print noise equivalent angle sanea in mas.
 
-   @param[in] sanea NEA variance (radian^2) of each WFS. Each is nsa x 2 (or more) columns.
-   @param[in] sprint Indices of subapertures to print for each WFS. If NULL, print subapertures along the +x axis.
+/**
+   Print the noise equivalent angle (NEA) in mas of selected subapertures.
+
+   @param[in] sanea NEA variance (radian^2) of each WFS, nsa x 2 (xx, yy) or more columns.
+   @param[in] sprint Indices of subapertures to print for each WFS. If NULL,
+   print the subapertures along the +x axis (all if there are no more than 4).
    @param[in] saloc Subaperture locations.
 */
-void print_nea(const dcell* sanea, const lcell* sprint, const loc_t* saloc){
-	//info2("Matched filter sanea:\n");
+static void print_nea(const dcell* sanea, const lcell* sprint, const loc_t* saloc){
 	if(sprint){/*print nea for select subapertures.*/
 		for(int ii0=0; ii0<NX(sanea); ii0++){
 			lmat* saindex=PR(sprint, ii0, 0);
@@ -71,7 +72,6 @@ void print_nea(const dcell* sanea, const lcell* sprint, const loc_t* saloc){
 		}/*isa  */
 	}
 }
-
 /**
    Generate matched filter and noise equivalent angle for powfs ipowfs from the
    i0, gx, gy in intstat, and print NEA if srsa is set.
@@ -786,165 +786,68 @@ void maxapriori(real* g, const dmat* ints, const parms_t* parms,
 	}
 }
 /**
-   Calculate gradients using current specified algorithm
+   Calculate gradients using current specified algorithm with shwfs_grad(), or MAP.
 
    @param[in,out] pgrad Gradients (rad); allocated if NULL. Values of vignetted subapertures are not updated.
    The input is used as initial guess for MAP.
-   @param[in] ints Subaperture images.
+   @param[in] ints Subaperture images of this WFS (nsa*1), or of all the WFS of the powfs (nsa*nwfs).
    @param[in] parms Simulation parameters.
    @param[in] powfs WFS configuration.
    @param[in] iwfs Index of the WFS.
    @param[in] phytype The gradient algorithm (PTYPE_*).
 */
-void shwfs_grad(dmat** pgrad, dmat* ints[], const parms_t* parms, const powfs_t* powfs, const int iwfs, const int phytype){
+void shwfs_grad_wrap(dmat** pgrad, const dcell* ints, const parms_t* parms, const powfs_t* powfs, const int iwfs, const int phytype){
 	const int ipowfs=parms->wfs[iwfs].powfs;
 	const long nsa=powfs[ipowfs].saloc->nloc;
-	const real rne=parms->powfs[ipowfs].rne;
-	const real bkgrnd=parms->powfs[ipowfs].bkgrnd*parms->powfs[ipowfs].dtrat;
 	const int wfsind=(int)P(parms->powfs[ipowfs].wfsind,iwfs);
 	const dmat *saa=PR(powfs[ipowfs].saa, wfsind);
-	const real saat=parms->powfs[ipowfs].saat;
-	dmat** mtche=NULL;
-	real* i0sum=NULL;
-	real i0sumg=0;
-	dmat** cogmask=NULL;
-	if(phytype==PTYPE_MF){
-		mtche=&PR(powfs[ipowfs].intstat->mtche, 0, wfsind);
-	}
-	if(powfs[ipowfs].intstat&&powfs[ipowfs].intstat->i0sum){
-		i0sum=&PR(powfs[ipowfs].intstat->i0sum, 0, wfsind);
-		i0sumg=PR(powfs[ipowfs].intstat->i0sumsum, wfsind, 0);
-	}
-	if(phytype==PTYPE_COG && powfs[ipowfs].intstat){
-		if(powfs[ipowfs].intstat->cogmask){
-			cogmask=&PR(powfs[ipowfs].intstat->cogmask, 0, wfsind);
+	const dmat *srot=(parms->powfs[ipowfs].radpix)?PR(powfs[ipowfs].srot, wfsind, 0):NULL;
+	if(phytype==PTYPE_MAP){//MAP: (to be removed. This algorithm is not very useful.)
+		const real rne=parms->powfs[ipowfs].rne;
+		const real bkgrnd=parms->powfs[ipowfs].bkgrnd*parms->powfs[ipowfs].dtrat;
+		if(!*pgrad){
+			*pgrad=dnew(nsa*2, 1);
 		}
-		if(powfs[ipowfs].intstat->cogsum){//sum of i0 included in CoG
-			i0sum=&PR(powfs[ipowfs].intstat->cogsum, 0, wfsind);
-		}
-	}
-	const real* srot=(parms->powfs[ipowfs].radpix)?PR(powfs[ipowfs].srot, wfsind, 0)->p:NULL;
-	const real pixthetax=parms->powfs[ipowfs].radpixtheta;
-	const real pixthetay=parms->powfs[ipowfs].pixtheta;
-	/*output directly to simu->gradcl. replace */
-	if(!*pgrad){
-		*pgrad=dnew(nsa*2, 1);
-	}
-	real* pgradx=P(*pgrad);
-	real* pgrady=pgradx+nsa;
-	real i1sum=0;
-	dmat* corr=0;
-	/**
-	   note on powfs.sigmatch:
-	   0: Does not normalize measurement by intensity (linear)
-	   1: normalize measurement per subaperture by intensity
-	   2: normalize measurement globally for all subapertures
-	 */
-	const real cogthres=cogmask?0:parms->powfs[ipowfs].cogthres;
-	const real cogoff=parms->powfs[ipowfs].cogoff;
-	if(parms->powfs[ipowfs].sigmatch==2){
+		real* pgradx=P(*pgrad);
+		real* pgrady=pgradx+nsa;
 		for(long isa=0; isa<nsa; isa++){
-			if(phytype==PTYPE_COG){//only pixels included in CoG
-				real gtmp[2];
-				i1sum+=dcog(gtmp, ints[isa], 0, 0, cogthres, cogoff, 0, cogmask?cogmask[isa]:NULL);
-			}else{
-				i1sum+=dsum(ints[isa]);
+			if(P(saa,isa)<parms->powfs[ipowfs].saat) continue;
+			real geach[3]={pgradx[isa], pgrady[isa], 1};//warm restart
+			maxapriori(geach, PR(ints, isa, wfsind), parms, powfs, iwfs, isa, 1, bkgrnd, rne);
+			if(srot){
+				real theta=P(srot, isa);
+				real cx=cos(theta);
+				real sx=sin(theta);
+				real tmp=geach[0]*cx-geach[1]*sx;
+				geach[1]=geach[0]*sx+geach[1]*cx;
+				geach[0]=tmp;
 			}
+			pgradx[isa]=geach[0];
+			pgrady[isa]=geach[1];
 		}
+		return;
 	}
-	//sigtot: expected total signal level for full subapertures
-	real sigtot=NAN;
-	switch(parms->powfs[ipowfs].sigmatch){
-	case 0:
-		sigtot=parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat;
-		break;
-	case 2:
-		sigtot=i1sum/PR(powfs[ipowfs].saasum, wfsind);
-		break;
-	}
-	for(long isa=0; isa<nsa; isa++){
-		real geach[3]={0,0,1};
-		if(P(saa,isa)<saat) continue; //do not compute gradients for vignetted subapertures
-		switch(phytype){
-		case PTYPE_MF:{//matched filter
-			real scale=1.;
-			switch(parms->powfs[ipowfs].sigmatch){
-			case 0://no normalization
-				break;
-			case 1://match per subaperture
-				scale=i0sum[isa]/dsum(ints[isa]);
-				//This happens for za=60, 75p profile randomly
-				//limit maximum scaling (randomly extremely low signal level)
-				if(scale <= 0 || scale>10 || !isfinite(scale)) scale=1;
-				break;
-			case 2://match globally.
-				scale=i0sumg/i1sum;
-				break;
-			}
-			dmulvec(geach, mtche[isa], P(ints[isa]), scale);
-		}
-			  break;
-		case PTYPE_COG:{//CoG
-			real sumi=0;
-			switch(parms->powfs[ipowfs].sigmatch){
-			case 0://normalization use model intensity (linear model)
-				if(i0sum){
-					sumi=i0sum[isa];
-				} else{
-					sumi=sigtot*P(saa,isa);
-				}
-				break;
-			case 1://normalization use current intensity (usual method, non-linear)
-				break;
-			case 2://normalized use scaled current intensity (non-linear)
-				sumi=sigtot*P(saa,isa);
-				break;
-			}
-			dcog(geach, ints[isa], 0., 0., cogthres, cogoff, sumi, cogmask?cogmask[isa]:NULL);
-			geach[0]*=pixthetax;
-			geach[1]*=pixthetay;
-		}
-			  break;
-		case PTYPE_MAP:{//MAP: (to be removed. This algorithm is not very useful.)
-			geach[0]=pgradx[isa];//warm restart
-			geach[1]=pgrady[isa];
-			maxapriori(geach, ints[isa], parms, powfs, iwfs, isa, 1, bkgrnd, rne);
-		}
-			  break;
-		case PTYPE_CORR:{//Correlation. Peak first.
-			dcorr(&corr, ints[isa], PR(powfs[ipowfs].intstat->i0, isa, wfsind));
-			dpara3(geach, corr);
-			if((fabs(geach[0])+fabs(geach[1]))>powfs[ipowfs].pixpsax){
-				warning_once("wfs %d, subaperture %ld has incorrect gradient measurement\n", iwfs, isa);
-				geach[0]=0;
-				geach[1]=0;
-			}
-			geach[0]*=pixthetax;
-			geach[1]*=pixthetay;
-		}
-			  break;
-		case PTYPE_CORRS:{//Correlation. Sum first (to be removed. Not working well)
-			dcorr(&corr, ints[isa], PR(powfs[ipowfs].intstat->i0, isa, wfsind));
-			parabolic_peak_sum(geach, corr, 5);
-			geach[0]*=pixthetax;
-			geach[1]*=pixthetay;
-		}
-			  break;
-		default:
-			error("Invalid");
-		}
-		if(phytype!=PTYPE_MF&&srot){//Matched filter already contains the rotation.
-			real theta=srot[isa];
-			real cx=cos(theta);
-			real sx=sin(theta);
-			real tmp=geach[0]*cx-geach[1]*sx;
-			geach[1]=geach[0]*sx+geach[1]*cx;
-			geach[0]=tmp;
-		}
-		pgradx[isa]=geach[0];
-		pgrady[isa]=geach[1];
-	}//for isa
-	dfree(corr);
+	const intstat_t *intstat=powfs[ipowfs].intstat;
+	const shwfs_grad_cfg_t cfg={
+		.type=phytype,
+		.icol=wfsind,
+		.saa=saa,
+		.saat=parms->powfs[ipowfs].saat,
+		.pixthetax=parms->powfs[ipowfs].radpixtheta,
+		.pixthetay=parms->powfs[ipowfs].pixtheta,
+		.srot=srot,
+		.sigmatch=parms->powfs[ipowfs].sigmatch,
+		.siglev=parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat,
+		.mtche=(phytype==PTYPE_MF)?intstat->mtche:NULL,
+		.i0sum=intstat?intstat->i0sum:NULL,
+		.i0sumsum=(intstat&&intstat->i0sum)?intstat->i0sumsum:NULL,
+		.cogthres=parms->powfs[ipowfs].cogthres,
+		.cogoff=parms->powfs[ipowfs].cogoff,
+		.cogmask=intstat?intstat->cogmask:NULL,
+		.cogsum=intstat?intstat->cogsum:NULL,
+		.i0=(phytype==PTYPE_CORR||phytype==PTYPE_CORRS)?intstat->i0:NULL,
+	};
+	shwfs_grad(pgrad, ints, &cfg);
 }
 /**
    Read cell array from file specified by whole name or prefix.

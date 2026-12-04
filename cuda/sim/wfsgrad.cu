@@ -568,7 +568,7 @@ static void wfsgrad_callback(cudaStream_t stream, cudaError_t status, void *data
 	switch(data->op){
 		case 1:{
 			cp2cpu(&simu->ints->p[iwfs], cuwfs[iwfs].ints);
-			shwfs_grad(&simu->gradcl->p[iwfs], P(simu->ints->p[iwfs]),
+			shwfs_grad_wrap(&simu->gradcl->p[iwfs], simu->ints->p[iwfs],
 				parms, simu->powfs, iwfs, phytype);
 		}break;
 		case 2:{
@@ -609,7 +609,7 @@ static void wfsgrad_callback(cudaStream_t stream, cudaError_t status, void *data
    @param[in] ipowfs WFS type index.
    @param[in] stream CUDA stream.
 */
-static void shwfs_grad(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>& cuwfs, Array<cupowfs_t>& cupowfs,
+static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>& cuwfs, Array<cupowfs_t>& cupowfs,
 	const parms_t* parms, const powfs_t* powfs, sim_t* simu, int iwfs, int ipowfs, stream_t& stream){
 	const int nsa=powfs[ipowfs].saloc->nloc;
 	const int wfsind=parms->powfs[ipowfs].wfsind->p[iwfs];
@@ -682,7 +682,7 @@ static void shwfs_grad(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>& cu
 	default://Use CPU version
 		cp2cpu(&simu->ints->p[iwfs], ints, stream);//this already syncs stream.
 		info_once("Calling shwfs_grad CPU version for phytype %d\n", parms->powfs[ipowfs].phytype_sim);
-		shwfs_grad(&simu->gradcl->p[iwfs], P(simu->ints->p[iwfs]),
+		shwfs_grad_wrap(&simu->gradcl->p[iwfs], simu->ints->p[iwfs],
 			parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
 	}
 	CUDA_CHECK_ERROR;
@@ -891,7 +891,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 					zfarr_push(simu->save->wfslltopd[iwfs], isim, lltopd);
 				}
 				real ttx=0, tty=0;
-				wfsgrad_lltopd_tt(&ttx, &tty, powfs[ipowfs].llt, lltopd);
+				beam_tt(&ttx, &tty, powfs[ipowfs].llt, lltopd);
 				const dmat* saa=PR(powfs[ipowfs].saa, wfsind);
 				const real scale=1./(dtrat*nhs);
 				dmat* gtt=dnew(nsa*2, 1);
@@ -920,7 +920,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 								pywfs_grad(gradcalc, cuwfs[iwfs].ints[0], cupowfs[ipowfs].saa.R(wfsind),
 									cuwfs[iwfs].isum, cupowfs[ipowfs].pyoff, powfs[ipowfs].pywfs, stream);
 							} else{
-								shwfs_grad(gradcalc, cuwfs[iwfs].ints, cuwfs, cupowfs, parms, powfs, simu, iwfs, ipowfs, stream);
+								shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, cupowfs, parms, powfs, simu, iwfs, ipowfs, stream);
 							}
 							if(parms->powfs[ipowfs].phytype_sim<3){
 								zfarr_push_scale(simu->save->gradnf[iwfs], isim, gradcalc, 1, stream);
@@ -963,7 +963,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 							cuwfs[iwfs].isum, cupowfs[ipowfs].pyoff, powfs[ipowfs].pywfs, stream);
 						//cuwrite(gradcalc, stream, "gradcalc"); exit(0);
 					} else{
-						shwfs_grad(gradcalc, cuwfs[iwfs].ints, cuwfs, cupowfs, parms, powfs, simu, iwfs, ipowfs, stream);
+						shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, cupowfs, parms, powfs, simu, iwfs, ipowfs, stream);
 					}
 					ctoc("grad");
 

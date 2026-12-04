@@ -20,8 +20,10 @@
   Tests of the Shack-Hartmann WFS building blocks in lib/: average gradient
   operator (mkg.c), Z-tilt operator (mkz.c), detector and elongation transfer
   functions (mkdtf.c), subaperture OTF (genotf.c), short exposure pixel
-  intensities (gensei.c), matched filter (mtch.c), Gerchberg-Saxton phase
-  retrieval (phase.c), and the cumulative reconstructor (cure.c).
+  intensities (gensei.c), matched filter (mtch.c), gradient estimation
+  (shwfs_grad()), sodium profile fitting (sodium_fit.c), physical optics images
+  (shwfs_ints.c), Gerchberg-Saxton phase retrieval (phase.c), and the
+  cumulative reconstructor (cure.c).
 */
 #define TOL (1000*TEPS)
 /*Common SHWFS geometry: 4x4 subapertures of 0.5 m sampled at 1/16 m.*/
@@ -876,6 +878,153 @@ static void wfs_gensei(void **state){
 	cellfree(sepsf);
 	dfree(wvl);
 }
+/**
+   shwfs_ints(): the image of a flat wavefront matches gensei() with the
+   diffraction limited PSF, a tilt shifts the image as a gradient offset of
+   gensei() does, partitions of subapertures give the same result, and an ETF of
+   a layer at the focus range does not change the image.
+*/
+static void wfs_shwfs_ints(void **state){
+	(void)state;
+	const long nsa=4;
+	dmat *wvl=dnew(1, 1); P(wvl, 0)=WVL;
+	loc_t *saloc=mksqloc(2, 2, DSA, DSA, -DSA, -DSA);
+	pts_t *pts=shwfs_pts(saloc, DSA, DSA/NXSA);
+	assert_int_equal(pts->nxsa, NXSA);
+	assert_int_equal(pts->nsa, nsa);
+	const long npsa=NXSA*NXSA;
+	dmat *amp=dnew(npsa*nsa, 1); dset(amp, 1);
+	const real dtheta=WVL/(DSA*2);
+	dtf_t *dtf=mkdtf(wvl, DSA, 2, NOTF, NOTF, NPIX, NPIX, dtheta, dtheta, NULL, NULL, 0.2, NULL);
+	dmat *wvlwts=dnew(1, 1); P(wvlwts, 0)=1;
+	dmat *siglev=dnew(1, 1); P(siglev, 0)=100;
+	/*tilt of 0.3 pixel along x and -0.2 pixel along y in the 2nd subaperture*/
+	const real tx=0.3*dtheta, ty=-0.2*dtheta;
+	dmat *opd=dnew(npsa*nsa, 1);
+	dcell *goff=dcellnew(1, 1); P(goff, 0)=dnew(nsa*2, 1);
+	for(long ip=0; ip<npsa; ip++){
+		const real x=(ip%NXSA)*pts->dx, y=(ip/NXSA)*pts->dx;
+		P(opd, npsa+ip)=tx*x+ty*y;
+	}
+	P(P(goff, 0), 1)=tx; P(P(goff, 0), 1+nsa)=ty;
+	shwfs_ints_cfg_t cfg={.pts=pts, .amp=amp, .dtf=dtf, .opd=opd, .siglev=P(siglev, 0), .wvlwts=wvlwts};
+	dcell *ints=dcellnew_same(nsa, 1, NPIX, NPIX);
+	shwfs_ints(ints, NULL, NULL, &cfg, 0, nsa, NULL);
+	dccell *sepsf=mksepsf(nsa, wvl);
+	dcell *i0=NULL;
+	gensei(&i0, NULL, NULL, NULL, sepsf, dtf, NULL, NULL, NULL, siglev, wvlwts, goff, 0, 0);
+	for(long isa=0; isa<nsa; isa++){
+		assert_dmat_near(P(ints, isa), P(i0, isa), 1e-6*P(siglev, 0));
+	}
+	/*partitions with kept work arrays*/
+	dcell *ints2=dcellnew_same(nsa, 1, NPIX, NPIX);
+	shwfs_ints_work_t *work=shwfs_ints_work_new();
+	shwfs_ints(ints2, NULL, NULL, &cfg, 0, 1, work);
+	shwfs_ints(ints2, NULL, NULL, &cfg, 1, nsa, work);
+	for(long isa=0; isa<nsa; isa++){
+		assert_dmat_near(P(ints2, isa), P(ints, isa), 0);
+	}
+	/*an ETF of a layer at the focus range*/
+	dcell *srot=dcellnew(1, 1); P(srot, 0)=dnew(nsa, 1);
+	dcell *srsa=dcellnew(1, 1); P(srsa, 0)=dnew(nsa, 1); dset(P(srsa, 0), 5);
+	dmat *na=dnew(1, 2); P(na, 0, 0)=90e3; P(na, 0, 1)=1;
+	etf_t *etf=mketf(dtf, na, 0, srot, srsa, 90e3, 0, 0, 0);
+	cfg.etf=etf;
+	dcellzero(ints2);
+	shwfs_ints(ints2, NULL, NULL, &cfg, 0, nsa, work);
+	for(long isa=0; isa<nsa; isa++){
+		assert_dmat_near(P(ints2, isa), P(ints, isa), 1e-8*P(siglev, 0));
+	}
+	etf_free(etf); dfree(na); dcellfree(srot); dcellfree(srsa);
+	shwfs_ints_work_free(work);
+	dcellfree(ints); dcellfree(ints2); dcellfree(i0); cellfree(sepsf);
+	dcellfree(goff); dfree(opd); dfree(siglev); dfree(wvlwts); dtf_free(dtf); dfree(amp);
+	ptsfree(pts); locfree(saloc); dfree(wvl);
+}
+/**
+   sodium_fit(): images made with a known profile and tip/tilt are fitted back
+   to the profile and the gradients; the cache gives the same result.
+*/
+static void wfs_sodium_fit(void **state){
+	(void)state;
+	const long nsa=4;
+	const real hs=90e3;
+	dmat *wvl=dnew(1, 1); P(wvl, 0)=WVL;
+	dccell *sepsf=mksepsf(nsa, wvl);
+	const real dtheta=WVL/(DSA*2);
+	dtf_t *dtf=mkdtf(wvl, DSA, 2, NOTF, NOTF, NPIX, NPIX, dtheta, dtheta, NULL, NULL, 0.2, NULL);
+	/*subapertures 4 m from the LLT in the center, so that a shift of the
+	  profile changes only focus, which is removed from the gradients.*/
+	loc_t *saloc=mksqloc(2, 2, 8, 8, -4, -4);
+	dcell *srot=dcellnew(1, 1); P(srot, 0)=dnew(nsa, 1);
+	dcell *srsa=dcellnew(1, 1); P(srsa, 0)=dnew(nsa, 1);
+	for(long isa=0; isa<nsa; isa++){
+		P(P(srot, 0), isa)=atan2(saloc->locy[isa], saloc->locx[isa]);
+		P(P(srsa, 0), isa)=hypot(saloc->locx[isa], saloc->locy[isa]);
+	}
+	dmat *siglev=dnew(1, 1); P(siglev, 0)=1000;
+	dmat *wvlwts=dnew(1, 1); P(wvlwts, 0)=1;
+	/*true profile on the grid of the fit*/
+	const real hmin=88e3, dh=500;
+	const long nh=9;
+	dmat *na=dnew(nh, 2);
+	for(long ih=0; ih<nh; ih++){
+		P(na, ih, 0)=hmin+ih*dh;
+		P(na, ih, 1)=exp(-pow((P(na, ih, 0)-89.7e3)/800, 2));
+	}
+	dvecnormalize_sumabs(PCOL(na, 1), nh, 1);
+	/*true gradients: tip/tilt, which has no focus*/
+	const real tx=0.2*dtheta, ty=-0.1*dtheta;
+	dcell *gtrue=dcellnew(1, 1); P(gtrue, 0)=dnew(nsa*2, 1);
+	for(long isa=0; isa<nsa; isa++){
+		P(P(gtrue, 0), isa)=tx;
+		P(P(gtrue, 0), isa+nsa)=ty;
+	}
+	etf_t *etf=mketf(dtf, na, 0, srot, srsa, hs, 0, 0, 1);
+	dcell *i0=NULL;
+	gensei(&i0, NULL, NULL, NULL, sepsf, dtf, etf, NULL, NULL, siglev, wvlwts, gtrue, 0, 0);
+	etf_free(etf);
+
+	sodium_fit_cfg_t cfg={
+		.sepsf=sepsf, .dtf=dtf, .saloc=saloc, .srot=srot, .srsa=srsa,
+		.siglev=siglev, .wvlwts=wvlwts, .hs=hs,
+		.dh=dh, .hmin=hmin, .hmax=hmin+(nh-1)*dh, .svdthres=1e-8, .niter=3,
+	};
+	dmat *sodium=NULL;
+	dcell *grad=NULL, *i0fit=NULL;
+	sodium_fit_cache_t *cache=sodium_fit_cache_new();
+	sodium_fit(&sodium, &grad, &i0fit, NULL, NULL, i0, &cfg, cache);
+	assert_int_equal(NX(sodium), nh);
+	assert_int_equal(NY(sodium), 2);
+	for(long ih=0; ih<nh; ih++){
+		assert_float_equal(P(sodium, ih, 0), P(na, ih, 0), 0);
+		assert_float_equal(P(sodium, ih, 1), P(na, ih, 1), 0.02);
+	}
+	assert_float_equal(dvecsum(PCOL(sodium, 1), nh), 1, 1e-6);
+	for(long isa=0; isa<nsa; isa++){
+		assert_float_equal(P(P(grad, 0), isa), tx, 1e-3*dtheta);
+		assert_float_equal(P(P(grad, 0), isa+nsa), ty, 1e-3*dtheta);
+	}
+	/*without gradoff, i0 is made at the fitted gradients and matches the input*/
+	for(long isa=0; isa<nsa; isa++){
+		assert_dmat_near(P(i0fit, isa), P(i0, isa), 0.01*dmax(P(i0, isa)));
+	}
+	/*the cache continues from the fitted gradients*/
+	dmat *sodium2=NULL;
+	sodium_fit(&sodium2, NULL, NULL, NULL, NULL, i0, &cfg, cache);
+	assert_dmat_near(sodium2, sodium, 0.02);
+	/*the output may replace the input*/
+	dcell *i0b=dcelldup(i0);
+	cfg.niter=1;
+	sodium_fit(NULL, NULL, &i0b, NULL, NULL, i0b, &cfg, NULL);
+	assert_int_equal(NX(i0b), nsa);
+	assert_true(dsum(P(i0b, 0))>0);
+	dfree(sodium); dfree(sodium2);
+	sodium_fit_cache_free(cache);
+	dcellfree(grad); dcellfree(i0fit); dcellfree(i0b); dcellfree(i0); dcellfree(gtrue);
+	dfree(na); dfree(siglev); dfree(wvlwts); dcellfree(srot); dcellfree(srsa);
+	locfree(saloc); dtf_free(dtf); cellfree(sepsf); dfree(wvl);
+}
 /** Gaussian spot of nx*nx pixels centered at (cx,cy) offset (in pixels) from center, and its derivatives wrt shift. */
 static void mkspot(dmat **i0, dmat **gx, dmat **gy, long nx, real sigma, real sx, real sy, real flux, real pixtheta){
 	*i0=dnew(nx, nx);
@@ -899,6 +1048,73 @@ static void mtch_apply(real g[2], const dmat *mtche, const dmat *i0){
 		g[0]+=P(mtche, 0, i)*P(i0, i);
 		g[1]+=P(mtche, 1, i)*P(i0, i);
 	}
+}
+/**
+   shwfs_grad(): CoG and correlation measure the shift of a Gaussian spot,
+   radial pixels rotate the gradients, vignetted subapertures are skipped, and
+   CoG with sigmatch=0 is linear in the intensity.
+*/
+static void wfs_shwfs_grad(void **state){
+	(void)state;
+	const long nsa=3, nx=16;
+	const real pixtheta=1e-6;
+	dcell *ints=dcellnew(nsa, 1);
+	dcell *i0=dcellnew(nsa, 1);
+	const real sx[3]={0.3, -0.5, 0.2}, sy[3]={-0.2, 0.4, 0.1};
+	for(long isa=0; isa<nsa; isa++){
+		mkspot(&P(ints, isa), NULL, NULL, nx, 1.5, sx[isa], sy[isa], 100, pixtheta);
+		mkspot(&P(i0, isa), NULL, NULL, nx, 1.5, 0, 0, 100, pixtheta);
+	}
+	dmat *saa=dnew(nsa, 1); dset(saa, 1);
+	shwfs_grad_cfg_t cfg={.type=PTYPE_COG, .saa=saa, .pixthetax=pixtheta, .pixthetay=pixtheta, .sigmatch=1};
+	dmat *grad=NULL;
+	shwfs_grad(&grad, ints, &cfg);
+	assert_int_equal(PN(grad), nsa*2);
+	for(long isa=0; isa<nsa; isa++){
+		assert_float_equal(P(grad, isa), sx[isa]*pixtheta, 1e-3*pixtheta);
+		assert_float_equal(P(grad, isa+nsa), sy[isa]*pixtheta, 1e-3*pixtheta);
+	}
+	/*correlation with the centered spot*/
+	cfg.type=PTYPE_CORR;
+	cfg.i0=i0;
+	dmat *grad2=NULL;
+	shwfs_grad(&grad2, ints, &cfg);
+	for(long isa=0; isa<nsa; isa++){
+		assert_float_equal(P(grad2, isa), sx[isa]*pixtheta, 0.05*pixtheta);
+		assert_float_equal(P(grad2, isa+nsa), sy[isa]*pixtheta, 0.05*pixtheta);
+	}
+	/*radial pixels: the gradients are rotated from r/a to x/y*/
+	cfg.type=PTYPE_COG;
+	dmat *srot=dnew(nsa, 1); dset(srot, M_PI/2);
+	cfg.srot=srot;
+	shwfs_grad(&grad2, ints, &cfg);
+	for(long isa=0; isa<nsa; isa++){
+		assert_float_equal(P(grad2, isa), -P(grad, isa+nsa), 1e-12*pixtheta);
+		assert_float_equal(P(grad2, isa+nsa), P(grad, isa), 1e-12*pixtheta);
+	}
+	cfg.srot=NULL;
+	/*vignetted subapertures are not changed*/
+	P(saa, 1)=0.1;
+	cfg.saat=0.3;
+	dset(grad2, 7);
+	shwfs_grad(&grad2, ints, &cfg);
+	assert_float_equal(P(grad2, 1), 7, 0);
+	assert_float_equal(P(grad2, 1+nsa), 7, 0);
+	assert_float_equal(P(grad2, 0), P(grad, 0), 0);
+	P(saa, 1)=1;
+	cfg.saat=0;
+	/*sigmatch=0: normalized by the model intensity, so linear in the image*/
+	cfg.sigmatch=0;
+	cfg.siglev=100;
+	dcell *ints2=dcelldup(ints);
+	dcellscale(ints2, 2);
+	dmat *grad1=NULL;
+	shwfs_grad(&grad1, ints, &cfg);
+	shwfs_grad(&grad2, ints2, &cfg);
+	dscale(grad1, 2);
+	assert_dmat_near(grad2, grad1, 1e-12*pixtheta);
+	dfree(grad); dfree(grad1); dfree(grad2); dfree(srot); dfree(saa);
+	dcellfree(ints); dcellfree(ints2); dcellfree(i0);
 }
 /**
    mtch(): the matched filter maps gx, gy to unit x/y responses and i0 (plus
@@ -1428,7 +1644,10 @@ UNITTEST_MAIN(
 	cmocka_unit_test(wfs_mkdtf),
 	cmocka_unit_test(wfs_mketf),
 	cmocka_unit_test(wfs_gensei),
+	cmocka_unit_test(wfs_shwfs_ints),
+	cmocka_unit_test(wfs_sodium_fit),
 	cmocka_unit_test(wfs_mtch),
+	cmocka_unit_test(wfs_shwfs_grad),
 	cmocka_unit_test(wfs_derive_by_fft),
 	cmocka_unit_test(wfs_mtch_cell),
 	cmocka_unit_test(wfs_phase_retrieval),

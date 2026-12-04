@@ -367,7 +367,7 @@ static void FitR_NCPA(dcell** xout, recon_t* recon, aper_t* aper){
 		return;
 	}
 	xp=dcelldup(aper->opdbias);
-	applyW(xp, recon->W0, recon->W1, P(parms->ncpa.wt));
+	mkw_apply(xp, recon->W0, recon->W1, parms->ncpa.wt);
 	dcellmm(xout, recon->HA_ncpa, xp, "tn", 1);
 	dcellfree(xp);
 }
@@ -386,7 +386,7 @@ void FitL_NCPA(dcell** xout, const void* A,
 	const parms_t* parms=global->parms;
 	dcell* xp=NULL;
 	dcellmm(&xp, recon->HA_ncpa, xin, "nn", 1.);
-	applyW(xp, recon->W0, recon->W1, P(parms->ncpa.wt));
+	mkw_apply(xp, recon->W0, recon->W1, parms->ncpa.wt);
 	dcellmm(xout, recon->HA_ncpa, xp, "tn", alpha);
 	dcellfree(xp);xp=NULL;
 	/*dcellmm(&xp,recon->fitNW, xin, "tn", 1);

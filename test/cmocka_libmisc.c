@@ -904,6 +904,38 @@ static void turb_genscreen(void **state){
 	cellfree(ss);
 }
 
+/** psf_ee_size(), mag2flux(), and wvl2band(). */
+static void misc_psf_photometry(void **state){
+	(void)state;
+	/*a point source in the center pixel*/
+	dmat *psf=dnew(8, 8);
+	P(psf, 4, 4)=1;
+	assert_int_equal(psf_ee_size(psf, 0.5, 0), 2);
+	dfree(psf);
+	psf=dnew(9, 9);
+	P(psf, 4, 4)=1;
+	assert_int_equal(psf_ee_size(psf, 0.5, 0), 1);
+	/*the total includes energy outside of the array*/
+	assert_int_equal(psf_ee_size(psf, 0.5, 4), 9);
+	dfree(psf);
+	/*uniform: the square of size 4 has 1/4 of the energy*/
+	psf=dnew(8, 8);
+	dset(psf, 1);
+	assert_int_equal(psf_ee_size(psf, 0.25, 0), 4);
+	assert_int_equal(psf_ee_size(psf, 0.26, 0), 6);
+	assert_int_equal(psf_ee_size(psf, 1, 0), 8);
+	dfree(psf);
+	/*bands in um or m*/
+	dmat *bzero=dnew(2, 2);
+	P(bzero, 0, 0)=1.25; P(bzero, 1, 0)=1e10;
+	P(bzero, 0, 1)=1.65e-6; P(bzero, 1, 1)=2e10;
+	assert_float_equal(mag2flux(bzero, 1.2e-6, 5), 1e8, 1e8*TEPS);
+	assert_float_equal(mag2flux(bzero, 1.65e-6, 0), 2e10, 2e10*TEPS);
+	dfree(bzero);
+	assert_string_equal(wvl2band(1.65e-6), "H");
+	assert_string_equal(wvl2band(2.2), "K");
+	assert_string_equal(wvl2band(550), "V");
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(misc_addnoise),
 	cmocka_unit_test(misc_addnoise_grad),
@@ -912,6 +944,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(misc_polyfit),
 	cmocka_unit_test(misc_wrap_interp),
 	cmocka_unit_test(misc_wfe_fov),
+	cmocka_unit_test(misc_psf_photometry),
 	cmocka_unit_test(misc_loc_calib),
 	cmocka_unit_test(misc_hyst),
 	cmocka_unit_test(misc_comb),

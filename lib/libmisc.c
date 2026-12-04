@@ -691,3 +691,115 @@ void parabolic_peak_sum(real* grad, dmat* corr, int nbox){
 		exit(0);
 	}
 }
+/**
+   Remove the projection onto modes: x = x - M * (PM * x).
+
+   @param[in,out] x The vectors. Nothing is done if any of x, M, or PM is NULL.
+   @param[in] M The modes.
+   @param[in] PM The projection from a vector to the mode coefficients, e.g., the pseudo inverse of M.
+*/
+void remove_mode(dcell *x, const dcell *M, const dcell *PM){
+	if(!x||!M||!PM) return;
+	dcell *coeff=NULL;
+	dcellmm(&coeff, PM, x, "nn", 1);
+	dcellmm(&x, M, coeff, "nn", -1);
+	dcellfree(coeff);
+}
+/**
+   Size of the smallest square, centered at (nx/2, nx/2), that contains a
+   fraction ee of the total intensity of a PSF (ensquared energy). The size has
+   the same parity as nx, so that the square is centered on the same pixel.
+
+   @param[in] psf The PSF, nx*nx, with the center at (nx/2, nx/2).
+   @param[in] ee The fraction of the total intensity, in (0, 1].
+   @param[in] total The total intensity, which may include the energy outside of
+   the PSF array. 0: the sum of psf.
+   @return The size of the square. nx if the PSF does not contain the fraction.
+*/
+long psf_ee_size(const dmat *psf, real ee, real total){
+	const long nx=NX(psf);
+	if(NY(psf)!=nx){
+		error("psf should be square, but is %ldx%ld.\n", NX(psf), NY(psf));
+	}
+	if(!(ee>0&&ee<=1)){
+		error("ee=%g should be in (0, 1].\n", ee);
+	}
+	if(!total) total=dsum(psf);
+	//The square of size 2*ir+2-odd covers ring ir and those inside.
+	const long cx=nx/2;
+	const long odd=nx&1;
+	dmat *ring=dnew((nx+1)/2, 1);
+	for(long iy=0; iy<nx; iy++){
+		const long ry=odd?labs(iy-cx):(iy>=cx?iy-cx:cx-iy-1);
+		for(long ix=0; ix<nx; ix++){
+			const long rx=odd?labs(ix-cx):(ix>=cx?ix-cx:cx-ix-1);
+			P(ring, MAX(rx, ry))+=P(psf, ix, iy);
+		}
+	}
+	const real thres=ee*total;
+	real sum=0;
+	long ir=0;
+	for(; ir<NX(ring)-1; ir++){
+		sum+=P(ring, ir);
+		if(sum>=thres) break;
+	}
+	dfree(ring);
+	return 2*ir+2-odd;
+}
+/**
+   Photon flux of a star of a given magnitude.
+
+   @param[in] bzero 2xn array of the zero magnitude flux of each band. Row 0 is
+   the wavelength (m or um) and row 1 is the photon flux (per m^2 per second).
+   @param[in] wvl Wavelength (m). The band closest to it is used, which must be within 50%.
+   @param[in] mag Magnitude of the star.
+   @return Photon flux (per m^2 per second) above the atmosphere.
+*/
+real mag2flux(const dmat *bzero, real wvl, real mag){
+	if(NX(bzero)!=2){
+		error("bzero dimension is %ldx%ld, nx must be 2.\n", NX(bzero), NY(bzero));
+	}
+	int iwvl2=0;
+	real wvldiff2=INFINITY;
+	for(int iwvl=0; iwvl<NY(bzero); iwvl++){
+		real wvli=P(bzero, 0, iwvl);
+		if(wvli>1e-3){
+			wvli*=1e-6;//convert from um to m.
+		}
+		real wvldiff=fabs(wvli-wvl);
+		if(wvldiff<wvldiff2){
+			wvldiff2=wvldiff;
+			iwvl2=iwvl;
+		}
+	}
+	if(wvldiff2>fabs(wvl)*0.5){
+		error("wvl=%g is not found in bzero\n", wvl);
+	}
+
+	return pow(10, -0.4*mag)*P(bzero, 1, iwvl2);
+}
+/**
+   Return the name of the photometric band (U, B, ..., L) closest to wvl.
+   wvl may be in m, um, or nm. The returned string is static.
+
+   @param[in] wvl Wavelength in m, um, or nm.
+   @return Static string of the band name. Do not free.
+*/
+const char *wvl2band(real wvl){
+	if(wvl<0.01){
+		wvl*=1e6; //m -> um
+	}else if(wvl>100){
+		wvl*=1e-3; //nm->um
+	}
+	real wc[]={0.365,0.445,0.464,0.551,0.658,0.8,0.9,1.0,1.25,1.65,2.15,3.45};
+	const char *n[]={"U","B","G","V","R","I","Z","Y","J","H","K","L"};
+	size_t j=0;
+	real dist=1;
+	for(size_t i=0; i<sizeof(wc)/sizeof(real);i++){
+		if(fabs(wc[i]-wvl)<dist){
+			dist=fabs(wc[i]-wvl);
+			j=i;
+		}
+	}
+	return n[j];
+}

@@ -935,14 +935,6 @@ enum GTYPE{//geometric WFS gradient algoirthm
     GTYPE_Z=1,//Z tilt: zernike best fit tilt (low order WFS)
     GTYPE_TOT
 };
-enum PTYPE{//physical optics pixel processing algorithm
-    PTYPE_MF=1, //matched filter
-    PTYPE_COG=2,//COG
-    PTYPE_MAP=3,//maximum apriori (deprecated)
-    PTYPE_CORR=4,//Correlation peak first
-    PTYPE_CORRS=5, //Correlation sum first (deprecated)
-    PTYPE_TOT
-};
 
 enum NCPA_METHOD{//method to handle NCPA
     NCPA_G=1,  //with gradient offset

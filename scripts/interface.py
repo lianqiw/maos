@@ -241,6 +241,41 @@ def py2cell(arr, tid=0):
             arr=cell(arr, tid)
     return arr
 
+def py2voidp(arr):
+    '''Convert to a void* argument: a C object (ctypes pointer or structure)
+    is passed as is (by reference for a structure), a numpy array by its data,
+    and None as NULL.'''
+    if arr is None or isinstance(arr, (ctypes._Pointer, c_void_p)):
+        return arr
+    if isinstance(arr, Structure):
+        return byref(arr)
+    return np.ascontiguousarray(arr).ctypes.data_as(c_void_p)
+
+def py2loccell(arr):
+    '''Convert grids to a C cell array of loc_t (loccell).
+
+    Args:
+        arr: a list or object array of grids, each a loc or an array of shape
+            (2, n) (row 0: x, row 1: y), or a single grid. None for NULL.
+
+    Returns:
+        cell object (borrowing the numpy memory; keep arr alive while it is
+        used), or None.
+    '''
+    if arr is None or isinstance(arr, cell):
+        return arr
+    if isinstance(arr, loc) or (isinstance(arr, np.ndarray) and arr.dtype!=object and arr.ndim==2):
+        arr=[arr] #a single grid
+    obj=np.empty(len(arr), dtype=object)
+    for i, a in enumerate(arr):
+        obj[i]=a if (a is None or isinstance(a, loc)) else loc(a)
+    return cell(obj)
+
+def py2loccellref(arr):
+    '''Reference (pointer) to the loccell of py2loccell(), or None.'''
+    arr=py2loccell(arr)
+    return None if arr is None else byref(arr)
+
 def py2cellref(arr, tid=0):
     '''Convert numpy array to a reference (pointer) to C array, see py2cell.
 
@@ -740,6 +775,9 @@ def convert_fields(fields):
     }
     newfields=[]
     for key,val in fields.items():
+        if val=='loccell*': #converted by py2loccell in dict_to_struct
+            newfields.append((key, POINTER(cell)))
+            continue
         if val[-1]=='*':
             if val[-2]=='*':
                 print('Please handle pointer to pointer')
@@ -769,7 +807,8 @@ def make_class(name, fields):
     '''
     fields_type=convert_fields(fields)
     if fields_type:
-        return type(name, (Structure,), {"_fields_": fields_type})
+        loccells=set(k for k, v in fields.items() if v=='loccell*')
+        return type(name, (Structure,), {"_fields_": fields_type, "_loccell_": loccells})
     else:
         return None
 
@@ -830,7 +869,13 @@ def dict_to_struct(data, struct=None, name='struct'):
             if vtype is c_void_p or issubclass(vtype, ctypes._Pointer):
                 values[k]=None #NULL pointer
             continue #default value for other fields
-        if issubclass(vtype, POINTER(loc)):
+        if k in getattr(struct, '_loccell_', ()):
+            obj=py2loccell(v)
+            refs.append(obj)
+            values[k]=cast(pointer(obj), vtype)
+        elif isinstance(v, (ctypes._Pointer, c_void_p)): #a C object, e.g., returned by a function
+            values[k]=cast(v, vtype)
+        elif issubclass(vtype, POINTER(loc)):
             obj=loc(v)
             refs.append(obj)
             values[k]=cast(pointer(obj), vtype)

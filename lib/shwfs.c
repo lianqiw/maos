@@ -388,3 +388,181 @@ void shwfs_cog_gradoff(dmat* gradoff, dmat** i0, dmat** cogmask, long nsa, real 
 		P(gradoff, isa+nsa)+=grad[1]*pixthetay;
 	}
 }
+/**
+   Check the input of shwfs_grad().
+*/
+static void shwfs_grad_check(const dcell *ints, const shwfs_grad_cfg_t *cfg){
+	if(!cfg||!cfg->saa||!(cfg->pixthetax>0)||!(cfg->pixthetay>0)){
+		error("saa, pixthetax, and pixthetay of cfg are required.\n");
+	}
+	const long nsa=PN(cfg->saa);
+#define CHECK_COL(A) if((A)&&(NX(A)!=nsa||(NY(A)>1&&cfg->icol>=NY(A)))){\
+		error(#A " is %ldx%ld, but there are %ld subapertures and icol=%d.\n", NX(A), NY(A), nsa, cfg->icol);}
+	if(!ints) error("ints is required.\n");
+	CHECK_COL(ints);
+	CHECK_COL(cfg->mtche);
+	CHECK_COL(cfg->i0sum);
+	CHECK_COL(cfg->cogmask);
+	CHECK_COL(cfg->cogsum);
+	CHECK_COL(cfg->i0);
+#undef CHECK_COL
+	if(cfg->srot&&PN(cfg->srot)!=nsa){
+		error("srot has %ld elements, but there are %ld subapertures.\n", PN(cfg->srot), nsa);
+	}
+	switch(cfg->type){
+	case PTYPE_MF:
+		if(!cfg->mtche){
+			error("mtche is required for the matched filter.\n");
+		}
+		if((cfg->sigmatch==1&&!cfg->i0sum)||(cfg->sigmatch==2&&!cfg->i0sumsum)){
+			error("i0sum (sigmatch=1) or i0sumsum (sigmatch=2) is required for the matched filter.\n");
+		}
+		break;
+	case PTYPE_COG:
+		if(cfg->sigmatch==0&&!cfg->i0sum&&!cfg->cogsum&&!(cfg->siglev>0)){
+			error("i0sum, cogsum, or siglev is required for CoG with sigmatch=0.\n");
+		}
+		break;
+	case PTYPE_CORR:
+	case PTYPE_CORRS:
+		if(!cfg->i0){
+			error("i0 is required for correlation.\n");
+		}
+		break;
+	default:
+		error("Invalid type=%d.\n", cfg->type);
+	}
+	if(cfg->sigmatch<0||cfg->sigmatch>2){
+		error("Invalid sigmatch=%d.\n", cfg->sigmatch);
+	}
+}
+/**
+   Compute the gradients of a Shack-Hartmann WFS from the subaperture images.
+
+   @param[in,out] pgrad The gradients (radian), x of all the subapertures then
+   y. Allocated if NULL. The gradients of subapertures with saa<saat are not changed.
+   @param[in] ints The image of each subaperture, nsa*ncol (see shwfs_grad_cfg_t).
+   @param[in] cfg The algorithm and the model of the images.
+*/
+void shwfs_grad(dmat **pgrad, const dcell *ints_in, const shwfs_grad_cfg_t *cfg){
+	shwfs_grad_check(ints_in, cfg);
+	const int type=cfg->type;
+	const int icol=cfg->icol;
+	const dmat *saa=cfg->saa;
+	const long nsa=PN(saa);
+	const real pixthetax=cfg->pixthetax;
+	const real pixthetay=cfg->pixthetay;
+	const real *srot=cfg->srot?P(cfg->srot):NULL;
+	dmat *const *ints=PCOLR(ints_in, icol);
+	dmat *const *mtche=cfg->mtche?PCOLR(cfg->mtche, icol):NULL;
+	dmat *const *cogmask=(type==PTYPE_COG&&cfg->cogmask)?PCOLR(cfg->cogmask, icol):NULL;
+	dmat *const *i0=cfg->i0?PCOLR(cfg->i0, icol):NULL;
+	const dmat *i0sumc=(type==PTYPE_COG&&cfg->cogsum)?cfg->cogsum:cfg->i0sum;
+	const real *i0sum=i0sumc?PCOLR(i0sumc, icol):NULL;
+	if(!*pgrad){
+		*pgrad=dnew(nsa*2, 1);
+	}else if(PN(*pgrad)!=nsa*2){
+		error("pgrad has %ld elements, but there are %ld subapertures.\n", PN(*pgrad), nsa);
+	}
+	real *pgradx=P(*pgrad);
+	real *pgrady=pgradx+nsa;
+	real i1sum=0;
+	dmat *corr=0;
+	const real cogthres=cogmask?0:cfg->cogthres;
+	const real cogoff=cfg->cogoff;
+	if(cfg->sigmatch==2){
+		for(long isa=0; isa<nsa; isa++){
+			if(type==PTYPE_COG){//only pixels included in CoG
+				real gtmp[2];
+				i1sum+=dcog(gtmp, ints[isa], 0, 0, cogthres, cogoff, 0, cogmask?cogmask[isa]:NULL);
+			}else{
+				i1sum+=dsum(ints[isa]);
+			}
+		}
+	}
+	//sigtot: expected total signal level for full subapertures
+	real sigtot=NAN;
+	switch(cfg->sigmatch){
+	case 0:
+		sigtot=cfg->siglev;
+		break;
+	case 2:
+		sigtot=i1sum/dsum(saa);
+		break;
+	}
+	for(long isa=0; isa<nsa; isa++){
+		real geach[3]={0,0,1};
+		if(P(saa, isa)<cfg->saat) continue; //do not compute gradients for vignetted subapertures
+		switch(type){
+		case PTYPE_MF:{//matched filter
+			real scale=1.;
+			switch(cfg->sigmatch){
+			case 0://no normalization
+				break;
+			case 1://match per subaperture
+				scale=i0sum[isa]/dsum(ints[isa]);
+				//This happens for za=60, 75p profile randomly
+				//limit maximum scaling (randomly extremely low signal level)
+				if(scale<=0||scale>10||!isfinite(scale)) scale=1;
+				break;
+			case 2://match globally.
+				scale=PR(cfg->i0sumsum, icol)/i1sum;
+				break;
+			}
+			dmulvec(geach, mtche[isa], P(ints[isa]), scale);
+		}
+			break;
+		case PTYPE_COG:{//CoG
+			real sumi=0;
+			switch(cfg->sigmatch){
+			case 0://normalization use model intensity (linear model)
+				if(i0sum){
+					sumi=i0sum[isa];
+				} else{
+					sumi=sigtot*P(saa, isa);
+				}
+				break;
+			case 1://normalization use current intensity (usual method, non-linear)
+				break;
+			case 2://normalized use scaled current intensity (non-linear)
+				sumi=sigtot*P(saa, isa);
+				break;
+			}
+			dcog(geach, ints[isa], 0., 0., cogthres, cogoff, sumi, cogmask?cogmask[isa]:NULL);
+			geach[0]*=pixthetax;
+			geach[1]*=pixthetay;
+		}
+			break;
+		case PTYPE_CORR:{//Correlation. Peak first.
+			dcorr(&corr, ints[isa], i0[isa]);
+			dpara3(geach, corr);
+			if((fabs(geach[0])+fabs(geach[1]))>NX(ints[isa])){
+				warning_once("subaperture %ld has incorrect gradient measurement\n", isa);
+				geach[0]=0;
+				geach[1]=0;
+			}
+			geach[0]*=pixthetax;
+			geach[1]*=pixthetay;
+		}
+			break;
+		case PTYPE_CORRS:{//Correlation. Sum first (to be removed. Not working well)
+			dcorr(&corr, ints[isa], i0[isa]);
+			parabolic_peak_sum(geach, corr, 5);
+			geach[0]*=pixthetax;
+			geach[1]*=pixthetay;
+		}
+			break;
+		}
+		if(type!=PTYPE_MF&&srot){//Matched filter already contains the rotation.
+			real theta=srot[isa];
+			real cx=cos(theta);
+			real sx=sin(theta);
+			real tmp=geach[0]*cx-geach[1]*sx;
+			geach[1]=geach[0]*sx+geach[1]*cx;
+			geach[0]=tmp;
+		}
+		pgradx[isa]=geach[0];
+		pgrady[isa]=geach[1];
+	}//for isa
+	dfree(corr);
+}

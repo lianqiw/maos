@@ -483,6 +483,43 @@ static void test_psd2d_cell(void **state){
 	mapfree(s2);
 }
 
+/** ar1_ts(): RMS, correlation between steps, constant with rho=1, and the average removal. */
+static void test_ar1_ts(void **state){
+	(void)state;
+	rand_t rstat;
+	seed_rand(&rstat, 2);
+	const long nmod=200, nstep=500;
+	dmat *ts=dnew(nmod+2, nstep);
+	ar1_ts(ts, 1, nmod, 2, 0.9, 0, &rstat);
+	real sum2=0, corr=0;
+	for(long it=0; it<nstep; it++){
+		assert_float_equal(P(ts, 0, it), 0, 0);/*rows outside of the block are not touched*/
+		assert_float_equal(P(ts, nmod+1, it), 0, 0);
+		for(long im=1; im<=nmod; im++){
+			sum2+=P(ts, im, it)*P(ts, im, it);
+			if(it>0) corr+=P(ts, im, it)*P(ts, im, it-1);
+		}
+	}
+	assert_float_equal(sqrt(sum2/(nmod*nstep)), 2, 0.1);
+	assert_float_equal(corr/sum2, 0.9, 0.02);
+	/*rho=1: constant; rmmean: zero average with the same RMS*/
+	dzero(ts);
+	ar1_ts(ts, 0, nmod, 2, 1, 1, &rstat);
+	sum2=0;
+	for(long it=0; it<nstep; it++){
+		real avg=0;
+		for(long im=0; im<nmod; im++){
+			assert_float_equal(P(ts, im, it), P(ts, im, 0), 0);
+			avg+=P(ts, im, it);
+		}
+		assert_float_equal(avg, 0, fmax(1e-10, 20*TEPS*nmod));//sum of nmod values of about 2
+	}
+	for(long im=0; im<nmod; im++){
+		sum2+=P(ts, im, 0)*P(ts, im, 0);
+	}
+	assert_float_equal(sqrt(sum2/nmod), 2, 0.3);
+	dfree(ts);
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(test_psd2d),
 	cmocka_unit_test(test_stfun),
@@ -495,5 +532,6 @@ UNITTEST_MAIN(
 	cmocka_unit_test(test_psd2ts),
 	cmocka_unit_test(test_add_psd),
 	cmocka_unit_test(test_psd_select),
-	cmocka_unit_test(test_psd2d_cell)
+	cmocka_unit_test(test_psd2d_cell),
+	cmocka_unit_test(test_ar1_ts)
 )

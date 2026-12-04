@@ -1,6 +1,6 @@
 /*
   Copyright 2009-2026 Lianqi Wang
-  
+
   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).
 
   MAOS is free software: you can redistribute it and/or modify it under the
@@ -15,21 +15,16 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-/**
-   \file hexpupil.h
-   Routines for hexagonal pupil modeling
-*/
-
-#ifndef AO_LIB_HEXPUPIL_H
-#define AO_LIB_HEXPUPIL_H
-
-#include "../math/mathdef.h"
-#include "map.h"
+#ifndef AOS_LIB_DMCLIP_H
+#define AOS_LIB_DMCLIP_H
 #include "loc.h"
-dmat *hexcent(const dmat *segment);
-void hexfill(map_t *A, real cx, real cy, real dseg, real value);
-void hexfill_gray(map_t *A, real cx, real cy, real dseg, real value);
-map_t *hexamp(const dmat *segment, real dx, int nx, int ny, int gray);
-dsp *hexptt(const dmat *segment, real dx, int nx, int ny);
-dsp *hexptt_loc(const dmat *segment, const loc_t *loc);
+/**
+   \file dmclip.h
+
+   Limits of deformable mirror (DM) commands: the stroke of each actuator and
+   the difference between neighboring actuators (inter-actuator stroke). The commands are a vector of the actuators of a DM in the order
+   of its grid aloc. All limits are in the unit of the commands.
+*/
+long dmclip_stroke(dmat *cmd, const dmat *stroke);
+long dmclip_ia(dmat *cmd, const loc_t *aloc, real iastroke, const lmat *stuck);
 #endif

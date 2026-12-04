@@ -747,6 +747,14 @@ static void kalman_multirate(void **state){
 	dfree(coeff);
 }
 
+/** lowpass_coeff(): limits and the exponential smoothing coefficient. */
+static void servo_lowpass_coeff(void **state){
+	(void)state;
+	assert_float_equal(lowpass_coeff(0, 1e-3), 0, 0);
+	assert_float_equal(lowpass_coeff(-1, 1e-3), 0, 0);
+	assert_float_equal(lowpass_coeff(1000, 1e-3), 1, 0);
+	assert_float_equal(lowpass_coeff(10, 1e-3), 1-exp(-2*M_PI*0.01), 1e-12);
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(servo_optim_psd),
 	cmocka_unit_test(servo_optim_type2),
@@ -758,5 +766,6 @@ UNITTEST_MAIN(
 	cmocka_unit_test(kalman_sde_psd),
 	cmocka_unit_test(kalman_sde_fit_cov),
 	cmocka_unit_test(kalman_sde_fit_vib),
-	cmocka_unit_test(kalman_multirate)
+	cmocka_unit_test(kalman_multirate),
+	cmocka_unit_test(servo_lowpass_coeff)
 )

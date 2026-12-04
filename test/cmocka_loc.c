@@ -153,6 +153,50 @@ static void loc_mkw_circular(void **state){
 	dspfree(W0); dfree(W1);
 	locfree(loc);
 }
+/** mkw_apply() and mkw_mcc(): the weighted inner product is the variance over the aperture, scaled by the weight of each direction. */
+static void loc_mkw_apply(void **state){
+	(void)state;
+	const real dx=1./16.;
+	loc_t *loc=mksqloc_auto(48, 48, dx, dx);
+	dsp *W0=NULL;
+	dmat *W1=NULL;
+	mkw_circular(loc, 0, 0, 1, &W0, &W1);
+	dmat *ox=mkopd(loc, 0.3, 1, 0, 0);
+	dmat *of=mkopd(loc, 0, 0, 0, 1);
+	const real varx=wvar(W0, W1, ox);
+	/*two directions with weights 1 and 3*/
+	dcell *A=dcellnew(2, 2);
+	P(A, 0, 0)=dref(ox); P(A, 1, 0)=dref(ox);
+	P(A, 0, 1)=dref(of); P(A, 1, 1)=dref(of);
+	dmat *wt=dnew(2, 1); P(wt, 0)=1; P(wt, 1)=3;
+	dcell *mcc=mkw_mcc(A, A, W0, W1, wt);
+	assert_int_equal(NX(mcc), 2);
+	assert_int_equal(NY(mcc), 2);
+	/*sums over the grid: rounding error relative to the variance, larger than that of a single value*/
+	const real tolw=fmax(1e-10, 1000*TEPS*varx);
+	assert_float_equal(P(P(mcc, 0, 0), 0), 4*varx, 4*tolw);
+	assert_float_equal(P(P(mcc, 1, 1), 0), 4*wvar(W0, W1, of), fmax(1e-10, 1000*TEPS*fabs(4*wvar(W0, W1, of))));
+	assert_float_equal(P(P(mcc, 0, 1), 0), P(P(mcc, 1, 0), 0), 4*tolw);
+	/*x and x^2+y^2 are orthogonal on a centered circle*/
+	assert_float_equal(P(P(mcc, 0, 1), 0), 0, 1e-6);
+	cellfree(mcc);
+	/*no wt: weight 1*/
+	mcc=mkw_mcc(A, A, W0, W1, NULL);
+	assert_float_equal(P(P(mcc, 0, 0), 0), 2*varx, 2*tolw);
+	cellfree(mcc);
+	/*mkw_apply: x'*(W x) is the variance; piston is removed*/
+	dcell *x=dcellnew(2, 1);
+	P(x, 0)=ddup(ox); P(x, 1)=ddup(ox);
+	mkw_apply(x, W0, W1, wt);
+	assert_float_equal(ddot(ox, P(x, 0)), varx, tolw);
+	assert_float_equal(ddot(ox, P(x, 1)), 3*varx, 3*tolw);
+	dmat *pis=mkopd(loc, 1, 0, 0, 0);
+	assert_float_equal(ddot(pis, P(x, 0)), 0, tolw);
+	dfree(pis);
+	cellfree(x); cellfree(A); dfree(wt); dfree(ox); dfree(of);
+	dspfree(W0); dfree(W1);
+	locfree(loc);
+}
 /**
    Area integration of a circle (old test_int_reg and test_int_rand): pixel
    counting on a regular grid, Monte Carlo with uniform random points, gray
@@ -1001,6 +1045,7 @@ static void loc_reduce_cont(void **state){
 UNITTEST_MAIN(
 	cmocka_unit_test(loc_mkw_amp),
 	cmocka_unit_test(loc_mkw_circular),
+	cmocka_unit_test(loc_mkw_apply),
 	cmocka_unit_test(loc_area),
 	cmocka_unit_test(loc_sqlocrot),
 	cmocka_unit_test(loc_reduce_sparse),

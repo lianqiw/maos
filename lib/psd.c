@@ -654,3 +654,46 @@ dmat *psd2d(dmat **extra, const_anyarray screens_, real dx){
 	dfree(coeff);
 	return psd2;
 }
+/**
+   Generate a first order autoregressive (AR(1)) random time series of a block of
+   modes: \f$x_{t}=\rho x_{t-1}+\sqrt{1-\rho^2}\sigma n_t\f$ with \f$n_t\f$
+   unit normal. The series starts in the stationary state.
+
+   @param[in,out] ts The time series of the modes, nmod*nstep. Rows i0 to i0+n-1 are set.
+   @param[in] i0 The first mode (row) of the block.
+   @param[in] n Number of modes (rows) in the block.
+   @param[in] rms RMS of each mode. Nothing is done if rms<=0.
+   @param[in] rho Correlation coefficient between consecutive steps, in [0, 1].
+   1: constant in time. 0: uncorrelated.
+   @param[in] rmmean Whether to remove the average over the block at every step.
+   rms is still the RMS of each mode after the removal.
+   @param[in] rstat The random stream.
+*/
+void ar1_ts(dmat *ts, long i0, long n, real rms, real rho, int rmmean, rand_t *rstat){
+	if(rms<=0||n<=0) return;
+	if(i0<0||i0+n>NX(ts)){
+		error("Rows %ld to %ld are outside of ts, which has %ld rows.\n", i0, i0+n-1, NX(ts));
+	}
+	if(rho<0||rho>1){
+		error("rho=%g should be between 0 and 1.\n", rho);
+	}
+	if(rmmean&&n<2){
+		error("Removing the average needs at least 2 modes.\n");
+	}
+	const real sigma=rmmean?rms*sqrt((real)n/(n-1)):rms;
+	const real sigma2=sigma*sqrt(1-rho*rho);
+	dmat *raw=dnew(n, 1);
+	drandn(raw, sigma, rstat);
+	for(long isim=0; isim<NY(ts); isim++){
+		if(isim>0&&sigma2>0){
+			for(long ip=0; ip<n; ip++){
+				P(raw, ip)=rho*P(raw, ip)+sigma2*randn(rstat);
+			}
+		}
+		const real mean=rmmean?dsum(raw)/n:0;
+		for(long ip=0; ip<n; ip++){
+			P(ts, i0+ip, isim)=P(raw, ip)-mean;
+		}
+	}
+	dfree(raw);
+}

@@ -90,4 +90,5 @@ void sho_free(sho_t *sho);
 void sho_step(panyarray xout, sho_t *sho, anyarray xi, real dt, int average);
 void sho_reset(sho_t *sho);
 dmat *sho_filter(const dmat *xi, real dt, real f0, real zeta, int average);
+real lowpass_coeff(real fc, real dt);
 #endif

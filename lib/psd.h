@@ -33,6 +33,7 @@ real psd_inte2(const dmat *psdin);
 dmat *psd_reverse_cumu(const dmat *psdin, real scale);
 dmat* psd2ts(const dmat *psdin, rand_t *rstat, real dt, int nstep);
 dmat *psd2ts2(const dmat *psdin, int seed, real dt, int nstep);
+void ar1_ts(dmat *ts, long i0, long n, real rms, real rho, int rmmean, rand_t *rstat);
 dmat* add_psd(const dmat *psd1, const dmat *psd2, real scale2);
 void add_psd2(dmat **out, const dmat *in, real scale);
 dmat *psd_select(const dmat *psd, int im, int jm, int keepdc, real scale);

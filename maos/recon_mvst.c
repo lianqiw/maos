@@ -175,7 +175,7 @@ setup_recon_mvst(recon_t* recon, const parms_t* parms){
 	{
 		dcell* Q=NULL;/*the NGS modes in ploc. */
 		dcellmm(&Q, recon->fit->HA, FUw, "nn", 1);
-		QwQc=calcWmcc(Q, Q, recon->W0, recon->W1, parms->fit.wt);
+		QwQc=mkw_mcc(Q, Q, recon->W0, recon->W1, parms->fit.wt);
 		dcellfree(Q);
 	}
 	/*Compute the wavefront error due to measurement noise. Verified on
@@ -316,7 +316,7 @@ setup_recon_mvst(recon_t* recon, const parms_t* parms){
 	if(parms->save.setup){
 	dcell *QQ=NULL;
 	dcellmm(&QQ, recon->fit.HA, recon->MVModes,"nn", 1);
-	dcell *MCC=calcWmcc(QQ,QQ,recon->W0,recon->W1,recon->fitwt);
+	dcell *MCC=mkw_mcc(QQ, QQ, recon->W0, recon->W1, recon->fitwt);
 	writebin(MCC,"mvst_MCC");
 
 	dcellfree(MCC);

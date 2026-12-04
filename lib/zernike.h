@@ -22,6 +22,7 @@
 #define AOS_LIB_ZERNIKE_H
 #include "loc.h"
 dmat* zernike(const loc_t *loc, real D, int rmin, int rmax, int flag);
+void zernike_remove(dcell *opd, const loc_t *loc, real D, const dmat *wt, int nmod, dmat **pmod, dmat **pproj);
 dmat *zernike_cov_kolmogorov(int nr);
 dmat *cov_vonkarman(const loc_t *loc, const dmat *modz, real L0);
 dcell *cov_diagnolize(const dmat *mz, const dmat *cov);

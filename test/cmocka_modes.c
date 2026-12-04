@@ -19,8 +19,8 @@
 /*
   Tests of modal bases in lib/: Zernike modes and their Kolmogorov / von
   Karman covariance and KL modes (zernike.c), petal modes and petal phase
-  retrieval (petal.c), and disk harmonic (Fourier-Bessel) modes
-  (bessel_mode.c).
+  retrieval (petal.c), disk harmonic (Fourier-Bessel) modes
+  (bessel_mode.c), and hexagonal segments (segment.c).
 */
 /*Non-static library functions without a public prototype.*/
 void petal_connect(dmat **mout, dmat *mphi, int npetal, long nsa);
@@ -683,6 +683,40 @@ static void modes_petal_quadrant(void **state){
 	dcellfree(ints); dfree(amp); locfree(saloc);
 	dfree(phif); dfree(m); dfree(ampf);
 }
+/**
+   segment_centers() and segment_rotate(): Keck has 36 segments; a rotation passed to
+   segment_rotate() rotates the centers; the defaults are filled.
+*/
+static void modes_segment(void **state){
+	(void)state;
+	dmat *keck=dnew(7, 1);
+	const real cfg[7]={1, 1.8, 0.005, 11, 1, 1.75, 0};
+	for(int i=0; i<7; i++) P(keck, i)=cfg[i];
+	dmat *c0=segment_centers(keck);
+	assert_non_null(c0);
+	assert_int_equal(NX(c0), 36);
+	/*rotation by 30 degrees*/
+	const real rot=M_PI/6;
+	dmat *keck2=segment_rotate(keck, rot);
+	assert_float_equal(P(keck2, 6), 30, 1e-12);
+	dmat *c1=segment_centers(keck2);
+	assert_int_equal(NX(c1), 36);
+	for(long i=0; i<NX(c0); i++){
+		const real x=P(c0, i, 0)*cos(rot)-P(c0, i, 1)*sin(rot);
+		const real y=P(c0, i, 0)*sin(rot)+P(c0, i, 1)*cos(rot);
+		assert_float_equal(P(c1, i, 0), x, fmax(1e-9, 1000*TEPS));//coordinates up to about 5 m
+		assert_float_equal(P(c1, i, 1), y, fmax(1e-9, 1000*TEPS));
+	}
+	/*the optional values take their default; no rotation keeps the input*/
+	dmat *short4=dsub(keck, 0, 4, 0, 1);
+	dmat *r4=segment_rotate(short4, rot);
+	assert_int_equal(PN(r4), 7);
+	assert_float_equal(P(r4, 4), 0, 0);
+	assert_float_equal(P(r4, 5), 1, 0);
+	dmat *r0=segment_rotate(short4, 0);
+	assert_dmat_near(r0, short4, 0);
+	dfree(r0); dfree(r4); dfree(short4); dfree(c1); dfree(keck2); dfree(c0); dfree(keck);
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(modes_zernike_cov),
 	cmocka_unit_test(modes_zernike_misc),
@@ -694,5 +728,6 @@ UNITTEST_MAIN(
 	cmocka_unit_test(modes_petal_connect),
 	cmocka_unit_test(modes_deblur),
 	cmocka_unit_test(modes_petal_solve),
-	cmocka_unit_test(modes_petal_quadrant)
+	cmocka_unit_test(modes_petal_quadrant),
+	cmocka_unit_test(modes_segment)
 )

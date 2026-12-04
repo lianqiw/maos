@@ -49,17 +49,6 @@ typedef struct aper_t{
 }aper_t;
 
 /**
-   contains the data associated with a LLT uplink path.
- */
-typedef struct llt_t{
-    loc_t *loc;          /**<The grid that defines the LLT pupil*/
-    pts_t *pts;          /**<The LLT lower left grid point location*/
-    dmat *amp;          /**<The amplitude defined on loc*/
-    dcell *mcc;          /**<modal cross coupling matrix*/
-    dcell *imcc;         /**<inverse of imcc*/
-    dcell *ncpa;         /**<The LLT surface error*/
-}llt_t;
-/**
    contains the intensity statistics assiciated with a certain powfs for
 physical optics wfs. */
 typedef struct intstat_t{
@@ -74,15 +63,6 @@ typedef struct intstat_t{
 	dcell *cogmask;     /**<mask for cog calculation*/
 	dmat *cogsum;       /**<sum of i0 pixels included in CoG (threshold or mask) for each subaperture. Used by CoG with sigmatch=0.*/
 }intstat_t;
-/**
-   Cached data for sodium profile fitting (sodium_fit_wrap()) of a powfs.*/
-typedef struct fit_cache_t{
-    dccell *sepsf;      /**<short exposure PSF*/
-    dccell *i0m;        /**<subaperture image for each sodium bin*/
-    dcell *grad;        /**<model gradient*/
-    dcell *i0mv;        /**<vectorized i0m*/
-}fit_cache_t;
-
 /**
    contains the data associated with a certain type of WFS. not
 necessarily physical optics WFS.x */
@@ -117,7 +97,7 @@ typedef struct powfs_t{
     etf_t *etfsim;      /**<ETF for simulation.*/
     etf_t *etfsim2;     /**<Second ETF for interpolation during simulation.*/
     dmat *focus;        /**<additional focus error. (llt->fnrange)*/
-    llt_t *llt;         /**<uplink aperture parameters*/
+    beam_t *llt;        /**<The laser launch telescope (uplink).*/
     dccell *saimcc;     /**<inverse of p/t/t model cross coupling matrix for each subaps to compute ztilt.*/
     dcell *srot;        /**<subaperture rotation wrt LLT*/
     dcell *srsa;        /**<subaperture distance wrt LLT*/
@@ -132,7 +112,8 @@ typedef struct powfs_t{
     /*Matched filter */
     lcell *sprint;      /**<indices of subapertures to print sanea*/
     intstat_t *intstat; /**<matched filter i0 and its derivative.*/
-    fit_cache_t *fit_cache;/**<cached data for sodium profile fitting.*/
+    dccell *sodium_sepsf;/**<short exposure PSF kept for sodium profile fitting (sodium_fit_wrap()).*/
+    sodium_fit_cache_t *sodium_cache;/**<data kept by sodium_fit() for the next fitting.*/
     dmat *dtheta;       /**<sampling of the imaging fft grid. wvl/(embfac*dxsa);*/
     dcell *bkgrnd;      /**<wfs background image. from parms->powfs[ipowfs].bkgrndfn.*/
     dcell *bkgrndc;     /**<wfs background image calibration. from parms->powfs[ipowfs].bkgrndfnc.*/
@@ -146,7 +127,7 @@ typedef struct powfs_t{
 
     locfft_t **fieldstop;/**<For computing field stop (aka focal plane mask, spatial filter)*/
     struct pywfs_t *pywfs;/**<For pyramid WFS*/
-    struct fit_t *fit;  /**<Fit turbulence to lenslet grid. For aliasing computation.*/
+    dmfit_t **fit;      /**<Fit turbulence to lenslet grid of each WFS. For aliasing computation.*/
 }powfs_t;
 
 /**
@@ -197,64 +178,6 @@ typedef struct moao_t{
     lcell *actstuck;  /**<stuck actuators*/
     lcell *actfloat;  /**<floating actuators*/
 }moao_t;
-/**
-   A convenient wrap of the data to embed into muv_t for applying invpsd to opds defined on xloc.
-*/
-typedef struct invpsd_t{
-    dcell *invpsd;    /**<inverse of the turbulence PSF*/
-    ccell *fftxopd;   /**<temporary array to apply inverse PSD in Fourier domain.*/
-    loccell *xloc;     /**<points to recon->xloc*/
-    int     square;    /**<whether opd is on square xloc or not.*/
-}invpsd_t;
-/**
-   A convenient wrap of the data to embed into muv_t for applying fractal
-   regularization to opds defined on xloc.
- */
-typedef struct fractal_t{
-    dcell *xopd;      /**<A square array to embed x on xloc into for fractal */
-    loccell *xloc;      /**<points to recon->xloc*/
-    const real *wt;  /**<weight of each layer*/
-    real  r0;        /**<The Fried parameter*/
-    real  L0;        /**<The outer scale*/
-    real  scale;     /**<An additional scaling factor*/
-    long   ninit;      /**<The initial size to do with covariance matrix. 2 is minimum*/
-}fractal_t;
-/**
-   Holding parameters for DM fitting.
- */
-typedef struct fit_t{
-    //Input data from recon and parms. Do not free.
-    loccell *xloc;     /**<Input grid for DM fitting*/
-    loc_t   *floc;     /**<intermediate pupil plane grid. */
-    loccell *aloc;     /**<Destination grid (DM actuator)*/
-	dcell *amod;	   /**<recon->amod.*/
-    dsp  *W0;          /**<floc weighting for circle of diam aper.d*/
-    dmat *W1;          /**<floc weighting for circle of diam aper.d*/
-    dmat *thetax;      /**<DM fitting directions*/
-    dmat *thetay;      /**<DM fitting directions*/
-    dmat *wt;          /**<DM fitting weights*/
-    dmat *hs;          /**<DM fitting GS height*/
-    lcell *actstuck;
-    lcell *actfloat;
-    //Flags
-    char **misreg;
-    fit_cfg_t flag;
-    int notrecon;      /**<Not for reconstruction*/
-    int isref;         /**<Do not free generated data if isref is set*/
-	int modal;		   /**<Modal reconstruction*/
-    //Generated data
-    dspcell *HXF;      /**<ray tracing propagator from xloc to floc for fitting directions.*/
-    cell *HA;       /**<ray tracing from aloc or amod to floc for fitting directions.*/
-    dcell *actcpl;
-    dspcell* actextrap; /**<actuator interpolation*/
-    dspcell* actT;      /**<Treatment of stuck, extrapolated, and floating actuators included in HA: HA=(ray tracing)*actT. Block diagonal. Used by GPU fitting with ray tracing (gpu.fit=2).*/
-    dspcell *actslave;  /**<force slave actuators to have similar value to active neighbor ones.*/
-    dcell *NW;         /**<null modes for DM fit.*/
-
-    muv_t FR;          /**<DM fit right hand size matrix, solve FL*x=FR*y*/
-    muv_t FL;          /**<DM fit left hand size matrix*/
-
-}fit_t;
 
 /**
    contains data related to wavefront reconstruction and DM fitting. */
@@ -306,7 +229,7 @@ typedef struct recon_t{
 	dcell *amodpinv;   /**<Pinv of amod */
     lmat *anmod;       /**<Sizeof of amod*/
 
-    fit_t *fit;        /**<Holding data and parameters for DM fitting.*/
+    dmfit_t *fit;      /**<Holding data and parameters for DM fitting.*/
 
     dcell *aimcc;      /**<used for tip/tilt removal from DM commands.*/
     dsp *W0;          /**<floc weighting for circle of diam aper.d*/
@@ -477,11 +400,11 @@ typedef struct wfsints_t{
     const dmat *gradref;
     const dmat *opd;
     const dmat *lltopd;
-    ccell *work;/**<Work arrays (nthread*WFSINTS_NWORK) of each thread partition (thread_t.ithread), kept to avoid allocating them (and creating their FFT plans) at each step.*/
+    shwfs_ints_work_t **work;/**<Work space of shwfs_ints() for each thread partition (thread_t.ithread), kept to avoid allocating the arrays (and creating their FFT plans) at each step.*/
+    int nwork;   /**<Number of work spaces (thread partitions).*/
     int iwfs;
     int isim;
 }wfsints_t;
-enum{WFSINTS_NWORK=5};/**<Number of work arrays of each thread partition in wfsints_t.work: wvf, psf, psftmp, fftpsfout, lwvf.*/
 /**
   data for dithering statistics collection
 */
@@ -782,6 +705,7 @@ typedef struct sim_t{
     int wfsisim;       /**<record current simulations step for wfs.*/
     int perfisim;      /**<record current simulations step for pefevl.*/
     int reconisim;     /**<The time step for the gradlast data struct. =isim for OL, =isim-1 for CL*/
+    long nclip_max;    /**<Maximum number of DM actuators clipped by stroke so far, for printing.*/
     wfsflags_t *wfsflags;/**<Runtime flags for each wfs*/
     /*maintain pointer of other structs for use in thread functions.*/
     const parms_t *parms; /**<pointer to parms*/

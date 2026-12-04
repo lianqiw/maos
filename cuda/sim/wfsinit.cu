@@ -328,10 +328,10 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 		} else if(parms->powfs[ipowfs].usephy||parms->powfs[ipowfs].psfout||parms->powfs[ipowfs].pistatout){
 			/*If there is llt. */
 			if(powfs[ipowfs].llt){
-				if(powfs[ipowfs].llt->ncpa){
-					if(powfs[ipowfs].llt->ncpa->nx>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
+				if(powfs[ipowfs].llt->opd){
+					if(powfs[ipowfs].llt->opd->nx>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
 						cp2gpu(cuwfs[iwfs].lltncpa,
-							powfs[ipowfs].llt->ncpa->p[powfs[ipowfs].llt->ncpa->nx>1?wfsind:0]);
+							powfs[ipowfs].llt->opd->p[powfs[ipowfs].llt->opd->nx>1?wfsind:0]);
 					} else{
 						cuwfs[iwfs].lltncpa=cuwfs[iwfs0].lltncpa;
 					}

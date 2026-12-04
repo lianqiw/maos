@@ -89,7 +89,7 @@ cufit_grid::cufit_grid(const parms_t* parms, const recon_t* recon, const curecon
 		}
 		xcache=curcell(npsr, 1, xcnx(), xcny());
 	}
-	cp2gpu(fitwt, recon->fit->wt);
+	cp2gpu(fitwt, recon->fit->cfg.wt);
 
 	opdfit=curcell(nfit, 1, grid->fmap.nx, grid->fmap.ny);
 	opdfit2=curcell(nfit, 1, grid->fmap.nx, grid->fmap.ny);

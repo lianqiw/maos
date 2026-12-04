@@ -265,26 +265,7 @@ void evl_psf_push(zfarr *ca, long i, const dmat *psf, real psfcrop, real psftot,
 		return;
 	}
 	if(!*pcrop){
-		//The square of size 2*ir+2-odd covers ring ir and those inside.
-		const long cx=nx/2;
-		const long odd=nx&1;
-		dmat *ring=dnew((nx+1)/2, 1);
-		for(long iy=0; iy<nx; iy++){
-			const long ry=odd?labs(iy-cx):(iy>=cx?iy-cx:cx-iy-1);
-			for(long ix=0; ix<nx; ix++){
-				const long rx=odd?labs(ix-cx):(ix>=cx?ix-cx:cx-ix-1);
-				P(ring, MAX(rx, ry))+=P(psf, ix, iy);
-			}
-		}
-		const real thres=psfcrop*psftot;
-		real sum=0;
-		long ir=0;
-		for(; ir<NX(ring)-1; ir++){
-			sum+=P(ring, ir);
-			if(sum>=thres) break;
-		}
-		*pcrop=2*ir+2-odd;
-		dfree(ring);
+		*pcrop=psf_ee_size(psf, psfcrop, psftot);
 		dbg("PSF of size %ld is cropped to %ld for %g ensquared energy.\n", nx, *pcrop, psfcrop);
 	}
 	if(*pcrop<nx){
@@ -397,36 +378,6 @@ void addlow2dm(dcell** dmval, const parms_t *parms, const recon_t *recon, const 
 	}else{//ahst
 		dcellmm(dmval, recon->ngsmod->Modes, low_val, "nn", gain);
 	}
-}
-/**
-   Generate first order autoregressive time series for a block of modes.
-
-   @param[in,out] ts The time series (nmod*nsim). Rows i0 to i0+n-1 are set.
-   @param[in] i0 The first mode.
-   @param[in] n Number of modes in the block.
-   @param[in] rms RMS of each mode. The average over the block is removed if rmmean is set, after which the RMS is still rms.
-   @param[in] rmmean Whether to remove the average over the block at every step.
-   @param[in] rho Correlation coefficient between consecutive steps.
-   @param[in] rstat The random stream.
-*/
-void mode_ar1(dmat *ts, long i0, long n, real rms, int rmmean, real rho, rand_t *rstat){
-	if(rms<=0||n<=0) return;
-	const real sigma=rmmean?rms*sqrt((real)n/(n-1)):rms;
-	const real sigma2=sigma*sqrt(1-rho*rho);
-	dmat *raw=dnew(n, 1);
-	drandn(raw, sigma, rstat);
-	for(long isim=0; isim<NY(ts); isim++){
-		if(isim>0&&sigma2>0){
-			for(long ip=0; ip<n; ip++){
-				P(raw, ip)=rho*P(raw, ip)+sigma2*randn(rstat);
-			}
-		}
-		const real mean=rmmean?dsum(raw)/n:0;
-		for(long ip=0; ip<n; ip++){
-			P(ts, i0+ip, isim)=P(raw, ip)-mean;
-		}
-	}
-	dfree(raw);
 }
 /**
    Add the OPD of the modes of time step isim, scaled by alpha.

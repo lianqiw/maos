@@ -69,7 +69,7 @@ void petal_screen_seed(sim_t *simu){
 	rand_t rstat;
 	seed_rand(&rstat, lrand(simu->misc_rand));
 	simu->petal_ts=dnew(np, tau>0?parms->sim.end:1);
-	mode_ar1(simu->petal_ts, 0, np, parms->aper.petal_rms, 1, tau>0?exp(-parms->sim.dt/tau):1, &rstat);
+	ar1_ts(simu->petal_ts, 0, np, parms->aper.petal_rms, tau>0?exp(-parms->sim.dt/tau):1, 1, &rstat);
 	if(parms->save.extra){
 		writebin(simu->petal_ts, "extra/petal_ts_%d", simu->seed);
 	}

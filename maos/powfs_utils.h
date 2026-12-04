@@ -27,12 +27,11 @@
 #ifndef AOS_POWFS_UTILS_H
 #define AOS_POWFS_UTILS_H
 #include "common.h"
-void print_nea(const dcell* sanea, const lcell* sprint, const loc_t* saloc);
 void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs);
 void cog_wrap(const parms_t* parms, powfs_t* powfs, int ipowfs, int update);
 void setup_shwfs_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int mode, int icol, real deltah, real thresh);
 void etf_release(powfs_t* powfs, etf_t** petf);
-void shwfs_grad(dmat **pgrad, dmat *ints[], const parms_t *parms, const powfs_t *powfs, int iwfs, int phytype);
+void shwfs_grad_wrap(dmat **pgrad, const dcell *ints, const parms_t *parms, const powfs_t *powfs, int iwfs, int phytype);
 void maxapriori(real *g, const dmat *ints, const parms_t *parms, 
 		const powfs_t *powfs, int iwfs, long isa, int noisy,
 		real bkgrnd, real rne);

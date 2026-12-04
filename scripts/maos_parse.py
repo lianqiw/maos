@@ -154,8 +154,8 @@ def parse_func(srcdir, files):
     () as the comma separated arguments. Anything with nested parentheses
     (function pointers, macros with arguments) is skipped, as is anything
     with fewer than two words before '(' or with an argument that is a
-    single word other than a number, a string literal or "..." (this includes "(void)" and
-    "()", so functions without arguments are never returned).
+    single word other than a number, a string literal or "..." (this includes
+    "()"). A function declared with "(void)" is returned with no argument.
 
     'const' is removed everywhere, including inside identifiers, and
     'const_' type prefixes (const_anyarray) are dropped.
@@ -205,6 +205,8 @@ def parse_func(srcdir, files):
                 continue
 
             args=ln[openp+1:closep].split(',')
+            if ln[openp+1:closep].strip()=='void': #no argument
+                args=[]
             #Text between the previous match and '(': "... type name"
             defs=ln[end:openp].lstrip().rstrip().split(' ')
             msg=''
