@@ -125,7 +125,7 @@ static void setup_parms_maos(parms_s* parms){
 	READ_DBL(maos.zadeg); parms->maos.za=parms->maos.zadeg*M_PI/180.;
 	READ_DBL(maos.hc);
 	READ_DBL(maos.hs);
-	READ_DBL(maos.D);
+	READ_DBL(maos.D);//not used
 	READ_INT(maos.nmod);
 	parms->maos.nseed=readcfg_intarr(&parms->maos.seeds, 0, 0, "maos.seeds");
 

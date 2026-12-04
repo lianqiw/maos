@@ -225,7 +225,8 @@ lock file). Therefore:
   maos prints `There are no seed to run. Use -O to override.` and exits.
 
 `sim.start` and `sim.end` (default `0` and `500` in \ref sim) set the first and
-last (exclusive) time step. `sim.dt` (default `1/600` s) is the loop time step.
+last (exclusive) time step. With `sim.end=0`, maos only does the setup; with
+`sim.end=-1`, it only processes the parameters and writes `maos_done.yaml`. `sim.dt` (default `1/600` s) is the loop time step.
 
 \subsection sect-config Configuration files
 

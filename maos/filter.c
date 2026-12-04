@@ -299,14 +299,14 @@ static void filter_cl(sim_t* simu){
 	}
 	/*Do the servo filtering. First simulate a drop frame*/
 	int drop=0;
-	if(simu->dmerr&&parms->sim.dtrat_skip){
-		if(parms->sim.dtrat_skip>0){
-			if((isim+1)%parms->sim.dtrat_skip==0){//evenly
+	if(simu->dmerr&&parms->dbg.drop_frame){
+		if(parms->dbg.drop_frame>0){
+			if((isim+1)%parms->dbg.drop_frame==0){//evenly
 				drop=1;
 			}
-		} else if(parms->sim.dtrat_skip<0){//use random draws
+		} else if(parms->dbg.drop_frame<0){//use random draws
 			real tmp=randu(simu->misc_rand);
-			if(tmp*(-parms->sim.dtrat_skip)<1.){
+			if(tmp*(-parms->dbg.drop_frame)<1.){
 				drop=1;
 			}
 		}

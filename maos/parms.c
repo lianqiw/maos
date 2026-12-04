@@ -221,7 +221,6 @@ void free_parms(parms_t *parms){
 	free_strarr(parms->recon.distortion_tel2wfs,parms->nwfs);
 	dfree(parms->dirs);
 	dfree(parms->dirrecon);
-	lfree(parms->dbg.tomo_maxit);
 	dcellfree(parms->dbg.dmoff);
 	dcellfree(parms->dbg.gradoff);
 	dfree(parms->dbg.atm);
@@ -1279,10 +1278,7 @@ static void readcfg_atm(parms_t *parms){
 	READ_DBL(atm.r0z);
 	READ_DBL(atm.dx);
 	READ_INT(atm.wdrand);
-	READ_INT(atm.method);
 	READ_INT(atm.frozenflow);
-	READ_INT(atm.ninit);
-	READ_INT(atm.share);
 	READ_INT(atm.r0evolve);
 	READ_INT(atm.dtrat);
 	READ_INT(atm.interp);
@@ -1900,7 +1896,6 @@ static void readcfg_sim(parms_t *parms){
 	READ_DBL(sim.zetadm);
 	//READ_DBL(sim.f0tt);
 	//READ_DBL(sim.zetatt);
-	READ_DBL(sim.aptwfs);
 	READ_DBL(sim.eptwfs);
 	READ_DBL(sim.eptsph);
 	READ_DBL(sim.alhi);
@@ -1922,7 +1917,6 @@ static void readcfg_sim(parms_t *parms){
 	parms->sim.nseed=(int)NX(parms->sim.seeds);
 	READ_DBL(sim.dt);
 	READ_DBL(sim.dtref);
-	READ_INT(sim.dtrat_skip);
 	READ_INT(sim.start);
 	READ_INT(sim.end);
 	READ_INT(sim.pause);
@@ -2034,8 +2028,11 @@ static void readcfg_plot(parms_t *parms){
 static void readcfg_dbg(parms_t *parms){
 	READ_DMAT(dbg.atm); if(dsumabs(parms->dbg.atm)==0){ dfree(parms->dbg.atm); parms->dbg.atm=NULL; }
 	READ_INT(dbg.mvstlimit);
+	READ_INT(dbg.drop_frame);
+	READ_INT(dbg.atm_noshare);
+	READ_INT(dbg.atm_method);
+	READ_INT(dbg.fractal_ninit);
 	READ_INT(dbg.annular_W);
-	READ_LMAT(dbg.tomo_maxit);
 	READ_INT(dbg.tomo_hxw);
 	READ_INT(dbg.ecovxx);
 	READ_INT(dbg.useopdr);
@@ -2265,7 +2262,8 @@ static void setup_parms_postproc_za(parms_t *parms){
    among the setup_parms_postproc_* functions and finalizes sim.closeloop,
    atm.frozenflow, sim.dt (0 without frozen flow), recon.split, recon.glao (0
    in evlol), sim.dmproj, and the modes forced by sim.idealtomo and
-   sim.skysim. Later functions may rely on these and must not change them.
+   sim.skysim. Later functions may rely on these and must not change them
+   (setup_parms_check() verifies some).
 
    @param[in,out] parms The parameter struct.
 */
@@ -2290,16 +2288,6 @@ static void setup_parms_postproc_modes(parms_t *parms){
 			}
 		}
 		parms->save.extra=1;
-	}
-	if(NX(parms->dbg.tomo_maxit)){
-		warning("dbg.tomo_maxit is set. Will run in open loop mode\n to repeat the simulations"
-			" with different values of tomo.maxit.\n");
-		parms->sim.closeloop=0;
-		parms->atm.frozenflow=1;
-		for(int ips=0; ips<parms->atm.nps; ips++){
-			P(parms->atm.ws,ips)=0;/*set windspeed to zero. */
-		}
-		parms->sim.end=(int)NX(parms->dbg.tomo_maxit);
 	}
 	if(parms->sim.idealtomo){
 		if(parms->recon.glao){
@@ -2556,7 +2544,7 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 		} 
 		/*Do we ever do physical optics.*/
 		if(powfsi->phystep!=-1 && powfsi->use
-			&&(powfsi->phystep<parms->sim.end||parms->sim.end<=parms->sim.start)){//sim.end<=sim.start: setup only
+			&&(powfsi->phystep<parms->sim.end||parms->sim.end<=parms->sim.start)){//sim.end<=sim.start: setup only or parameters only
 			powfsi->usephy=1;
 			parms->nphypowfs++;
 			if(!parms->sim.closeloop){
@@ -3067,7 +3055,7 @@ static void setup_parms_postproc_atm(parms_t *parms){
 	if(!parms->atm.frozenflow){
 		if(parms->sim.end>parms->sim.start+10){
 			dbg("Disable turbulence file based sharing in open loop nonfrozenflow simulation\n");
-			parms->atm.share=0;
+			parms->dbg.atm_noshare=1;
 		}
 	}
 }
@@ -3202,7 +3190,7 @@ static void setup_parms_postproc_atm_size(parms_t *parms){
 				P(parms->atm.size, 0), P(parms->atm.size, 1), Nmax*parms->atm.dx, Nmax*parms->atm.dx);
 		}
 	}
-	if(parms->atm.method==1){/*must be square and 1+power of 2 */
+	if(parms->dbg.atm_method==1){/*fractal: must be square and 1+power of 2 */
 		long nn=parms->atm.nx>parms->atm.ny?parms->atm.nx:parms->atm.ny;
 		parms->atm.nx=1+nextpow2(nn);
 		parms->atm.ny=parms->atm.nx;
@@ -3607,9 +3595,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 	if(parms->atm.frozenflow&&!parms->dbg.nocgwarm){
 		parms->fit.cgwarm=1;
 		parms->lsr.cgwarm=1;
-		if(!NX(parms->dbg.tomo_maxit)){
-			parms->tomo.cgwarm=1;
-		}
+		parms->tomo.cgwarm=1;
 	}//else: no warm
 	if(parms->recon.split==1&&!parms->sim.closeloop&&parms->ndm>1){
 		warning("ahst split tomography does not have good NGS correction in open loop.\n");
@@ -4190,6 +4176,53 @@ static void print_parms(const parms_t *parms){
 }
 
 /**
+   Check the consistency of parameters that are set in different
+   setup_parms_postproc_* functions (or in setup_parms_gpu()), which their
+   ordering can break. Called at the end of setup_parms() and setup_parms_gpu().
+   A failure is a bug in parms.c.
+
+   @param[in] parms The parameter struct.
+*/
+static void setup_parms_check(const parms_t *parms){
+	//recon.split is final after setup_parms_postproc_modes().
+	if(parms->recon.split&&(!parms->nwfs||!parms->sim.closeloop||!parms->ndm||parms->evl.tomo||parms->sim.evlol)){
+		error("recon.split=%d is not supported in this configuration.\n", parms->recon.split);
+	}
+	if(parms->dirrecon){//made by make_dirs() after recon.split is final.
+		long ndir=parms->fit.nfit;
+		for(int iwfsr=0; iwfsr<parms->nwfsr; iwfsr++){
+			if(!(parms->recon.split&&parms->powfs[parms->wfsr[iwfsr].powfs].lo)) ndir++;
+		}
+		if(NY(parms->dirrecon)!=ndir){
+			error("dirrecon has %ld directions, expect %ld with recon.split=%d.\n", NY(parms->dirrecon), ndir, parms->recon.split);
+		}
+	}
+	if(!parms->atm.frozenflow&&parms->sim.dt!=0){
+		error("sim.dt=%g should be 0 without frozen flow.\n", parms->sim.dt);
+	}
+	if(parms->recon.glao&&parms->ndm!=1){
+		error("GLAO requires 1 DM, there are %d.\n", parms->ndm);
+	}
+	if((parms->recon.alg==RECON_MVR||parms->sim.dmproj)&&parms->fit.alg<0){
+		error("fit.alg=%d is not resolved.\n", parms->fit.alg);
+	}
+	if(parms->recon.alg==RECON_MVR&&parms->tomo.alg<0){
+		error("tomo.alg=%d is not resolved.\n", parms->tomo.alg);
+	}
+	if(parms->fit.square&&parms->load.aloc){
+		error("fit.square contradicts load.aloc.\n");
+	}
+	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+		const powfs_cfg_t *powfsi=&parms->powfs[ipowfs];
+		if(powfsi->pycfg&&powfsi->pycfg->siglev!=powfsi->siglev){//siglev is scaled in postproc_dtref
+			error("powfs%d: pycfg->siglev=%g does not match siglev=%g.\n", ipowfs, powfsi->pycfg->siglev, powfsi->siglev);
+		}
+		if(powfsi->use&&powfsi->step<parms->sim.start){
+			error("powfs%d: step=%d is before sim.start=%d.\n", ipowfs, powfsi->step, parms->sim.start);
+		}
+	}
+}
+/**
    This routine calles other routines in this file to setup the parms parameter
    struct parms and check for possible errors. parms is kept constant after
    returned from setup_parms.
@@ -4281,6 +4314,7 @@ parms_t *setup_parms(const char *mainconf, const char* extraconf, int override){
 	setup_parms_postproc_dm(parms);
 	setup_parms_postproc_recon(parms);
 	setup_parms_postproc_misc(parms);
+	setup_parms_check(parms);
 	if(parms->sim.nseed>0){
 		print_parms(parms);
 		print_mem("After setup_parms");
@@ -4450,4 +4484,5 @@ void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
 	} else{
 		memset(&(parms->gpu),0,sizeof(gpu_cfg_t));
 	}
+	setup_parms_check(parms);
 }

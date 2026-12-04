@@ -61,13 +61,13 @@ static mapcell* genatm_do(sim_t* simu){
 			gs->nx=NX(atm);
 			gs->ny=NY(atm);
 			gs->nlayer=atm->nps;
-			gs->ninit=atm->ninit;
-			gs->share=atm->share;
+			gs->ninit=parms->dbg.fractal_ninit;
+			gs->share=!parms->dbg.atm_noshare;
 			if((parms->atm.r0evolve&1)==1){
 				dbg("Scaling turbulence screen spatially\n");
 				gs->r0logpsds=atm->r0logpsds;
 			}
-			switch(parms->atm.method){
+			switch(parms->dbg.atm_method){
 			case 0:
 				gs->slope=-11./3.;
 				break;
@@ -78,7 +78,7 @@ static mapcell* genatm_do(sim_t* simu){
 				gs->slope=-4.;
 				break;
 			default:
-				gs->slope=parms->atm.method;
+				gs->slope=parms->dbg.atm_method;
 			}
 		}
 		//tic;
