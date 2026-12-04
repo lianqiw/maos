@@ -118,7 +118,7 @@ void gerchberg_saxton(dmat **pphi1, dmat **mphi1, const dmat *amp1, const dmat *
 		}
 		cfft2(wvf1, 1);//to pupil plane
 		if(mode || (irep+1)==nrep){
-			carg2d(&phi1e, 0, wvf1, 1);
+			carg_to(&phi1e, 0, wvf1, 1);
 			dembed(phi1u, phi1e, 0);
 		}
 		if(mode){

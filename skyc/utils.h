@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_UTILS_H
-#define SKYC_UTILS_H
+#ifndef AOS_SKYC_UTILS_H
+#define AOS_SKYC_UTILS_H
 #include "skyc.h"
 void free_arg(arg_s** parg);
 arg_s *parse_args(int argc, const char *argv[]);

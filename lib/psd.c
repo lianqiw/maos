@@ -417,7 +417,7 @@ dmat* psd2ts(const dmat* psdin, rand_t* rstat, real dt, int nstepin){
 	}
 	cfft2(wshat, -1);
 	dmat* out=NULL;
-	creal2d(&out, 0, wshat, 1);
+	creal_to(&out, 0, wshat, 1);
 	cfree(wshat);
 	dfree(psd);
 	dfree(fs);
@@ -546,11 +546,11 @@ dmat *psd2d_aniso(const dmat *screen, real dx){
 		return NULL;
 	}
 	cmat *hat=NULL;
-	ccpd(&hat, screen);
+	ccp_real(&hat, screen);
 	cfft2(hat, -1);
 	dmat *psd=NULL;
 	cfftshift(hat);
-	cabs22d(&psd, 1, hat, 1./(PN(screen)*PN(screen)));
+	cabs2_to(&psd, 1, hat, 1./(PN(screen)*PN(screen)));
 	cfree(hat);
 	long npsd=MIN(NX(screen), NY(screen))/2+1;
 	dmat *rvec=dnew(npsd,1);

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef __AOS_TYPES_H__
-#define __AOS_TYPES_H__
+#ifndef AOS_MAOS_TYPES_H
+#define AOS_MAOS_TYPES_H
 #include <pthread.h>
 #include "../lib/aos.h"
 /**

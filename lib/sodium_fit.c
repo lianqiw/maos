@@ -86,7 +86,7 @@ static dmat *sodium_fit_vec(const dcell *i0){
    Least squares solution of A*x=b from the SVD of A (A=U*S*V'), which does not
    square the condition number of A as the normal equations (A'*A)x=A'*b do;
    the fit of nearby sodium layers fails with them in single precision. The
-   singular values are dropped as dsvd_pow2() drops the eigenvalues of
+   singular values are dropped as dsvd_pow_thres() drops the eigenvalues of
    A'*A (s^2): those below thres1 times the largest, or thres2 times the
    previous one, together with all smaller ones.
 

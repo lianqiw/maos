@@ -16,7 +16,7 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /**
-	\file scheduler_ws.c This file contains routines to use libwebsockets
+	\file scheduler_lws.c This file contains routines to use libwebsockets
 	handle http connection, serving files, upgrade the connection to websocket,
 	and read and write websocket messages.
 */

@@ -251,7 +251,7 @@ static void sparse_spmm(void **state){
 	dspfree(A);
 }
 
-/** dspmulsp/dspmulsp2 for all transpose combinations; multiplying by a diagonal matrix scales columns (old disabled test_spmul). */
+/** dspmulsp/dspmulsp_add for all transpose combinations; multiplying by a diagonal matrix scales columns (old disabled test_spmul). */
 static void sparse_spmulsp(void **state){
 	(void)state;
 	rand_t rstat;
@@ -265,9 +265,9 @@ static void sparse_spmulsp(void **state){
 	dsp *AW=dspmulsp(A, W, "nn");
 	dsp *AW2=dspdup(A);
 	dspmuldiag(AW2, w, 1);
-	dsp *diff=dspadd2(AW, 1, AW2, -1);
+	dsp *diff=dspadd_new(AW, 1, AW2, -1);
 	dmat *Fd=full(diff);
-	assert_float_equal(dmaxabs(Fd), 0, TOL*10);
+	assert_float_equal(dabsmax(Fd), 0, TOL*10);
 	dfree(Fd);
 	dspfree(diff);
 	//same with spscaley
@@ -302,7 +302,7 @@ static void sparse_spmulsp(void **state){
 		assert_int_equal(NY(C), n3);
 		assert_sp_dense(C, Cref, TOL);
 		//spmulsp2 accumulates with scale
-		dspmulsp2(&C, B1, B2, tr, -3);
+		dspmulsp_add(&C, B1, B2, tr, -3);
 		dscale(Cref, -2);
 		assert_sp_dense(C, Cref, TOL*10);
 		//dcellmm with sparse operands and NULL output gives sparse result
@@ -318,7 +318,7 @@ static void sparse_spmulsp(void **state){
 	}
 	//NULL operands do nothing
 	dsp *C=NULL;
-	dspmulsp2(&C, NULL, NULL, "nn", 1);
+	dspmulsp_add(&C, NULL, NULL, "nn", 1);
 	assert_null(C);
 }
 
@@ -427,7 +427,7 @@ static void sparse_add(void **state){
 	dmat *ref=NULL;
 	dadd(&ref, 0, FA, 2);
 	dadd(&ref, 1, FB, -3);
-	dsp *C=dspadd2(A, 2, B, -3);
+	dsp *C=dspadd_new(A, 2, B, -3);
 	assert_sp_dense(C, ref, TOL);
 	//spadd2 (CSparse cs_add) may leave row indices unsorted; spsort fixes the order without changing values.
 	dspsort(C);
@@ -446,7 +446,7 @@ static void sparse_add(void **state){
 	dspadd(&C, 1, NULL, 2);
 	assert_sp_dense(C, ref, TOL);
 	//A-A has no nonzeros left
-	dsp *Z=dspadd2(A, 1, A, -1);
+	dsp *Z=dspadd_new(A, 1, A, -1);
 	assert_int_equal(Z->pp[NY(Z)], 0);
 	dspfree(Z);
 	//spscale
@@ -470,7 +470,7 @@ static void sparse_add(void **state){
 
 	//spdroptol drops elements not above thres*max|A|
 	C=dspdup(A);
-	real maxa=dmaxabs(FA);
+	real maxa=dabsmax(FA);
 	dspdroptol(C, 0.5);
 	dmat *FAd=ddup(FA);
 	for(long i=0; i<PN(FAd); i++){
@@ -756,8 +756,8 @@ static void sparse_complex_mm(void **state){
 	cspfull(&Ef, E, 'n', 1);
 	csp *Eh=csptrans(E);
 	csp *C2=NULL;
-	cspmulsp2(&C2, A, Eh, "nn", 2);
-	cspmulsp2(&C2, A, Eh, "nn", 2);
+	cspmulsp_add(&C2, A, Eh, "nn", 2);
+	cspmulsp_add(&C2, A, Eh, "nn", 2);
 	cspfree(Eh);
 	cspfull(&Cf, C2, 'n', 1);
 	for(long j=0; j<2; j++){
@@ -808,12 +808,12 @@ static void sparse_misc2(void **state){
 	dfree(Arf);
 	assert_null(dspref(NULL));
 	//spnew2 has the same shape and capacity
-	dsp *B=dspnew2(Ar);
+	dsp *B=dspnew_like(Ar);
 	assert_int_equal(NX(B), 5);
 	assert_int_equal(NY(B), 4);
 	assert_int_equal(B->nzmax, Ar->pp[Ar->ny]);
 	dspfree(B);
-	assert_null(dspnew2(NULL));
+	assert_null(dspnew_like(NULL));
 	//spclean drops explicit zeros
 	dsp *Cl=dspdup(Ar);
 	long nz=Cl->pp[Cl->ny];

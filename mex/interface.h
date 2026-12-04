@@ -159,6 +159,23 @@ mxArray *l2mx(const lmat *A){
     dfree(out);
     return B;
 }
+/**
+   Convert imat to a Matlab double array (Matlab integer types are not used).
+
+   @param[in] A Integer matrix.
+   @return New Matlab double array.
+*/
+mxArray *i2mx(const imat *A){
+    dmat *out=A?dnew(A->nx, A->ny):NULL;
+    if(A){
+        for(long i=0; i<A->nx*A->ny; i++){
+            P(out, i)=(real)P(A, i);
+        }
+    }
+    mxArray *B=d2mx(out);
+    dfree(out);
+    return B;
+}
 /*
 mxArray *dcell2mx(const dcell *A){
     if(!A) return mxCreateCellMatrix(0,0);
@@ -181,7 +198,7 @@ mxArray *ccell2mx(const ccell *A){
     return out;
     }*/
 /**
-   Convert any supported maos object (dmat, cmat, loc_t, dsp, lmat, or a cell array of them,
+   Convert any supported maos object (dmat, cmat, loc_t, dsp, lmat, imat, or a cell array of them,
    recursively) to the corresponding Matlab array, dispatching on its id. Data is copied.
 
    @param[in] A_ maos object. May be NULL.
@@ -216,7 +233,7 @@ mxArray *any2mx(const void *A_){
 	out=l2mx((lmat*)A_);
 	break;
     case M_INT32:
-	out=l2mx((lmat*)A_);
+	out=i2mx((imat*)A_);
 	break;
     default:
 	dbg("id=%ld is not handled.\n", id);

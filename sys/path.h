@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_LIB_PATH_H
-#define AOS_LIB_PATH_H
+#ifndef AOS_SYS_PATH_H
+#define AOS_SYS_PATH_H
 /**
    \file path.h
    

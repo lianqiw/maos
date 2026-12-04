@@ -185,7 +185,7 @@ void segment_setup_wrap(recon_t *recon, const parms_t *parms){
 		const dsp *GS=P(recon->GSseg, iwfsr);
 		dsp *WGS=dspmulsp(W, GS, "nn");
 		dsp *WGP=dspmulsp(W, GP, "nn");
-		dspmulsp2(&P(NN, 0, 0), GS, WGS, "tn", 1);
+		dspmulsp_add(&P(NN, 0, 0), GS, WGS, "tn", 1);
 		P(NN, 0, iuse)=dspmulsp(GS, WGP, "tn");
 		P(NN, iuse, 0)=dsptrans(P(NN, 0, iuse));
 		P(NN, iuse, iuse)=dspmulsp(GP, WGP, "tn");

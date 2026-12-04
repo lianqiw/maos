@@ -20,8 +20,8 @@
 
    Contains utility routines to dithering or sodium profile fitting to update LGS WFS gain.
 */
-#ifndef AOS_DITHER_UTILS_H
-#define AOS_DITHER_UTILS_H
+#ifndef AOS_MAOS_DITHER_UTILS_H
+#define AOS_MAOS_DITHER_UTILS_H
 #include "common.h"
 void gradoff_acc(sim_t* simu, int ipowfs);
 void dither_acc_i0(const parms_t *parms, dither_t* pd, dcell *ints, int iwfs, int isim);

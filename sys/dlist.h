@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_DLIST_H
-#define AOS_DLIST_H
+#ifndef AOS_SYS_DLIST_H
+#define AOS_SYS_DLIST_H
 typedef struct dlist{
 	struct dlist *next;
 	struct dlist *prev;

@@ -950,9 +950,9 @@ dmat* kalman_test(kalman_t* kalman, const dcell *goff, const dmat* input, int fl
 		}
 		ngs[iwfs]=ng;
 	}
-	dcell* acc=dcellnew3(nwfs, 1, ngs, 0);//measurement accumulation
-	dcell* meas_fast=dcellnew3(nwfs, 1, ngs, 0);//measurement at fast rate
-	dcell* meas_slow=dcellnew3(nwfs, 1, ngs, 0);//measurement at slow rate
+	dcell* acc=dcellnew_dims(nwfs, 1, ngs, 0);//measurement accumulation
+	dcell* meas_fast=dcellnew_dims(nwfs, 1, ngs, 0);//measurement at fast rate
+	dcell* meas_slow=dcellnew_dims(nwfs, 1, ngs, 0);//measurement at slow rate
 	const int nmod=(int)NX(input);
 	dmat* mres=ddup(input);	//store correction residual
 	kalman_reset(kalman);

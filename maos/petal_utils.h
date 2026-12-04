@@ -21,8 +21,8 @@
    Simulated random petal piston in the pupil (aper.petal_rms) and petal mode
    reconstruction (recon.petal). The phase retrieval is implemented in lib/petal.c.
 */
-#ifndef AOS_PETAL_UTILS_H
-#define AOS_PETAL_UTILS_H
+#ifndef AOS_MAOS_PETAL_UTILS_H
+#define AOS_MAOS_PETAL_UTILS_H
 #include "common.h"
 void petal_screen_setup(const parms_t *parms, aper_t *aper, powfs_t *powfs);
 void petal_screen_seed(sim_t *simu);

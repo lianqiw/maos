@@ -331,7 +331,7 @@ static void test_mhat(void **state){
 	//Hermitian
 	{
 		csp *MhatH=csptrans(Mhat);
-		csp *diff=cspadd2(Mhat, 1, MhatH, -1);
+		csp *diff=cspadd_new(Mhat, 1, MhatH, -1);
 		assert_float_equal(csp_maxabs(diff), 0, 1e-12*mmax);
 		cspfree(diff);
 		cspfree(MhatH);
@@ -435,8 +435,8 @@ static void test_mhat(void **state){
 		dcelladd(&y2, 1, y, -2);
 		real maxd2=0, maxy=0;
 		for(long ips=0; ips<nps; ips++){
-			maxd2=MAX(maxd2, dmaxabs(P(y2, ips)));
-			maxy=MAX(maxy, dmaxabs(P(y, ips)));
+			maxd2=MAX(maxd2, dabsmax(P(y2, ips)));
+			maxy=MAX(maxy, dabsmax(P(y, ips)));
 		}
 		assert_float_equal(maxd2, 0, 1e-10*maxy);
 		dcellfree(y2);

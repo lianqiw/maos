@@ -546,7 +546,7 @@ OMP_FOR(NTHREAD)
 	  problem in GPU code causing a lot of pistion to accumulate and
 	  diverges the pcg. Use svd to truncate smaller eigen values.
 	*/
-		csvd_pow2(P(fdpcg->Mbinv,ib), -1, 1e-7,0);
+		csvd_pow_thres(P(fdpcg->Mbinv,ib), -1, 1e-7,0);
 	}
 	if(save){
 		writebin(fdpcg->Mbinv, "fdpcg_Minvb");
@@ -683,19 +683,19 @@ void fdpcg_apply(dcell** xout, const fdpcg_t* fdpcg, const dcell* xin, int nthre
 	ccell *xhati, *xhat2i;
 	if(use_work){
 		if(!work->xhati){
-			work->xhati=ccellnew3(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
-			work->xhat2i=ccellnew3(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
+			work->xhati=ccellnew_dims(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
+			work->xhat2i=ccellnew_dims(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
 		}
 		xhati=work->xhati;
 		xhat2i=work->xhat2i;
 	} else{
-		xhati=ccellnew3(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
-		xhat2i=ccellnew3(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
+		xhati=ccellnew_dims(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
+		xhat2i=ccellnew_dims(nps, 1, P(fdpcg->nx), P(fdpcg->ny));
 	}
 	cmat* xhat=cref(xhati->m);
 	cmat* xhat2=cref(xhat2i->m);
 	if(!*xout){
-		*xout=dcellnew2(xin);
+		*xout=dcellnew_like(xin);
 	}
 	fdpcg_info_t data={xhat, xhat2, xhati, xhat2i, fdpcg, xin, *xout, 0, nps, 0, nb};
 	/*apply forward FFT */

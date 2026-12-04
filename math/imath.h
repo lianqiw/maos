@@ -15,25 +15,31 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_LIB_FFT_H
-#define AOS_LIB_FFT_H
-#ifndef AOS_LIB_TYPE
-#error "Don't include this file directly"
-#endif
-#include "type.h"
 /**
-   Routines to do FFT on X(mat) or dcell.
+   \file imath.h
+   Integer arrays.
 */
-typedef struct fft_t fft_t;
-#define AOS_FFT_DEF(X, XR)						\
-    void X(fft_free_plan)(struct fft_t *fft);			\
-    void X(fft2)(X(mat) *A, int dir);				\
-    void X(fft2i)(X(mat) *A, int dir);				\
-    void X(fft2s)(X(mat) *A, int dir);				\
-    void X(fft2partial)(X(mat) *A, long ncomp, int dir);		\
-    X(mat) *X(ffttreat)(X(mat) *A);				\
-    void XR(fft_free_plan)(struct fft_t *fft);			\
-    void XR(cell_fft2)(XR(cell) *dc, int dir);			\
-    void XR(fft1plan_r2hc)(XR(mat) *out, int dir);		\
-    void XR(fft1)(XR(mat) *A, int dir);
+#ifndef AOS_MATH_IMATH_H
+#define AOS_MATH_IMATH_H
+#ifndef AOS_LIB_TYPE
+#define AOS_LIB_TYPE
+#include "type.h"
+#include "mat.h"
+#include "matreduce.h"
+#include "matarith.h"
+#include "linalg.h"
+#include "matinterp.h"
+#include "matimage.h"
+#include "matfft.h"
+#include "cellmath.h"
+#include "sp.h"
+#include "matbin.h"
+#include "spbin.h"
+#endif
+
+#define AOS_IMAT(A) i##A
+AOS_MAT_DEF(AOS_IMAT,int,int);//;to bypass doxygen problem
+AOS_MATREDUCE_DEF(AOS_IMAT,int,int);
+AOS_RMATREDUCE_DEF(AOS_IMAT,int,int);
+AOS_MATBIN_DEF(AOS_IMAT,int);
 #endif

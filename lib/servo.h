@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_SERVO_H
-#define SKYC_SERVO_H
+#ifndef AOS_LIB_SERVO_H
+#define AOS_LIB_SERVO_H
 
 #include "../math/mathdef.h"
 #include "../math/mathdef.h"

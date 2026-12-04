@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_BIN_H_
-#define AOS_BIN_H_
+#ifndef AOS_SYS_BIN_H
+#define AOS_SYS_BIN_H
 #include <sys/time.h>
 #include <limits.h>
 #include <stdint.h>

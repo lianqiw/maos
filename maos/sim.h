@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_SIM_H
-#define AOS_SIM_H
+#ifndef AOS_MAOS_SIM_H
+#define AOS_MAOS_SIM_H
 /**
    \file sim.h
 

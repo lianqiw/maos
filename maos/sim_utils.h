@@ -16,8 +16,8 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "common.h"
-#ifndef AOS_SIM_UTILS_H
-#define AOS_SIM_UTILS_H
+#ifndef AOS_MAOS_SIM_UTILS_H
+#define AOS_MAOS_SIM_UTILS_H
 void genatm(sim_t *simu);
 void sim_update_sodium(sim_t *simu);
 void update_wfsflags(sim_t *simu);

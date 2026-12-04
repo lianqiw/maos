@@ -52,7 +52,7 @@ void prep_GP(Array<short2, Gpu>& GPp, Real* GPscale, cusp& GPf, const dsp* GP, c
 		const spint* pi=GPt->pi;
 		const real* px=GPt->px;
 		//convert the max Real to max 2 byte integer
-		const real pxscale=floor(32767./dvecmaxabs(px, GPt->nzmax));
+		const real pxscale=floor(32767./dvecabsmax(px, GPt->nzmax));
 		const int zmax=(int)round(pos);
 		const int np1=zmax+1;
 		const int np=np1*np1;

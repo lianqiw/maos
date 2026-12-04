@@ -452,7 +452,7 @@ pywfs_t *pywfs_new(pywfs_cfg_t *pycfg, loc_t *loc, const dmat *amp, const dmat *
 	if(pycfg->saat>0){
 	//Get ride of insufficiently illuminated subapertures.
 		dmat *saa=pywfs->saa;
-		//real samax=dmaxabs(saa);
+		//real samax=dabsmax(saa);
 		real samean=dsum(saa)/PN(saa);
 		const long nsa0=NX(ints);
 		int *skip=NULL;
@@ -581,7 +581,7 @@ void pywfs_ints(dmat **ints, const pywfs_t *pywfs, const dmat *opd, real siglev)
 					}
 				}
 				cfft2(otf, 1);
-				cabs22d(&pupraw, 1., otf, P(wvlwts, iwvl)/(notf*notf*pos_ntot));
+				cabs2_to(&pupraw, 1., otf, P(wvlwts, iwvl)/(notf*notf*pos_ntot));
 			}//for iwvl
 		}//for ipos
 	}//for ir
@@ -590,7 +590,7 @@ void pywfs_ints(dmat **ints, const pywfs_t *pywfs, const dmat *opd, real siglev)
 			(plot_opts_t){.zlog=1, .title="PWFS Pupil", .xlabel="x", .ylabel="y"}, "wfs %d pupil", pywfs->iwfs0);
 	}*/
 	//writebin(pupraw, "cpu_psf"); exit(0);
-	ccpd(&otf, pupraw);//pupraw sum to one.
+	ccp_real(&otf, pupraw);//pupraw sum to one.
 	//writebin(otf, "cpu_wvf4");
 	dfree(pupraw);
 	cfft2(otf, -1);

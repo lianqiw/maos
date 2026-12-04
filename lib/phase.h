@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_LIB_PHASE_RETRIEVAL_H
-#define AOS_LIB_PHASE_RETRIEVAL_H
+#ifndef AOS_LIB_PHASE_H
+#define AOS_LIB_PHASE_H
 #include "../math/mathdef.h"
 void gerchberg_saxton(dmat **pphi1, dmat **mphi1, const dmat *amp1, const dmat *amp2, const dmat *phi1b, const dmat *mode, const dmat *rmod, const real fembed, int nrep);
 

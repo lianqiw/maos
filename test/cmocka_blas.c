@@ -31,14 +31,14 @@ static void blas_dpinv(void **state){
 	dsp *spw=dspnewdiag(w->nx, P(w), 1);
 	dmat *Ap2=dpinv(A, spw);
 	assert_float_equal(dsum(Ap), 0.675211, 1e-6);
-	assert_float_equal(ddiff(Ap, Ap2), 0, 1e-6);
+	assert_float_equal(dreldiff(Ap, Ap2), 0, 1e-6);
 
 	dcell *At=dcellnew_same(2,2,5,2);
 	dcell *Ac=NULL;
 	d2cell(&Ac, A, At);
 	dcell *Acp=dcellpinv(Ac, NULL);
 	dmat *Acp2=dcell2m(Acp);
-	assert_float_equal(ddiff(Acp2, Ap2), 0, 1e-6);
+	assert_float_equal(dreldiff(Acp2, Ap2), 0, 1e-6);
 
 	dfree(A); dfree(w); dfree(Ap); dfree(ApA); dspfree(spw); dfree(Ap2);
 	dcellfree(At);
@@ -273,7 +273,7 @@ static void blas_svd_pow(void **state){
 		case 4: t1=0; t2=0; break;
 		}
 		dmat *B=ddup(A);
-		dsvd_pow2(B, -0.5, t1, t2);
+		dsvd_pow_thres(B, -0.5, t1, t2);
 		dmat *ref=NULL;
 		for(int i=0; i<n; i++) P(sv, i)=i<nkeep?pow(s[i], -0.5):0;
 		dcp(&QS, Q);
@@ -291,7 +291,7 @@ static void blas_svd_pow(void **state){
 	dmat *ref=NULL;
 	dmm(&ref, 0, QS, Q, "nt", 1);
 	assert_dmat_near(B, ref, 100*TEPS);
-	dsvd_pow2(NULL, 1, 0, 0);
+	dsvd_pow_thres(NULL, 1, 0, 0);
 	//complex
 	cmat *C=cnew(3, 3);
 	crandn(C, 1, &rstat);
@@ -358,13 +358,13 @@ static void blas_pinv2(void **state){
 	//rank deficient: duplicated column is handled by the threshold
 	dmat *A2=dnew(8, 3);
 	for(int i=0; i<8; i++){ P(A2, i, 0)=P(A, i, 0); P(A2, i, 1)=P(A, i, 1); P(A2, i, 2)=P(A, i, 0); }
-	dmat *A2p=dpinv2(A2, NULL, 1e-7, 0);
+	dmat *A2p=dpinv_thres(A2, NULL, 1e-7, 0);
 	dmat *P2=NULL;
 	dmm(&P2, 0, A2, A2p, "nn", 1);//projection onto the range of A2
 	dmat *P2A=NULL;
 	dmm(&P2A, 0, P2, A2, "nn", 1);
 	assert_dmat_near(P2A, A2, 100*TEPS);
-	assert_false(disnan(A2p));
+	assert_false(dhasnan(A2p));
 	dfree(P2A); dfree(P2); dfree(A2p); dfree(A2);
 	dfree(AtW); dfree(AtWA); dfree(ref); dfree(Ap); dfree(W); dfree(A);
 }

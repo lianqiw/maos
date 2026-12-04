@@ -233,7 +233,7 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 			czero(lwvf);
 			cembed_wvf(lwvf, P(lltopd), P(cfg->uplink->amp), nlx, nlx, wvl, 0);//embed OPD into larger 2-d array
 			cfft2(lwvf, -1);//turn to complex psf
-			cabs2toreal(lwvf, 1./((real)nlwvf*nlwvf));//turn to psf and scale so that it sums to 1. scaling is independent of notf
+			cabs2_inplace(lwvf, 1./((real)nlwvf*nlwvf));//turn to psf and scale so that it sums to 1. scaling is independent of notf
 			int islotf=0;//whether lotfc contains OTF
 			cmat *lotfc2=NULL;
 			if(nlwvf!=nwvf){//need to embed/crop uplink OTF
@@ -314,7 +314,7 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 				/*output center of the complex pupil function.*/
 				cembed(P(psfout, isa, iwvl), fftpsfout, 0);
 			}
-			cabs2toreal(psf, 1); /* form PSF with peak in corner*/
+			cabs2_inplace(psf, 1); /* form PSF with peak in corner*/
 			/* need to turn to otf to add llt contribution or output pixel intensities.*/
 			cfft2(psf, -1);   /*turn to otf. peak in corner */
 			if(pistat){  /*The pistat does not include uplink effect*/
@@ -324,12 +324,12 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 				}
 				cfft2(psftmp, 1);   /*back to psf. */
 				cfftshift(psftmp); /*peak in center. */
-				cabstoreal(psftmp);/*take abs.*/
+				cabs_inplace(psftmp);/*take abs.*/
 				if(!gx){           /*no gradient reference. compute using cog and shift.*/
 					cshift2center(psftmp, 0.5, 0.5);
 				}
 				/*accumulate the real part of psf*/
-				creal2d(&P(pistat, isa, iwvl), 1, psftmp, norm_pistat);
+				creal_to(&P(pistat, isa, iwvl), 1, psftmp, norm_pistat);
 			}
 			if(lltopd){            /*add uplink otf */
 				ccwmc(psf, lotfc);   /*normalization done in gen of lotfc. */

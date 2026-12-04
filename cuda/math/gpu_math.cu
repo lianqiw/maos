@@ -147,12 +147,12 @@ void gpu_dgemm_test(){
 	dmm(&C, 0, A, B, "nn", 1);
 	dmat *C2=NULL;
 	gpu_dgemm(&C2, 0, A, B, "nn", 1);
-	real diffu=ddiff(C, C2);
+	real diffu=dreldiff(C, C2);
 	real CS=dsumabs(C);
 	real C2S=dsumabs(C2);
 	dmm(&C, 1, A, B, "nn", 1);
 	gpu_dgemm(&C2, 1, A, B, "nn", 1);
-	real diffu2=ddiff(C, C2);
+	real diffu2=dreldiff(C, C2);
 	dfree(A); dfree(B); dfree(C); dfree(C2);
 	info("dmm and gpu_dgemm diff are %g %g. sum are %g, %g\n", diffu, diffu2, CS, C2S);
 }
@@ -174,9 +174,9 @@ void gpu_dsvd_test(){//test
 	toc("dsvd");tic;
 	gpu_dsvd(&U2, &S2, &Vt2, A);
 	toc("gpu_dsvd");
-	real diffu=ddiff(U, U2);
-	real diffs=ddiff(S, S2);
-	real diffv=ddiff(Vt, Vt2);
+	real diffu=dreldiff(U, U2);
+	real diffs=dreldiff(S, S2);
+	real diffv=dreldiff(Vt, Vt2);
 	info("dsvd and gpu_svd diff are %g %g %g\n", diffu, diffs, diffv);
 	if(diffu>0.01 || diffs>0.01 || diffv>0.01){
 		writebin(U, "U");

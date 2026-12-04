@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_CUDA_MATH_H
-#define AOS_CUDA_MATH_H
+#ifndef AOS_CUDA_CUMATH_H
+#define AOS_CUDA_CUMATH_H
 #include "utils.h"
 #include "curmat.h"
 #include "prop_map.h"

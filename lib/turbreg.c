@@ -187,7 +187,7 @@ void invpsd_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int
 		ips2=xb+1;
 	}
 	if(!*xout){
-		*xout=dcellnew2(xin);
+		*xout=dcellnew_like(xin);
 	}
 	for(int ips=ips1; ips<ips2; ips++){
 		if(!P(*xout, ips)) P(*xout, ips)=dnew(NX(P(xin, ips)), NY(P(xin, ips)));
@@ -197,7 +197,7 @@ void invpsd_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int
 		long ny=P(fftxopd, ips)->ny;
 		if(extra->square){
 			dmat* xini=dref_reshape(P(xin, ips), nx, ny);
-			ccpd(&P(fftxopd, ips), xini);
+			ccp_real(&P(fftxopd, ips), xini);
 			dfree(xini);
 		} else{
 			czero(P(fftxopd, ips));
@@ -209,7 +209,7 @@ void invpsd_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int
 		if(extra->square){
 			dmat* xouti=NULL;
 			xouti=dref_reshape(P(*xout, ips), nx, ny);
-			creal2d(&xouti, 1, P(fftxopd, ips), alpha);
+			creal_to(&xouti, 1, P(fftxopd, ips), alpha);
 			dfree(xouti);
 		} else{
 			cembed_locstat(&P(fftxopd, ips), 1, P(extra->xloc, ips), P(P(*xout, ips)), 1, 1);
@@ -240,7 +240,7 @@ void fractal_apply(dcell** xout, const void* A, const dcell* xin, real alpha, in
 		ips2=xb+1;
 	}
 	if(!*xout){
-		*xout=dcellnew2(xin);
+		*xout=dcellnew_like(xin);
 	}
 	for(int ips=ips1; ips<ips2; ips++){
 		if(!P(*xout, ips)) P(*xout, ips)=dnew(NX(P(xin, ips)), NY(P(xin, ips)));

@@ -425,7 +425,7 @@ void shift_grad(sim_t* simu){
 				int ipowfs=parms->wfsr[iwfs].powfs;
 				nnx[iwfs]=simu->powfs[ipowfs].saloc->nloc*2;
 			}
-			simu->gradlastcl=dcellnew3(parms->nwfsr, 1, nnx, NULL);
+			simu->gradlastcl=dcellnew_dims(parms->nwfsr, 1, nnx, NULL);
 		}
 		for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 			const real scale=1./parms->powfs[ipowfs].nwfs;
@@ -544,7 +544,7 @@ static void init_simu_evl(sim_t* simu){
 				}
 			}
 		}
-		simu->resp=dcellnewsame_file(nevl, 4, nmod, nsim, keywords, "Resp_%d.bin", seed);
+		simu->resp=dcellnew_same_file(nevl, 4, nmod, nsim, keywords, "Resp_%d.bin", seed);
 
 		simu->olmp=dcellsub(simu->resp, 0, nevl, 0, 1);
 		simu->clmp=dcellsub(simu->resp, 0, nevl, 1, 1);
@@ -553,11 +553,11 @@ static void init_simu_evl(sim_t* simu){
 
 		if(parms->evl.split){
 			simu->oleNGSm=dnew_file(recon->ngsmod->nmod, nsim, keywords, "%s/ResoleNGSm_%d.bin", fnextra, seed);
-			simu->oleNGSmp=dcellnewsame_file(nevl, 1, recon->ngsmod->nmod, nsim, keywords, "%s/ResoleNGSmp_%d.bin", fnextra, seed);
+			simu->oleNGSmp=dcellnew_same_file(nevl, 1, recon->ngsmod->nmod, nsim, keywords, "%s/ResoleNGSmp_%d.bin", fnextra, seed);
 			if(!parms->sim.evlol){
-				simu->clemp=dcellnewsame_file(nevl, 1, 3, nsim, keywords, "%s/Resclemp_%d.bin", fnextra, seed);
+				simu->clemp=dcellnew_same_file(nevl, 1, 3, nsim, keywords, "%s/Resclemp_%d.bin", fnextra, seed);
 				simu->cleNGSm=dnew_file(recon->ngsmod->nmod, nsim, keywords, "%s/RescleNGSm_%d.bin", fnextra, seed);
-				simu->cleNGSmp=dcellnewsame_file(nevl, 1, recon->ngsmod->nmod, nsim, keywords, "%s/RescleNGSmp_%d.bin", fnextra, seed);
+				simu->cleNGSmp=dcellnew_same_file(nevl, 1, recon->ngsmod->nmod, nsim, keywords, "%s/RescleNGSmp_%d.bin", fnextra, seed);
 			}
 		}
 		if(parms->recon.split==1&&!parms->sim.fuseint&&!parms->sim.evlol){
@@ -782,7 +782,7 @@ static void init_simu_wfs(sim_t* simu){
 			int ipowfs=parms->wfsr[iwfs].powfs;
 			nnx[iwfs]=powfs[ipowfs].saloc->nloc*2;
 		}
-		simu->gradlastol=dcellnew3(parms->nwfsr, 1, nnx, NULL);
+		simu->gradlastol=dcellnew_dims(parms->nwfsr, 1, nnx, NULL);
 	}
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 		parms->powfs[ipowfs].phytype_sim=parms->powfs[ipowfs].phytype_sim1;//restore the value
@@ -844,10 +844,10 @@ static void init_simu_wfs(sim_t* simu){
 				nnx[iwfs]=2;
 			}
 		}
-		simu->fsmerr_store=dcellnew3(nwfs, 1, nnx, NULL);
-		simu->fsmerr_drift=dcellnew3(nwfs, 1, nnx, NULL);
-		simu->fsmcmd=dcellnew3(nwfs, 1, nnx, NULL);
-		simu->fsmreal=dcellnew3(nwfs, 1, nnx, NULL);
+		simu->fsmerr_store=dcellnew_dims(nwfs, 1, nnx, NULL);
+		simu->fsmerr_drift=dcellnew_dims(nwfs, 1, nnx, NULL);
+		simu->fsmcmd=dcellnew_dims(nwfs, 1, nnx, NULL);
+		simu->fsmreal=dcellnew_dims(nwfs, 1, nnx, NULL);
 		simu->fsmint=mycalloc(parms->nwfs, servo_t *);
 		simu->fsmsho=mycalloc(parms->nwfs, sho_t *);
 		//Always enable uplink loop for LGS WFS to simulate open loop physical optics WFS correction
@@ -1149,7 +1149,7 @@ static void init_simu_wfs(sim_t* simu){
 				if(parms->powfs[ipowfs].dither>1){
 					//int nm=parms->powfs[ipowfs].dither_mode2?2:1;
 					int nm=(int)NX(P(recon->dither_rg, iwfs, iwfs));
-					simu->dither[iwfs]->mr=dcellnewsame_file(2, 1, nm, nsim, "Common path dithering time history", "%s/Resdithererr_wfs%d_%d", fndither, iwfs, seed);
+					simu->dither[iwfs]->mr=dcellnew_same_file(2, 1, nm, nsim, "Common path dithering time history", "%s/Resdithererr_wfs%d_%d", fndither, iwfs, seed);
 				}
 			}
 		}
@@ -1209,12 +1209,12 @@ static void init_simu_recon(sim_t* simu){
 		}
 	}
 	/*we initialize dmreal, so that wfs_prop_dm can reference dmreal. */
-	simu->dmerr_store=dcellnew3(parms->ndm, 1, parms->recon.modal?P(recon->anmod):P(recon->anloc), NULL);
+	simu->dmerr_store=dcellnew_dims(parms->ndm, 1, parms->recon.modal?P(recon->anmod):P(recon->anloc), NULL);
 	simu->dmcmd=dcellnew(parms->ndm, 1);
 	simu->dmreal=dcellnew(parms->ndm, 1);
 	simu->dmrealsq=mapcellnew(parms->ndm, 1);
 	if(parms->fit.cgwarm){
-		simu->dmrecon=dcellnew3(parms->ndm, 1, parms->recon.modal?P(recon->anmod):P(recon->anloc), NULL);
+		simu->dmrecon=dcellnew_dims(parms->ndm, 1, parms->recon.modal?P(recon->anmod):P(recon->anloc), NULL);
 	} else{
 		simu->dmrecon=simu->dmerr_store;
 	}
@@ -1366,7 +1366,7 @@ static void init_simu_recon(sim_t* simu){
 			save->opdx=zfarr_init(parms->sim.end, 1, "opdx_%d.bin", seed);
 		}
 	}
-	simu->cgres=dcellnewsame_file(2, 1, parms->sim.end, 1, "CG residual for Tomography & DM Fit", 
+	simu->cgres=dcellnew_same_file(2, 1, parms->sim.end, 1, "CG residual for Tomography & DM Fit", 
 		"%s/ResCG_%d.bin", fnextra, seed);
 }
 

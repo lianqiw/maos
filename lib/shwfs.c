@@ -357,7 +357,7 @@ dmat* shwfs_cog_nea(dmat** i0, dmat** cogmask, dmat** bkgrnd2, dmat** bkgrnd2c, 
 
 		if(srot){
 			dmat* nea2=0;
-			drotvecnn(&nea2, nea, srot[isa]);
+			drotcov(&nea2, nea, srot[isa]);
 			dfree(nea); nea=nea2; nea2=0;
 		}
 		P(psanea, isa, 0)=P(nea, 0);//xx
@@ -535,7 +535,7 @@ void shwfs_grad(dmat **pgrad, const dcell *ints_in, const shwfs_grad_cfg_t *cfg)
 			break;
 		case PTYPE_CORR:{//Correlation. Peak first.
 			dcorr(&corr, ints[isa], i0[isa]);
-			dpara3(geach, corr);
+			dparabolic_peak_3x3(geach, corr);
 			if((fabs(geach[0])+fabs(geach[1]))>NX(ints[isa])){
 				warning_once("subaperture %ld has incorrect gradient measurement\n", isa);
 				geach[0]=0;

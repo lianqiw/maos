@@ -24,8 +24,8 @@
    intensities, WFS linearity and LGS spherical aberration diagnostics,
    reading per-WFS input files, and the WFS pupil mask.
 */
-#ifndef AOS_POWFS_UTILS_H
-#define AOS_POWFS_UTILS_H
+#ifndef AOS_MAOS_POWFS_UTILS_H
+#define AOS_MAOS_POWFS_UTILS_H
 #include "common.h"
 void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs);
 void cog_wrap(const parms_t* parms, powfs_t* powfs, int ipowfs, int update);

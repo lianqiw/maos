@@ -19,6 +19,160 @@
 #include "mathdef.h"
 #include "defs.h" //Defines T, X, etc 
 #include "blas.h" //defines blas headers
+/**
+   multiply a X(mat) matrix with a vector and accumulate to y:
+   y+=A*x*alpha
+
+   @param[in,out] y The output vector of length A->nx, accumulated into.
+   @param[in] A The matrix.
+   @param[in] x The input vector of length A->ny.
+   @param[in] alpha The scaling factor.
+*/
+void X(mulvec)(T* restrict y, const X(mat)* restrict A, const T* restrict x, const T alpha){
+	if(!check(y&&x&&A)){
+		warning("input is not valid\n");
+		return;
+	}
+	for(long iy=0; iy<A->ny; iy++){
+		OMP_SIMD()
+		for(long ix=0; ix<A->nx; ix++){
+			y[ix]+=(x[iy]*alpha)*P(A, ix, iy);
+		}
+	}
+}
+/**
+   Matrix vector multiply optimized for 3x3 matrix. y=A*x;
+
+   @param[out] y The output vector of length 3.
+   @param[in] A The 3x3 matrix.
+   @param[in] x The input vector of length 3.
+*/
+void X(mulvec3)(T* y, const X(mat)* A, const T* x){
+	if(!check_mat(A)||!check(A->nx==3&&A->ny==3)){
+		warning("Input is not valid");
+		return;
+	}
+	/*calculate y=A*x for 3. */
+	y[0]=P(A, 0, 0)*x[0]+P(A, 0, 1)*x[1]+P(A, 0, 2)*x[2];
+	y[1]=P(A, 1, 0)*x[0]+P(A, 1, 1)*x[1]+P(A, 1, 2)*x[2];
+	y[2]=P(A, 2, 0)*x[0]+P(A, 2, 1)*x[1]+P(A, 2, 2)*x[2];
+}
+/**
+   Compute (A'*W*A), where diag(W)=wt. No conjugation is applied.
+
+   @param[in] A The matrix.
+   @param[in] wt The weighting vector of length A->nx.
+   @return The A->ny by A->ny result, or NULL if input is invalid. Newly allocated; the caller frees it.
+*/
+X(mat)* X(mcc)(const X(mat)* A, const X(mat)* wt){
+	if(!check_mat(A)||!check(A->nx==wt->nx&&wt->ny==1)) return NULL;
+	long nmod=A->ny;
+	long nsa2=A->nx;
+	X(mat)* ata=X(new)(nmod, nmod);;
+	for(long imod=0; imod<nmod; imod++){
+		for(long jmod=imod; jmod<nmod; jmod++){
+			T tmp=0;
+			OMP_SIMD_R(reduction(+:tmp))
+			for(long ik=0; ik<nsa2; ik++){
+				tmp+=P(A, ik, imod)*P(A, ik, jmod)*P(wt, ik);
+			}
+			P(ata, jmod, imod)=tmp;
+			if(imod!=jmod){
+				P(ata, imod, jmod)=P(ata, jmod, imod);
+			}
+		}
+	}
+	return ata;
+}
+/**
+   Compute (A*W*A'), where diag(W)=wt. No conjugation is applied.
+
+   @param[in] A The matrix.
+   @param[in] wt The weighting vector of length A->ny.
+   @return The A->nx by A->nx result, or NULL if input is invalid. Newly allocated; the caller frees it.
+*/
+X(mat)* X(tmcc)(const X(mat)* A, const X(mat)* wt){
+	if(!check_mat(A)||!check(A->ny==wt->nx&&wt->ny==1)) return NULL;
+	long nmod=A->nx;
+	long nsa2=A->ny;
+	X(mat)* ata=X(new)(nmod, nmod);;
+	for(long imod=0; imod<nmod; imod++){
+		for(long jmod=imod; jmod<nmod; jmod++){
+			T tmp=0;
+			OMP_SIMD_R(reduction(+:tmp))
+			for(long k=0; k<nsa2; k++){
+				tmp+=P(A, imod, k)*P(A, jmod, k)*P(wt, k);
+			}
+			P(ata, jmod, imod)=tmp;
+			if(imod!=jmod)
+				P(ata, imod, jmod)=P(ata, jmod, imod);
+		}
+	}
+	return ata;
+}
+/**
+   OrthNormalize column vector in Mod, with weighting from vector amp.
+   <Mod|wt|Mod> is equal to sum(wt).
+   2010-07-21: Bug found: The result was not orthonormal. cause: nonvalid was not initialized to 0.
+
+   @param[in,out] Mod The column vectors, orthonormalized in place.
+   @param[in] amp The weighting vector of length Mod->nx. Can be NULL for uniform weighting.
+*/
+void X(gramschmidt)(X(mat)*restrict Mod, R* restrict amp){
+	const long nmod=Mod->ny;
+	const long nx=Mod->nx;
+	R wtsum=(R)nx;
+	if(amp){
+		wtsum=XR(vecsum)(amp, nx);
+	}
+	int nonvalid[nmod];
+	memset(nonvalid, 0, sizeof(int)*nmod);
+	/*A column is dependent when orthogonalization removes all but the
+	  rounding error of its original norm.*/
+	const real reltol=(sizeof(R)==sizeof(float)?FLT_EPSILON:DBL_EPSILON)*1e3;
+	for(long imod=0; imod<nmod; imod++){
+		if(nmod>10){
+			info("Gramschmidt: %ld of %ld\n", imod, nmod);
+		}
+		real norm20=0;/*<imod|wt|imod> before orthogonalization*/
+		for(long ix=0; ix<nx; ix++){
+			const R mag=ABS(P(Mod, ix, imod));
+			norm20+=mag*mag*(amp?amp[ix]:1);
+		}
+		if(imod>0){/*orthogonalize */
+			/*compute dot product. */
+			for(long jmod=0; jmod<imod; jmod++){
+				if(nonvalid[jmod]) continue;
+				TD dot=0;/*<jmod|wt|imod>, conjugated for complex*/
+				for(long ix=0; ix<nx; ix++){
+					dot+=CONJ(P(Mod, ix, jmod))*P(Mod, ix, imod)*(amp?amp[ix]:1);
+				}
+				const T cross=(T)(-dot/(double)wtsum);
+				OMP_SIMD()
+				for(long ix=0; ix<nx; ix++){
+					P(Mod, ix, imod)+=cross*P(Mod, ix, jmod);
+				}
+			}
+		}
+		/*normalize*/
+		real norm2=0;/*<imod|wt|imod>*/
+		for(long ix=0; ix<nx; ix++){
+			const R mag=ABS(P(Mod, ix, imod));
+			norm2+=mag*mag*(amp?amp[ix]:1);
+		}
+		R norm=(R)sqrt(norm2/wtsum);
+		if(norm2>0&&sqrt(norm2)>reltol*sqrt(norm20)){
+			norm=1./norm;
+			OMP_SIMD()
+			for(long ix=0; ix<nx; ix++){
+				P(Mod, ix, imod)*=norm;
+			}
+		} else{
+			nonvalid[imod]=1;
+			warning("Column %ld is not independent on other columns\n", imod);
+		}
+	}
+}
 /*
   Group operations related to BLAS/LAPACK to this file.
 */
@@ -75,7 +229,6 @@ void X(mm)(X(mat)** C0, const T beta, const X(mat)* A, const X(mat)* B,
 	Z(gemm)(&trans[0], &trans[1], &m, &n, &k, &alpha,
 		P(A), &lda, P(B), &ldb, &beta, P(C), &ldc);
 }
-
 /**
    Compute 3 matrix multipliation: out=out*beta+alpha*op(A)*op(B)*op(C)
 
@@ -94,7 +247,6 @@ void X(mm3)(X(mat) **pout, T beta, const X(mat) *A, const X(mat) *B, const X(mat
 	X(mm)(pout, beta, tmp, C, trans2, alpha);
 	X(free)(tmp);
 }
-
 /**
    inplace invert a small square SPD matrix using lapack dposv_, usually
    (A'*w*A).  by solving Ax=I; copy x to A.  dposv_ modifies A also. be
@@ -124,7 +276,6 @@ void X(invspd_inplace)(X(mat)* A){
 	}
 	free(B);
 }
-
 /**
    out of place version of dinvspd_inplace
 
@@ -138,7 +289,6 @@ X(mat)* X(invspd)(const X(mat)* A){
 	X(invspd_inplace)(out);
 	return out;
 }
-
 /**
    inplace invert a general square matrix using lapack dgesv_
 
@@ -166,7 +316,6 @@ void X(inv_inplace)(X(mat)* A){
 	free(B);
 	free(ipiv);
 }
-
 /**
    out of place version of dinv
 
@@ -208,7 +357,7 @@ static void X(applyAtW)(X(mat)**pAtW, const X(mat)*A, const_anyarray W_){
    compute the pseudo inverse of matrix A with weigthing of full matrix W or
    sparse matrix weighting Wsp.  For full matrix, wt can be either W or diag (W)
    for diagonal weighting.  B=inv(A'*W*A)*A'*W;
-   thres1 and thres2 are the thresholds to truncate eigenvalues, see X(svd_pow2).
+   thres1 and thres2 are the thresholds to truncate eigenvalues, see X(svd_pow_thres).
 
    @param[in] A The matrix to pseudo invert.
    @param[in] W_ The weighting, dense vector (diagonal), dense or sparse matrix. NULL for identity.
@@ -216,7 +365,7 @@ static void X(applyAtW)(X(mat)**pAtW, const X(mat)*A, const_anyarray W_){
    @param[in] thres2 Drop eigenvalues smaller than thres2 times the previous eigenvalue.
    @return Newly allocated pseudo inverse; the caller frees it. NULL if A is NULL.
 */
-X(mat)* X(pinv2)(const X(mat)* A, const_anyarray W_, R thres1, R thres2){
+X(mat)* X(pinv_thres)(const X(mat)* A, const_anyarray W_, R thres1, R thres2){
 	if(!A) return NULL;
 	X(mat)* AtW=NULL;
 	/*Compute cc=A'*W*A */
@@ -227,14 +376,14 @@ X(mat)* X(pinv2)(const X(mat)* A, const_anyarray W_, R thres1, R thres2){
 	}else{
 		X(mm)(&cc, 0, A, A, "tn", 1);
 	}
-	if(X(isnan(cc))){
+	if(X(hasnan)(cc)){
 		writebin(cc, "cc_isnan");
 		writebin(A, "A_isnan");
 		writebin(AtW, "AtW_isnan");
 		writebin(W_, "W_isnan");
 	}
 	/*Compute inv of cc */
-	X(svd_pow2)(cc, -1, thres1, thres2);/*invert the matrix using SVD. safe with small eigen values. */
+	X(svd_pow_thres)(cc, -1, thres1, thres2);/*invert the matrix using SVD. safe with small eigen values. */
 	X(mat)* out=NULL;
 	/*Compute (A'*W*A)*A'*W */
 	if(AtW){
@@ -247,16 +396,15 @@ X(mat)* X(pinv2)(const X(mat)* A, const_anyarray W_, R thres1, R thres2){
 	return out;
 }
 /**
-   Wrap dpinv2 with default parameters thres1=1e-7 and thres2=1e-3.
+   Wrap dpinv_thres with default parameters thres1=1e-7 and thres2=1e-3.
 
    @param[in] A The matrix to pseudo invert.
    @param[in] W The weighting, dense vector (diagonal), dense or sparse matrix. NULL for identity.
    @return Newly allocated pseudo inverse; the caller frees it. NULL if A is NULL.
 */
 X(mat) *X(pinv)(const X(mat) *A, const_anyarray W){
-	return X(pinv2)(A, W, 1e-7, 1e-3);
+	return X(pinv_thres)(A, W, 1e-7, 1e-3);
 }
-
 /**
    computes out=out*alpha+exp(A*beta) using scaling and squaring method.
    Larger scaling is more accurate but slower. Tested against matlab expm
@@ -279,7 +427,7 @@ void X(expm)(X(mat)** out, R alpha, const X(mat)* A, R beta){
 	int scaling=0;
 	{
 		R norm=sqrt(X(norm)(A));
-		R max2=X(maxabs)(A);
+		R max2=X(absmax)(A);
 		if(norm<max2){
 			norm=max2;
 		}
@@ -306,7 +454,7 @@ void X(expm)(X(mat)** out, R alpha, const X(mat)* A, R beta){
 		X(mm)(&result, 0, m_exp1, m_exp1, "nn", 1);
 	}
 	X(add)(out, alpha, result, 1);
-	if(X(isnan)(*out)){
+	if(X(hasnan)(*out)){
 		static int count=-1; count++;
 		dbg("scaling=%d. exp2=%g\n", scaling, exp2(-scaling));
 		writebin(A, "error_expm_%d_%f", count, beta);
@@ -330,7 +478,6 @@ X(mat)* X(imcc)(const X(mat)* A, const X(mat)* wt){
 	X(invspd_inplace)(mcc);
 	return mcc;
 }
-
 /**
    Compute the cholesky decomposition of a symmetric semi-definit dense matrix.
 
@@ -371,7 +518,6 @@ X(mat)* X(chol)(const X(mat)* A){
 	}
 	return B;
 }
-
 DEF_ENV_FLAG(SVD_SDD_THRES, 0);//Set the threshold to enable using SDD stead of SVD
 /**
    Compute SVD of a general matrix A.
@@ -511,7 +657,6 @@ void X(svd_cache)(X(mat)** U, XR(mat)** Sdiag, X(mat)** VT, const X(mat)* A){
 		cellfree(in);
 	}
 }
-
 /**
    computes pow(A,power) in place using svd.
    Eigenvalues that are smaller than thres1 * max eigen value or smaller than thres2 * previous eigen value
@@ -522,7 +667,7 @@ void X(svd_cache)(X(mat)** U, XR(mat)** Sdiag, X(mat)** VT, const X(mat)* A){
    @param[in] thres1 SVD inverse threshold relative to the maximum eigen value.
    @param[in] thres2 SVD inverse threshold relative to the previous eigen value.
 */
-void X(svd_pow2)(X(mat)* A, R power, R thres1, R thres2){
+void X(svd_pow_thres)(X(mat)* A, R power, R thres1, R thres2){
 	if(isempty(A)) return;
 	//dbg("svd_pow: thresholds are %g, %g\n", thres1, thres2);
 //#if !defined(COMP_SINGLE) && !defined(COMP_COMPLEX)
@@ -570,143 +715,5 @@ void X(svd_pow2)(X(mat)* A, R power, R thres1, R thres2){
    @param[in] power power of eigen values. usually -1 for inverse
 */
 void X(svd_pow)(X(mat) *A, R power){
-	return X(svd_pow2)(A,power,1e-7,1e-3);
+	return X(svd_pow_thres)(A,power,1e-7,1e-3);
 }	
-/**
-   Invert a SPD matrix. It is treated as a block matrix
-
-   @param[in] A The SPD block matrix.
-   @return Newly allocated inverse with the same block layout; the caller frees it. NULL if A is empty.
-*/
-X(cell)* X(cellinvspd)(X(cell)* A){
-	X(mat)* Ab=X(cell2m)(A);
-	if(!Ab) return NULL;
-	X(invspd_inplace)(Ab);
-	X(cell)* B=NULL;
-	X(2cell)(&B, Ab, A);
-	X(celldropzero)(B, 0);
-	X(free)(Ab);
-	return B;
-}
-
-/**
-   Invert a matrix. It is treated as a block matrix.
-
-   @param[in] A The square block matrix.
-   @return Newly allocated inverse with the same block layout; the caller frees it.
-*/
-X(cell)* X(cellinv)(X(cell)* A){
-	X(mat)* Ab=X(cell2m)(A);
-	X(inv_inplace)(Ab);
-	X(cell)* B=NULL;
-	X(2cell)(&B, Ab, A);
-	X(celldropzero)(B, 0);
-	X(free)(Ab);
-	return B;
-}
-/**
-   invert each component of the dcell. Each cell is treated
-   as an individual matrix.
-
-   @param[in] A Cell array of SPD matrices.
-   @return Newly allocated cell array of the inverses; the caller frees it.
-*/
-X(cell)* X(cellinvspd_each)(X(cell)* A){
-	X(cell)* out=NULL;
-	X(cellcp)(&out, A);
-	if(!out) return NULL;
-	for(int i=0; i<PN(out); i++){//empty blocks are skipped by X(invspd_inplace)
-		X(invspd_inplace)(P(out,i));
-	}
-	return out;
-}
-
-/**
-   compute the pseudo inverse of block matrix A.  A is n*p cell, wt n*n cell or
-   sparse cell.  \f$B=inv(A'*W*A)*A'*W\f$
-
-   @param[in] A The matrix to pseudo invert
-   @param[in] W_ The weighting matrix. dense or sparse. Either n*n cell or with the same layout as A for
-   blockwise weighting. NULL for identity.
-   @param[in] thres1 SVD inverse threshold relative to the maximum eigen value, see X(svd_pow2).
-   @param[in] thres2 SVD inverse threshold relative to the previous eigen value, see X(svd_pow2).
-   @return Newly allocated pseudo inverse; the caller frees it. NULL if A is NULL.
-*/
-X(cell)* X(cellpinv2)(const X(cell)* A, const_anyarray W_, R thres1, R thres2){
-	if(!A) return NULL;
-	X(cell)* AtW=NULL;
-	X(cell) *ata=NULL;
-	const cell *W=W_.c;
-	if(W){
-		if(NX(A)==NY(W) && NX(W)==NY(W) && NX(A)!=1){//matrix
-			X(cellmm)(&AtW, A, W, "tn", 1);
-		}else if(NX(A)==NX(W)){//component wise
-			AtW=X(cellnew)(NY(A), NX(A));
-			for(long iy=0; iy<NY(A); iy++){
-				for(long ix=0; ix<NX(A); ix++){
-					X(applyAtW)(&P(AtW,iy,ix),P(A,ix,iy),PR(W,ix,iy));
-				}
-			}
-			//X(cellcwm)(wA, (X(cell)*)W);
-		}else{
-			error("W is in invalid format.\n");
-		}
-		X(cellmm)(&ata, AtW, A, "nn", 1);
-	}else{
-		X(cellmm)(&ata, A, A, "tn", 1);
-	}
-	X(cellsvd_pow2)(ata, -1, thres1, thres2);
-	X(cell)* out=NULL;
-	
-	if(AtW){
-		X(cellmm)(&out, ata, AtW, "nn", 1);
-		X(cellfree)(AtW);
-	}else{
-		X(cellmm)(&out, ata, A, "nt", 1);
-	}
-	X(cellfree)(ata);
-	return out;
-}
-/**
-   Wrap cellpinv2 with default parameters thres1=1e-7 and thres2=1e-3.
-
-   @param[in] A The matrix to pseudo invert
-   @param[in] W The weighting matrix, see X(cellpinv2). NULL for identity.
-   @return Newly allocated pseudo inverse; the caller frees it. NULL if A is NULL.
-*/
-X(cell)* X(cellpinv)(const X(cell) *A, const_anyarray W){
-	return X(cellpinv2)(A,W,1e-7,1e-3);
-}
-/**
-   compute the power of a block matrix using svd method. First convert it do
-   X(mat), do the power, and convert back to block matrix. If A is block diagonal, each diagonal block is
-   processed independently.
-
-   @param[in,out] A The square block matrix; replaced by the result.
-   @param[in] power power of eigen values. usually -1 for inverse
-   @param[in] thres1 SVD inverse threshold relative to the maximum eigen value, see X(svd_pow2).
-   @param[in] thres2 SVD inverse threshold relative to the previous eigen value, see X(svd_pow2).
-*/
-void X(cellsvd_pow2)(X(cell)* A, R power, R thres1, R thres2){
-	if(cell_is_diag(A)){
-		for(int iy=0; iy<MIN(NX(A),NY(A)); iy++){
-			X(svd_pow2)(P(A,iy,iy), power, thres1, thres2);
-		}
-	}else{
-		X(mat)* Ac=X(cell2m)(A);
-		X(svd_pow2)(Ac, power, thres1, thres2);
-		X(2cell)(&A, Ac, NULL);
-		X(celldropzero)(A, 0);
-		X(free)(Ac);
-	}
-}
-/**
-   Compute A=A^power using SVD by calling X(cellsvd_pow2) with default
-   thresholds thres1=1e-7 and thres2=1e-3.
-
-   @param[in,out] A The square block matrix; replaced by the result.
-   @param[in] power power of eigen values. usually -1 for inverse
-*/
-void X(cellsvd_pow)(X(cell) *A, R power){
-	X(cellsvd_pow2)(A,power,1e-7,1e-3);
-}

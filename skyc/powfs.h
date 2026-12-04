@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_SETUP_POWFS_H
-#define SKYC_SETUP_POWFS_H
+#ifndef AOS_SKYC_POWFS_H
+#define AOS_SKYC_POWFS_H
 void setup_powfs(powfs_s *powfs, const parms_s* parms);
 void free_powfs(powfs_s *powfs, const parms_s* parms);
 #endif

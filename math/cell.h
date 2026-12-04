@@ -21,8 +21,8 @@
    Function for a generic cell. Cast a typed cell (dcell, ccell, ...) to cell* to use them.
 
 */
-#ifndef AOS_LIB_CELL_H
-#define AOS_LIB_CELL_H
+#ifndef AOS_MATH_CELL_H
+#define AOS_MATH_CELL_H
 #include "type.h"
 cell* cellnew(long nx, long ny)CHECK_UNUSED_RESULT;
 /**
@@ -46,17 +46,5 @@ int cell_is_diag(const_anyarray A);
 #define cellfree(A) if(A){cellfree_do(A); A=NULL;}
 
 void cellfree_do(anyarray dc);
-void writedata(file_t* fd, const_anyarray A, long ncol);
-void writebin(const_anyarray dc, const char* format, ...) CHECK_ARG(2);
-cell *readdata(file_t *fp, M_ID id, header_t *header);
-cell* readbin_fp(file_t* fp, M_ID id, int level);
-cell* readbin_id(M_ID id, int level, const char* format, ...) CHECK_ARG(3);
-cell* readbin(const char* format, ...) CHECK_ARG(1);
 
-//(const void* dc, const char* format, ...) CHECK_ARG(2);
-void writecell_async(const_anyarray A, long ncol);
-#define writebin_async(A,ncol) writecell_async(A, ncol)
-void writebin_header(anyarray dc, const char* keywords, const char* format, ...) CHECK_ARG(3);
-cell* readsock(int sock);
-void writesock(const_anyarray dc, int sock);
 #endif

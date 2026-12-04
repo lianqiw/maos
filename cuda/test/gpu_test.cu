@@ -22,7 +22,7 @@
 #include "../math/prop_map.h"
 
 /**
-   \file test.cu
+   \file gpu_test.cu
    Routines for testing cuda. Execute from test/test_cuda
 
 */

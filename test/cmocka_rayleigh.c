@@ -24,7 +24,7 @@ static real cellsumabs(const dcell *A){
 }
 static real cellmaxabs(const dcell *A){
 	real val=0;
-	for(long i=0; i<PN(A); i++) val=MAX(val, dmaxabs(P(A, i)));
+	for(long i=0; i<PN(A); i++) val=MAX(val, dabsmax(P(A, i)));
 	return val;
 }
 static int setup_rayleigh(void **state){

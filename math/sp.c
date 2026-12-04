@@ -151,7 +151,7 @@ X(sp)* X(spdup)(const X(sp)* A){
    @return Newly allocated sparse matrix with the same dimension and capacity as A
    (content uninitialized), or NULL if A is NULL; the caller frees it.
 */
-X(sp)* X(spnew2)(const X(sp)* A){
+X(sp)* X(spnew_like)(const X(sp)* A){
 	if(!A) return NULL;
 	assert_sp(A);
 	return X(spnew)(A->nx, A->ny, A->pp[A->ny]);
@@ -645,7 +645,7 @@ X(sp)* X(2sp)(X(mat)* A, R thres){
    @param[in] b Scaling of B.
    @return Newly allocated sparse matrix; the caller frees it.
 */
-X(sp)* X(spadd2)(const X(sp)* A, T a, const X(sp)* B, T b){
+X(sp)* X(spadd_new)(const X(sp)* A, T a, const X(sp)* B, T b){
 	assert(issp(A)&&issp(B));
 	if(A->nx!=B->nx||A->ny!=B->ny){
 		error("X(sp) matrix mismatch: (%ldx%ld) vs (%ldx%ld\n",
@@ -676,7 +676,7 @@ void X(spadd)(X(sp)** A0, T alpha, const X(sp)* B, T beta){
 				X(spscale)(*A0, beta);
 			}
 		} else{
-			X(sp)* res=X(spadd2)(*A0, alpha, B, beta);
+			X(sp)* res=X(spadd_new)(*A0, alpha, B, beta);
 			X(spmove)(*A0, res);
 			free(res);
 		}
@@ -1105,7 +1105,7 @@ void X(spdroptol)(X(sp)* A, R thres){
 	if(!A) return;
 	assert_sp(A);
 	if(thres<EPS) thres=EPS;
-	R maxv=X(vecmaxabs)(A->px, A->pp[A->ny]);
+	R maxv=X(vecabsmax)(A->px, A->pp[A->ny]);
 	X(ss_droptol)(A, maxv*thres);
 }
 /**

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_LIB_SPBIN_H
-#define AOS_LIB_SPBIN_H
+#ifndef AOS_MATH_SPBIN_H
+#define AOS_MATH_SPBIN_H
 #ifndef AOS_LIB_TYPE
 #error "Don't include this file directly"
 #endif

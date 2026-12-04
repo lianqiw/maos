@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_SIM_H
-#define SKYC_SIM_H
+#ifndef AOS_SKYC_PHYSIM_H
+#define AOS_SKYC_PHYSIM_H
 real calc_rms(const dmat *mideal, const dmat *mcc, int istep0);
 void ngsmod2wvf(cmat *wvf, real wvl, const dmat *modm,
 		const powfs_s *powfs, long isa, real thetax, real thetay, 

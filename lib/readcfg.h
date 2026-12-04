@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef __READ_CONFIG_H
-#define __READ_CONFIG_H
+#ifndef AOS_LIB_READCFG_H
+#define AOS_LIB_READCFG_H
 /**
    \file readcfg.h
 

@@ -246,12 +246,12 @@ static void fresnel_auto(void **state){
 	fresnel_prop(&out, &dxout, in, dx, wvl, z, 1, -1);
 	assert_float_equal(dxout, dx, 0);
 	fresnel_prop(&out2, &dxout2, in, dx, wvl, z, 1, 2);
-	assert_float_equal(creal(cdiff(out, out2)), 0, 0);
+	assert_float_equal(creal(creldiff(out, out2)), 0, 0);
 	z=1e5;//dp>dx: FFT method
 	fresnel_prop(&out, &dxout, in, dx, wvl, z, 1, -1);
 	assert_float_equal(dxout, z*wvl/(dx*nx), 1e-15);
 	fresnel_prop(&out2, &dxout2, in, dx, wvl, z, 1, 1);
-	assert_float_equal(creal(cdiff(out, out2)), 0, 0);
+	assert_float_equal(creal(creldiff(out, out2)), 0, 0);
 	cfree(in);
 	cfree(out);
 	cfree(out2);
@@ -292,7 +292,7 @@ static void fresnel_angular(void **state){
 	assert_float_equal(dxout, dx, 0);
 	assert_float_equal(csumsq(out), csumsq(in)*PN(in), 1e-9*csumsq(in)*PN(in));
 	fresnel_prop(&back, &dxback, out, dxout, wvl, -z, 1./PN(in), 2);
-	assert_float_equal(creal(cdiff(back, in)), 0, 10*TEPS*sqrt(csumsq(in)));
+	assert_float_equal(creal(creldiff(back, in)), 0, 10*TEPS*sqrt(csumsq(in)));
 	cfree(in);
 	cfree(out);
 	cfree(back);

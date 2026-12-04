@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_LIB_THREAD_H
-#define AOS_LIB_THREAD_H
+#ifndef AOS_SYS_THREAD_H
+#define AOS_SYS_THREAD_H
 /**
    \file thread.h
    Functions regarding to threading.
@@ -329,4 +329,4 @@ dbg("tmin=%u, tmax=%u ms\n", (counter)->tmin, (counter)->tmax);(counter)->tmin=0
 #if defined(__cplusplus) && !USE_CPP
 }
 #endif
-#endif //ifndef AOS_LIB_THREAD_H
+#endif //ifndef AOS_SYS_THREAD_H

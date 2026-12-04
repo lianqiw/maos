@@ -605,7 +605,7 @@ void cucdraw_gpu(const char *fig, cucmat &psf, int count, cudaStream_t stream, i
 		cmat *psftemp=NULL;
 		cp2cpu(&psftemp, psf, stream);
 		dmat *psfreal=NULL;
-		cabs22d(&psfreal, 0, psftemp, 1./count);
+		cabs2_to(&psfreal, 0, psftemp, 1./count);
 		draw(fig, (plot_data){.image=psfreal}, (plot_opts_t){.zlog=zlog, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
 		dfree(psfreal);
 		cfree(psftemp);

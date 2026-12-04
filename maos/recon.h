@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_RECON_H
-#define AOS_RECON_H
+#ifndef AOS_MAOS_RECON_H
+#define AOS_MAOS_RECON_H
 #include "common.h"
 void free_recon_cxx(recon_t* recon);
 recon_t *setup_recon_prep(const parms_t *parms, const map_t *aper, const powfs_t *powfs);

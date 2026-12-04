@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_LIB_THREAD_POOL_H
-#define AOS_LIB_THREAD_POOL_H
+#ifndef AOS_SYS_THREAD_POOL_H
+#define AOS_SYS_THREAD_POOL_H
 /**
    \file thread_pool.h
    Contains implementation of a thread pool. 

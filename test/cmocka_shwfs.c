@@ -309,10 +309,10 @@ static void beam_test(void **state){
 			P(P(opd2, 0), i)=1e-7*(1+3*x-2*y+5*(x*x+y*y)+7*x*y+11*x*x*x);
 		}
 		dmat *ref=ddup(P(opd2, 0));
+		const real tol=100*TEPS*dabsmax(ref);//rounding of the input, which is larger than the residual
 		dcell *refc=dcellnew(1, 1); P(refc, 0)=ref;
 		zernike_remove(refc, loc, d, amp, focus?4:3, NULL, NULL);
 		loc_remove_pttf(P(opd2, 0), loc, amp, focus);
-		const real tol=1e-6*dmaxabs(ref);
 		for(long i=0; i<loc->nloc; i++){//zernike_remove() does not change the points outside of d.
 			if(P(amp, i)>0) assert_float_equal(P(P(opd2, 0), i), P(ref, i), tol);
 		}

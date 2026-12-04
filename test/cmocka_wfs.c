@@ -84,7 +84,7 @@ static void wfs_mkg(void **state){
 	/*piston*/
 	opd=dnew(ploc->nloc, 1); dset(opd, 5);
 	g=spmulvec(G, opd);
-	assert_float_equal(dmaxabs(g), 0, TOL);
+	assert_float_equal(dabsmax(g), 0, TOL);
 	dfree(g); dfree(opd);
 	/*x^2: average gradient over the subaperture is 2*center*/
 	opd=mkopd(ploc, 0, 0, 1);
@@ -97,10 +97,10 @@ static void wfs_mkg(void **state){
 	/*transpose*/
 	dsp *Gt=mkgt(ploc, ploc, NULL, saloc, NULL, 0, 1, 0, 0, 0);
 	dsp *Gtt=dsptrans(Gt);
-	dsp *diff=dspadd2(G, 1, Gtt, -1);
+	dsp *diff=dspadd_new(G, 1, Gtt, -1);
 	dmat *fd=NULL;
 	dspfull(&fd, diff, 'n', 1);
-	assert_float_equal(dmaxabs(fd), 0, TOL);
+	assert_float_equal(dabsmax(fd), 0, TOL);
 	dfree(fd); dspfree(diff); dspfree(Gtt); dspfree(Gt);
 	/*uniform amplitude and do_partial give the same operator for full subapertures*/
 	dmat *amp=dnew(ploc->nloc, 1); dset(amp, 1);
@@ -251,10 +251,10 @@ static void wfs_mkz(void **state){
 	/*constant amplitude weighting gives the same operator*/
 	dmat *amp=dnew(ploc->nloc, 1); dset(amp, 2);
 	dsp *Z2=mkz(ploc, P(amp), saloc, 1, 1, 0, 0);
-	dsp *diff=dspadd2(Z, 1, Z2, -1);
+	dsp *diff=dspadd_new(Z, 1, Z2, -1);
 	dmat *fd=NULL;
 	dspfull(&fd, diff, 'n', 1);
-	assert_float_equal(dmaxabs(fd), 0, 200*TEPS);
+	assert_float_equal(dabsmax(fd), 0, 200*TEPS);
 	dfree(fd); dspfree(diff); dspfree(Z2); dfree(amp);
 	/*saloc as subaperture center (saorc=0): shifted saloc gives the same operator*/
 	loc_t *saloc2=mksaloc();
@@ -263,9 +263,9 @@ static void wfs_mkz(void **state){
 		saloc2->locy[i]+=DSA*0.5;
 	}
 	Z2=mkz(ploc, NULL, saloc2, 0, 1, 0, 0);
-	diff=dspadd2(Z, 1, Z2, -1);
+	diff=dspadd_new(Z, 1, Z2, -1);
 	dspfull(&fd, diff, 'n', 1);
-	assert_float_equal(dmaxabs(fd), 0, 1e-10);
+	assert_float_equal(dabsmax(fd), 0, 1e-10);
 	dfree(fd); dspfree(diff); dspfree(Z2); locfree(saloc2);
 	/*transpose*/
 	dsp *Zt=mkzt(ploc, NULL, saloc, 1, 1, 0, 0);
@@ -795,7 +795,7 @@ static void wfs_gensei(void **state){
 	dmat *fd=NULL;
 	dadd(&fd, 0, P(ip, 0), 0.5/delta);
 	dadd(&fd, 1, P(im2, 0), -0.5/delta);
-	real gmax=dmaxabs(P(gx, 0));
+	real gmax=dabsmax(P(gx, 0));
 	assert_true(gmax>0);
 	assert_dmat_near(fd, P(gx, 0), 1e-3*gmax);
 	/*second subaperture not shifted*/
@@ -1358,7 +1358,7 @@ static void wfs_mtch_cell(void **state){
 	assert_true(P(P(sanea, 0), 1, 0)>P(P(sanea, 0), 0, 0));
 	/*dim subaperture is disabled*/
 	assert_float_equal(P(P(sanea, 0), 2, 0), 0, 0);
-	assert_float_equal(dmaxabs(P(mtche, 2)), 0, 0);
+	assert_float_equal(dabsmax(P(mtche, 2)), 0, 0);
 	/*sigratio scales NEA, auto constraint, rotation*/
 	dcell *sanea2=NULL;
 	dcell *pixrots=dcellnew(1, 1); P(pixrots, 0)=dnew(nsa, 1);
@@ -1532,7 +1532,7 @@ static void wfs_cure(void **state){
 	corner_grad(&gxq, &gyq, phiq, dx);
 	dmat *recq=NULL;
 	cure(&recq, gxq, gyq, dx);
-	real rq=dmaxabs(phiq);
+	real rq=dabsmax(phiq);
 	assert_true(diff_nopiston(recq, phiq, NULL)<0.1*rq);
 	dfree(gxq); dfree(gyq); dfree(recq); dfree(phiq);
 	/*Partial pupils: invalid subapertures are NaN. type 0 cuts the upper right
@@ -1569,7 +1569,7 @@ static void wfs_cure(void **state){
 		if(type!=1){
 			assert_float_equal(diff_nopiston(rec, phi, cmask), 0, 20*TEPS);
 		} else{
-			assert_true(diff_nopiston(rec, phi, cmask)<0.05*dmaxabs(phi));
+			assert_true(diff_nopiston(rec, phi, cmask)<0.05*dabsmax(phi));
 		}
 	}
 	/*cure_loc: subaperture coordinates of valid subapertures*/

@@ -38,7 +38,7 @@ real pcg(dcell** px, cgfun_t Amul, const void* A, prefun_t Mmul, const void* M, 
 
 	dcell* r0=NULL, * x0=NULL, * z0=NULL;
 	if(!*px){
-		*px=dcellnew2(b);
+		*px=dcellnew_like(b);
 	} else if(!warm){
 		dcellzero(*px);
 	}

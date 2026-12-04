@@ -19,8 +19,8 @@
    \file maos/utils.h
 */
 
-#ifndef __AOS_UTILS_H
-#define __AOS_UTILS_H
+#ifndef AOS_MAOS_UTILS_H
+#define AOS_MAOS_UTILS_H
 #include "parms.h"
 #include "types.h"
 

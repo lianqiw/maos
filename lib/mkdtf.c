@@ -39,9 +39,9 @@ void cotf_treat(cmat *wvf){
 */
 void dotf_treat(dmat *otf){
 	cmat *wvf=NULL;
-	ccpd(&wvf, otf);
+	ccp_real(&wvf, otf);
 	cotf_treat(wvf);
-	creal2d(&otf, 0, wvf, 1);
+	creal_to(&otf, 0, wvf, 1);
 	cfree(wvf);
 }
 /**
