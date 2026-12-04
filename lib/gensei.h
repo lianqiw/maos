@@ -30,7 +30,6 @@
 #define AOS_LIB_GENSEI_H
 #include "loc.h"
 #include "mkdtf.h"
-void otf_upsample(cmat* out, const cmat* in);
 cccell* genseotf(const pts_t* pts, const_anyarray amp, const dcell* opdbias,
   const_anyarray saa, const dmat* wvl, real r0, real L0, int embfac);
 void gensepsf(dccell** psepsfs, const cccell* otfs, const cccell* lotf, 

@@ -207,7 +207,7 @@ X(cell)* X(cellpinv_thres)(const X(cell)* A, const_anyarray W_, R thres1, R thre
 	const cell *W=W_.c;
 	if(W){
 		if(NX(A)==NY(W) && NX(W)==NY(W) && NX(A)!=1){//matrix
-			X(cellmm)(&AtW, A, W, "tn", 1);
+			X(cellmm)(&AtW, A, W, TRANS_HN, 1);
 		}else if(NX(A)==NX(W)){//component wise
 			AtW=X(cellnew)(NY(A), NX(A));
 			for(long iy=0; iy<NY(A); iy++){
@@ -221,7 +221,7 @@ X(cell)* X(cellpinv_thres)(const X(cell)* A, const_anyarray W_, R thres1, R thre
 		}
 		X(cellmm)(&ata, AtW, A, "nn", 1);
 	}else{
-		X(cellmm)(&ata, A, A, "tn", 1);
+		X(cellmm)(&ata, A, A, TRANS_HN, 1);
 	}
 	X(cellsvd_pow_thres)(ata, -1, thres1, thres2);
 	X(cell)* out=NULL;
@@ -230,7 +230,7 @@ X(cell)* X(cellpinv_thres)(const X(cell)* A, const_anyarray W_, R thres1, R thre
 		X(cellmm)(&out, ata, AtW, "nn", 1);
 		X(cellfree)(AtW);
 	}else{
-		X(cellmm)(&out, ata, A, "nt", 1);
+		X(cellmm)(&out, ata, A, TRANS_NH, 1);
 	}
 	X(cellfree)(ata);
 	return out;

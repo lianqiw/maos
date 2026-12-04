@@ -329,6 +329,14 @@ X(mat)* X(inv)(const X(mat)* A){
 	X(inv_inplace)(out);
 	return out;
 }
+//A' is the conjugate transpose for complex types
+#ifdef COMP_COMPLEX
+#define TRANS_HN "cn"
+#define TRANS_NH "nc"
+#else
+#define TRANS_HN "tn"
+#define TRANS_NH "nt"
+#endif
 /**
    Compute A'*W, where W is either a diagonal weighting stored as a vector or a full (dense or sparse) matrix.
 
@@ -344,11 +352,11 @@ static void X(applyAtW)(X(mat)**pAtW, const X(mat)*A, const_anyarray W_){
 		*pAtW=X(new)(A->ny, A->nx);
 		for(long iy=0; iy<A->ny; iy++){
 			for(long ix=0;ix<A->nx; ix++){
-				P(*pAtW, iy, ix)=P(A, ix, iy)*P(wt, ix);
+				P(*pAtW, iy, ix)=CONJ(P(A, ix, iy))*P(wt, ix);
 			}
 		}
 	}else if(NY(W)==NX(W)){
-		X(cellmm)(pAtW, A, W, "tn", 1);
+		X(cellmm)(pAtW, A, W, TRANS_HN, 1);
 	}else{
 		error("Invalid format: A is %ldx%ld, W is %ldx%ld\n", NX(A), NY(A), NX(W), NY(W));
 	}
@@ -356,7 +364,7 @@ static void X(applyAtW)(X(mat)**pAtW, const X(mat)*A, const_anyarray W_){
 /**
    compute the pseudo inverse of matrix A with weigthing of full matrix W or
    sparse matrix weighting Wsp.  For full matrix, wt can be either W or diag (W)
-   for diagonal weighting.  B=inv(A'*W*A)*A'*W;
+   for diagonal weighting.  B=inv(A'*W*A)*A'*W, where A' is the conjugate transpose for complex types.
    thres1 and thres2 are the thresholds to truncate eigenvalues, see X(svd_pow_thres).
 
    @param[in] A The matrix to pseudo invert.
@@ -374,7 +382,7 @@ X(mat)* X(pinv_thres)(const X(mat)* A, const_anyarray W_, R thres1, R thres2){
 		X(applyAtW)(&AtW, A, W_);
 		X(mm)(&cc, 0, AtW, A, "nn", 1);
 	}else{
-		X(mm)(&cc, 0, A, A, "tn", 1);
+		X(mm)(&cc, 0, A, A, TRANS_HN, 1);
 	}
 	if(X(hasnan)(cc)){
 		writebin(cc, "cc_isnan");
@@ -390,7 +398,7 @@ X(mat)* X(pinv_thres)(const X(mat)* A, const_anyarray W_, R thres1, R thres2){
 		X(mm) (&out, 0, cc, AtW, "nn", 1);
 		X(free)(AtW);
 	}else{
-		X(mm) (&out, 0, cc, A, "nt", 1);
+		X(mm) (&out, 0, cc, A, TRANS_NH, 1);
 	}
 	X(free)(cc);
 	return out;

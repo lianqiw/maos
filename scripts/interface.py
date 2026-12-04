@@ -71,6 +71,21 @@ try:
 except OSError as err:
     raise OSError(f'Load aolib.so failed from {aolib_so}: {err}. Set the environment variable MAOS_AOLIB to the full path of aolib.so in the bin folder of the MAOS build directory.') from err
 
+#real is double, or float when aolib.so is compiled with --disable-double. Its
+#size sets the C type of real numbers and the type ids of the arrays of real
+#(dmat, cmat, dsp, csp; used by libaos.py).
+try:
+    lib.aolib_real_size.restype=c_int
+    real_size=lib.aolib_real_size()
+except AttributeError: #aolib.so from before aolib_real_size()
+    real_size=8
+if real_size==4:
+    c_real=c_float
+    M_DMAT, M_CMAT, M_DSP, M_CSP=0x6408, 0x6409, 0x6430, 0x6432
+else:
+    c_real=c_double
+    M_DMAT, M_CMAT, M_DSP, M_CSP=0x6402, 0x6404, 0x6401, 0x6400
+
 #ctypes provides complex types in Python>=3.14. Otherwise, complex numbers are
 #handled as pairs of real numbers.
 if 'c_double_complex' in globals():
@@ -740,7 +755,7 @@ def convert_fields(fields):
     val2type={
         '*':c_void_p,
         'double':c_double,
-        'real':c_double,
+        'real':c_real,
         'float':c_float,
         'long':c_long,
         'int':c_int,
@@ -872,3 +887,81 @@ def dict_to_struct(data, struct=None, name='struct'):
     res=struct(**values)
     res._refs=refs
     return res
+
+#Type prefix of the math routines for each numpy dtype, and the prefixes to try
+#instead when the routine does not exist for it.
+_dtype_prefix={np.dtype(np.float64):'d', np.dtype(np.float32):'s', np.dtype(np.complex128):'c',
+    np.dtype(np.complex64):'z', np.dtype(np.int64):'l', np.dtype(np.int32):'i'}
+_prefix_fallback={'d':'', 's':'d', 'c':'', 'z':'c', 'l':'id', 'i':'ld'}
+def _first_element(arr):
+    '''The first element of arr that is not a cell (list, tuple, or object array) or None, or None.'''
+    if isinstance(arr, (list, tuple)) or (isinstance(arr, np.ndarray) and arr.dtype==object):
+        for a in (arr.flat if isinstance(arr, np.ndarray) else arr):
+            a=_first_element(a)
+            if a is not None:
+                return a
+        return None
+    return arr
+def type_prefix(arr, types):
+    '''Type prefix (d, s, c, z, l, i) of the math routine for data arr.
+
+    Args:
+        arr: array, sparse array, cell (list or object array), number, or None
+            (taken as float64).
+        types: the prefixes that are available (a dict or set).
+
+    Returns:
+        The prefix for the dtype of arr: d for float64, s for float32, c for
+        complex128, z for complex64, l for int64, i for int32. If it is not in
+        types, s falls back to d, z to c, and integers to the other integer
+        type, then d (the data is converted).
+
+    Raises:
+        TypeError: if there is no routine for the data (e.g., complex data for
+            a routine that is only for real numbers).
+    '''
+    arr=_first_element(arr)
+    if arr is None:
+        dt=np.dtype(np.float64)
+    elif hasattr(arr, 'dtype'):
+        dt=np.dtype(arr.dtype)
+    else:
+        dt=np.asarray(arr).dtype
+    if dt.kind=='c':
+        pre='c' if dt.itemsize>8 else 'z'
+    elif dt.kind in 'iub':
+        pre=_dtype_prefix.get(dt, 'l')
+    else:
+        pre=_dtype_prefix.get(dt, 'd')
+    for p in pre+_prefix_fallback[pre]:
+        if p in types:
+            return p
+    raise TypeError(f'no routine for {dt} data (available: {", ".join(types[p] if isinstance(types, dict) else p for p in types)})')
+def generic_function(name, info, getfun):
+    '''Make the Python function of a type generic math routine (used by libaos.py).
+
+    Args:
+        name: the name without the type prefix (e.g., pinv).
+        info: {'types': {prefix: name of the routine}, 'pos': position of the
+            key argument, 'key': its name}. The type of the key argument
+            selects the routine (see type_prefix()); d if there is none.
+        getfun: function that returns the wrapper of a routine by name.
+
+    Returns:
+        A function that takes the arguments of the routines.
+    '''
+    types, pos, key=info['types'], info['pos'], info['key']
+    def fun(*args, **kwargs):
+        if key in kwargs:
+            arr=kwargs[key]
+        elif pos is not None and pos<len(args):
+            arr=args[pos]
+        else:
+            arr=None
+        return getfun(types[type_prefix(arr, types)])(*args, **kwargs)
+    fun.__name__=name
+    fun.__qualname__=name
+    names=', '.join(types.values())
+    fun.__doc__=(f'Calls {names} by the type of {key}.' if key else f'Calls {names} (d by default).')+'\n\n'+\
+        '\n'.join((getfun(c).__doc__ or '').strip() for c in types.values())
+    return fun
