@@ -33,7 +33,7 @@ typedef struct pywfs_cfg_t{
 	real D;		     /**<Aperture diameter. Use loc_diam if not present*/
 
 	//optional parameters. default values are used if omitted (0).
-	int nside;       /**<Number of sides. can be 4 (default) or 3. 4-side is traditional pyramid while 3-side is much easier to make.*/
+	int nside;       /**<Number of sides. can be 4 (default), 3, 2 (roof), or 1 (zernike). 4-side is traditional pyramid while 3-side is much easier to make.*/
 	int raw;         /**<1: use normalized ints of each sub-pupil as gradient. 0 (default): use difference between sub-pupils*/
 	real dsa;	     /**<Subaperture size (default is D/order)*/
 	real saat;		 /**<drop subapertures below this fraction (default is 0)*/
@@ -46,15 +46,15 @@ typedef struct pywfs_cfg_t{
 	real poke;       /**<How much to poke for mkg. (default is 1e-7 m)*/
 	dmat *wvlwts;    /**<Wavelength weights*/
 	real pixblur;	 /**<pixel blur (default is 0.3) */
-	real fieldstop;  /**<size of field stop in arcsec (default is none).*/
+	real fieldstop;  /**<size of field stop in radian (default is none).*/
 	//for testing
 	int modulpos_i;  /**<For testing: Index of modulate position to use between 0 and modulpos*/
 	//The following are used to simulate the implementation error.
-	dmat *psx;       /**<pyramid WFS pupil shift along x (in pixel). pupil ordering: -x+y, +x+y, -x-y, +x-y.*/
+	dmat *psx;       /**<pyramid WFS pupil shift along x (in pixel). fractional part only. pupil ordering: -x-y, +x-y, -x+y, +x+y.*/
 	dmat *psy;       /**<pyramid WFS pupil shift along y (in pixel).*/
-	real flate;      /**<pyramid flat edge angular width (in arcsec)*/
-	real flatv;      /**<pyramid flat vertex angular width (in arcsec)*/
-	real pupelong;   /**<pyramid pupil (detector) elongation ratio (long axis / short axis - 1).*/
+	real flate;      /**<pyramid flat edge angular width (in radian)*/
+	real flatv;      /**<pyramid flat vertex angular width (in radian)*/
+	real pupelong;   /**<pyramid pupil radial elongation in detector pixels of offset at the farthest radius.*/
 }pywfs_cfg_t;
 
 /**

@@ -469,11 +469,12 @@ int main(int argc, const char* argv[]){
 		/* do not use prallel single in maos(). It causes blas to run single threaded
 		 * during preparation. Selective enable parallel for certain setup functions
 		 * that doesn't use blas*/
-
-		info2("\n*** Preparation started at %s in %s. ***\n\n", myasctime(0), HOST);
-		THREAD_POOL_INIT(NTHREAD);
-		maos_setup(parms);
-		parms->save.setup=0; //setup is finished. do not save if calling again.
+		if(parms->sim.end>=0){//sim.end<0: only process the parameters (maos_done.yaml)
+			info2("\n*** Preparation started at %s in %s. ***\n\n", myasctime(0), HOST);
+			THREAD_POOL_INIT(NTHREAD);
+			maos_setup(parms);
+			parms->save.setup=0; //setup is finished. do not save if calling again.
+		}
 		if(parms->sim.end>parms->sim.start){
 			/*if(!disable_save){
 				remove("maos");

@@ -69,16 +69,6 @@ void tomofit(dcell** dmout, sim_t* simu, dcell* gradin){
 	if(parms->sim.idealtomo){
 		dcellfree(simu->opdr);
 	} else{	/*do tomography. */
-		int maxit=parms->tomo.maxit;
-		if(NX(parms->dbg.tomo_maxit)){
-			if(isim<NX(parms->dbg.tomo_maxit)){
-				maxit=(int)P(parms->dbg.tomo_maxit,isim);
-				recon->RL.maxit=maxit;/*update maxit information */
-				info2("Running tomo.maxit=%d\n", maxit);
-			} else{
-				error("Out of range\n");
-			}
-		}
 		TIC_tm; tic_tm;
 #if USE_CUDA
 		if(parms->gpu.tomo){

@@ -33,7 +33,7 @@ typedef struct maos_s{
     real za;     /**<Derived: zenith angle*/
     real hc;     /**<Height conjugation of upper DM*/
     real hs;     /**<Height of LGS*/
-    real D;      /**<Diameter of telescope*/
+    real D;      /**<Diameter of telescope. Not used.*/
     real *wvl;   /**<Wavelength vector*/
     int nwvl;      /**<Number of wavelength*/
     int npowfs;    /**<Number of types of wfs.*/
@@ -93,7 +93,7 @@ typedef struct skyc_s{
     int seed;        /**<seed for generating asterism and random numbers.*/
     int navg;        /**<Number of simulations to average*/
     int noisefull;   /**<use full noise insteaded servo filtered noise to regularize. =0*/
-    int psd_scale;   /**<scale the PSD to equal to open loop error*/
+    int psd_scale;   /**<Not used. Scale the PSD to equal to open loop error*/
     int noisy;       /**<noise simulations.*/
     int ttfbrightest;/**<make ttf the brightest always.*/
     int ttffastest; /**<make ttf the fastest always in multirate.*/

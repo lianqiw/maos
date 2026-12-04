@@ -37,8 +37,6 @@ static void yaml_atm_cfg_t(FILE *fp, int indent, const parms_t *parms, const atm
 	yaml_key(fp, indent, "interp");yaml_int(fp, p->interp);
 	yaml_key(fp, indent, "ipsr");yaml_lmat(fp, p->ipsr);
 	yaml_key(fp, indent, "L0");yaml_dmat(fp, p->L0);
-	yaml_key(fp, indent, "method");yaml_int(fp, p->method);
-	yaml_key(fp, indent, "ninit");yaml_int(fp, p->ninit);
 	yaml_key(fp, indent, "nps");yaml_int(fp, p->nps);
 	yaml_key(fp, indent, "nx");yaml_long(fp, p->nx);
 	yaml_key(fp, indent, "nxn");yaml_lmat(fp, p->nxn);
@@ -51,7 +49,6 @@ static void yaml_atm_cfg_t(FILE *fp, int indent, const parms_t *parms, const atm
 	yaml_key(fp, indent, "r0logpsds");yaml_dmat(fp, p->r0logpsds);
 	yaml_key(fp, indent, "r0logpsdt");yaml_dmat(fp, p->r0logpsdt);
 	yaml_key(fp, indent, "r0z");yaml_real(fp, p->r0z);
-	yaml_key(fp, indent, "share");yaml_int(fp, p->share);
 	yaml_key(fp, indent, "size");yaml_dmat(fp, p->size);
 	yaml_key(fp, indent, "wddeg");yaml_dmat(fp, p->wddeg);
 	yaml_key(fp, indent, "wdrand");yaml_int(fp, p->wdrand);
@@ -496,7 +493,6 @@ static void yaml_sim_cfg_t(FILE *fp, int indent, const parms_t *parms, const sim
 	yaml_key(fp, indent, "allo");yaml_real(fp, p->allo);
 	yaml_key(fp, indent, "aphi");yaml_dmat(fp, p->aphi);
 	yaml_key(fp, indent, "aplo");yaml_dmat(fp, p->aplo);
-	yaml_key(fp, indent, "aptwfs");yaml_real(fp, p->aptwfs);
 	yaml_key(fp, indent, "cachedm");yaml_int(fp, p->cachedm);
 	yaml_key(fp, indent, "closeloop");yaml_int(fp, p->closeloop);
 	yaml_key(fp, indent, "dmadd");yaml_str(fp, p->dmadd);
@@ -510,7 +506,6 @@ static void yaml_sim_cfg_t(FILE *fp, int indent, const parms_t *parms, const sim
 	yaml_key(fp, indent, "dtrat_lo");yaml_int(fp, p->dtrat_lo);
 	yaml_key(fp, indent, "dtrat_lofast");yaml_int(fp, p->dtrat_lofast);
 	yaml_key(fp, indent, "dtrat_lottf");yaml_int(fp, p->dtrat_lottf);
-	yaml_key(fp, indent, "dtrat_skip");yaml_int(fp, p->dtrat_skip);
 	yaml_key(fp, indent, "dtref");yaml_real(fp, p->dtref);
 	yaml_key(fp, indent, "ecnn");yaml_int(fp, p->ecnn);
 	yaml_key(fp, indent, "end");yaml_int(fp, p->end);
@@ -600,12 +595,15 @@ static void yaml_dbg_cfg_t(FILE *fp, int indent, const parms_t *parms, const dbg
 	(void)parms;
 	yaml_key(fp, indent, "annular_W");yaml_int(fp, p->annular_W);
 	yaml_key(fp, indent, "atm");yaml_dmat(fp, p->atm);
+	yaml_key(fp, indent, "atm_method");yaml_int(fp, p->atm_method);
+	yaml_key(fp, indent, "atm_noshare");yaml_int(fp, p->atm_noshare);
 	yaml_key(fp, indent, "cmpgpu");yaml_int(fp, p->cmpgpu);
 	yaml_key(fp, indent, "dmfullfov");yaml_int(fp, p->dmfullfov);
 	yaml_key(fp, indent, "dmoff");yaml_dcell(fp, p->dmoff);
+	yaml_key(fp, indent, "drop_frame");yaml_int(fp, p->drop_frame);
 	yaml_key(fp, indent, "ecovxx");yaml_int(fp, p->ecovxx);
 	yaml_key(fp, indent, "fit");yaml_int(fp, p->fit);
-	yaml_key(fp, indent, "force");yaml_int(fp, p->force);
+	yaml_key(fp, indent, "fractal_ninit");yaml_int(fp, p->fractal_ninit);
 	yaml_key(fp, indent, "fullatm");yaml_int(fp, p->fullatm);
 	yaml_key(fp, indent, "gp_noamp");yaml_int(fp, p->gp_noamp);
 	yaml_key(fp, indent, "gradoff");yaml_dcell(fp, p->gradoff);
@@ -613,14 +611,10 @@ static void yaml_dbg_cfg_t(FILE *fp, int indent, const parms_t *parms, const dbg
 	yaml_key(fp, indent, "gradoff_scale");yaml_real(fp, p->gradoff_scale);
 	yaml_key(fp, indent, "mvstlimit");yaml_int(fp, p->mvstlimit);
 	yaml_key(fp, indent, "nocgwarm");yaml_int(fp, p->nocgwarm);
-	yaml_key(fp, indent, "pupmask");yaml_int(fp, p->pupmask);
 	yaml_key(fp, indent, "recon_stuck");yaml_int(fp, p->recon_stuck);
 	yaml_key(fp, indent, "test");yaml_int(fp, p->test);
 	yaml_key(fp, indent, "tomo");yaml_int(fp, p->tomo);
 	yaml_key(fp, indent, "tomo_hxw");yaml_int(fp, p->tomo_hxw);
-	yaml_key(fp, indent, "tomo_maxit");yaml_lmat(fp, p->tomo_maxit);
-	yaml_key(fp, indent, "twfsflag");yaml_int(fp, p->twfsflag);
-	yaml_key(fp, indent, "twfsrmax");yaml_int(fp, p->twfsrmax);
 	yaml_key(fp, indent, "useopdr");yaml_int(fp, p->useopdr);
 	yaml_key(fp, indent, "wfs_iac");yaml_real(fp, p->wfs_iac);
 	yaml_key(fp, indent, "wfslinearity");yaml_int(fp, p->wfslinearity);
@@ -673,16 +667,10 @@ static void yaml_save_cfg_t(FILE *fp, int indent, const parms_t *parms, const sa
 	yaml_key(fp, indent, "gcovp");yaml_int(fp, p->gcovp);
 	yaml_key(fp, indent, "grad");yaml_lmat(fp, p->grad);
 	yaml_key(fp, indent, "gradgeom");yaml_lmat(fp, p->gradgeom);
-	yaml_key(fp, indent, "gradgeomhi");yaml_int(fp, p->gradgeomhi);
-	yaml_key(fp, indent, "gradgeomlo");yaml_int(fp, p->gradgeomlo);
-	yaml_key(fp, indent, "gradhi");yaml_int(fp, p->gradhi);
-	yaml_key(fp, indent, "gradlo");yaml_int(fp, p->gradlo);
 	yaml_key(fp, indent, "gradnf");yaml_lmat(fp, p->gradnf);
 	yaml_key(fp, indent, "gradoff");yaml_int(fp, p->gradoff);
 	yaml_key(fp, indent, "gradpsol");yaml_lmat(fp, p->gradpsol);
 	yaml_key(fp, indent, "ints");yaml_lmat(fp, p->ints);
-	yaml_key(fp, indent, "intshi");yaml_int(fp, p->intshi);
-	yaml_key(fp, indent, "intslo");yaml_int(fp, p->intslo);
 	yaml_key(fp, indent, "mvm");yaml_int(fp, p->mvm);
 	yaml_key(fp, indent, "mvmf");yaml_int(fp, p->mvmf);
 	yaml_key(fp, indent, "mvmi");yaml_int(fp, p->mvmi);
@@ -695,8 +683,6 @@ static void yaml_save_cfg_t(FILE *fp, int indent, const parms_t *parms, const sa
 	yaml_key(fp, indent, "run");yaml_int(fp, p->run);
 	yaml_key(fp, indent, "setup");yaml_int(fp, p->setup);
 	yaml_key(fp, indent, "wfsopd");yaml_lmat(fp, p->wfsopd);
-	yaml_key(fp, indent, "wfsopdhi");yaml_int(fp, p->wfsopdhi);
-	yaml_key(fp, indent, "wfsopdlo");yaml_int(fp, p->wfsopdlo);
 }
 static void yaml_dist_cfg_t(FILE *fp, int indent, const parms_t *parms, const dist_cfg_t *p){
 	(void)parms;
