@@ -62,11 +62,11 @@ typedef struct pywfs_cfg_t{
  */
 typedef struct pywfs_t{
   const pywfs_cfg_t *cfg; /**<Configuration. do not try to free.*/
-  int iwfs0;         /**<First iwfs for this powfs*/
+  int iwfs0;         /**<Index of the (first) WFS using this pyramid, set by the caller. Labels plots and selects the GPU data.*/
   int gpu;           /**<Whether GPU can be used*/
   loc_t *loc;        /**<Pupil plane grid*/
   dmat *amp;        /**<Pupil plane amplitude map*/
-  loc_t *saloc;	     /**<powfs.saloc*/
+  loc_t *saloc;	     /**<Subaperture grid (lower left corners)*/
   locfft_t *locfft;  /**<First fft to form PSF*/
   ccell *pyramid;    /**<OPD of pyramid. Angular size of clear aperture is different*/
   cmat *nominal;     /**<For sampling results onto detector*/
@@ -83,7 +83,7 @@ typedef struct pywfs_t{
 pywfs_t* pywfs_new(pywfs_cfg_t *pycfg, loc_t *loc, const dmat *amp, const dmat *opdbias);
 #define pywfs_ng(pycfg) ((pycfg && (pycfg->raw||pycfg->nside<3))?pycfg->nside:2)
 void pywfs_free(pywfs_t *pywfs);
-void pycfg_free(pywfs_cfg_t *pycfg);
+void pywfs_cfg_free(pywfs_cfg_t *pycfg);
 void pywfs_grad(dmat **pgrad, const pywfs_t *pywfs, const dmat *ints);
 void pywfs_ints(dmat **ints, const pywfs_t *pywfs, const dmat *opd, real siglev);
 dmat* pywfs_mkg(pywfs_t *pywfs, const loc_t* ploc, const char *distortion, 

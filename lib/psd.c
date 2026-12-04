@@ -294,7 +294,7 @@ real psd_inte(const real* nu, const real* psd, long n){
    @param[in] psdin The PSD with frequency in the first column and PSD in the second column.
    @return The integral of the PSD.
 */
-real psd_inte2(const dmat* psdin){
+real psd_inte_mat(const dmat* psdin){
 	if(NY(psdin)!=2){
 		error("psdin should have two columns\n");
 		return NAN;
@@ -342,7 +342,7 @@ dmat *psd_reverse_cumu(const dmat *psdin, real scale){
 	for(int ix=0; ix<NX(cumu); ix++){
 		P(cumu, ix, 0)=P(psdin, ix, 0);
 	}
-	//real inte=psd_inte2(psdin);
+	//real inte=psd_inte_mat(psdin);
 	//info("psd integral is %g, cum[0] is %g\n", sqrt(inte)*1e9, P(cumu, 0, 1));
 	return cumu;
 }
@@ -356,7 +356,7 @@ dmat *psd_reverse_cumu(const dmat *psdin, real scale){
    @param[in] nstepin Number of time steps.
    @return Newly allocated time series of length nstepin; the caller frees it.
 */
-dmat *psd2ts2(const dmat *psdin, int seed, real dt, int nstepin){
+dmat *psd2ts_seed(const dmat *psdin, int seed, real dt, int nstepin){
 	rand_t stat0;
 	seed_rand(&stat0, seed);
 	return psd2ts(psdin, &stat0, dt, nstepin);
@@ -456,9 +456,9 @@ static int check_psd_match(const dmat* psd1, const dmat* psd2){
    @param[in] scale2 Scaling of psd2.
    @return Newly allocated psd1+psd2*scale2; the caller frees it.
 */
-dmat* add_psd(const dmat* psd1, const dmat* psd2, real scale2){
+dmat* psd_add(const dmat* psd1, const dmat* psd2, real scale2){
 	dmat* out=ddup(psd1);
-	add_psd2(&out, psd2, scale2);
+	psd_add_to(&out, psd2, scale2);
 	return out;
 }
 
@@ -470,7 +470,7 @@ dmat* add_psd(const dmat* psd1, const dmat* psd2, real scale2){
    @param[in] in The PSD to add, interpolated onto the frequency of pout if needed.
    @param[in] scale Scaling of in.
 */
-void add_psd2(dmat** pout, const dmat* in, real scale){
+void psd_add_to(dmat** pout, const dmat* in, real scale){
 	if(!*pout){
 		*pout=ddup(in);
 		if(scale!=1){
@@ -634,7 +634,7 @@ dmat *psd2d(dmat **extra, const_anyarray screens_, real dx){
 		P(x, i)=log(P(psd2, i+1, 0));
 		P(y, i)=log(P(psd2, i+1, 1));
 	}
-	dmat *coeff=polyfit(x,y,1);
+	dmat *coeff=dpolyfit(x,y,1);
 	dfree(x);
 	dfree(y);
 	real ss=(-P(coeff,0)-1)*0.5;

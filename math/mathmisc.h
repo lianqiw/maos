@@ -39,4 +39,7 @@ real golden_section_search(golden_section_fun f, void *param, real x1, real x4, 
 spint *readspint(file_t *fp, long* nx, long* ny);
 int readvec(void *p, uint32_t magic_p, uint32_t magic_file, size_t size, size_t nmemb, file_t *fp);
 
+long wrap_seq(long index, long n);
+real wrap2range(real val, real low, real high);
+real pchip_wt(int i, float u);
 #endif

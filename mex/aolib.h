@@ -18,7 +18,7 @@
 /*
   This file is parsed by lib2mex.py. The content here does not necessarily adhere to C standard.
  */
-/*dmat* karhunen_loeve=KL_vonkarman(dmat **cov, const loc_t*loc, double L0);*/
+/*dmat* karhunen_loeve=kl_vonkarman(dmat **cov, const loc_t*loc, double L0);*/
 cell* read=readbin("%s", const char* fn);
 cell* readsock(int sock);
 void  write=writebin(const cell*dc, "%s", const char* fn);
@@ -31,7 +31,7 @@ void dcellmm(cell **C, const cell*A, const cell*B, const char* trans, double alp
 dmat* denc(const dmat* psf, const dmat* dvec, int type, int nthread);
 void dcircle(dmat* A,double cx, double cy, double dx, double dy, double r, double val);
 void drectangle(dmat *A, double cx, double cy, double rx, double ry, double theta, double val);
-dsp* chol_factorize2(lmat** Cp, const dsp* A_in);
+dsp* chol_factor_sparse(lmat** Cp, const dsp* A_in);
 void addpath(const char* path);
 void rmpath(const char* path);
 double dgauss_sigma(const dmat* A, double thres);
@@ -45,3 +45,9 @@ void dshift2center(dmat *A, real offx, real offy);
 dmat *dcell2m(const dcell*A);
 dsp *dspaddI(const dsp*A, double alpha);
 void dmaprot(dmat *A, double theta);
+dmat *dpoly2fit(const dmat *in, const dmat *out, int maxorder);
+dmat *dpolyfit(const dmat *x, const dmat *y, int maxorder);
+dmat *dpolyval(const dmat *x, const dmat *coeff, int separate);
+double dparabolic_peak_1d(const dmat* corr);
+dmat *dfft_derivative(const dmat *i0, double theta);
+double wrap2range(double val, double low, double high);

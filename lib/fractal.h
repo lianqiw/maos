@@ -29,5 +29,5 @@ void fractal_do(ARGS);
 void fractal_inv(ARGS);
 void fractal_trans(ARGS);
 void fractal_inv_trans(ARGS);
-void fractal_vkcov_free(void);
+void fractal_cache_free(void);
 #endif

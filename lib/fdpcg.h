@@ -30,7 +30,7 @@
    contains data for Fourier Domain Preconditioner.
  */
 typedef struct fdpcg_t{
-    loccell *xloc;  /**<record recon->xloc*/
+    loccell *xloc;  /**<Grids of the tomography layers (a reference to the input)*/
     csp *Minv;     /**<inverse of fourier domain preconditioner matrix M.*/
     ccell *Mbinv;  /**<block version of Minv. (in permuted order)*/
     lmat *perm;    /**<Permutation vector to get block diagonal matrix*/

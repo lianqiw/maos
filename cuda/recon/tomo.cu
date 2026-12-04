@@ -198,7 +198,7 @@ void cutomo_grid::init_hx(const parms_t* parms, const recon_t* recon){
 		lapc[ips].nyps=recon->xmap->p[ips]->ny;
 		lapc[ips].l2c=tmp*tmp*parms->tomo.cxxscale*TOMOSCALE;
 		if(parms->tomo.piston_cr){
-			lapc[ips].zzi=loccenter(recon->xloc->p[ips]);
+			lapc[ips].zzi=loc_center(recon->xloc->p[ips]);
 			lapc[ips].zzv=lapc[ips].l2c*1e-6;
 		} else{
 			lapc[ips].zzi=-1;

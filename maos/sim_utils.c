@@ -223,8 +223,8 @@ void genatm(sim_t* simu){
 
 	if(parms->plot.atm&&simu->atm){
 		for(int ips=0; ips<atm->nps; ips++){
-			drawmap("Atm", P(simu->atm, ips),
-				(plot_opts){.title="Atmosphere OPD", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "layer %d", ips);
+			draw_map("Atm", P(simu->atm, ips),
+				(plot_opts_t){.title="Atmosphere OPD", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "layer %d", ips);
 		}
 	}
 
@@ -365,7 +365,7 @@ void sim_update_sodium(sim_t* simu){
 	}
 	if(zoom_plot&&parms->plot.run){
 		draw("Res", (plot_data){.dc=simu->zoompos, .maxlen=(int)simu->zoompos_icol, .dx=parms->sim.dt},
-			(plot_opts){.xylog="nn", .title="LGS Trombone Position", .xlabel="Time (s)", .ylabel="Offset (m)"}, "%s", "Trombone");
+			(plot_opts_t){.xylog="nn", .title="LGS Trombone Position", .xlabel="Time (s)", .ylabel="Offset (m)"}, "%s", "Trombone");
 	}
 }
 /**
@@ -1229,7 +1229,7 @@ static void init_simu_recon(sim_t* simu){
 	for(int idm=0; idm<parms->ndm; idm++){
 		P(simu->dmcmd, idm)=dnew(P(recon->anloc, idm), 1);
 		//Do not reference for the new synchronization scheme.
-		P(simu->dmrealsq, idm)=mapnew2(P(recon->amap, idm));
+		P(simu->dmrealsq, idm)=map_new_like(P(recon->amap, idm));
 		dset(P(simu->dmrealsq, idm)->dmat, NAN);
 		P(simu->dmrealsq, idm)->dratio=parms->dm[idm].dratio;
 		P(simu->dmrealsq, idm)->aoi=parms->dm[idm].aoi;
@@ -1240,7 +1240,7 @@ static void init_simu_recon(sim_t* simu){
 		}
 
 		if(parms->sim.dmproj){
-			P(simu->dmprojsq, idm)=mapnew2(P(recon->amap, idm));
+			P(simu->dmprojsq, idm)=map_new_like(P(recon->amap, idm));
 			dset(P(simu->dmprojsq, idm)->dmat, NAN);
 			if(parms->fit.square){/*dmreal is also square.*/
 				P(simu->dmproj, idm)=dref_reshape(P(simu->dmprojsq, idm)->dmat, P(recon->anloc, idm), 1);
@@ -2020,7 +2020,7 @@ void print_progress(sim_t* simu){
 				for(int ic=0; ic<2; ic++){
 					dcell *res=P(simu->plot_res, ic);
 					draw("Res", (plot_data){.dc=res, .maxlen=simu->plot_isim+1, .dx=parms->sim.dt},
-						(plot_opts){.xylog="nn", .legend=simu->plot_legs, .title="Wavefront Error", .xlabel="Time (s)", .ylabel="Wavefront Error (nm)"}, "RMS WFE%s", ic==0?"":" OL");
+						(plot_opts_t){.xylog="nn", .legend=simu->plot_legs, .title="Wavefront Error", .xlabel="Time (s)", .ylabel="Wavefront Error (nm)"}, "RMS WFE%s", ic==0?"":" OL");
 				}
 			}
 			
@@ -2031,9 +2031,9 @@ void print_progress(sim_t* simu){
 				wfe_fov_fill(simu->plot_reseach, simu->clep, 0, isim);
 				if(simu->plot_reseach){
 					draw("Res", (plot_data){.dc=P(simu->plot_reseach, 1)},
-						(plot_opts){.title="Total Wavefront Error", .xlabel="Field Angle (as)", .ylabel="Wavefront Error (nm)"}, "FoV WFE");
+						(plot_opts_t){.title="Total Wavefront Error", .xlabel="Field Angle (as)", .ylabel="Wavefront Error (nm)"}, "FoV WFE");
 					draw("Res", (plot_data){.dc=P(simu->plot_reseach, 2)},
-						(plot_opts){.title="High Order Wavefront Error", .xlabel="Field Angle (as)", .ylabel="Wavefront Error (nm)"}, "FoV WFE HO");
+						(plot_opts_t){.title="High Order Wavefront Error", .xlabel="Field Angle (as)", .ylabel="Wavefront Error (nm)"}, "FoV WFE HO");
 					for(int ievl=0; ievl<parms->evl.nevl; ievl++){
 						real wfe=P(P(P(simu->plot_reseach, 1), 0), ievl, 1)*1e-9;
 						for(int iwvl=0; iwvl<parms->evl.nwvl; iwvl++){
@@ -2041,7 +2041,7 @@ void print_progress(sim_t* simu){
 						}
 					}
 					draw("Res", (plot_data){.dc=P(simu->plot_reseach, 3)},
-						(plot_opts){.legend=parms->evl.wvlname, .title="Strehl Ratio", .xlabel="Field Angle (as)", .ylabel="Strehl Ratio"}, "FoV Strehl");
+						(plot_opts_t){.legend=parms->evl.wvlname, .title="Strehl Ratio", .xlabel="Field Angle (as)", .ylabel="Strehl Ratio"}, "FoV Strehl");
 				}
 			}
 

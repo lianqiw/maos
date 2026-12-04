@@ -18,6 +18,7 @@
 #include "../math/mathdef.h"
 #include "loc.h"
 #include "map.h"
+#include "accphi.h"
 
 
 /**
@@ -175,7 +176,7 @@ pts_t* ptsnew(long nsa, real dsax, real dsay, long nxsa, long nysa, real dx, rea
    @param[in] key Initial hash key.
    @return Updated hash key; key unchanged if loc is NULL.
 */
-uint32_t lochash(const loc_t* loc, uint32_t key){
+uint32_t loc_hash(const loc_t* loc, uint32_t key){
 	if(loc){
 		key=dhash(loc->dmat, key);
 	}
@@ -456,7 +457,7 @@ void loc_embed(anydmat _dest, const loc_t* loc, const_anydmat _in, int expanded,
   @param[in] arr The points defined on loc to be embeded to 2-d array. May have multiple vectors.
   @return Newly allocated cell of embeded 2-d arrays, one per vector; the caller frees it.
 */
-dcell* loc_embed2(const loc_t* loc, const dmat* arr){
+dcell* loc_embed_cols(const loc_t* loc, const dmat* arr){
 	if(!loc||!arr) return NULL;
 	if(!loc->map){
 		loc_create_map((loc_t*)loc);
@@ -685,9 +686,9 @@ loc_t* mksqloc(long nx, long ny, real dx, real dy, real ox, real oy){
 loc_t* mkannloc(real D, real Din, real dx, real thres){
 	long nx=MAX(D/dx+1, 1);
 	map_t* xy=mapnew(nx, nx, dx, dx);
-	mapcircle(xy, D/2, 1);
+	map_circle_add(xy, D/2, 1);
 	if(Din>0&&Din<D){
-		mapcircle(xy, Din/2, -1);
+		map_circle_add(xy, Din/2, -1);
 	}
 	loc_t* loc=loc_from_map(xy, thres);
 	mapfree(xy);
@@ -714,7 +715,7 @@ real loc_diam(const loc_t* loc){
    @param[in] loc The loc.
    @return Index of the point closest to origin; 0 if loc is NULL.
 */
-int loccenter(const loc_t* loc){
+int loc_center(const loc_t* loc){
 	if(!loc) return 0;
 	int ipix, jpix=0;
 	real r2, r2min=INFINITY;
@@ -1522,7 +1523,7 @@ loc_t* pts2loc(const pts_t* pts){
    @param[in,out] loc The loc rotated in place.
    @param[in] theta Rotation angle (radian).
 */
-void locrot(loc_t* loc, const real theta){
+void loc_rotate(loc_t* loc, const real theta){
 	if(!loc||!theta) return;
 	const real ctheta=cos(theta);
 	const real stheta=sin(theta);
@@ -1545,8 +1546,8 @@ void locrot(loc_t* loc, const real theta){
 real loc_angle(const loc_t* loc1, const loc_t* loc2){
 	if(!loc1||!loc2) return 0;
 	real mx1, mx2, my1, my2;
-	locmean(&mx1, &my1, loc1);
-	locmean(&mx2, &my2, loc2);
+	loc_mean(&mx1, &my1, loc1);
+	loc_mean(&mx2, &my2, loc2);
 	real sina=0;
 	long count=0;
 	const real thres=(loc1->dx+loc1->dy)*0.5;
@@ -1572,13 +1573,13 @@ real loc_angle(const loc_t* loc1, const loc_t* loc2){
    @param[in] theta Direction of the stretch (radian).
    @param[in] frac Stretch factor.
 */
-void locstretch(loc_t* loc, const real theta, const real frac){
+void loc_stretch(loc_t* loc, const real theta, const real frac){
 	if(!loc) return;
-	locrot(loc, theta);
+	loc_rotate(loc, theta);
 	for(int i=0; i<loc->nloc; i++){
 		loc->locx[i]*=frac;
 	}
-	locrot(loc, -theta);
+	loc_rotate(loc, -theta);
 }
 
 /**
@@ -1605,7 +1606,7 @@ loc_t* locdup(const loc_t* loc){
    @param[out] ym Average of locy.
    @param[in] loc The loc.
 */
-void locmean(real* xm, real* ym, const loc_t* loc){
+void loc_mean(real* xm, real* ym, const loc_t* loc){
 	if(!xm||!ym||!loc) return;
 	real x=0, y=0;
 	for(long i=0; i<loc->nloc; i++){
@@ -1714,7 +1715,7 @@ fail:
    @param[in] cy 3*n matrix of coefficient, power of x, and power of y for the new y.
    @return Newly allocated loc; the caller frees it with locfree(). NULL if any input is NULL.
 */
-static loc_t* loctransform_do(const loc_t* loc, const dmat* cx, const dmat* cy){
+static loc_t* loc_transform_do(const loc_t* loc, const dmat* cx, const dmat* cy){
 	if(!loc||!cx||!cy) return NULL;
 	loc_t* locm=locnew(loc->nloc, loc->dx, loc->dy);
 	real* restrict xm=locm->locx;
@@ -1771,13 +1772,13 @@ static loc_t* loctransform_do(const loc_t* loc, const dmat* cx, const dmat* cy){
 	return locm;
 }
 /**
-   Transform coordinate with coefficients. See loctransform()
+   Transform coordinate with coefficients. See loc_transform()
 
    @param[in] loc Input loc_t.
    @param[in] coeff n*4 matrix with columns power of x, power of y, coefficient for new x, and coefficient for new y.
    @return Newly allocated loc; the caller frees it with locfree(). NULL if any input is NULL.
 */
-loc_t* loctransform2(const loc_t* loc, const dmat* coeff){
+loc_t* loc_transform_poly(const loc_t* loc, const dmat* coeff){
 	if(!loc||!coeff) return NULL;
 	dmat* cx=dnew(3, coeff->nx);
 	dmat* cy=dnew(3, coeff->nx);
@@ -1787,7 +1788,7 @@ loc_t* loctransform2(const loc_t* loc, const dmat* coeff){
 		P(cx, 1, ic)=P(cy, 1, ic)=P(coeff, ic, 0);//power for x
 		P(cx, 2, ic)=P(cy, 2, ic)=P(coeff, ic, 1);//power for y
 	}
-	loc_t* locm=loctransform_do(loc, cx, cy);
+	loc_t* locm=loc_transform_do(loc, cx, cy);
 	dfree(cx);
 	dfree(cy);
 	return locm;
@@ -1821,7 +1822,7 @@ static int is_dmat_id(const char *p){
    @param[in] polycoeff Either a .bin file name of n*4 coefficients, a dmat cast to char*, or a string "polyx;polyy" (see parse_poly()).
    @return Newly allocated loc; the caller frees it with locfree(). NULL if any input is NULL.
 */
-loc_t* loctransform(const loc_t* loc, const char* polycoeff){
+loc_t* loc_transform(const loc_t* loc, const char* polycoeff){
 	if(!loc||!polycoeff) return NULL;
 	/*Test whether the transform is pure shift. */
 	//Parse from string to 3xn array
@@ -1842,7 +1843,7 @@ loc_t* loctransform(const loc_t* loc, const char* polycoeff){
 			coeff=dmat_cast((cell*)polycoeff);
 		}
 		if(coeff->ny==4){
-			locm=loctransform2(loc, coeff);
+			locm=loc_transform_poly(loc, coeff);
 
 		} else{
 			error("coeff is in wrong format\n");
@@ -1867,7 +1868,7 @@ loc_t* loctransform(const loc_t* loc, const char* polycoeff){
 		dmat* cy=parse_poly(py);
 		free(polyn); polyn=0;
 
-		locm=loctransform_do(loc, cx, cy);
+		locm=loc_transform_do(loc, cx, cy);
 		dfree(cx);
 		dfree(cy);
 	}
@@ -1881,7 +1882,7 @@ loc_t* loctransform(const loc_t* loc, const char* polycoeff){
    @param[in] sx Shift along x (m).
    @param[in] sy Shift along y (m).
 */
-void locshift(loc_t* loc, real sx, real sy){
+void loc_shift(loc_t* loc, real sx, real sy){
 	if(!loc || (!sx && !sy)) return;
 	for(long iloc=0; iloc<loc->nloc; iloc++){
 		loc->locx[iloc]+=sx;
@@ -2194,4 +2195,27 @@ void loc_remove_pttf(dmat *opd, const loc_t *loc, const dmat *wt, int focus){
 		const real x=loc->locx[i], y=loc->locy[i];
 		P(opd, i)-=c[0]+c[1]*x+c[2]*y+c[3]*(x*x+y*y);
 	}
+}
+/**
+   Create WFS amplitude map from coordinate, masked with annular defined by (D,Din).
+
+   @param[in] loc Coordinate of the amplitude map.
+   @param[in] aper Aperture map. If not NULL, it is ray traced to loc instead of using (D,Din).
+   @param[in] misregx Misregistration along x (m).
+   @param[in] misregy Misregistration along y (m).
+   @param[in] D Outer diameter (m).
+   @param[in] Din Inner diameter (m).
+   @return Newly allocated amplitude; the caller frees it.
+*/
+dmat* loc_amp(const loc_t* loc, const map_t* aper, real misregx, real misregy, real D, real Din){
+	dmat* amp=dnew(loc->nloc, 1);
+	if(aper){
+		prop(ADDR((propdata_t){.mapin=aper, .locout=loc, .phiout=P(amp), .misregx=misregx, .misregy=misregy}));
+	}else{
+		loc_circle_add(amp, loc, -misregx, -misregy, D*0.5, Din*0.5, 1);
+	}
+	/*if(misregx || misregy){//apply centered circular mask
+		loc_circle_mul(amp, loc, 0, 0, D*0.5, 0, 1);
+	}*/
+	return amp;
 }

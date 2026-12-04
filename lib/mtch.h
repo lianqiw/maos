@@ -40,7 +40,7 @@ void mtch(dmat **mtche,   /**<[out] the matched filter*/
 	  int radgx,      /**<[in] 1: gx/gy is along r/a coord.*/
 	  int cr          /**<Constraint flag 0: disable, 1: both axis, 2: x only, 3: y only*/
     );
-void mtch2(dmat **mtche, dmat **nea, const dmat *i0, const dmat *gx, const dmat *gy, int cr);
+void mtch_simple(dmat **mtche, dmat **nea, const dmat *i0, const dmat *gx, const dmat *gy, int cr);
 void mtch_cell(
 	dcell** pmtche,  /**<[out] matched filter. */
 	dcell** psanea,  /**<[out] subaperture noise equivalent angle*/
@@ -62,5 +62,4 @@ void mtch_cell(
 	int mtchcr,     /**<constraint. -1: auto*/
 	real sigratio  /**<scale signal level to increase NEA (testing)*/
 );
-dmat *derive_by_fft(const dmat *i0, real theta);
 #endif

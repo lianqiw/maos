@@ -121,10 +121,10 @@ static void pywfs_setup(void **state){
 	assert_non_null(py->gradoff);
 	dfree(grad); dfree(ints); dfree(opd);
 	pywfs_free(py);
-	pycfg_free(cfg);
+	pywfs_cfg_free(cfg);
 	/*missing required parameters*/
 	pywfs_free(NULL);
-	pycfg_free(NULL);
+	pywfs_cfg_free(NULL);
 }
 /**
    pywfs_new() with dim subapertures removed (saat>0) derives the intensity of
@@ -167,7 +167,7 @@ static void pywfs_gradoff(void **state){
 	assert_dmat_near(grad1, diff, 1e-10*dmaxabs(diff));
 	dfree(grad); dfree(grad1); dfree(diff); dfree(opd); dfree(opd0);
 	pywfs_free(py); pywfs_free(py2);
-	pycfg_free(cfg); pycfg_free(cfg2);
+	pywfs_cfg_free(cfg); pywfs_cfg_free(cfg2);
 	locfree(loc);
 }
 /**
@@ -237,7 +237,7 @@ static void pywfs_linear(void **state){
 	dfree(G); dfree(mod);
 	dfree(g1); dfree(g2); dfree(gm); dfree(gy);
 	pywfs_free(py);
-	pycfg_free(cfg);
+	pywfs_cfg_free(cfg);
 }
 /**
    Variants: raw intensities as gradients, 3-sided pyramid, roof (2 sides),
@@ -317,7 +317,7 @@ static void pywfs_variants(void **state){
 		}
 		dfree(g); dfree(g0); dfree(opd);
 		pywfs_free(py);
-		pycfg_free(cfg);
+		pywfs_cfg_free(cfg);
 	}
 }
 /**
@@ -361,7 +361,7 @@ static void pywfs_simu_gain(void **state){
 	assert_float_equal(vmean(P(grad), ORDER*ORDER)/(0.001*AS2RAD), 1, 0.05);
 	assert_float_equal(vmean(P(grad)+ORDER*ORDER, ORDER*ORDER)/(-0.0005*AS2RAD), 1, 0.05);
 	dfree(grad); dfree(wvl);
-	pycfg_free(cfg2);
+	pywfs_cfg_free(cfg2);
 	/*gain calibration (r0=0: no fitting error added)*/
 	real gain0=py->gain;
 	pywfs_gain_calibrate(py, gref, 0);
@@ -372,7 +372,7 @@ static void pywfs_simu_gain(void **state){
 	pywfs_test(NULL);
 	dfree(gref);
 	pywfs_free(py);
-	pycfg_free(cfg);
+	pywfs_cfg_free(cfg);
 	dfree(opd); dfree(amp); locfree(loc);
 }
 UNITTEST_MAIN(

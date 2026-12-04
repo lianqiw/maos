@@ -426,7 +426,7 @@ void* gpu_perfevl_queue(thread_t* info){
 			zfarr_push_scale(simu->save->evlopdol[ievl], isim, iopdevl, 1, stream);
 		}
 		if(parms->plot.run){
-			drawopdamp_gpu("Evlol", aper->locs, iopdevl, stream, aper->amp1, 0,
+			draw_opdamp_gpu("Evlol", aper->locs, iopdevl, stream, aper->amp1, 0,
 				"Science Open Loop OPD", "x (m)", "y (m)", "OL %d", ievl);
 		}
 		PERFEVL_WFE_GPU(cuglobal->perf.cc_ol[ievl](), cuglobal->perf.ccb_ol[ievl]);
@@ -507,7 +507,7 @@ void* gpu_perfevl_queue(thread_t* info){
 		}
 
 		if(parms->plot.run){
-			drawopdamp_gpu("Evlcl", aper->locs, iopdevl, stream, aper->amp1, 0,
+			draw_opdamp_gpu("Evlcl", aper->locs, iopdevl, stream, aper->amp1, 0,
 				"Science Closed loop OPD", "x (m)", "y (m)", "CL %d", ievl);
 		}
 		PERFEVL_WFE_GPU(cuglobal->perf.cc_cl[ievl](), cuglobal->perf.ccb_cl[ievl]);
@@ -630,7 +630,7 @@ OMP_TASK_FOR(4)
 				parms->evl.thetax->p[ievl], parms->evl.thetay->p[ievl],
 				-1, stream);
 			if(parms->plot.run){
-				drawopdamp_gpu("Evlcl", aper->locs, iopdevl, stream, aper->amp1, 0,
+				draw_opdamp_gpu("Evlcl", aper->locs, iopdevl, stream, aper->amp1, 0,
 					"Science Closed loop OPD", "x (m)", "y (m)", "ngsr %d", ievl);
 			}
 			if(parms->evl.pttr->p[ievl]){

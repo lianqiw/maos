@@ -76,7 +76,7 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 			if(parms->tomo.square){
 				L2=dspref(P(recon->L2,ips,ips));
 			} else{/*L2 is for non square xloc. need to build L2 for square xloc. */
-				L2=mklaplacian_map(nx[ips], ny[ips],
+				L2=laplacian_map(nx[ips], ny[ips],
 					P(recon->xloc,ips)->dx, recon->r0,
 					P(recon->wt,ips));
 				dspscale(L2, sqrt(parms->tomo.cxxscale*TOMOSCALE));

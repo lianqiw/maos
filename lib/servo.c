@@ -184,7 +184,7 @@ static void servo_calc_init(SERVO_CALC_T* st, const dmat* psdin, real dt, long d
 		}
 	}
 	if(psdin){
-		st->var_sig=psd_inte2(psdin);
+		st->var_sig=psd_inte_mat(psdin);
 	}
 	comp pi2i=COMPLEX(0, TWOPI);
 	if(st->Hsys||st->Hwfs||st->Hint||st->s){

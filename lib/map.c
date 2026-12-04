@@ -81,13 +81,13 @@ map_t* mapnew(long nx, long ny, real dx, real dy){
 	return map;
 }
 /**
-   ceate a new map_t object from existing one. The metadata is copied and the
+   Create a new map_t object from existing one. The metadata is copied and the
    data is set to zero.
 
    @param[in] A Map to copy dimension and metadata from.
    @return Newly allocated map; the caller frees it with mapfree(). NULL if A is empty.
 */
-map_t* mapnew2(const map_t* A){
+map_t* map_new_like(const map_t* A){
 	if(isempty(A)) return NULL;
 	map_t* map=mapnew(A->nx, A->ny, A->dx, A->dy);
 	map->ht=A->ht;
@@ -133,7 +133,7 @@ map_t* mapdup(const map_t* in){
    @param[in] r Radius of the circle (m).
    @param[in] val Value to add inside the circle.
 */
-void mapcircle(map_t* map, real r, real val){
+void map_circle_add(map_t* map, real r, real val){
 	if(isempty(map)) return;
 	dcircle(DMAT(map), (-map->ox), (-map->oy), map->dx, map->dy, r, val);
 }
@@ -188,7 +188,7 @@ void map_d_din(real* d, real* din, const map_t* map){
    @param[in] pad Increase nx, ny to power of 2.
    @param[in] square 1: Full square grid, 2: circular, 0: minimal.
 */
-void create_metapupil(map_t** mapout, long* nxout, long* nyout, const dmat* dirs, real D, real ht0, real dx, real dy,
+void map_metapupil(map_t** mapout, long* nxout, long* nyout, const dmat* dirs, real D, real ht0, real dx, real dy,
 	real offset, real guard, long ninx, long niny, int pad, int square){
 	const real R=D/2;
 	real ox=0, oy=0;

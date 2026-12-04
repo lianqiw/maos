@@ -49,7 +49,8 @@ void spatial_psd(dmat **out, long nx, long ny, real dx, real strength, real L0,
 		 real fmin, real fmax, real slope, real power);
 dmat* turbpsd(long nx, long ny, real dx, real r0, real L0, real slope, real power);
 
-real calc_aniso(real r0, int nht, real *ht, real *wt);
-real calc_greenwood(real r0, int nps, real *ws, real *wt);
-real calc_aniso2(real r0, int nht, real *ht, real *wt, real hc1, real hc2);
+real turb_theta0(real r0, int nht, real *ht, real *wt);
+real turb_greenwood(real r0, int nps, real *ws, real *wt);
+real turb_theta2(real r0, int nht, real *ht, real *wt, real hc1, real hc2);
+int atm_interp(real *wt, int ips, int isim, int dtrat, int natm, int interp);
 #endif

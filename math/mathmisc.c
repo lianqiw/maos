@@ -376,3 +376,63 @@ int mkl_serv_intel_cpu_true(){
 	//dbg("mkl_serv_intel_cpu_true is called\n");
 	return 1;
 }
+/**
+   Wrap the index for dataset with total of n frames for continuity. For example, if n is 4, the result is 
+   0 1 2 3 2 1 0 1 2 3 2 1 0 ...
+
+   @param[in] index Index to wrap. May be negative.
+   @param[in] n Total number of frames.
+   @return Wrapped index between 0 and n-1. 0 if n<2.
+*/
+long wrap_seq(long index, long n){
+	if(n<2) return 0;
+	long m=n*2-2;
+	index=(index%m+m)%m;
+	if(index>=n) index=m-index;
+	return index;
+}
+/**
+   wrap val to between low and high
+   Notice the difference between remainder() and fmod().
+   remainder(a,b) wraps a to [-b/2, b/2)
+   fmod(a,b) wraps a to [-b,b)
+
+   @param[in] val Value to wrap.
+   @param[in] low Lower bound.
+   @param[in] high Upper bound.
+   @return val wrapped to [low, high] (centered at (low+high)/2) where range=|high-low|; low if low==high.
+*/
+real wrap2range(real val, real low, real high){
+	if(low==high){
+		return low;
+	}
+	real med=0.5*(low+high);
+	real range=fabs(high-low);
+	return med+remainder(val-med, range);
+}
+/**
+   compute p-chip interpolation weighting
+   See https://en.wikipedia.org/wiki/Cubic_Hermite_spline
+
+   @param[in] i index into p[], p[i] with i from -1 to 2
+   @param[in] u fractional distance from i. between [0,1)
+   @return the weighting function
+*/
+real pchip_wt(int i, float u){
+	if(i<-1||i>2||u<0||u>1){
+		error("Invalid i=%d, u=%g\n", i, u);
+		return 0;
+	}
+	real ans=0;
+	switch(i){
+	case -1:
+		ans=0.5*(u*u*(2-u)-u); break;
+	case 0:
+		ans=0.5*(u*u*(3*u-5)+2); break;
+	case 1:
+		ans=0.5*(u*u*(4-3*u)+u); break;
+	case 2:
+		ans=0.5*(u*u*(u-1)); break;
+	}
+	return ans;
+}

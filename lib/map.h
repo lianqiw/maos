@@ -86,12 +86,12 @@ rmap_t* rmap_convert(dmat* A);
 #define rmapfree(A) cellfree(A) //if(A){dfree_do((dmat*)A);A=NULL;}
 #define mapfree(A) cellfree(A) // if(A){dfree_do((dmat*)A);A=NULL;}
 map_t *mapnew(long nx, long ny, real dx, real dy);
-map_t *mapnew2(const map_t *A);
+map_t *map_new_like(const map_t *A);
 map_t *mapref(const map_t *A);
 map_t *mapdup(const map_t *A);
-void mapcircle(map_t *map, real r, real val);
+void map_circle_add(map_t *map, real r, real val);
 void map_d_din(real *d, real *din, const map_t *map);
-void create_metapupil(map_t **map, long* nx, long* ny, const dmat *dirs, real D, 
+void map_metapupil(map_t **map, long* nx, long* ny, const dmat *dirs, real D, 
 		      real ht, real dx, real dy, real offset,real guard, 
 		      long ninx, long niny, int pad,int square);
 

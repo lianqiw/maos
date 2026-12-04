@@ -73,7 +73,7 @@ static real laplacian_coef3(real r0, real weight, real dx){
    @param[in] r0 Fried parameter (m).
    @param[in] weight Weight (fraction of Cn2) of this layer.
 */
-void apply_laplacian_map(dmat* opdout, const dmat* opd, real dx, real r0, real weight){
+void laplacian_apply_map(dmat* opdout, const dmat* opd, real dx, real r0, real weight){
 	const long nx=NX(opd);
 	const long ny=NY(opd);
 	real cf=laplacian_coef(r0, weight, dx);
@@ -102,7 +102,7 @@ void apply_laplacian_map(dmat* opdout, const dmat* opd, real dx, real r0, real w
    @param[in] weight Weight (fraction of Cn2) of this layer.
    @return Newly allocated (nx*ny)*(nx*ny) sparse laplacian. The caller frees it.
 */
-dsp* mklaplacian_map(long nx, long ny, real dx, real r0, real weight){
+dsp* laplacian_map(long nx, long ny, real dx, real r0, real weight){
 	dsp* L2=dspnew(nx*ny, nx*ny, nx*ny*5);
 	long iy, ix;
 	spint* pp=L2->pp;
@@ -138,7 +138,7 @@ dsp* mklaplacian_map(long nx, long ny, real dx, real r0, real weight){
    @param[in] weight Weight (fraction of Cn2) of this layer.
    @return Newly allocated nloc*nloc sparse laplacian. The caller frees it.
 */
-dsp* mklaplacian_loc(loc_t* loc, real r0, real weight){
+dsp* laplacian_loc(loc_t* loc, real r0, real weight){
 	/*
 	  The laplacian here is l=delta^2(u)/4;
 	  There is a scaling factor of 4.

@@ -49,7 +49,7 @@ void prep_cachedm(sim_t* simu){
 		for(int idm=0; idm<parms->ndm; idm++){
 			real dx=parms->dm[idm].dx/(parms->sim.cachedm>3?parms->sim.cachedm:4);
 			info(" 1/%gm", 1./dx);
-			create_metapupil(&P(simu->cachedm,idm), 0, 0, parms->dirs, parms->aper.d,
+			map_metapupil(&P(simu->cachedm,idm), 0, 0, parms->dirs, parms->aper.d,
 				parms->dm[idm].ht, dx, dx,
 				0, dx, 0, 0, 0, 0);
 			P(simu->cachedm,idm)->dratio=P(simu->recon->aloc,idm)->dratio;

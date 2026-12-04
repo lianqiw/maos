@@ -85,7 +85,7 @@ static void chol_cholmod(void **state){
 	(void)state;
 	dsp *A=mklaplacian(NGRID, 1);
 	long N=NX(A);
-	spchol *R=chol_factorize(A);
+	spchol_t *R=chol_factorize(A);
 	assert_non_null(R);
 	assert_non_null(R->L);
 	assert_null(R->Cl);
@@ -149,8 +149,8 @@ static void chol_upper_input(void **state){
 	}
 	dsp *Au=d2sp(FA, 0);
 	assert_int_equal(dspcheck(Au), 2);
-	spchol *R1=chol_factorize(A);
-	spchol *R2=chol_factorize(Au);
+	spchol_t *R1=chol_factorize(A);
+	spchol_t *R2=chol_factorize(Au);
 	rand_t rstat;
 	seed_rand(&rstat, 2);
 	dmat *y=dnew(N, 1);
@@ -175,7 +175,7 @@ static void chol_convert_paths(void **state){
 	(void)state;
 	dsp *A=mklaplacian(NGRID, 1);
 	long N=NX(A);
-	spchol *R=chol_factorize(A);
+	spchol_t *R=chol_factorize(A);
 	rand_t rstat;
 	seed_rand(&rstat, 1);
 	dmat *y=dnew(N, 3);
@@ -232,12 +232,12 @@ static void chol_convert_paths(void **state){
 	dspfree(A);
 }
 
-/** chol_convert with keep=1 keeps the cholmod factor (used for solving) and chol_factorize2 returns Cl and the permutation. */
+/** chol_convert with keep=1 keeps the cholmod factor (used for solving) and chol_factor_sparse returns Cl and the permutation. */
 static void chol_keep(void **state){
 	(void)state;
 	dsp *A=mklaplacian(NGRID, 2);
 	long N=NX(A);
-	spchol *R=chol_factorize(A);
+	spchol_t *R=chol_factorize(A);
 	rand_t rstat;
 	seed_rand(&rstat, 3);
 	dmat *y=dnew(N, 1);
@@ -252,7 +252,7 @@ static void chol_keep(void **state){
 	assert_dmat_near(x2, x, RTOL);
 
 	lmat *Cp=NULL;
-	dsp *Cl=chol_factorize2(&Cp, A);
+	dsp *Cl=chol_factor_sparse(&Cp, A);
 	assert_non_null(Cl);
 	assert_int_equal(PN(Cp), N);
 	assert_int_equal(dspcheck(Cl), 1);
@@ -266,7 +266,7 @@ static void chol_keep(void **state){
 	assert_dmat_near(F1, F2, RTOL);
 	check_factor(Cl, P(Cp), A);
 	//Without Cp output
-	dsp *Cl2=chol_factorize2(NULL, A);
+	dsp *Cl2=chol_factor_sparse(NULL, A);
 	dmat *F3=NULL;
 	dspfull(&F3, Cl2, 'n', 1);
 	assert_dmat_near(F3, F1, 0);
@@ -286,7 +286,7 @@ static void chol_inverse(void **state){
 	(void)state;
 	dsp *A=mklaplacian(NGRID, 1);
 	long N=NX(A);
-	spchol *R=chol_factorize(A);
+	spchol_t *R=chol_factorize(A);
 	const long nc=4;
 	const long cols[4]={0, 7, N/2, N-1};
 	dmat *Yd=dnew(N, nc);
@@ -322,15 +322,15 @@ static void chol_inverse(void **state){
 	dspfree(A);
 }
 
-/** NULL input: chol_factorize and chol_factorize2 return NULL; chol_convert and chol_free accept NULL. */
+/** NULL input: chol_factorize and chol_factor_sparse return NULL; chol_convert and chol_free accept NULL. */
 static void chol_null(void **state){
 	(void)state;
-	spchol *R=chol_factorize(NULL);
+	spchol_t *R=chol_factorize(NULL);
 	assert_null(R);
 	chol_convert(NULL, 0);
 	chol_free(R);
 	assert_null(R);
-	assert_null(chol_factorize2(NULL, NULL));
+	assert_null(chol_factor_sparse(NULL, NULL));
 }
 
 UNITTEST_MAIN(

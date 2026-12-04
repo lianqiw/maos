@@ -93,7 +93,7 @@ void tomofit(dcell** dmout, sim_t* simu, dcell* gradin){
 	if(parms->plot.run&&(parms->tomo.alg==ALG_CG||parms->fit.alg==ALG_CG)){
 		const char *const legend[]={"Tomography", "DM Fit"};
 		draw("Res", (plot_data){.dc=simu->cgres, .maxlen=isim+1, .dx=parms->sim.dt},
-			(plot_opts){.xylog="nn", .legend=legend, .title="Conjugate Gradient Residual", .xlabel="Time (s)", .ylabel="Relative Residual"}, "%s", "CG Residual");
+			(plot_opts_t){.xylog="nn", .legend=legend, .title="Conjugate Gradient Residual", .xlabel="Time (s)", .ylabel="Relative Residual"}, "%s", "CG Residual");
 	}
 }
 /**
@@ -310,9 +310,9 @@ static void plot_psd(const dmat *psdall, double dt, int dtrat,
 	}
 	if(doplot){
 		draw("PSD", (plot_data){.dc=psds},
-			(plot_opts){.xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)legs, .title="", .xlabel="Frequency (Hz)", .ylabel="PSD (m<sup>2</sup>/Hz)", .always=1}, "PSD %s", label);
+			(plot_opts_t){.xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)legs, .title="", .xlabel="Frequency (Hz)", .ylabel="PSD (m<sup>2</sup>/Hz)", .always=1}, "PSD %s", label);
 		draw("PSD", (plot_data){.dc=cumol},
-			(plot_opts){.xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)(legs+nmod), .title="", .xlabel="Frequency (Hz)", .ylabel="OL PSD Reverse Cumulative Integral (nm)", .always=1}, "Cumu %s", label);
+			(plot_opts_t){.xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)(legs+nmod), .title="", .xlabel="Frequency (Hz)", .ylabel="OL PSD Reverse Cumulative Integral (nm)", .always=1}, "Cumu %s", label);
 	}
 	dcellfree(psds);
 	dcellfree(cumol);

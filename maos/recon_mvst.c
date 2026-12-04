@@ -209,7 +209,7 @@ setup_recon_mvst(recon_t* recon, const parms_t* parms){
 				dmat* psd_ws_m=ddup(parms->sim.wspsd);
 				dmat* psd_ws_y=drefcols(psd_ws_m, 1, 1);
 				dscale(psd_ws_y, 4./parms->aper.d); dfree(psd_ws_y);
-				add_psd2(&psd_ngs, psd_ws_m, 1); dfree(psd_ws_m);
+				psd_add_to(&psd_ngs, psd_ws_m, 1); dfree(psd_ws_m);
 			}
 			writebin(psd_ngs, "psd_ngs_servo");
 			dmat* rss2=dnew(1, 1); P(rss2,0)=rss;

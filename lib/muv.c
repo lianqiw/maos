@@ -156,7 +156,7 @@ void muv_ib(dcell** xout, const void* B, const dcell* xin, const real alpha){
    @param[in] U The low rank term U.
    @param[in] V The low rank term V.
 */
-static void muv_direct_prep_lowrank(dmat** Up, dmat** Vp, spchol* C, dmat* MI, dmat* U, dmat* V){
+static void muv_direct_prep_lowrank(dmat** Up, dmat** Vp, spchol_t* C, dmat* MI, dmat* U, dmat* V){
 	if(MI){
 		dmm(Up, 1, MI, U, "nn", 1);
 	} else{
@@ -266,7 +266,7 @@ void muv_direct_diag_prep(muv_t* A, real svd){
 	if(use_svd){
 		A->MIB=dcellnew(nb, 1);
 	} else{
-		A->CB=mycalloc(nb, spchol*);
+		A->CB=mycalloc(nb, spchol_t*);
 	}
 	for(int ib=0; ib<nb; ib++){/*Invert each diagonal block. */
 		if(use_svd){

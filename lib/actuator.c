@@ -16,7 +16,7 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "loc.h"
-#include "slaving.h"
+#include "actuator.h"
 #include "zernike.h"
 /**
    Compute the actuator coupling coefficient to be used to identify non-coupled
@@ -26,7 +26,7 @@
    @param[in] W1 Optional weighting function. If NULL, the column sum of abs(HA) is used.
    @return Newly allocated coupling coefficient for each DM. The caller frees it.
 */
-dcell* genactcpl(const_anyarray HA_, const dmat* W1){
+dcell* act_coupling(const_anyarray HA_, const dmat* W1){
 	const cell *HA=HA_.c;
 	int ndm=(int)NY(HA);
 	dcell* actcplc=dcellnew(ndm, 1);

@@ -77,7 +77,7 @@ typedef void (*dmfit_opd_fun)(dcell *opd, const dmfit_t *fit);
 */
 struct dmfit_t{
 	dmfit_cfg_t cfg;     /**<The input (a copy of the struct; the pointers are borrowed).*/
-	char *const *misreg; /**<Misregistration (loctransform() string) of floc for direction i and DM j at [i+j*nfit]. Optional.*/
+	char *const *misreg; /**<Misregistration (loc_transform() string) of floc for direction i and DM j at [i+j*nfit]. Optional.*/
 	dmfit_opd_fun opd_fun;/**<Computes the OPD on floc when dmfit_rhs() has no input. Optional.*/
 	void *opd_data;      /**<Data for opd_fun. Optional.*/
 	int isref;           /**<The output is borrowed from another dmfit_t and is not freed by dmfit_free().*/

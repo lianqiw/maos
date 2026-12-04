@@ -149,9 +149,9 @@ static cholmod_dense* d2chol(const dmat* A, long start, long end){
    @param[in] A_in Symmetric positive definite sparse matrix. Only the upper triangular part is used.
    @return Newly allocated cholesky factor, or NULL if A_in is NULL. Free with chol_free().
 */
-spchol* chol_factorize(const dsp* A_in){
+spchol_t* chol_factorize(const dsp* A_in){
 	if(!A_in) return NULL;
-	spchol* out=mycalloc(1, spchol);
+	spchol_t* out=mycalloc(1, spchol_t);
 	out->c=mycalloc(1, cholmod_common);
 	MOD(start)(out->c);//This sets dtype to CHOLMOD_DOUBLE
 	out->c->status=CHOLMOD_OK;
@@ -225,7 +225,7 @@ spchol* chol_factorize(const dsp* A_in){
    @param[in,out] A Cholesky factor. Cl and Cp are filled. Does nothing if A->L is not set or Cl/Cp already exist.
    @param[in] keep Whether to keep the internal factor A->L (and A->c). If kept, Cp references A->L->Perm.
 */
-void chol_convert(spchol* A, int keep){
+void chol_convert(spchol_t* A, int keep){
 	if(!A||!A->L||A->Cp||A->Cl) return;
 #if ! CHOL_SIMPLE
 	error("chol_convert only work with CHOL_SIMPLE=1\n");
@@ -257,8 +257,8 @@ void chol_convert(spchol* A, int keep){
    @param[in] A_in Symmetric positive definite sparse matrix.
    @return Newly allocated lower triangular cholesky factor. The caller frees it.
 */
-dsp* chol_factorize2(lmat** Cp, const dsp* A_in){
-	spchol* C=chol_factorize(A_in);
+dsp* chol_factor_sparse(lmat** Cp, const dsp* A_in){
+	spchol_t* C=chol_factorize(A_in);
 	if(!C) return NULL;
 	if(!C->Cl){
 		chol_convert(C, 1);
@@ -277,7 +277,7 @@ dsp* chol_factorize2(lmat** Cp, const dsp* A_in){
    @param[in] A Cholesky factor.
    @param[in] format printf style format of the file name, followed by its arguments.
 */
-void chol_save(spchol* A, const char* format, ...){
+void chol_save(spchol_t* A, const char* format, ...){
 	format2fn;
 	file_t* fp=zfopen(fn, "wb");
 	dsp* C=A->Cl?A->Cl:A->Cu;
@@ -337,9 +337,9 @@ void chol_save(spchol* A, const char* format, ...){
    @param[in] format printf style format of the file name, followed by its arguments.
    @return Newly allocated cholesky factor. Free with chol_free().
 */
-spchol* chol_read(const char* format, ...){
+spchol_t* chol_read(const char* format, ...){
 	format2fn;
-	spchol* A=mycalloc(1, spchol);
+	spchol_t* A=mycalloc(1, spchol_t);
 	file_t* fp=zfopen(fn, "rb");
 	header_t header={0,0,0,0};
 	read_header(&header, fp);
@@ -425,7 +425,7 @@ spchol* chol_read(const char* format, ...){
 
 typedef struct{
 	dmat* x;
-	spchol* A;
+	spchol_t* A;
 	const dmat* y;
 }CHOLSOLVE_T;
 /**
@@ -437,7 +437,7 @@ typedef struct{
    @param[in] start First column.
    @param[in] end One past the last column (must be nonzero).
 */
-static void chol_solve_cholmod(dmat** x, const spchol* A, const dmat* y, long start, long end){
+static void chol_solve_cholmod(dmat** x, const spchol_t* A, const dmat* y, long start, long end){
 	cholmod_dense* y2=d2chol(y, start, end);
 	cholmod_dense* x2=MOD(solve)(CHOLMOD_A, A->L, y2, A->c);
 	if(y2->x!=PCOL(y, start)){
@@ -470,7 +470,7 @@ static void chol_solve_cholmod(dmat** x, const spchol* A, const dmat* y, long st
    @param[in] y Sparse right hand side.
    @return Newly allocated sparse solution. The caller frees it.
 */
-dsp* chol_spsolve(spchol* A, const dsp* y){
+dsp* chol_spsolve(spchol_t* A, const dsp* y){
 	assert(A->L->xtype!=0);/* error("A->L is pattern only!\n"); */
 	cholmod_sparse* y2=dsp2chol(y);
 	y2->stype=0;//right hand side is not symmetric
@@ -600,7 +600,7 @@ static void chol_solve_upper(const dsp* A, dmat* y2, long start, long end){
    @param[in] start First column.
    @param[in] end One past the last column. 0 means y->ny.
 */
-static void chol_solve_each(dmat** x, spchol* A, const dmat* y, long start, long end){
+static void chol_solve_each(dmat** x, spchol_t* A, const dmat* y, long start, long end){
 	if(end==0) end=y->ny;
 	if(A->L){
 		chol_solve_cholmod(x, A, y, start, end);
@@ -636,7 +636,7 @@ static void* chol_solve_thread(thread_t* info){
    @param[in] A Cholesky factor.
    @param[in] y Right hand side.
 */
-void chol_solve(dmat** x, spchol* A, const dmat* y){
+void chol_solve(dmat** x, spchol_t* A, const dmat* y){
 	if(y->ny==1){
 		chol_solve_each(x, A, y, 0, 0);
 	} else{//Multi-threaded call
@@ -657,7 +657,7 @@ void chol_solve(dmat** x, spchol* A, const dmat* y){
 
    @param[in,out] A Cholesky factor to free. May be NULL.
 */
-void chol_free_do(spchol* A){
+void chol_free_do(spchol_t* A){
 	if(A){
 		if(A->L){
 			MOD(free_factor)(&A->L, A->c);

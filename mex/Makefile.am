@@ -36,13 +36,11 @@ maos_LDADD+=$(MEXCHOL_LIBS) $(LIBMEX)
 endif
 
 BUILT_SOURCES=maos2mex.h aolib.c
-maos2mex.h:../scripts/maos2mex.py ../sys/scheduler_client.h ../maos/parms.h ../maos/types.h ../lib/accphi.h ../lib/cure.h \
-	../lib/gensei.h ../lib/locfft.h ../lib/mkh.h ../lib/muv.h ../lib/proj.h ../lib/slaving.h \
-	../lib/aos.h ../lib/draw.h ../lib/hyst.h ../lib/libmisc.h ../lib/mkw.h ../lib/pcg.h ../lib/psd.h ../lib/stfun.h\
-	../lib/chol.h ../lib/fractal.h ../lib/kalman.h ../lib/mkdtf.h ../lib/mkz.h ../lib/petal.h ../lib/readcfg.h ../lib/turbulence.h\
-	../lib/cn2est.h ../lib/genotf.h ../lib/laplacian.h ../lib/mkg.h ../lib/mtch.h ../lib/phase.h ../lib/servo.h ../lib/zernike.h ../lib/pywfs.h
+#The generators parse the structs of all the lib headers (and the functions of aolib.h)
+MEX_PARSED=$(top_srcdir)/lib/*.h $(top_srcdir)/sys/scheduler_client.h $(top_srcdir)/maos/parms.h $(top_srcdir)/maos/types.h $(top_srcdir)/mex/aolib.h
+maos2mex.h: $(top_srcdir)/scripts/maos2mex.py $(top_srcdir)/scripts/maos_parse.py $(MEX_PARSED)
 	@$(SRC_DIR)/scripts/maos2mex.py $(SRC_DIR) maos2mex.h
-aolib.c:../maos/parms.h ../maos/types.h ../scripts/lib2mex.py ../scripts/maos_parse.py aolib.h
+aolib.c: $(top_srcdir)/scripts/lib2mex.py $(top_srcdir)/scripts/maos_parse.py $(MEX_PARSED)
 	@$(SRC_DIR)/scripts/lib2mex.py $(SRC_DIR) aolib.c
 aolib_SOURCES=soversion.c
 nodist_aolib_SOURCES=maos2mex.h aolib.c

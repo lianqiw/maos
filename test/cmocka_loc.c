@@ -287,7 +287,7 @@ static void loc_area(void **state){
 }
 /**
    Square grid creation and rotation (old test_sqlocrot; mksqlocrot no longer
-   exists and is ported as mksqloc + locrot): geometry helpers, radii are
+   exists and is ported as mksqloc + loc_rotate): geometry helpers, radii are
    preserved, loc_angle measures the rotation, and rotating back restores.
 */
 static void loc_sqlocrot(void **state){
@@ -305,11 +305,11 @@ static void loc_sqlocrot(void **state){
 	assert_int_equal(nx, nn);
 	assert_int_equal(ny, nn);
 	assert_float_equal(loc_diam(loc), (nn-1)*dx, 1e-12);
-	int ic=loccenter(loc);
+	int ic=loc_center(loc);
 	assert_float_equal(loc->locx[ic], 0, 1e-15);
 	assert_float_equal(loc->locy[ic], 0, 1e-15);
 	real xm, ym;
-	locmean(&xm, &ym, loc);
+	loc_mean(&xm, &ym, loc);
 	assert_float_equal(xm, -dx/2, 1e-12);
 	assert_float_equal(ym, -dx/2, 1e-12);
 	//mksqloc_auto has the same origin convention
@@ -322,25 +322,25 @@ static void loc_sqlocrot(void **state){
 
 	const real theta=M_PI/10;
 	loc_t *loc2=locdup(loc);
-	locrot(loc2, 0);//no-op
+	loc_rotate(loc2, 0);//no-op
 	assert_float_equal(loc_angle(loc, loc2), 0, 1e-12);
-	locrot(loc2, theta);
+	loc_rotate(loc2, theta);
 	for(long i=0; i<loc->nloc; i++){
 		assert_float_equal(hypot(loc2->locx[i], loc2->locy[i]), hypot(loc->locx[i], loc->locy[i]), 1e-14);
 	}
-	//locrot rotates the coordinate CCW, i.e., the points CW by theta.
+	//loc_rotate rotates the coordinate CCW, i.e., the points CW by theta.
 	assert_float_equal(loc_angle(loc, loc2), -theta, 500*TEPS);
 	assert_float_equal(loc2->locx[0], loc->locx[0]*cos(theta)+loc->locy[0]*sin(theta), 1e-14);
 	assert_float_equal(loc2->locy[0], -loc->locx[0]*sin(theta)+loc->locy[0]*cos(theta), 1e-14);
 	//rotating back restores the original
-	locrot(loc2, -theta);
+	loc_rotate(loc2, -theta);
 	for(long i=0; i<loc->nloc; i++){
 		assert_float_equal(loc2->locx[i], loc->locx[i], 10*TEPS);
 		assert_float_equal(loc2->locy[i], loc->locy[i], 10*TEPS);
 	}
 	//shift
-	locshift(loc2, 0.1, -0.2);
-	locmean(&xm, &ym, loc2);
+	loc_shift(loc2, 0.1, -0.2);
+	loc_mean(&xm, &ym, loc2);
 	assert_float_equal(xm, -dx/2+0.1, 400*TEPS);
 	assert_float_equal(ym, -dx/2-0.2, 400*TEPS);
 	assert_float_equal(loc_angle(NULL, loc2), 0, 0);
@@ -421,7 +421,7 @@ static void loc_reduce_sparse(void **state){
 	}
 	//spcell version: two output locs share the same xloc.
 	loc_t *ploc2=locdup(ploc);
-	locshift(ploc2, 0.1, 0);
+	loc_shift(ploc2, 0.1, 0);
 	for(int dim=1; dim<=2; dim++){
 		loc_t *xloc=mksqloc_auto(24, 24, dx, dx);
 		dsp *H1=mkh(ADDR((propdata_t){.locin=xloc, .locout=ploc}));
@@ -656,7 +656,7 @@ static void check_poly(const char *str, int n, const real ref[][3]){
 }
 /**
    parse_poly (old test_parse_poly, which parsed argv) on a set of
-   polynomial strings, and loctransform using it. Invalid strings return NULL.
+   polynomial strings, and loc_transform using it. Invalid strings return NULL.
 */
 static void loc_parse_poly(void **state){
 	(void)state;
@@ -679,9 +679,9 @@ static void loc_parse_poly(void **state){
 	assert_null(parse_poly("x^a"));
 	assert_null(parse_poly("*x"));
 
-	//loctransform with a polynomial string: shift, scale, and a quadratic term
+	//loc_transform with a polynomial string: shift, scale, and a quadratic term
 	loc_t *loc=mksqloc_auto(8, 8, 0.1, 0.1);
-	loc_t *loc2=loctransform(loc, "x+0.1;1.5*y-0.2+0.5*x^2y");
+	loc_t *loc2=loc_transform(loc, "x+0.1;1.5*y-0.2+0.5*x^2y");
 	assert_int_equal(loc2->nloc, loc->nloc);
 	for(long i=0; i<loc->nloc; i++){
 		real x=loc->locx[i], y=loc->locy[i];
@@ -689,23 +689,23 @@ static void loc_parse_poly(void **state){
 		assert_float_equal(loc2->locy[i], 1.5*y-0.2+0.5*x*x*y, 10*TEPS);
 	}
 	locfree(loc2);
-	//loctransform2 with an n*4 coefficient matrix [px py cx cy]
+	//loc_transform_poly with an n*4 coefficient matrix [px py cx cy]
 	dmat *coeff=dnew(2, 4);
 	P(coeff, 0, 0)=1; P(coeff, 0, 1)=0; P(coeff, 0, 2)=2; P(coeff, 0, 3)=0;//2x for new x
 	P(coeff, 1, 0)=0; P(coeff, 1, 1)=1; P(coeff, 1, 2)=0; P(coeff, 1, 3)=-1;//-y for new y
-	loc2=loctransform2(loc, coeff);
+	loc2=loc_transform_poly(loc, coeff);
 	for(long i=0; i<loc->nloc; i++){
 		assert_float_equal(loc2->locx[i], 2*loc->locx[i], 1e-14);
 		assert_float_equal(loc2->locy[i], -loc->locy[i], 1e-14);
 	}
 	locfree(loc2);
 	dfree(coeff);
-	assert_null(loctransform(NULL, "x;y"));
-	assert_null(loctransform(loc, NULL));
+	assert_null(loc_transform(NULL, "x;y"));
+	assert_null(loc_transform(loc, NULL));
 	locfree(loc);
 }
 
-/** loc_convert with keywords, loc_keywords, loc_dxdy, locref, lochash, mk1dloc, mk1dloc_vec, loc2mat. */
+/** loc_convert with keywords, loc_keywords, loc_dxdy, locref, loc_hash, mk1dloc, mk1dloc_vec, loc2mat. */
 static void loc_convert_keywords(void **state){
 	(void)state;
 	loc_t *loc=mksqloc(4, 3, 0.5, 0.25, -1, 2);
@@ -745,9 +745,9 @@ static void loc_convert_keywords(void **state){
 	assert_ptr_equal(lr->locy, loc->locy);
 	assert_float_equal(lr->ht, 1000, 0);
 	assert_float_equal(lr->aoi, 0.05, 0);
-	assert_int_equal(lochash(lr, 3), lochash(loc, 3));
-	assert_int_equal(lochash(NULL, 3), 3);
-	assert_int_equal(lochash(loc, 3), dhash(loc->dmat, 3));
+	assert_int_equal(loc_hash(lr, 3), loc_hash(loc, 3));
+	assert_int_equal(loc_hash(NULL, 3), 3);
+	assert_int_equal(loc_hash(loc, 3), dhash(loc->dmat, 3));
 	locfree(lr);
 	assert_null(locref(NULL));
 	//loc2mat with and without piston
@@ -953,7 +953,7 @@ static void loc_pts_ztilt(void **state){
 	dfree(grad);
 	locfree(saloc);
 }
-/** loc_ellipse_add area, locstretch and loctransform with non-integer powers or a dmat. */
+/** loc_ellipse_add area, loc_stretch and loc_transform with non-integer powers or a dmat. */
 static void loc_ellipse_stretch(void **state){
 	(void)state;
 	const real dx=1./32;
@@ -969,10 +969,10 @@ static void loc_ellipse_stretch(void **state){
 	loc_circle_add(phi2, loc, 0, 0, 0.5, 0, 1);
 	assert_float_equal(dsum(phi), dsum(phi2), 0.01*dsum(phi2));
 	dfree(phi2); dfree(phi);
-	//locstretch: rotate, scale x by frac, rotate back
+	//loc_stretch: rotate, scale x by frac, rotate back
 	loc_t *l=mksqloc(3, 2, 0.5, 0.5, -0.5, 0);
 	loc_t *ls=locdup(l);
-	locstretch(ls, M_PI/2, 2);//stretch along y
+	loc_stretch(ls, M_PI/2, 2);//stretch along y
 	for(long i=0; i<l->nloc; i++){
 		assert_float_equal(ls->locx[i], l->locx[i], 10*TEPS);
 		assert_float_equal(ls->locy[i], 2*l->locy[i], 10*TEPS);
@@ -983,14 +983,14 @@ static void loc_ellipse_stretch(void **state){
 	P(coeff, 0, 0)=0.5; P(coeff, 0, 1)=0; P(coeff, 0, 2)=3; P(coeff, 0, 3)=0;//new x=3*x^0.5
 	P(coeff, 1, 0)=0; P(coeff, 1, 1)=1; P(coeff, 1, 2)=0; P(coeff, 1, 3)=1;//new y=y
 	loc_t *lp=mksqloc(3, 2, 0.5, 0.5, 0.25, 1);
-	loc_t *lt=loctransform2(lp, coeff);
+	loc_t *lt=loc_transform_poly(lp, coeff);
 	for(long i=0; i<lp->nloc; i++){
 		assert_float_equal(lt->locx[i], 3*sqrt(lp->locx[i]), 1e-12);
 		assert_float_equal(lt->locy[i], lp->locy[i], 1e-12);
 	}
 	locfree(lt);
 	//dmat passed in place of the string
-	lt=loctransform(lp, (const char *)coeff);
+	lt=loc_transform(lp, (const char *)coeff);
 	assert_float_equal(lt->locx[2], 3*sqrt(lp->locx[2]), 1e-12);
 	locfree(lt);
 	dfree(coeff);

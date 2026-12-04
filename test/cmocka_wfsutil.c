@@ -17,7 +17,7 @@
 */
 /*
   Test WFS utilities moved from maos to lib: NEA conversions (lib/nea.c),
-  dithering (lib/dither.c), the pupil amplitude (mkamp), and the parabolic peak
+  dithering (lib/dither.c), the pupil amplitude (loc_amp), and the parabolic peak
   of a correlation (lib/libmisc.c).
 */
 #include "unittest.h"
@@ -112,10 +112,10 @@ static void dither_test(void **state){
 }
 
 /** Pupil amplitude of an annular aperture without a map. */
-static void mkamp_test(void **state){
+static void loc_amp_test(void **state){
 	(void)state;
 	loc_t *loc=mksqloc_auto(64, 64, 1./16, 1./16);
-	dmat *amp=mkamp(loc, NULL, 0, 0, 3, 1);
+	dmat *amp=loc_amp(loc, NULL, 0, 0, 3, 1);
 	for(long i=0; i<loc->nloc; i++){
 		real r=sqrt(pow(loc->locx[i], 2)+pow(loc->locy[i], 2));
 		if(r<0.4||r>1.6){
@@ -137,9 +137,9 @@ static void parabolic_peak_test(void **state){
 	for(long i=0; i<7; i++){
 		P(corr, i)=10-pow(i-3.3, 2);
 	}
-	assert_float_equal(parabolic_peak_1d(corr), 0.3, 1e-12);//relative to the center
+	assert_float_equal(dparabolic_peak_1d(corr), 0.3, 1e-12);//relative to the center
 	dmat *corr2=dnew(2, 1);
-	assert_float_equal(parabolic_peak_1d(corr2), 0, 0);//too short
+	assert_float_equal(dparabolic_peak_1d(corr2), 0, 0);//too short
 	dfree(corr2);
 	dmat *c2=dnew(7, 7);//symmetric: no shift
 	for(long iy=0; iy<7; iy++){
@@ -148,7 +148,7 @@ static void parabolic_peak_test(void **state){
 		}
 	}
 	real grad[2]={1,1};
-	parabolic_peak_sum(grad, c2, 5);
+	dparabolic_peak_sum(grad, c2, 5);
 	assert_float_equal(grad[0], 0, 1e-12);
 	assert_float_equal(grad[1], 0, 1e-12);
 	dfree(c2);
@@ -158,6 +158,6 @@ static void parabolic_peak_test(void **state){
 UNITTEST_MAIN(
 	cmocka_unit_test(nea_test),
 	cmocka_unit_test(dither_test),
-	cmocka_unit_test(mkamp_test),
+	cmocka_unit_test(loc_amp_test),
 	cmocka_unit_test(parabolic_peak_test),
 )

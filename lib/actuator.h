@@ -15,14 +15,14 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_LIB_SLAVING_H
-#define AOS_LIB_SLAVING_H
+#ifndef AOS_LIB_ACTUATOR_H
+#define AOS_LIB_ACTUATOR_H
 #include "loc.h"
 /**
-   \file slaving.h
+   \file actuator.h
    Routines to compute interpolation matrices for stuck and floating actuators.
 */
-dcell *genactcpl(const_anyarray HA, const dmat *W1);
+dcell *act_coupling(const_anyarray HA, const dmat *W1);
 dspcell *slaving(loccell *aloc, dcell *actcpl, const lcell *actstuck, const lcell *actfloat, real thres, real scale, int mode);
 void act_stuck(const loccell *aloc, anyarray HA, const lcell *stuck);
 void act_zero(const loccell *aloc, dcell *HB, const lcell *dead);

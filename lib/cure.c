@@ -285,7 +285,7 @@ void cure_loc(dmat** phix, const dmat* grad0, const loc_t* saloc){
    @param[in] grad Gradients, nsa*2 with all x gradients first.
    @param[in] saloc Subaperture locations.
 */
-void cure_loc2(dmat** phix, const dmat* grad, const loc_t* saloc){
+void cure_saloc(dmat** phix, const dmat* grad, const loc_t* saloc){
 	dmat* phi2d=0;
 	cure_loc(&phi2d, grad, saloc);
 	if(!*phix){

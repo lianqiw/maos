@@ -126,9 +126,9 @@ static void modes_zernike_misc(void **state){
 	dfree(fm);
 	assert_null(fft_mode(NULL, 1, 1, 1));
 	assert_null(cov_vonkarman(NULL, NULL, 1));
-	assert_null(cov_diagnolize(NULL, NULL));
-	assert_null(KL_vonkarman(NULL, 0, 1));
-	assert_null(KL_vonkarman_full(NULL, 0, 0, 1));
+	assert_null(cov_diagonalize(NULL, NULL));
+	assert_null(kl_vonkarman(NULL, 0, 1));
+	assert_null(kl_vonkarman_full(NULL, 0, 0, 1));
 	locfree(loc);
 }
 /**
@@ -174,10 +174,10 @@ static void modes_cov_vonkarman(void **state){
 	dfree(cov); dfree(z); locfree(loc);
 }
 /**
-   cov_diagnolize(): modes are rotated by the eigenvectors of the covariance;
+   cov_diagonalize(): modes are rotated by the eigenvectors of the covariance;
    modes after a sudden drop of variance are removed.
 */
-static void modes_cov_diagnolize(void **state){
+static void modes_cov_diagonalize(void **state){
 	(void)state;
 	const long n=5;
 	rand_t rstat; seed_rand(&rstat, 3);
@@ -190,7 +190,7 @@ static void modes_cov_diagnolize(void **state){
 	for(long j=0; j<n; j++) for(long i=0; i<n; i++) P(tmp, i, j)*=s[j];
 	dmm(&cov, 0, tmp, U, "nt", 1);
 	dmat *mod=dnew(n, n); daddI(mod, 1);
-	dcell *res=cov_diagnolize(mod, cov);
+	dcell *res=cov_diagonalize(mod, cov);
 	dmat *kl=P(res, 0), *var=P(res, 1);
 	assert_int_equal(NY(kl), 4);/*last one dropped*/
 	assert_int_equal(PN(var), 4);
@@ -211,7 +211,7 @@ static void modes_cov_diagnolize(void **state){
 	dfree(mod); dfree(cov); dfree(tmp); dfree(U); dfree(S); dfree(Vt); dfree(R);
 }
 /**
-   KL_vonkarman(): KL modes are orthonormal (rms 1), piston free (and
+   kl_vonkarman(): KL modes are orthonormal (rms 1), piston free (and
    tip/tilt free with ttr), sorted by decreasing variance, and their covariance
    is diagonal. The first two modes are dominated by tip/tilt. Cubic influence
    function variant.
@@ -222,7 +222,7 @@ static void modes_kl(void **state){
 	loc_t *loc=mkannloc(D, 0, D/10, 0);
 	const long nloc=loc->nloc;
 	assert_true(nloc<500);/*no caching*/
-	dcell *res=KL_vonkarman_full(loc, 0, 0, 30);
+	dcell *res=kl_vonkarman_full(loc, 0, 0, 30);
 	dmat *kl=P(res, 0), *var=P(res, 1);
 	assert_int_equal(NX(kl), nloc);
 	assert_int_equal(NY(kl), nloc-1);/*piston dropped*/
@@ -252,13 +252,13 @@ static void modes_kl(void **state){
 	dfree(cov);
 	dcellfree(res);
 	/*tip/tilt removed*/
-	dmat *kl2=KL_vonkarman(loc, 1, 30);
+	dmat *kl2=kl_vonkarman(loc, 1, 30);
 	dmm(&proj, 0, tt, kl2, "tn", 1./nloc);
 	assert_float_equal(dmaxabs(proj), 0, 10*TEPS);
 	assert_float_equal(ortho_err(kl2, nloc), 0, 200*TEPS);
 	dfree(proj); dfree(kl2);
 	/*cubic influence function*/
-	dcell *res3=KL_vonkarman_full(loc, 0, 0.3, 30);
+	dcell *res3=kl_vonkarman_full(loc, 0, 0.3, 30);
 	assert_float_equal(ortho_err(P(res3, 0), nloc), 0, 200*TEPS);
 	assert_true(NY(P(res3, 0))>nloc/2);
 	dcellfree(res3);
@@ -524,7 +524,7 @@ static dmat *mkpsf(const dmat *amp, const dmat *phi, long npsf){
 	return psf;
 }
 /**
-   petal_setup()/petal_solve(): phase retrieval of differential petal piston
+   petal_new()/petal_solve(): phase retrieval of differential petal piston
    from the PSF of a single (TT) aperture. The reconstruction with nsa=1 uses
    modes of opposing petal differences. A phase with tip/tilt content needs
    the tip/tilt modes (the PSF is not recentered); a tilt free phase is
@@ -555,7 +555,7 @@ static void modes_petal_solve(void **state){
 		dcell *ints=dcellnew(1, 1);
 		P(ints, 0)=mkpsf(amp, phi, npsf);
 		const int withtt=mc==0?1:0;
-		petal_t *petal=petal_setup(NULL, 1, amp, 0, 0, 6, 0, npsf, withtt);
+		petal_t *petal=petal_new(NULL, 1, amp, 0, 0, 6, 0, npsf, withtt);
 		assert_non_null(petal);
 		dcell *phi1=NULL;
 		dmat *mphi=NULL;
@@ -585,7 +585,7 @@ static void modes_petal_solve(void **state){
 			cfft2(wvf, 1);
 			dcell *ints2=dcellnew(1, 1);
 			creal2d(&P(ints2, 0), 0, wvf, 1./PN(wvf));
-			petal_t *p2=petal_setup(NULL, 1, amp, 1, 0.2, 6, 0, npsf, withtt);
+			petal_t *p2=petal_new(NULL, 1, amp, 1, 0.2, 6, 0, npsf, withtt);
 			dmat *mphi4=NULL;
 			petal_solve(NULL, &mphi4, p2, ints2, NULL, 50);
 			for(int i=0; i<npetal; i++){
@@ -595,7 +595,7 @@ static void modes_petal_solve(void **state){
 			petal_free(p2);
 			dcellfree(ints2); cfree(wvf); dfree(otf);
 			/*wrapper with the default number of PSF pixels (16)*/
-			petal_t *p3=petal_setup(NULL, 1, amp, 0, 0, 6, 0, 16, 0);
+			petal_t *p3=petal_new(NULL, 1, amp, 0, 0, 6, 0, 16, 0);
 			dmat *mphi3=NULL, *mphi5=NULL;
 			petal_solve(NULL, &mphi3, p3, ints, NULL, 0);
 			petal_solve_wfs(NULL, &mphi5, ints, NULL, NULL, amp, 0, 0, 6, 0, 0, 0);
@@ -615,13 +615,13 @@ static void modes_petal_solve(void **state){
 	petal_solve(NULL, &mphi, NULL, NULL, NULL, 1);
 	assert_null(mphi);
 	petal_free(NULL);
-	petal_free_arr(NULL, 0);
+	petal_free_all(NULL, 0);
 	dfree(amp);
 }
 /**
-   petal_setup()/petal_solve() with several subapertures (quadrants): each
+   petal_new()/petal_solve() with several subapertures (quadrants): each
    subaperture sees some petals; the connected solution recovers the petal
-   pistons relative to the first one. petal_free_arr() frees an array.
+   pistons relative to the first one. petal_free_all() frees an array.
 */
 static void modes_petal_quadrant(void **state){
 	(void)state;
@@ -657,7 +657,7 @@ static void modes_petal_quadrant(void **state){
 		P(ints, isa)=mkpsf(a, ph, 2*ns);
 		dfree(a); dfree(ph);
 	}
-	petal_t *petal=petal_setup(saloc, 1, amp, 0, 0, 6, 0, 2*ns, 1);
+	petal_t *petal=petal_new(saloc, 1, amp, 0, 0, 6, 0, 2*ns, 1);
 	dmat *mphi=NULL;
 	dcell *phi1=NULL;
 	/*A tiny random initial phase avoids exactly zero fields (NaN in gerchberg_saxton, see report).*/
@@ -677,8 +677,8 @@ static void modes_petal_quadrant(void **state){
 	/*array of petal_t pointers*/
 	petal_t **parr=mycalloc(2, petal_t *);
 	parr[0]=petal;
-	parr[1]=petal_setup(NULL, 1, P(ints, 0), 0, 0, 6, 0, ns, 0);
-	petal_free_arr(parr, 2);
+	parr[1]=petal_new(NULL, 1, P(ints, 0), 0, 0, 6, 0, ns, 0);
+	petal_free_all(parr, 2);
 	dfree(mphi); dcellfree(phi1);
 	dcellfree(ints); dfree(amp); locfree(saloc);
 	dfree(phif); dfree(m); dfree(ampf);
@@ -721,7 +721,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(modes_zernike_cov),
 	cmocka_unit_test(modes_zernike_misc),
 	cmocka_unit_test(modes_cov_vonkarman),
-	cmocka_unit_test(modes_cov_diagnolize),
+	cmocka_unit_test(modes_cov_diagonalize),
 	cmocka_unit_test(modes_kl),
 	cmocka_unit_test(modes_bessel),
 	cmocka_unit_test(modes_petal_h),

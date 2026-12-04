@@ -24,13 +24,13 @@
    @param[in] cfg The configuration, including subaperture grid, WFS directions, LLT locations and scattering layers.
    @return Newly allocated nsa*nwfs cell of npsf*npsf backscatter PSF for each subaperture, or NULL if cfg is NULL; the caller frees it.
 */
-dcell *rayleigh(rayleigh_t *cfg){
+dcell *rayleigh(rayleigh_cfg_t *cfg){
 	if(!cfg) return NULL;
 	const loc_t *saloc = cfg->saloc;
     const dmat *thetax = cfg->thetax;
     const dmat *thetay = cfg->thetay;
-    const dmat *llt_ox = cfg->llt_ox;
-    const dmat *llt_oy = cfg->llt_oy;
+    const dmat *beam_ox = cfg->beam_ox;
+    const dmat *beam_oy = cfg->beam_oy;
     const dmat *tau    = cfg->tau;
     
     const real dsa    = cfg->dsa?cfg->dsa:saloc->dx;
@@ -42,8 +42,8 @@ dcell *rayleigh(rayleigh_t *cfg){
 	dbg("dsa=%g, nsa=%ld, dx=%g sbeam=%g, dbeam=%g, hs=%g, dtheta=%g\n", dsa, saloc->nloc, saloc->dx, sbeam, dbeam, hs, dtheta);
 	const int nwfs=(int)PN(thetax);
 	assert(nwfs==PN(thetay));
-	assert(PN(llt_ox)==1 || PN(llt_ox)==nwfs);
-	assert(PN(llt_oy)==1 || PN(llt_oy)==nwfs);
+	assert(PN(beam_ox)==1 || PN(beam_ox)==nwfs);
+	assert(PN(beam_oy)==1 || PN(beam_oy)==nwfs);
 	const long nsa=saloc->nloc;
 	const real thres0=dbeam*dbeam*0.25;//beam radius squared
 	const real gscale=-1./(2*sbeam*sbeam);
@@ -60,8 +60,8 @@ dcell *rayleigh(rayleigh_t *cfg){
 		const real p2s=dtheta*ht;//convert pixel index to spatial at layer
 		for(int iwfs=0; iwfs<nwfs; iwfs++){//viewing WFS
 			for(int ilgs=0; ilgs<nwfs; ilgs++){//LGS beam
-				real x_beam=P(thetax, ilgs)*ht+PR(llt_ox, ilgs)*scale; //beam center at this layer
-				real y_beam=P(thetay, ilgs)*ht+PR(llt_oy, ilgs)*scale; //beam center at this layer
+				real x_beam=P(thetax, ilgs)*ht+PR(beam_ox, ilgs)*scale; //beam center at this layer
+				real y_beam=P(thetay, ilgs)*ht+PR(beam_oy, ilgs)*scale; //beam center at this layer
 				for(long isa=0; isa<nsa; isa++){
 					real x_sa=(saloc->locx[isa]+dsa2)*scale+P(thetax, iwfs)*ht; //subaperture optical axis location at this layer.
 					real y_sa=(saloc->locy[isa]+dsa2)*scale+P(thetay, iwfs)*ht;
@@ -85,35 +85,35 @@ dcell *rayleigh(rayleigh_t *cfg){
 	return out;
 }//function
 /**
-   Free rayleigh_t created by rayleigh_setup().
+   Free rayleigh_cfg_t created by rayleigh_cfg_example().
 
    @param[in] cfg The configuration to free. Can be NULL.
 */
-void rayleigh_free(rayleigh_t *cfg){
+void rayleigh_cfg_free(rayleigh_cfg_t *cfg){
 	if(!cfg) return;
 	locfree(cfg->saloc);
 	dfree(cfg->thetax);
 	dfree(cfg->thetay);
-	dfree(cfg->llt_ox);
-	dfree(cfg->llt_oy);
+	dfree(cfg->beam_ox);
+	dfree(cfg->beam_oy);
 	dfree(cfg->tau);
 	free(cfg);
 }
 /**
-   Create a test configuration of rayleigh_t for a telescope of diameter D (default 5 m):
+   Create a test configuration of rayleigh_cfg_t for a telescope of diameter D (default 5 m):
    annular subaperture grid, 6 LGS WFS (one on axis and five on a 35 arcsec ring) and a
-   single Rayleigh scattering layer. Free with rayleigh_free().
+   single Rayleigh scattering layer. Free with rayleigh_cfg_free().
 
    @param[in] D Telescope diameter (m). 0 for the default of 5 m.
-   @return Newly allocated configuration; free with rayleigh_free().
+   @return Newly allocated configuration; free with rayleigh_cfg_free().
 */
-rayleigh_t *rayleigh_setup(real D){
-	rayleigh_t *cfg=mycalloc(1, rayleigh_t);
+rayleigh_cfg_t *rayleigh_cfg_example(real D){
+	rayleigh_cfg_t *cfg=mycalloc(1, rayleigh_cfg_t);
 	if(!D) D=5;
 	cfg->saloc=mkannloc(D,1.8,D/2.,0.3);
 	const int nwfs=6;
-	cfg->llt_ox=dnew(nwfs,1);
-	cfg->llt_oy=dnew(nwfs,1);
+	cfg->beam_ox=dnew(nwfs,1);
+	cfg->beam_oy=dnew(nwfs,1);
 	dmat *thetax=cfg->thetax=dnew(nwfs,1);
 	dmat *thetay=cfg->thetay=dnew(nwfs,1);
 	

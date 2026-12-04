@@ -23,7 +23,7 @@
 #include <unistd.h>
 #include "unittest.h"
 
-/** mapnew, mapnew2, mapref, mapdup and map_convert. */
+/** mapnew, map_new_like, mapref, mapdup and map_convert. */
 static void map_create(void **state){
 	(void)state;
 	map_t *A=mapnew(10, 7, 0.5, 0.25);
@@ -39,8 +39,8 @@ static void map_create(void **state){
 	A->ht=1000; A->vx=3; A->vy=-4; A->iac=0.3; A->dratio=1.5; A->aoi=0.1;
 	A->ox=-1.25;
 	P(A, 3, 2)=7;
-	//mapnew2 copies the metadata only
-	map_t *B=mapnew2(A);
+	//map_new_like copies the metadata only
+	map_t *B=map_new_like(A);
 	assert_int_equal(NX(B), 10);
 	assert_float_equal(B->ox, -1.25, 0);
 	assert_float_equal(B->ht, 1000, 0);
@@ -62,11 +62,11 @@ static void map_create(void **state){
 	assert_float_equal(D->ht, 1000, 0);
 	P(D, 3, 2)=1;
 	assert_float_equal(P(A, 3, 2), 7, 0);
-	assert_null(mapnew2(NULL));
+	assert_null(map_new_like(NULL));
 	assert_null(mapref(NULL));
 	assert_null(mapdup(NULL));
 	map_t *E=mapnew(0, 0, 1, 1);
-	assert_null(mapnew2(E));
+	assert_null(map_new_like(E));
 	mapfree(E);
 	//map_convert only accepts real matrices
 	assert_null(map_convert(NULL));
@@ -84,16 +84,16 @@ static void map_create(void **state){
 	cellfree(mc);
 }
 
-/** mapcircle area and map_d_din. */
+/** map_circle_add area and map_d_din. */
 static void map_circle(void **state){
 	(void)state;
 	const real dx=1./16;
 	map_t *A=mapnew(64, 64, dx, dx);
 	real R=1.5;
-	mapcircle(A, R, 2);
+	map_circle_add(A, R, 2);
 	assert_float_equal(dsum(A->dmat)*dx*dx, 2*M_PI*R*R, 0.01*M_PI*R*R);
 	//annulus
-	mapcircle(A, 0.5, -2);
+	map_circle_add(A, 0.5, -2);
 	real d=0, din=0;
 	map_d_din(&d, &din, A);
 	assert_float_equal(d, 2*R, 4*dx);
@@ -104,7 +104,7 @@ static void map_circle(void **state){
 	map_d_din(NULL, &din, A);
 	assert_float_equal(d, -1, 0);
 	assert_float_equal(din, -1, 0);
-	mapcircle(NULL, 1, 1);
+	map_circle_add(NULL, 1, 1);
 	mapfree(A);
 }
 
@@ -258,14 +258,14 @@ static void assert_covers(const map_t *map, real cx, real cy, real r){
 	}
 	assert_true(nin>0);
 }
-/** create_metapupil for the different grid types and options. */
-static void map_metapupil(void **state){
+/** map_metapupil for the different grid types and options. */
+static void map_metapupil_test(void **state){
 	(void)state;
 	const real D=2, dx=0.25;
 	map_t *map=NULL;
 	long nx=0, ny=0;
 	//ground layer, minimal grid
-	create_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0, 0, 0, 0, 0, 0);
+	map_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0, 0, 0, 0, 0, 0);
 	assert_int_equal(nx, 9);
 	assert_int_equal(ny, 9);
 	assert_int_equal(NX(map), 9);
@@ -279,34 +279,34 @@ static void map_metapupil(void **state){
 	assert_float_equal(P(map, 0, 0), 0, 0);//corner is outside
 	mapfree(map);
 	//full square grid
-	create_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0, 0, 0, 0, 0, 1);
+	map_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0, 0, 0, 0, 0, 1);
 	assert_float_equal(dsum(map->dmat), 81, 0);
 	mapfree(map);
 	//circular grid
-	create_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0, 0, 0, 0, 0, 2);
+	map_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0, 0, 0, 0, 0, 2);
 	assert_float_equal(dsum(map->dmat)*dx*dx, M_PI, 0.1*M_PI);
 	mapfree(map);
 	//half pixel offset adds one point
-	create_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0.5, 0, 0, 0, 0, 0);
+	map_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0.5, 0, 0, 0, 0, 0);
 	assert_int_equal(nx, 10);
 	assert_float_equal(map->ox, -1.125, 1e-15);
 	mapfree(map);
 	//offset is used modulo 1
-	create_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 2.5, 0, 0, 0, 0, 0);
+	map_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 2.5, 0, 0, 0, 0, 0);
 	assert_int_equal(nx, 10);
 	mapfree(map);
 	//guard and power of 2 padding
-	create_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0, 0.5, 0, 0, 1, 0);
+	map_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0, 0.5, 0, 0, 1, 0);
 	assert_int_equal(nx, 16);
 	assert_int_equal(ny, 16);
 	assert_float_equal(map->ox, -1.5-(16-13)/2*dx, 1e-15);
 	assert_covers(map, 0, 0, D/2-dx);//guard is not used without directions
 	mapfree(map);
 	//requested size larger (and smaller with a warning)
-	create_metapupil(NULL, &nx, &ny, NULL, D, 0, dx, dx, 0, 0, 20, 12, 0, 0);
+	map_metapupil(NULL, &nx, &ny, NULL, D, 0, dx, dx, 0, 0, 20, 12, 0, 0);
 	assert_int_equal(nx, 20);
 	assert_int_equal(ny, 12);
-	create_metapupil(&map, NULL, NULL, NULL, D, 0, dx, dx, 0, 0, 4, 4, 0, 1);
+	map_metapupil(&map, NULL, NULL, NULL, D, 0, dx, dx, 0, 0, 4, 4, 0, 1);
 	assert_int_equal(NX(map), 4);
 	assert_int_equal(NY(map), 4);
 	mapfree(map);
@@ -316,7 +316,7 @@ static void map_metapupil(void **state){
 	const real ht=10000;
 	P(dirs, 0, 0)=20/206265.; P(dirs, 1, 0)=0; P(dirs, 2, 0)=INFINITY; P(dirs, 3, 0)=0;
 	P(dirs, 0, 1)=-10/206265.; P(dirs, 1, 1)=15/206265.; P(dirs, 2, 1)=90000; P(dirs, 3, 1)=0;
-	create_metapupil(&map, &nx, &ny, dirs, D, ht, dx, dx, 0, 0, 0, 0, 0, 0);
+	map_metapupil(&map, &nx, &ny, dirs, D, ht, dx, dx, 0, 0, 0, 0, 0, 0);
 	assert_float_equal(map->ht, ht, 0);
 	for(int idir=0; idir<2; idir++){
 		real xc=P(dirs, 0, idir)*ht;
@@ -330,20 +330,20 @@ static void map_metapupil(void **state){
 	}
 	mapfree(map);
 	//square=1 and square=2 with directions
-	create_metapupil(&map, &nx, &ny, dirs, D, ht, dx, dx, 0, 0, 0, 0, 0, 1);
+	map_metapupil(&map, &nx, &ny, dirs, D, ht, dx, dx, 0, 0, 0, 0, 0, 1);
 	assert_int_equal(NX(map), NY(map));
 	assert_float_equal(dsum(map->dmat), PN(map), 0);
 	mapfree(map);
-	create_metapupil(&map, &nx, &ny, dirs, D, ht, dx, dx, 0, 0, 0, 0, 0, 2);
+	map_metapupil(&map, &nx, &ny, dirs, D, ht, dx, dx, 0, 0, 0, 0, 0, 2);
 	assert_true(dsum(map->dmat)>0);
 	assert_true(dsum(map->dmat)<PN(map));
 	mapfree(map);
 	//invalid square: error and empty map
-	create_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0, 0, 0, 0, 0, 3);
+	map_metapupil(&map, &nx, &ny, NULL, D, 0, dx, dx, 0, 0, 0, 0, 0, 3);
 	assert_float_equal(dsum(map->dmat), 0, 0);
 	mapfree(map);
 	//altitude without directions: error, falls back to ground layer
-	create_metapupil(NULL, &nx, &ny, NULL, D, ht, dx, dx, 0, 0, 0, 0, 0, 0);
+	map_metapupil(NULL, &nx, &ny, NULL, D, ht, dx, dx, 0, 0, 0, 0, 0, 0);
 	assert_int_equal(nx, 9);
 	dfree(dirs);
 }
@@ -510,7 +510,7 @@ static void map_loc(void **state){
 	loc_create_map(NULL);
 }
 
-/** loc_embed, loc_extract, loc_embed2 and loc_embed_cell. */
+/** loc_embed, loc_extract, loc_embed_cols and loc_embed_cell. */
 static void map_embed(void **state){
 	(void)state;
 	loc_t *loc=mkannloc(2, 0.5, 0.25, 0.5);
@@ -550,7 +550,7 @@ static void map_embed(void **state){
 		}
 	}
 	//extract is the inverse
-	map_t *in=mapnew2(m);
+	map_t *in=map_new_like(m);
 	loc_embed(in->dmat, loc, opd, 0, 1);
 	dmat *opd2=dnew(loc->nloc, 1);
 	loc_extract(opd2, loc, in);
@@ -566,12 +566,12 @@ static void map_embed(void **state){
 	loc_embed(small, loc, opd, 0, 0);
 	assert_float_equal(P(small, 0, 3), P(dest, 1, 4), 0);
 	loc_embed(small, NULL, opd, 0, 0);//no-op
-	//loc_embed2 embeds each column
+	//loc_embed_cols embeds each column
 	dmat *opd3=dnew(loc->nloc, 3);
 	for(long ic=0; ic<3; ic++){
 		for(long i=0; i<loc->nloc; i++) P(opd3, i, ic)=P(opd, i)*(ic+1);
 	}
-	dcell *e2=loc_embed2(loc, opd3);
+	dcell *e2=loc_embed_cols(loc, opd3);
 	assert_int_equal(NX(e2), 1);
 	assert_int_equal(NY(e2), 3);
 	for(long ic=0; ic<3; ic++){
@@ -582,13 +582,13 @@ static void map_embed(void **state){
 	dcellfree(e2);
 	//row vector input
 	dmat *opdt=dtrans(opd);
-	e2=loc_embed2(loc, opdt);
+	e2=loc_embed_cols(loc, opdt);
 	assert_int_equal(NX(e2), 1);
 	for(long i=0; i<PN(m); i++){
 		if(P(m, i)>0) assert_float_equal(P(P(e2, 0), i), P(opd, (long)P(m, i)-1), 0);
 	}
 	dcellfree(e2);
-	assert_null(loc_embed2(NULL, opd));
+	assert_null(loc_embed_cols(NULL, opd));
 	//loc_embed_cell places references in a map shaped cell
 	dcell *inc=dcellnew(loc->nloc, 1);
 	for(long i=0; i<loc->nloc; i++){
@@ -651,7 +651,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(map_keywords),
 	cmocka_unit_test(map_keywords_file),
 	cmocka_unit_test(map_rmap),
-	cmocka_unit_test(map_metapupil),
+	cmocka_unit_test(map_metapupil_test),
 	cmocka_unit_test(map_blend_test),
 	cmocka_unit_test(map_loc),
 	cmocka_unit_test(map_embed),

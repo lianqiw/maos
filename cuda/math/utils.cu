@@ -506,7 +506,7 @@ void zfarr_push_scale(struct zfarr *ca, int i, const cuccell &A, Real scale, cud
 
 /**
    Plot GPU opd defined on loc with amplitude amp, if the figure is currently
-   drawn. See drawopdamp().
+   drawn. See draw_opdamp().
 
    @param[in] fig Figure category.
    @param[in] loc Coordinate of the points.
@@ -519,7 +519,7 @@ void zfarr_push_scale(struct zfarr *ca, int i, const cuccell &A, Real scale, cud
    @param[in] ylabel y axis label.
    @param[in] format printf style format of the figure name, followed by arguments.
 */
-void drawopdamp_gpu(const char* fig, loc_t* loc, const curmat& opd, cudaStream_t stream,
+void draw_opdamp_gpu(const char* fig, loc_t* loc, const curmat& opd, cudaStream_t stream,
 	const dmat* amp, real zlim,
 	const char* title, const char* xlabel, const char* ylabel,
 	const char* format, ...){
@@ -527,7 +527,7 @@ void drawopdamp_gpu(const char* fig, loc_t* loc, const curmat& opd, cudaStream_t
 	if(draw_current(fig, fn)){
 		dmat* tmp=NULL;
 		cp2cpu(&tmp, opd, stream);
-		drawopdamp(fig, loc, tmp, amp, (plot_opts){.zlim=zlim, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
+		draw_opdamp(fig, loc, tmp, amp, (plot_opts_t){.zlim=zlim, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
 		dfree(tmp);
 	}
 }
@@ -554,7 +554,7 @@ void drawpsf_gpu(const char *fig, curmat &psf, int count, cudaStream_t stream, i
 		dmat *psftemp=NULL;
 		add2cpu(&psftemp, 0, psf, 1./count, stream);
 		draw(fig, (plot_data){.image=psftemp},
-			(plot_opts){.zlimpair={psfmin,1}, .zlog=zlog, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
+			(plot_opts_t){.zlimpair={psfmin,1}, .zlog=zlog, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
 		dfree(psftemp);
 	}
 }
@@ -579,7 +579,7 @@ void curdraw_gpu(const char *fig, curmat &psf, int count, cudaStream_t stream, i
 	if(draw_current(fig, fn)){
 		dmat* psftemp=NULL;
 		add2cpu(&psftemp, 0, psf, 1./count, stream);
-		draw(fig, (plot_data){.image=psftemp}, (plot_opts){.zlog=zlog, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
+		draw(fig, (plot_data){.image=psftemp}, (plot_opts_t){.zlog=zlog, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
 		dfree(psftemp);
 	}
 }
@@ -606,7 +606,7 @@ void cucdraw_gpu(const char *fig, cucmat &psf, int count, cudaStream_t stream, i
 		cp2cpu(&psftemp, psf, stream);
 		dmat *psfreal=NULL;
 		cabs22d(&psfreal, 0, psftemp, 1./count);
-		draw(fig, (plot_data){.image=psfreal}, (plot_opts){.zlog=zlog, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
+		draw(fig, (plot_data){.image=psfreal}, (plot_opts_t){.zlog=zlog, .title=title, .xlabel=xlabel, .ylabel=ylabel}, "%s", fn);
 		dfree(psfreal);
 		cfree(psftemp);
 	}

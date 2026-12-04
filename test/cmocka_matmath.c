@@ -482,9 +482,7 @@ static void test_elementwise(void **state){
 	dmat *x=dlinspace(-1, 0.5, 5);
 	dmat *p=dnew(1, 3);
 	P(p, 0)=2; P(p, 1)=-1; P(p, 2)=0.5;
-	dmat *y=ddup(x);
-	dpolyval(y, p);
-	assert_int_equal(NX(p), 3);
+	dmat *y=dpolyval(x, p, 0);
 	for(int i=0; i<5; i++){
 		real xi=P(x, i);
 		assert_float_equal(P(y, i), 2*xi*xi-xi+0.5, 1e-14);

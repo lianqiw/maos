@@ -577,9 +577,9 @@ void cn2est_est(cn2est_t* cn2est, int verbose){
 			dscale(wt, 1./wtsum);
 		}
 		if(verbose){
-			info2("Pair%d: r0=%.4fm theta0=%.2f\" ", iwfspair, r0, calc_aniso(r0, (int)NX(wt), P(ht), P(wt))*RAD2AS);
+			info2("Pair%d: r0=%.4fm theta0=%.2f\" ", iwfspair, r0, turb_theta0(r0, (int)NX(wt), P(ht), P(wt))*RAD2AS);
 			if(cn2est->dmht&&NX(cn2est->dmht)==2){
-				info2("theta2=%.2f\" ", calc_aniso2(r0, (int)NX(wt), P(ht), P(wt),
+				info2("theta2=%.2f\" ", turb_theta2(r0, (int)NX(wt), P(ht), P(wt),
 					P(cn2est->dmht,0), P(cn2est->dmht,1))*RAD2AS);
 			}
 			info2("wt=[");
@@ -598,10 +598,10 @@ void cn2est_est(cn2est_t* cn2est, int verbose){
 	dnormalize_sumabs(P(cn2est->wtrecon,0), 1);
 	if(verbose){
 		info2("Mean : r0=%.4fm theta0=%.2f\" ", cn2est->r0m,
-			calc_aniso(cn2est->r0m, (int)P(cn2est->wtrecon,0)->nx,
+			turb_theta0(cn2est->r0m, (int)P(cn2est->wtrecon,0)->nx,
 				P(cn2est->htrecon), P(P(cn2est->wtrecon,0)))*RAD2AS);
 		if(cn2est->dmht&&NX(cn2est->dmht)==2){
-			info2("theta2=%.2f\" ", calc_aniso2(cn2est->r0m, (int)P(cn2est->wtrecon,0)->nx,
+			info2("theta2=%.2f\" ", turb_theta2(cn2est->r0m, (int)P(cn2est->wtrecon,0)->nx,
 				P(cn2est->htrecon), P(P(cn2est->wtrecon,0)),
 				P(cn2est->dmht,0), P(cn2est->dmht,1))*RAD2AS);
 		}
