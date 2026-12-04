@@ -461,7 +461,8 @@ void *mx2any(const mxArray *A, void*(*fun)(const mxArray*)){
 	    out=cellnew(mxGetM(A), mxGetN(A));
 	    for(int i=0; i<out->nx*out->ny; i++){
 		mxArray *Ai=mxGetCell(A, i);
-		out->p[i]=(cell*)mx2any(Ai, fun);
+		//an element that is not a cell is converted by fun without the warning
+		out->p[i]=(cell*)((Ai && fun && !mxIsCell(Ai))?fun(Ai):mx2any(Ai, fun));
 	    }
 	}
 	return out;
@@ -486,11 +487,10 @@ dcell *mx2dcell(const mxArray *A){
    Convert a Matlab cell array of complex dense matrices using mx2c().
 
    @param[in] A Matlab cell array.
-   @return Newly allocated cell array. The elements are cmat (referencing Matlab's memory) even
-   though the return type is dcell.
+   @return Newly allocated cell array of cmat (referencing Matlab's memory).
 */
-dcell *mx2ccell(const mxArray *A){
-    return (dcell*)mx2any(A, mx2c_any);
+ccell *mx2ccell(const mxArray *A){
+    return (ccell*)mx2any(A, mx2c_any);
 }
 /**
    Convert a Matlab cell array of double matrices to lcell using mx2l() (elements are copied).
@@ -514,11 +514,10 @@ loccell *mx2loccell(const mxArray *A){
    Convert a Matlab cell array of real sparse matrices using mx2dsp().
 
    @param[in] A Matlab cell array.
-   @return Newly allocated cell array. The elements are dsp (referencing Matlab's memory) even
-   though the return type is dcell.
+   @return Newly allocated cell array of dsp (referencing Matlab's memory).
 */
-dcell *mx2dspcell(const mxArray *A){
-    return (dcell*)mx2any(A, mx2dsp_any);
+dspcell *mx2dspcell(const mxArray *A){
+    return (dspcell*)mx2any(A, mx2dsp_any);
 }
 /**
    Convert a Matlab array or cell array to cell, choosing the conversion by each element's type (see mx2any()).

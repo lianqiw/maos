@@ -334,7 +334,7 @@ static void blas_expm(void **state){
 	assert_float_equal(P(E, 1, 1), 2+cos(th), 100*TEPS);
 	dfree(G); dfree(ED); dfree(D); dfree(E); dfree(N);
 }
-/** pinv2 with dense matrix weighting and thresholds. */
+/** pinv_thres with dense matrix weighting and thresholds. */
 static void blas_pinv2(void **state){
 	(void)state;
 	rand_t rstat;
@@ -369,6 +369,45 @@ static void blas_pinv2(void **state){
 	dfree(AtW); dfree(AtWA); dfree(ref); dfree(Ap); dfree(W); dfree(A);
 }
 
+/** cpinv is the Moore-Penrose pseudo inverse (with the conjugate transpose), also with diagonal weighting. */
+static void blas_cpinv(void **state){
+	(void)state;
+	rand_t rstat;
+	seed_rand(&rstat, 5);
+	cmat *A=cnew(6, 3);
+	crandn(A, 1, &rstat);
+	cmat *Ap=cpinv(A, NULL);
+	//Ap*A=Id
+	cmat *Id=NULL;
+	cmm(&Id, 0, Ap, A, "nn", 1);
+	for(int iy=0; iy<3; iy++){
+		for(int ix=0; ix<3; ix++){
+			assert_float_equal(cabs(P(Id, ix, iy)-(ix==iy?1.:0.)), 0, 1000*TEPS);
+		}
+	}
+	//A*Ap is Hermitian (it is not with the plain transpose)
+	cmat *AAp=NULL;
+	cmm(&AAp, 0, A, Ap, "nn", 1);
+	for(int iy=0; iy<6; iy++){
+		for(int ix=0; ix<6; ix++){
+			assert_float_equal(cabs(P(AAp, ix, iy)-conj(P(AAp, iy, ix))), 0, 1000*TEPS);
+		}
+	}
+	//diagonal weighting: Ap=inv(A'WA)A'W
+	dmat *w=dnew(6, 1);
+	for(int i=0; i<6; i++) P(w, i)=1+i;
+	cmat *wc=NULL;
+	ccp_real(&wc, w);
+	cmat *Apw=cpinv(A, wc);
+	cmat *Id2=NULL;
+	cmm(&Id2, 0, Apw, A, "nn", 1);
+	for(int i=0; i<3; i++){
+		assert_float_equal(cabs(P(Id2, i, i)-1.), 0, 1000*TEPS);
+	}
+	cfree(Id2); cfree(Apw); cfree(wc); dfree(w);
+	cfree(AAp); cfree(Id); cfree(Ap); cfree(A);
+}
+
 UNITTEST_MAIN(
 	cmocka_unit_test(blas_dpinv),
 	cmocka_unit_test(blas_mm),
@@ -377,4 +416,5 @@ UNITTEST_MAIN(
 	cmocka_unit_test(blas_svd_pow),
 	cmocka_unit_test(blas_expm),
 	cmocka_unit_test(blas_pinv2),
+	cmocka_unit_test(blas_cpinv),
 )

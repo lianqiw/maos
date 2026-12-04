@@ -66,4 +66,5 @@
 #include "dmfit.h"
 #include "dmclip.h"
 #include "turbreg.h"
+#include "aolib.h"
 #endif

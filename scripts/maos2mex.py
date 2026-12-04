@@ -14,7 +14,7 @@ Usage:
 
 Inputs:
     Struct definitions parsed (with maos_parse.py) from srcdir/lib/*.h,
-    sys/scheduler_client.h, mex/aolib.h, maos/parms.h and maos/types.h.
+    sys/scheduler_client.h, maos/parms.h and maos/types.h.
     Starting from sim_t, struct members that are themselves parsed structs
     are expanded recursively.
 
@@ -47,7 +47,6 @@ simu_all=list();
 
 headerlist=glob.glob(srcdir+'/lib/*.h')
 headerlist.append(srcdir+'/sys/scheduler_client.h')
-headerlist.append(srcdir+'/mex/aolib.h')
 headerlist.append(srcdir+'/maos/parms.h')
 headerlist.append(srcdir+'/maos/types.h')
 structs=maos_parse.parse_structs('', headerlist)

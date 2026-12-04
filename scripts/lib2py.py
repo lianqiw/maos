@@ -10,13 +10,20 @@ Usage:
 
 Inputs:
     Function declarations and struct definitions are parsed (with
-    maos_parse.py) from srcdir/lib/*.h, srcdir/sys/scheduler_client.h and
-    srcdir/mex/aolib.h. maos/parms.h and maos/types.h are not used.
+    maos_parse.py) from srcdir/lib/*.h and srcdir/sys/scheduler_client.h
+    (functions named aolib_X in lib/aolib.h are exported as X), and the type
+    generic math routines from the declaration macros of srcdir/math/*.h,
+    except maos_parse.MATH_SKIP (routines numpy and scipy provide).
+    maos/parms.h and maos/types.h are not used.
 
 Output:
     A Python module that does "from interface import *" (scripts/interface.py
     provides lib, the ctypes types, py2cell, ct2py, make_class, ...) and
-    defines one wrapper per parsed C function that has arguments. For each
+    defines one wrapper per parsed C function that has arguments. The code of
+    each wrapper is stored as a string and compiled when the function is first
+    used (module __getattr__), so that importing is fast. Each math routine is
+    also available without the type prefix (generic_function() in
+    interface.py), which selects the routine by the dtype of its data. For each
     function, the C prototype is used as the docstring; restype is set; numpy
     and Python values are converted to C types; pointer-to-pointer arguments
     (type**) and leading real*/double* arguments are treated as outputs and
@@ -25,8 +32,8 @@ Output:
     with an argument or return type that cannot be mapped are skipped and
     reported on stdout.
 
-The build does not run this script; run it by hand after changing the
-headers (scripts/libaos.py is not tracked by git). Progress (one line per
+The build (lib/Makefile.am) runs this script when the headers change
+(scripts/libaos.py is not tracked by git). Progress (one line per
 function, plus unknown types and skipped functions) is printed to stdout.
 """
 #2019-07-18 First version, derived from lib2mex.py
@@ -51,14 +58,15 @@ if fnout is None:
     fnout=srcdir+'/scripts/libaos.py'
 if not os.path.isdir(srcdir+'/maos/'):
     sys.exit('lib2py.py: '+srcdir+' is not the maos source dir (no maos/ subdirectory)')
-if not os.path.isfile(srcdir+'/mex/aolib.h'):
-    sys.exit('lib2py.py: '+srcdir+'/mex/aolib.h not found')
 simu_all=list();
-headerlist=glob.glob(srcdir+'/lib/*.h')
+headerlist=sorted(glob.glob(srcdir+'/lib/*.h'))
 headerlist.append(srcdir+'/sys/scheduler_client.h')
-headerlist.append(srcdir+'/mex/aolib.h')
 structs=maos_parse.parse_structs('', headerlist)
 funcs=maos_parse.parse_func('',headerlist)
+mathfuncs, generic=maos_parse.parse_math(srcdir)
+for name, val in mathfuncs.items(): #the lib functions take precedence
+    funcs.setdefault(name, val)
+generic={k:v for k,v in generic.items() if k not in funcs} #a generic name must not hide a function
 #Opaque types: declared (typedef struct X X;) but defined only in the source.
 #They are handled in Python as c_void_p returned by and passed back to C.
 opaque=set()
@@ -72,23 +80,23 @@ opaque.add('pts_t') #subapertures: kept as a C object as the fields beyond loc_t
 verbose=1 #verbose message
 #map between MAOS C types and python types
 aotype2py={
-    'dmat':('cell',0x6402),
+    'dmat':('cell','M_DMAT'),
     'lmat':('cell',0x6403),
     'imat':('cell',0x6405),
-    'cmat':('cell',0x6404),
+    'cmat':('cell','M_CMAT'),
     'smat':('cell',0x6408),
     'zmat':('cell',0x6409),
     'cell':('cell',0x6421),
-    'map_t':('cell',0x6402),
-    'loc_t':('loc',0x6402),
-    'dsp':('cell',0x6401),
-    'csp':('cell',0x6400),
+    'map_t':('cell','M_DMAT'),
+    'loc_t':('loc','M_DMAT'),
+    'dsp':('cell','M_DSP'),
+    'csp':('cell','M_CSP'),
     'ssp':('cell',0x6430),#M_SSP64
     'zsp':('cell',0x6432),#M_ZSP64
     'char':('c_char',0),
     'double':('c_double',0),
     'float':('c_float',0),
-    'real':('c_double',0),
+    'real':('c_real',0),
     'size_t':('c_size_t',0),
     'long':('c_long',0),
     'int':('c_int',0),
@@ -127,7 +135,8 @@ def handle_type(argtype, argname, leading, isconst=False):
         nel=argname[argname.find('[')+1:-1]
         if nel.isdigit(): #fixed size array is output
             argname=argname[:argname.find('[')]
-            return (argname, None, '', f'    {argname}=(c_double*{nel})()\n', f'np.array({argname})', '')
+            ctype='c_real' if argtype=='real' else 'c_double'
+            return (argname, None, '', f'    {argname}=({ctype}*{nel})()\n', f'np.array({argname})', '')
     if argtype=='anyarray':
         argtype='cell*'
     elif argtype=='panyarray':
@@ -194,7 +203,7 @@ def handle_type(argtype, argname, leading, isconst=False):
         if isref: #pointer input
             if pytype=='loc':
                 py2c='byref('+py2c+')'
-            elif (pytype=='c_double' or pytype=='c_float') and isout:
+            elif pytype in ('c_double', 'c_float', 'c_real') and isout: #scalar output
                 py2c='byref('+argname+')'
             elif pytype=='c_double' or pytype=='c_float': #array input
                 py2c='np.ascontiguousarray({},dtype={}).ctypes.data_as(c_void_p)'.format(argname, pytype)
@@ -266,7 +275,8 @@ def handle_output(funtype, funname):
 
 #Generate one Python wrapper per C function.
 strdef={} #definition of structs
-funcalls=list()
+funcalls=list() #(name, code) of each wrapper
+pyargs={} #Python argument names of each wrapper
 for funname in funcs: #loop over functions
     funtype=funcs[funname][0]  #function return type
     funargs=funcs[funname][1]  #Function arguments
@@ -360,19 +370,52 @@ for funname in funcs: #loop over functions
 
     if(fundef.find('Unknown'))>-1:
         print('skip', funname)
-        #print(fundef)
-        #print("'''", file=fpout)
     else:
-        funcalls.append(fundef)
-        #print(fundef, file=fpout)
-    #if(fundef.find('Unknown'))>-1:
-    #    print("'''", file=fpout)
+        funcalls.append((funname, fundef))
+        pyargs[funname]=[a for a in pyargin.split(',') if a]
 
+#Generic names of the math routines: the type of the key argument selects the routine.
+pygeneric={}
+for gname, g in generic.items():
+    types={p:c for p,c in g['types'].items() if c in pyargs}
+    if not types:
+        continue
+    args=pyargs[next(iter(types.values()))]
+    key=g['key']
+    if key is not None and key not in args: #renamed to not shadow a Python name
+        key=key+'_' if key+'_' in args else None
+    pygeneric[gname]={'types':types, 'pos':args.index(key) if key else None, 'key':key}
+
+#The code of the module after the wrappers: compiles a wrapper when it is first used, and
+#makes the generic names.
+RUNTIME='''
+def __getattr__(name):
+    """Compile the wrapper of name when it is first used."""
+    if name in _src:
+        exec(_src[name], globals())
+        return globals()[name]
+    if name in _generic:
+        fun=generic_function(name, _generic[name], __getattr__)
+        globals()[name]=fun
+        return fun
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+def __dir__():
+    return sorted(set(globals())|set(_src)|set(_generic))
+__all__=sorted(set(_src)|set(_generic)|{k for k in globals() if not k.startswith('_')})
+'''
 with open(fnout,'w') as fpout:
     print("#!/usr/bin/env python", file=fpout)
-    print("\n#Do not modify! This file is automatically generated by lib2py.py.\n", file=fpout)
+    print("\n#Do not modify! This file is automatically generated by lib2py.py.", file=fpout)
+    print('"""Python bindings of aolib.so: the functions of MAOS lib/ and the math routines of math/.\n\n'
+          'Each C function is a Python function of the same name, compiled when it is first used.\n'
+          'The type generic math routines are also available without the type prefix (e.g., pinv\n'
+          'for dpinv, spinv, cpinv, zpinv), which calls the routine for the type of its data.\n"""', file=fpout)
     print("from interface import *", file=fpout)
     for argtype, argval in strdef.items():
         print(argtype+'=make_class(\''+argtype+'\''+','+json.dumps(argval)+')', file=fpout)
-    for fundef in funcalls:
-        print(fundef, file=fpout)
+    print('_src={', file=fpout)
+    for name, fundef in funcalls:
+        print('    '+repr(name)+':'+repr(fundef)+',', file=fpout)
+    print('}', file=fpout)
+    print('_generic='+repr(pygeneric), file=fpout)
+    print(RUNTIME, end='', file=fpout)

@@ -234,7 +234,6 @@ void locresize(loc_t* loc, long nloc);
 void dembed_locstat(dmat** out, real alpha, const loc_t* loc, real* oin, real beta, int reverse);
 void cembed_locstat(cmat** out, real alpha, const loc_t* loc, real* oin, real beta, int reverse);
 void loc_dxdy(loc_t* loc);
-loc_t* locreaddata(file_t* fp, header_t* header);
 void loc_keywords(cell *loc);
 lmat* loc_coord2ind(loc_t *aloc, dmat *dead);
 dmat* loc_amp(const loc_t* loc, const map_t* aper, real misregx, real misregy, real D, real Din);
