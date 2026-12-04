@@ -31,9 +31,9 @@ loc_t* shwfs_saloc(int order, real dsa, real din, real misreg, real misreg_aper)
 pts_t* shwfs_pts(const loc_t* saloc, real dsa, real dx);
 dmat* shwfs_safill(int nxsa, real safill2d);
 dmat* shwfs_saa(const dmat* amp, long npsa);
-dmat* shwfs_saa_max(dcell* saa, real alpha);
+dmat* shwfs_saa_max(const dcell* saa, real alpha);
 void shwfs_sa_isolated(pts_t* pts, dmat* saa, real saat);
-dspcell* shwfs_mkg(loc_t* loc, dcell* amp, loc_t* saloc, dcell* saa, real saat);
+dspcell* shwfs_mkg(loc_t* loc, dcell* amp, const loc_t* saloc, const dcell* saa, real saat);
 dccell* shwfs_saimcc(const pts_t* pts, const dcell* amp);
 void shwfs_grad_geom(dmat** grad, const pts_t* pts, const dmat* opd, const dmat* amp, const dsp* GS0, const dcell* imcc);
 dcell* shwfs_cog_mask(const dcell* i0, real thres);

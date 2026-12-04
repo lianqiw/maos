@@ -79,7 +79,7 @@ dcell* genactcpl(const_anyarray HA_, const dmat* W1){
    @param[in] mode Mode of operation (1, 2, or 3 as described above; 4 is experimental).
    @return Newly allocated block diagonal slaving regularization matrix S=H'*H. The caller frees it.
 */
-dspcell* slaving(loccell* aloc, const dcell* actcplc, const lcell* actstuck, const lcell* actfloat, const real thres,
+dspcell* slaving(loccell* aloc, dcell* actcplc, const lcell* actstuck, const lcell* actfloat, const real thres,
 	const real sclsq, const int mode){
 	if(!actcplc){
 		error("actcplc is not supplied\n");
@@ -398,7 +398,7 @@ dspcell* slaving(loccell* aloc, const dcell* actcplc, const lcell* actstuck, con
    @param[in,out] HA_ Interaction matrix (dense or sparse, nfit by ndm or ndm by 1) or coupling vector to modify in place.
    @param[in] stuck Mask of stuck actuators for each DM. Nothing is done if NULL.
 */
-void act_stuck(loccell* aloc, anyarray HA_, const lcell* stuck){
+void act_stuck(const loccell* aloc, anyarray HA_, const lcell* stuck){
 	cell *HA=HA_.c;
 	if(!stuck||!HA) return;
 	int ndm=(int)NX(aloc);
@@ -462,7 +462,7 @@ void act_stuck(loccell* aloc, anyarray HA_, const lcell* stuck){
    @param[in,out] HB Mode vectors (ndm by nmod) to modify in place.
    @param[in] dead Mask of dead actuators for each DM. Nothing is done if NULL.
 */
-void act_zero(loccell* aloc, const dcell* HB, const lcell* dead){
+void act_zero(const loccell* aloc, dcell* HB, const lcell* dead){
 	if(!dead||!HB) return;
 	for(int idm=0; idm<NX(dead); idm++){
 		if(!P(dead,idm)){
@@ -501,7 +501,7 @@ void act_zero(loccell* aloc, const dcell* HB, const lcell* dead){
    @param[in,out] HB Dense matrix to modify in place.
    @param[in] actfloat Floating actuator mask.
 */
-void act_float(loccell* aloc, dspcell** HA, const dcell* HB, const lcell* actfloat){
+void act_float(loccell* aloc, dspcell** HA, dcell* HB, const lcell* actfloat){
 	if(!actfloat||((!HA||!*HA)&&!HB)){
 		warning("Nothing to do\n");
 		return;
@@ -641,7 +641,7 @@ void act_float(loccell* aloc, dspcell** HA, const dcell* HB, const lcell* actflo
    @param[in,out] adm Actuator command to process in place.
    @param[in] stuck List of stuck actuators.
 */
-void act_stuck_cmd(loccell* aloc, const dcell* adm, const lcell* stuck){
+void act_stuck_cmd(const loccell* aloc, dcell* adm, const lcell* stuck){
 	if(!adm||!stuck) return;
 	const int ndm=(int)NX(aloc);
 	for(int idm=0; idm<ndm; idm++){

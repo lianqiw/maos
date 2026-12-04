@@ -164,7 +164,7 @@ dmat* shwfs_saa(const dmat* amp, long npsa){
    @param[in] alpha 1 to compute the maximum. -1 to compute the minimum.
    @return The element wise maximum (or minimum). Newly allocated (or a reference to saa[0] if saa has a single element); the caller frees it. NULL if saa is NULL.
 */
-dmat* shwfs_saa_max(dcell* saa, real alpha){
+dmat* shwfs_saa_max(const dcell* saa, real alpha){
 	if(!saa) return NULL;
 	if(PN(saa)==1) return dref(P(saa,0));
 	long nsa=P(saa, 0)->nx;
@@ -249,7 +249,7 @@ void shwfs_sa_isolated(pts_t* pts, dmat* saa, real saat){
    @param[in] saat Subapertures with saa below saat have no gradient.
    @return The operator for each WFS, which gives x gradients of all subapertures followed by y. Newly allocated; the caller frees it.
 */
-dspcell* shwfs_mkg(loc_t* loc, dcell* amp, loc_t* saloc, dcell* saa, real saat){
+dspcell* shwfs_mkg(loc_t* loc, dcell* amp, const loc_t* saloc, const dcell* saa, real saat){
 	dspcell* GS0=dspcellnew(NX(amp), 1);
 OMP_FOR(NX(amp))
 	for(int jwfs=0; jwfs<(int)NX(amp); jwfs++){

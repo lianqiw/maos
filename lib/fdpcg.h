@@ -45,11 +45,11 @@ typedef struct fdpcg_t{
     long bs;       /**<Size of each diagonal block.*/
     struct fdpcg_work_t *work;/**<Work arrays reused by fdpcg_apply() (by one caller at a time).*/
 }fdpcg_t;
-csp* fdpcg_saselect(long nx, long ny, real dx, loc_t* saloc, real* saa);
+csp* fdpcg_saselect(long nx, long ny, real dx, const loc_t* saloc, real* saa);
 lmat* fdpcg_perm(const long* nx, const long* ny, const real* os, int bs, int nps, int shift, int half);
 void fdpcg_g(cmat** gx, cmat** gy, long nx, long ny, real dx, real dsa);
 csp* fdpcg_prop_trans(long nps, long nxp, long nyp, long* nx, long* ny, real dx, real* dispx, real* dispy);
-csp* fdpcg_mhat(long nps, long* nx, long* ny, long nxp, long nyp, real dxp, loc_t* saloc, real* saa, const cmat* invpsd, long nwfs, const dmat* dispx, const dmat* dispy, const real* neai, const long* iwfs, int save);
+csp* fdpcg_mhat(long nps, long* nx, long* ny, long nxp, long nyp, real dxp, const loc_t* saloc, real* saa, const cmat* invpsd, long nwfs, const dmat* dispx, const dmat* dispy, const real* neai, const long* iwfs, int save);
 fdpcg_t* fdpcg_new(csp* Mhat, long nps, const long* nx, const long* ny, const real* os, int half, loccell* xloc, int square, int save);
 void fdpcg_apply(dcell** xout, const fdpcg_t* fdpcg, const dcell* xin, int nthread);
 void fdpcg_free(fdpcg_t* fdpcg);

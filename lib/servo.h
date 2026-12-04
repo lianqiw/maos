@@ -68,7 +68,7 @@ servo_t *servo_new_sho(anyarray merr, const dmat *ap, real al, real dt, int dtra
 int servo_filter(servo_t *st, const anyarray merr);
 void servo_add(servo_t *st, const anyarray madj, real alpha);
 void servo_output(const servo_t *st, panyarray out);
-dmat* servo_test(dmat *mideal, real dt, int dtrat, dmat* sigma2n, dmat *gain);
+dmat* servo_test(dmat *mideal, real dt, int dtrat, const dmat* sigma2n, const dmat *gain);
 void servo_reset(servo_t *st);
 void servo_free(servo_t *st);
 //cmat *servo_typeII_Hol(const dmat *gain, real fs, real lgsdt);

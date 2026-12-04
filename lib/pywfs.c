@@ -962,7 +962,7 @@ void pycfg_free(pywfs_cfg_t *pycfg){
    @param[in] amp OPD amplitude map. Can be NULL.
    @param[in] opd OPD (m).
 */
-void pywfs_simu(dmat **ints, dmat **grad, pywfs_cfg_t *pycfg, int order, dmat *wvl, real siglev, loc_t *loc, const dmat *amp, const dmat *opd){
+void pywfs_simu(dmat **ints, dmat **grad, pywfs_cfg_t *pycfg, int order, const dmat *wvl, real siglev, loc_t *loc, const dmat *amp, const dmat *opd){
 	int free_pycfg=0;
 	if(!pycfg){
 		pycfg=mycalloc(1, pywfs_cfg_t);

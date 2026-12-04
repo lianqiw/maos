@@ -31,7 +31,7 @@
    @param[in] dispy Displacement along y due to beam angle (m).
    @return Newly allocated sparse matrix of size xloc->nloc*(nsa*2); the caller frees it.
 */
-dsp* mkzt(loc_t* xloc, real* amp, loc_t* saloc,
+dsp* mkzt(loc_t* xloc, real* amp, const loc_t* saloc,
 	int saorc, real scale, real dispx, real dispy){
  /*compute ztilt influence function from xloc to saloc
    saorc: SALOC is subaperture origin or center.
@@ -139,7 +139,7 @@ dsp* mkzt(loc_t* xloc, real* amp, loc_t* saloc,
    @param[in] dispy Displacement along y due to beam angle (m).
    @return Newly allocated sparse matrix of size (nsa*2)*xloc->nloc; the caller frees it.
 */
-dsp* mkz(loc_t* xloc, real* amp, loc_t* saloc,
+dsp* mkz(loc_t* xloc, real* amp, const loc_t* saloc,
 	int saorc, real scale, real dispx, real dispy){
 	dsp* zt=mkzt(xloc, amp, saloc, saorc, scale, dispx, dispy);
 	dsp* z=dsptrans(zt);

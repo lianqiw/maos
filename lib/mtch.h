@@ -57,7 +57,7 @@ void mtch_cell(
 	real rne,     /**<Read out noise per pixel*/
 	real pixthetax, /**<Pixel size along x (radial)*/
 	real pixthetay, /**<Pixel size along y (azimuthal)*/
-	dcell* pixrots,   /**<subaperture rotation*/
+	const dcell* pixrots,/**<subaperture rotation*/
 	int radgx,     /**<Leave gradients at radial direction */
 	int mtchcr,     /**<constraint. -1: auto*/
 	real sigratio  /**<scale signal level to increase NEA (testing)*/

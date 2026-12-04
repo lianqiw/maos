@@ -117,7 +117,7 @@ typedef struct{
    @param[in] do_partial 1: use points that are outside of but close to a subaperture. 0: do not use.
    @return Newly allocated sparse matrix; the caller frees it.
 */
-dsp* mkgt(loc_t* xloc, loc_t* ploc, dmat* pamp, loc_t* saloc, dmat *saa, real saat, real scale, real dispx, real dispy,
+dsp* mkgt(loc_t* xloc, loc_t* ploc, dmat* pamp, const loc_t* saloc, const dmat *saa, real saat, real scale, real dispx, real dispy,
 	int do_partial){
 /*
 
@@ -483,7 +483,7 @@ dsp* mkgt(loc_t* xloc, loc_t* ploc, dmat* pamp, loc_t* saloc, dmat *saa, real sa
    @param[in] do_partial 1: use points that are outside of but close to a subaperture. 0: do not use.
    @return Newly allocated sparse matrix; the caller frees it.
 */
-dsp* mkg(loc_t* xloc, loc_t* ploc, dmat* amp, loc_t* saloc, dmat *saa, real saat,
+dsp* mkg(loc_t* xloc, loc_t* ploc, dmat* amp, const loc_t* saloc, const dmat *saa, real saat,
 	real scale, real dispx, real dispy, int do_partial){
 	dsp* GS0T=mkgt(xloc, ploc, amp, saloc, saa, saat, scale, dispx, dispy, do_partial);
 	dsp* GS0=dsptrans(GS0T);
@@ -505,7 +505,7 @@ dsp* mkg(loc_t* xloc, loc_t* ploc, dmat* amp, loc_t* saloc, dmat *saa, real saat
    @param[in] ahstfocus 1: no focus mode in first PS mode in science OPD.
    @return Newly allocated (nsa*2)*nmod interaction matrix; the caller frees it.
 */
-dmat* mkg_ngs(dmat *sacent, real thetax, real thetay, real hc, real hs, int indps, int indastig, int indfocus, int ahstfocus){
+dmat* mkg_ngs(const dmat *sacent, real thetax, real thetay, real hc, real hs, int indps, int indastig, int indfocus, int ahstfocus){
 	if(!sacent){
 		error("sacent must be specified as a nsa*2 matrix\n");
 		return NULL;

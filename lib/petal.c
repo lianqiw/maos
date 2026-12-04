@@ -35,7 +35,7 @@
    @param[in] theta Petal gap offset angle (in radian). 0 means petal gaps aligns against y axis.
    @param[in] mode The petal mode vector of length npetal. Required if popd is set.
 */
-static void petal_do(dsp **ph, dmat **popd, loc_t *loc, long nx, long ny, real cx, real cy, long npetal, real theta, const dmat *mode){
+static void petal_do(dsp **ph, dmat **popd, const loc_t *loc, long nx, long ny, real cx, real cy, long npetal, real theta, const dmat *mode){
 	if(!ph&&!popd){
 		warning("Either ph or popd should be set. No action\n");
 		return;
@@ -129,7 +129,7 @@ static void petal_do(dsp **ph, dmat **popd, loc_t *loc, long nx, long ny, real c
    @param[in] theta Petal gap offset angle (in radian). 0 means petal gaps aligns against y axis.
    @return Newly allocated interaction matrix from petal modes to OPD; the caller frees it.
 */
-dsp *petal_mkh_loc(loc_t *loc, long npetal, real theta){
+dsp *petal_mkh_loc(const loc_t *loc, long npetal, real theta){
 	dsp *h=NULL;
 	petal_do(&h, NULL, loc, 0, 0, 0, 0, npetal, theta, NULL);
 	return h;

@@ -645,7 +645,7 @@ dmat* mkamp(const loc_t* loc, const map_t* aper, real misregx, real misregy, rea
    @param[in] corr The 1-d profile.
    @return Peak location (in pixels) relative to the center.
 */
-real parabolic_peak_1d(dmat* corr){
+real parabolic_peak_1d(const dmat* corr){
 	if(corr->nx<3) return 0;
 	real valmax=-INFINITY;
 	int jx=1;
@@ -668,7 +668,7 @@ real parabolic_peak_1d(dmat* corr){
    @param[in] corr The 2-d correlation.
    @param[in] nbox Size of the central box to use. Use the full array if not positive or too large.
 */
-void parabolic_peak_sum(real* grad, dmat* corr, int nbox){
+void parabolic_peak_sum(real* grad, const dmat* corr, int nbox){
 	const long nx=NX(corr);
 	const long ny=NY(corr);
 	if(nbox<=0||nbox>nx) nbox=(int)nx;

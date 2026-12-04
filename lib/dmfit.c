@@ -447,7 +447,7 @@ dmfit_t *dmfit_new(const dmfit_cfg_t *cfg){
    @param[in] fit The DM fitting.
    @param[in] x The OPD of the turbulence layers on xloc. NULL: from fit->opd_fun.
 */
-void dmfit_solve(dcell **a, dmfit_t *fit, dcell *x){
+void dmfit_solve(dcell **a, dmfit_t *fit, const dcell *x){
 	muv_solve(a, &fit->FL, &fit->FR, x);
 }
 /**

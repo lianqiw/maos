@@ -62,7 +62,7 @@ stfun_t* stfun_init(long nx, long ny, real* amp){
    @param[in,out] A The stfun data.
    @param[in] opd OPD of nx*ny points.
 */
-void stfun_push(stfun_t* A, dmat* opd){
+void stfun_push(stfun_t* A, const dmat* opd){
 	A->count++;
 	const long nx=NX(A->amp);
 	const long ny=NY(A->amp);
@@ -149,7 +149,7 @@ dmat *stfun_batch(const_anyarray opd_, const dmat *amp){
    @param[in] r0 Fried parameter (m) at 0.5 micron.
    @return Newly allocated nloc*nloc structure function in OPD (m^2) between each pair of points. The caller frees it.
 */
-dmat* stfun_kolmogorov(loc_t* loc, real r0){
+dmat* stfun_kolmogorov(const loc_t* loc, real r0){
 	long nloc=loc->nloc;
 	real* locx=loc->locx;
 	real* locy=loc->locy;

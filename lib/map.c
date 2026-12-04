@@ -87,7 +87,7 @@ map_t* mapnew(long nx, long ny, real dx, real dy){
    @param[in] A Map to copy dimension and metadata from.
    @return Newly allocated map; the caller frees it with mapfree(). NULL if A is empty.
 */
-map_t* mapnew2(map_t* A){
+map_t* mapnew2(const map_t* A){
 	if(isempty(A)) return NULL;
 	map_t* map=mapnew(A->nx, A->ny, A->dx, A->dy);
 	map->ht=A->ht;
@@ -145,7 +145,7 @@ void mapcircle(map_t* map, real r, real val){
    @param[out] din Inner diameter (m).
    @param[in] map Amplitude map.
 */
-void map_d_din(real* d, real* din, map_t* map){
+void map_d_din(real* d, real* din, const map_t* map){
 	if(isempty(map)||!d||!din) return;
 	real r2min=INFINITY, r2max=0;
 	for(long iy=0; iy<map->ny; iy++){
@@ -188,7 +188,7 @@ void map_d_din(real* d, real* din, map_t* map){
    @param[in] pad Increase nx, ny to power of 2.
    @param[in] square 1: Full square grid, 2: circular, 0: minimal.
 */
-void create_metapupil(map_t** mapout, long* nxout, long* nyout, dmat* dirs, real D, real ht0, real dx, real dy,
+void create_metapupil(map_t** mapout, long* nxout, long* nyout, const dmat* dirs, real D, real ht0, real dx, real dy,
 	real offset, real guard, long ninx, long niny, int pad, int square){
 	const real R=D/2;
 	real ox=0, oy=0;

@@ -270,7 +270,7 @@ void mtch2(dmat** mtche, dmat** nea, const dmat* i0, const dmat* gx, const dmat*
 */
 void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, const dcell* i0s, const dcell* gxs,
 	const dcell* gys, const dmat* qe, const dcell* bkgrnd2, const dcell* bkgrnd2c, real bkgrnd, real bkgrndc, real rne,
-	real pixthetax, real pixthetay, dcell* pixrots, int radgx, int mtchcr, real sigratio){
+	real pixthetax, real pixthetay, const dcell* pixrots, int radgx, int mtchcr, real sigratio){
 	int ni0=(int)NY(i0s);
 	const long nsa=NX(i0s);
 	if(psanea){
