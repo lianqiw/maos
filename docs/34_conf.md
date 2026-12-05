@@ -150,15 +150,15 @@ are found by name, as those in `config/maos` (see \ref page30_run).
 - \subpage powfs_shtt
 - \subpage powfs_shttf
 - \subpage powfs_shtwfs
-- \subpage powfs_shtwfs3
+- \subpage powfs_shtwfs_3wfs
 - \subpage pywfs
 - \subpage wfs_lgs_hittf
 - \subpage wfs_lgs_only
 - \subpage wfs_lgs_pyttf
-- \subpage wfs_lgs_tt3
+- \subpage wfs_lgs_tt_3types
 - \subpage wfs_lgs_ttf
 - \subpage wfs_lgs_ttf_tt
-- \subpage wfs_lgs_ttf_tt2
+- \subpage wfs_lgs_ttf_tt_2types
 - \subpage wfs_lgs_ttf_tt_twfs
 - \subpage wfs_ngs_tt
 - \subpage wfs_sgra
@@ -553,8 +553,8 @@ are found by name, as those in `config/maos` (see \ref page30_run).
 \page powfs_shtwfs wfs/powfs_shtwfs.conf
 \include wfs/powfs_shtwfs.conf
 
-\page powfs_shtwfs3 wfs/powfs_shtwfs3.conf
-\include wfs/powfs_shtwfs3.conf
+\page powfs_shtwfs_3wfs wfs/powfs_shtwfs_3wfs.conf
+\include wfs/powfs_shtwfs_3wfs.conf
 
 \page pywfs wfs/pywfs.conf
 \include wfs/pywfs.conf
@@ -568,8 +568,8 @@ are found by name, as those in `config/maos` (see \ref page30_run).
 \page wfs_lgs_pyttf wfs/wfs_lgs_pyttf.conf
 \include wfs/wfs_lgs_pyttf.conf
 
-\page wfs_lgs_tt3 wfs/wfs_lgs_tt3.conf
-\include wfs/wfs_lgs_tt3.conf
+\page wfs_lgs_tt_3types wfs/wfs_lgs_tt_3types.conf
+\include wfs/wfs_lgs_tt_3types.conf
 
 \page wfs_lgs_ttf wfs/wfs_lgs_ttf.conf
 \include wfs/wfs_lgs_ttf.conf
@@ -577,8 +577,8 @@ are found by name, as those in `config/maos` (see \ref page30_run).
 \page wfs_lgs_ttf_tt wfs/wfs_lgs_ttf_tt.conf
 \include wfs/wfs_lgs_ttf_tt.conf
 
-\page wfs_lgs_ttf_tt2 wfs/wfs_lgs_ttf_tt2.conf
-\include wfs/wfs_lgs_ttf_tt2.conf
+\page wfs_lgs_ttf_tt_2types wfs/wfs_lgs_ttf_tt_2types.conf
+\include wfs/wfs_lgs_ttf_tt_2types.conf
 
 \page wfs_lgs_ttf_tt_twfs wfs/wfs_lgs_ttf_tt_twfs.conf
 \include wfs/wfs_lgs_ttf_tt_twfs.conf

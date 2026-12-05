@@ -270,7 +270,6 @@ typedef struct powfs_cfg_t{
     int i0save;     /**<Save time averaged subaperture images.*/
     char *i0load;   /**<load i0,gx,gy from this folder.*/
     real gradscale; /**<Scale CL gradients. For testing*/
-	//char* fndither; /**<Configuration for dither*/
     int dither;     /**<Turn on/off dithering to update centroid gain or matched filter*/
     int dither_mmd;/**<Enable multi-mode dithering. Only effective when recon.modal is set*/
 	real dither_amp; /**<Dither amplitude.*/

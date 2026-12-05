@@ -586,7 +586,7 @@ int readstr_numarr(void **ret, int *nrow0, int *ncol0, int len, int relax, int t
 			nrow=len;
 			ncol=1;
 			if(count>len){
-				warning("%s=%s: need %d, but got %d values, ignore the rest.\n", key, data, len, count);
+				error("%s=%s: need %d, but got %d values.\n", key, data, len, count);
 				count=len;
 			}
 		}

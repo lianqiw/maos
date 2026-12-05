@@ -51,13 +51,13 @@ extern void  (*free_default)(void *);
 #define mymalloc(nelem, type)     (type*)(funtrace_set, MEM_VERBOSE?(info_line("mymalloc: %zux%zu bytes ", (size_t)(nelem), sizeof(type)),0):0, malloc_maos((nelem)*sizeof(type)))
 #define myrealloc(p, nelem, type) (type*)(funtrace_set, MEM_VERBOSE?(info_line("myrealloc: %zux%zu bytes ", (size_t)(nelem), sizeof(type)),0):0, realloc_maos(p, (nelem)*sizeof(type)))
 #define myrecalloc(p, oldtype, newtype) (newtype*)(funtrace_set, MEM_VERBOSE?(info_line("myrecalloc: 1x%zu bytes ", sizeof(newtype)),0):0,recalloc_maos(p, sizeof(oldtype), sizeof(newtype)))
-#define myfree(p) if(p) free_maos(p)
+#define myfree(p) free_maos(p) /*p is evaluated once; NULL is ignored*/
 
 #if !defined(IN_MEM_C) && !defined(__cplusplus)
 #define calloc(nelem, size) (funtrace_set, MEM_VERBOSE?(info_line("calloc: %zux%zu bytes ", (size_t)nelem, (size_t)size),0):0,calloc_maos(nelem, size))
 #define malloc(size)        (funtrace_set, MEM_VERBOSE?(info_line("malloc: %zu bytes ", (size_t)size),0):0,malloc_maos(size))
 #define realloc(p, size)    (funtrace_set, MEM_VERBOSE?(info_line("realloc: %zu bytes ", (size_t)size),0):0,realloc_maos(p, size))
-#define free(p) if(p) free_maos(p)
+#define free(p) free_maos(p) /*p is evaluated once; NULL is ignored*/
 #endif
 void register_malloc(void* (*ex_malloc)(size_t), void* (*ex_calloc)(size_t, size_t), void* (*ex_realloc)(void*, size_t), void (*ex_free)(void*));
 void register_deinit(void (*fun)(void), void *data);
