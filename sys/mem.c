@@ -128,9 +128,11 @@ static void memkey_init(int enabled){
 	
 }
 /**
-   convert address to index. Make sure last two bits has at least 1 set
+   convert address to index. The address is shifted right until one of the
+   last two bits is set (dropping the alignment zeros) and then masked by
+   memkey_len.
 
-   @param[in] p Memory address.
+   @param[in] p Memory address. Must not be NULL, which would loop forever.
    @return Hash index into memkey_all.
 */
 static unsigned int addr2ind(void*p){
@@ -142,6 +144,13 @@ static unsigned int addr2ind(void*p){
 }
 /**
    add memory pointer to list
+
+   memkey_all is an open addressing hash table with linear probing. Starting
+   from addr2ind(p), the first empty slot is claimed with compare and swap of
+   its p field, so that it is lock free among threads. The size and the call
+   location (funtrace if set, otherwise the backtrace) are then recorded.
+   memkey_maxadd tracks the longest probe, which bounds the search in
+   memkey_del().
 
    @param[in] p Allocated memory address.
    @param[in] size Size of the allocation in bytes.
@@ -179,7 +188,9 @@ static void memkey_add(void *p, size_t size){
 }
 /**
    Remove memory pointer from the list. Memory allocated from exterior library
-   will not be found. We limit number of tries to avoid searching too much
+   will not be found. We limit number of tries to avoid searching too much:
+   slots from addr2ind(p) are probed up to memkey_maxadd steps (empty slots do
+   not stop the search as entries may have been removed in between).
 
    @param[in] p Memory address being freed.
    @return Size of the recorded allocation in bytes, or 0 if not found.

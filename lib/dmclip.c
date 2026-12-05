@@ -52,7 +52,8 @@ long dmclip_stroke(dmat *cmd, const dmat *stroke){
 	return nclip;
 }
 /**
-   Limit the difference between two neighboring actuators to thres. Stuck actuators are not moved.
+   Limit the difference between two neighboring actuators to thres. A stuck
+   actuator is not moved, except when both are stuck, in which case x2 is moved.
 
    @param[in,out] x1 Command of the first actuator.
    @param[in,out] x2 Command of the second actuator.
@@ -81,7 +82,8 @@ static inline int limit_diff(real *x1, real *x2, real thres, long stuck1, long s
 /**
    Limit the difference between neighboring actuators of a square grid to
    iastroke, and between diagonal neighbors to sqrt(2)*iastroke, by moving each
-   pair over the limit symmetrically (stuck actuators are not moved). As fixing
+   pair over the limit symmetrically (stuck actuators are not moved). Only the
+   (ix+1, iy+1) diagonal is checked; the (ix+1, iy-1) diagonal is not. As fixing
    one pair may break another, it is repeated until no pair is over the limit,
    up to 100 times.
 

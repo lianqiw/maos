@@ -71,6 +71,14 @@ static char* create_fnatm(genatm_t* data){
    Geneate the screens two layer at a time and appends to file if fc is not
    NULL. Handles large screens well without using the full storage.
 
+   For each pair of layers, white complex noise is multiplied by the square root
+   of the spatial PSD (spatial_psd()) and Fourier transformed. The real and
+   imaginary parts are two independent screens; the second is used for the
+   next layer if it has the same outer scale, otherwise it is discarded. Each
+   screen is scaled by sqrt(wt). If data->r0logpsds is set, each screen is
+   multiplied by exp() of an independent random field with that log spectrum
+   to simulate spatially varying r0.
+
    @param[in,out] fc File to append the screens to. If NULL, screens are stored in data->screen.
    @param[in,out] data Atmosphere generation parameters. The random stream is consumed, slope is set to -11/3 if 0, and
    data->screen is allocated if fc is NULL.

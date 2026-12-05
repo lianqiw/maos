@@ -106,7 +106,15 @@ static void wfsgrad_focus_drift(dmat* grad, sim_t* simu, real gain, int iwfs, in
 }
 
 /**
-   Controls gradient drift of individual subapertures due to dithering for matched filter
+   Controls gradient drift of individual subapertures due to dithering for matched filter.
+
+   Two outer loops keep the matched filter reference from drifting:
+   - Offset: the CoG of i0 plus gradoff is compared with the bootstrap
+     reference (simu->gradoffdrift or powfs gradoff) and the difference is
+     removed from simu->gradoff with gain powfs.dither_gdrift.
+   - Angle: the CoG of i0 shifted along gx and gy by 0.1 pixel gives the
+     direction of the derivatives in each subaperture. The average rotation
+     from the x and y axes is fed back to the PLL phase as dither deltao.
 
    @param[in,out] simu Simulation data. simu->gradoff and the dither deltao are updated.
    @param[in] ipowfs WFS type index.
@@ -431,7 +439,29 @@ static void dither_plot(sim_t *simu, int ipowfs){
 	dfree(val);
 }
 /**
-   Dither update: zoom corrector, matched filter, gain ajustment, TWFS.
+   Apply the statistics accumulated by dither_acc() at the end of each optical
+   gain update cycle (wfsflags.ogout) of every dithering powfs.
+
+   For matched filter (phytype_sim2=PTYPE_MF) or i0 collection (dither=-1):
+   - Low pass filter (powfs.dither_glpf) the averaged images into intstat->i0
+     (and gx, gy for tip/tilt dithering).
+   - Adjust simu->gradoff according to dbg.gradoff_reset so that the change of
+     the reference does not cause a jump of the measured gradient.
+   - For LGS, feed the uplink tip/tilt and focus measured from i0 to the drift
+     controllers, and with dither=-1 fit the sodium profile (sodium_fit_wrap())
+     to regenerate i0, gx, gy (MF) or the gradient offset (CoG).
+   - Regenerate the matched filter (mtch_wrap()) or the CoG references
+     (cog_wrap()) and, when LGS focus is high pass filtered, absorb the focus
+     step caused by the new reference into simu->lgsfocuslpf.
+   - Request a tomography update (simu->tomo_update) for high order WFS.
+
+   Otherwise (CoG or pyramid WFS), update the gradient scaling (optical gain)
+   simu->gradscale either globally from the ratio of the applied to the
+   measured dithering amplitude, or per gradient from pd->gg0, with the
+   adjustment clipped to avoid divergence, and scale sanea accordingly.
+
+   Note that it changes some parms->powfs fields (phytype_sim, phytype_recon,
+   radgx, neareconfile, phyusenea) in place.
 
    @param[in,out] simu Simulation data.
 */

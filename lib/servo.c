@@ -289,6 +289,14 @@ static real servo_calc_max_gain(SERVO_CALC_T *st, real pmargin){
 /**
    Calculate total error. If g0 is 0, use st->g, otherwise use g0 to figure out g, a, T.
 
+   The open loop transfer function is Hol=g*Hsys (times a second integrator
+   and a lead filter (1+Ts)/(1+aTs) for type II, with a and T chosen to give
+   the requested phase margin at the cross over frequency). The residual
+   signal is the integral of PSD*|1/(1+Hol)|^2 on the log spaced frequency
+   grid. The noise gain is the average of |Hol/(1+Hol)/Hwfs|^2 below the
+   Nyquist frequency, cubed if larger than 1 as a penalty, times sigma2n.
+   Unstable loops get a large penalty so that the gain is driven down.
+
    @param[in,out] pst Servo analysis struct (SERVO_CALC_T*). Hol, g, a, T, res_sig, res_n, and gain_n are updated.
    @param[in] g0 Integrator gain to evaluate. Use 0 to keep existing st->g (and a, T).
    @return Total residual (signal plus noise). A large penalty is used if the loop is unstable.
@@ -1036,17 +1044,12 @@ void sho_free(sho_t *sho){
 }
 /**
    Second harmonic oscillator state space update.
-   xi is driving position. 
- */
-
-/**
-   Second harmonic oscillator state space update.
    xi is driving position. Update the position after time dt.
    Also compute the average position between 0 and dt (for WFS integration) if avg is set.
-	
-	//sho->x +=dt*sho->dx;//update position
-	//ddx=sho->dx*(-sho->c1)+sho->x*(-sho->c2)+xi;//update speed
-	//sho->dx+=dt*ddx;	 //update speed
+
+   dt is divided into ceil(dt/sho->dt) sub steps (sho->dt is 1% of the
+   resonance period). Each sub step is an explicit (forward) Euler update:
+   ddx=-c1*dx-c2*x+c2*xi, x+=dt*dx, dx+=dt*ddx.
 
    @param[out] xout_ Output position (or average position if avg is set). Allocated if NULL.
    @param[in,out] sho SHO state. If NULL, xi is copied to xout_.

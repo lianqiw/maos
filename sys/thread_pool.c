@@ -312,6 +312,11 @@ static void jobs_push(jobshead_t *head, unsigned int jobheadind, unsigned int jo
 /**
    Get a job from the beginning of the list.
 
+   Lock free: the head index and a pop counter are replaced together with one
+   compare and swap. The counter is incremented by every pop so that the swap
+   fails if the head was popped and pushed back in between (ABA problem).
+   An empty list (head 0) returns 0 with only the counter changed.
+
    @param[in,out] head Head of the list.
    @return Index in jobsall of the job removed, or 0 if the list is empty.
 */
@@ -368,7 +373,12 @@ static int do_job(int urgent){
    incremented by 1 for each job queued and decreased by 1 after each job is
    finished. Wait on it will clear when count is decreased to zero.
 
-   Job is added to jobsnormal or joburgent depending on urgent value
+   Job is added to jobsurgent or jobsnormal depending on urgent value.
+   Job slots are taken from jobspool and linked into batches of up to 100
+   jobs, each pushed to the stack at once and followed by a wake up of idle
+   threads. thread_t elements with NULL fun or an empty index range are skipped.
+   When jobspool is exhausted (or a job is skipped), the pending batch is pushed
+   and the calling thread runs one job with do_job() before continuing.
 
    @param[in,out] counter Job group counter.
    @param[in] fun Function to call with arg for each job. If NULL, arg is an array of thread_t and each valid element's own fun is called with it.

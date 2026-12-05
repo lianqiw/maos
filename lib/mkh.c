@@ -53,6 +53,12 @@ dsp* mkh(propdata_t *propdata){
 /**
    Create transpose of mkh() raytracing matrix. The ray (opd) starts from locin and land in locout.
 
+   Each locout point is rotated by propdata->rot, scaled and displaced (prop_prep()) into
+   the grid units of locin->map, and the four surrounding locin points get the bilinear
+   weights. Weights of missing locin points are dropped and the remaining weights are
+   renormalized to sum to alpha, so points near the edge are extrapolated from the
+   available neighbors. Columns are locout points (one column of the transpose each).
+
    @param[in] propdata The ray tracing parameters including locin and locout. See accphi.h.
    @return Newly allocated sparse matrix, or NULL if the input is empty or the layer is above the guide star. The caller frees it.
 */

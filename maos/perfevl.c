@@ -153,6 +153,18 @@ if(parms->evl.split){/*for split tomography */	\
 /**
    Performance evaluation for each direction in parallel mode.
 
+   For each direction: form the open loop OPD by ray tracing the turbulence
+   (or the controllable part with sim.idealevl, or the cached ground layer),
+   adding wind shake, petal and segment errors, and the surfaces along the
+   science path; compute the open loop wavefront error and modes (and the open
+   loop PSF/OPD statistics for evl.psfol). Unless sim.evlol, subtract the
+   correction (DM, tip/tilt mirror, segment, telescope focus, MOAO DM, or the
+   tomography output directly with evl.tomo) and compute the closed loop error
+   and modes, and accumulate the closed loop OPD mean, covariance and PSF for
+   directions with evl.psf set. With split tomography, the NGS mode dot
+   products are also computed for perfevl_mean(). For evl.psf&2, a reference to
+   the OPD is kept in simu->evlopd for NGS mode removal in perfevl_mean().
+
    @param[in,out] info Thread info. info->data is the simulation struct and [info->start, info->end) is the range of directions.
    @return NULL.
 */
@@ -387,6 +399,16 @@ void* perfevl_ievl(thread_t* info){
 }
 /**
    Evaluation field averaged performance.
+
+   Average the open and closed loop wavefront error of all directions with
+   evl.wt. With split tomography (evl.split), the weighted NGS mode dot
+   products are converted to NGS modes with IMCC and the closed loop error is
+   split into the LGS (high order), tip/tilt, NGS, and focus parts (simu->clem),
+   also per direction (simu->clemp) using MCCP. With tomo.ahst_idealngs=2 the
+   NGS mode residual is used as the low order error signal (simu->Merr_lo).
+   The NGS mode removed OPD statistics and PSF (evl.psf&2) are then computed.
+   Finally, it detects loop divergence and requests exit after more than 10
+   consecutive diverging steps.
 
    @param[in,out] simu The simulation struct. The field averaged results are stored in it.
 */

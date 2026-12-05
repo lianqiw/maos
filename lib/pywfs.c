@@ -516,6 +516,16 @@ pywfs_t *pywfs_new(pywfs_cfg_t *pycfg, loc_t *loc, const dmat *amp, const dmat *
    Perform FFT over the complex PSF with additional phases caused by the
    pyramid. FFT on each quadrant of the PSF creates diffraction effects.
 
+   Steps: compute the complex PSF of each wavelength (locfft_psf()). For each
+   modulation position (modulpos points on each of modulring rings, the number
+   of points proportional to the ring radius), shift the PSF relative to the
+   pyramid by the modulation offset, multiply by the pyramid phase mask,
+   inverse FFT to the pupil plane, and accumulate |.|^2 weighted by wvlwts and
+   averaged over all positions. The pupil image is then convolved with the
+   detector pixel and blur transfer function (nominal) and sampled onto the
+   pixels of each pupil image (si), normalized so that each subaperture
+   receives nsa*siglev in total.
+
    @param[in,out] ints The intensity (nsa*nside), accumulated into. Allocated if NULL.
    @param[in] pywfs PYWFS parameters.
    @param[in] opd The OPD on pywfs->locfft->loc (m).

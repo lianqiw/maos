@@ -150,7 +150,8 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
    operator. typically include piston on each DM and tip/tilt on certain
    DMs. Becareful with tip/tilt contraint when using CBS.
 
-   @param[in,out] fit The fit struct. fit->NW and possibly fit->actslave are set.
+   @param[in,out] fit The fit struct. fit->NW is set, and fit->actslave if
+   cfg.slave is set and there is at least one low rank term (it returns early otherwise).
 */
 static void
 setup_fit_lrt(dmfit_t* fit){
@@ -239,6 +240,9 @@ setup_fit_lrt(dmfit_t* fit){
    \f$a=\left[H_A^T(W_0-W_1 W_1^T)H_A\right]^{-1} H_A^T (W_0-W_1) H_X x\f$
 
    For details see www.opticsinfobase.org/abstract.cfm?URI=josaa-19-9-1803
+
+   FR.U, used for the low rank part of FL, is only built together with FR.M
+   (cfg.assemble set and FR.M not loaded).
 
    @param[in,out] fit The fit struct. fit->FR and fit->FL are set.
 */

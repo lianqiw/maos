@@ -585,6 +585,14 @@ void setup_powfs_neasim(const parms_t* parms, powfs_t* powfs){
 /**
    Prepare the parameters for physical optics setup.
 
+   For LGS, compute for each LLT the polar angle (srot) and distance (srsa) of
+   every subaperture from the launch location, and select subapertures at
+   regular distances near the radial direction toward the center (sprint) for
+   printing the NEA. Then record the number of detector pixels, determine the
+   OTF size (notfx, notfy) from powfs.notf or from the detector field of view
+   and PSF sampling at the shortest wavelength, and load and scale (by the
+   integration time) the sky background maps.
+
    \todo Make LGS number of pixels depend on subapertue elongation in radial
    coordinate CCD mode. Make notfx, notfy dependent on number of pixels for radial ccd.
 

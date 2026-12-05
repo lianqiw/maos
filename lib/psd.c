@@ -24,6 +24,12 @@
 /**
    Compute the 1-d PSD from a 1-d sequence.
 
+   Welch method without windowing: the sequence is divided into nseg segments
+   of length 2*lseg2 with 50% overlap (lseg2=n/(nseg+1)); |FFT|^2 of the
+   segments are averaged, folded to one side (positive and negative
+   frequencies added), and normalized by lseg^2*nseg so that the sum over bins
+   equals the variance.
+
    @param[in] v The data sequence. A row vector, or one sequence per column.
    @param[in] nseg Number of overlapping segments.
    @return Newly allocated one sided PSD, integrated in each frequency bin, one column per sequence; the caller frees it.
@@ -363,6 +369,11 @@ dmat *psd2ts_seed(const dmat *psdin, int seed, real dt, int nstepin){
 }
 /**
    Convert PSD into time series.
+
+   The PSD is sampled on the frequency grid i/(dt*nstep) (nstep is the next
+   power of 2 of nstepin), each bin is given a complex normal random
+   coefficient with amplitude sqrt(PSD*df), the array is Fourier transformed,
+   and the real part, truncated to nstepin, is returned.
 
    @param[in] psdin The PSD. Either a row vector [alpha, beta, fmin, fmax] of power law beta*f^alpha (fmin and fmax are optional), or two columns of frequency and PSD.
    @param[in,out] rstat The random number generator state.

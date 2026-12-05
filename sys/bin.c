@@ -376,9 +376,12 @@ static inline int myopen(const char* name, int oflag, mode_t mode){
    Open a bin file for read/write access.
 
    Whether the file is gzipped or not is automatically determined when open for
-   reading. When open for writing, the file is compressed with gzip or zstd if
-   the name ends with .gz or .zst. If the file has no recognized suffix, .bin is
-   appended to the file name. Files opened for writing are locked.
+   reading (from the magic bytes, not the name). When open for writing, the
+   file is compressed with gzip or zstd if the name ends with .gz or .zst; in w
+   mode (but not a mode) that suffix is then removed from the name of the file
+   created on disk, e.g., a.bin.gz is written as a compressed a.bin. If the file
+   has no recognized suffix, .bin is appended to the file name. Files opened for
+   writing are locked with lockf() (failing if already locked).
 
    @param[in] fni File name.
    @param[in] mod Access mode: r for read, w for write (truncate), a for append.
@@ -992,6 +995,15 @@ static void write_bin_header(const header_t* header, file_t* fp){
 /**
    Write fits header. str is extra header that will be put in fits comment
 
+   The first header in the file is the primary header (SIMPLE), later ones are
+   IMAGE extensions. Complex data is written as real data with an extra first
+   axis of length 2. An array with a zero dimension is written with NAXIS=0.
+   Each entry in str, separated by newline or ;, becomes a card: key=value is
+   written as KEY = VALUE (key truncated to 8 upper case characters and the
+   value upper cased before any /) and other text as COMMENT. Text longer than
+   70 characters is continued in CONTINUE cards. The header is padded with
+   blank cards to full blocks of 36 cards (2880 bytes).
+
    @param[in,out] fp File handle. fp->isfits is incremented after the primary header.
    @param[in] str Extra header text with key=value entries. May be NULL.
    @param[in] magic Magic number of the data type.
@@ -1140,6 +1152,14 @@ write_fits_header(file_t* fp, const char* str, uint32_t magic, int naxis, ...){
 }
 /**
    Read fits header.
+
+   Only IMAGE data with at most 3 axes is supported. With 3 axes, the first one
+   is taken as the number of real components (2 for complex data, see
+   write_fits_header()) and the next two as nx and ny. Cards other than the
+   mandatory ones, EXTEND, PCOUNT, and GCOUNT are joined into header->str, one
+   per line, with the COMMENT keyword removed and CONTINUE cards appended to the
+   previous line. Reads 80 byte cards until END, so the file is positioned at
+   the start of the data block afterwards.
 
    @param[out] header Header to fill. header->str is newly allocated; the caller frees it.
    @param[in,out] fp File handle, read from its current position.

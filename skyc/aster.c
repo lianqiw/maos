@@ -315,9 +315,20 @@ static void aster_remove_wfs(aster_s *aster){
 	aster->nwfs=iwfs;
 }
 /**
-  	For the multirate case, setup the dtrat of each WFS.
-	- First, the fastest rate of each wfs is computed based on snr threshold.
-	- If skyc.ttffastest is set, the fast rate is forced to be the TTF OIWFS rate. Otherwise, it is set to the fastest OIWFS.
+  	For the multirate case, setup the dtrat of each WFS. Only two rates are used: a fast rate for tip/tilt (and
+	focus) control and a slow rate for the remaining modes.
+	- For each WFS, the fastest rate (highest idtrat) whose SNR meets skyc.snrmin_fast is found. The fast rate is
+	  that of the last TTF OIWFS if skyc.ttffastest is set, otherwise the fastest over all WFS.
+	- For each WFS, the fastest rate whose SNR meets skyc.snrmin_slow is found. The slow rate is the slowest of them.
+	- The slow rate is lowered (and then the fast rate) until the slow dtrat is a multiple of the fast dtrat. The
+	  asterism is disabled (use=0) if no such pair exists.
+	- Each WFS is assigned the fast rate if its SNR at the original fast rate meets the threshold, otherwise the slow
+	  rate if its SNR there meets snrmin_slow, otherwise it is removed from the asterism.
+	- The modes not controllable by the WFS at the fast rate are marked in mdirect (see mode_mask()).
+
+	@param[in,out] aster The asterism. The idtrat of each WFS, idtrats, dtrats, mdirect, idtratest, idtratmin, and
+	idtratmax are set; unused WFS are removed and use is set to 0 if no valid rate pair is found.
+	@param[in] parms Simulation parameters.
 */
 static void
 setup_aster_multirate(aster_s* aster, const parms_s* parms){
@@ -905,7 +916,8 @@ static int sortdbl(const void *pa, const void *pb){
 /**
    Select a few asterisms that have decent performance (less than maxerror)
 
-   @param[out] result Minimum error of the field (m^2), index of the best asterism, and its sampling frequency (Hz).
+   @param[out] result Minimum error of the field (m^2), index of the best asterism (-1 if none), and its sampling
+   frequency (Hz). result[2] is left unchanged if there is no usable asterism.
    @param[in,out] aster Array of asterisms. Selected ones get use=2.
    @param[in] naster Number of asterisms.
    @param[in,out] star Array of stars. Stars in the selected asterisms are marked as used.

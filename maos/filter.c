@@ -365,6 +365,14 @@ static void postproc_dm(sim_t* simu){
 /**
    Servo filter for FSM commands.
 
+   Optionally average the FSM error of the WFS of a powfs (commonfsm). For each
+   WFS, output the integrator to fsmcmd before updating it with this step's
+   error for the correct delay. For LGS with a common LLT FSM (llt.fcfsm>0),
+   offload the average FSM command to the LLT FSM (ltpm) by frequency split or
+   an integrator, depending on llt.epfsm. Then inject the tip/tilt dithering
+   signal for the next step and apply the FSM dynamics (sho_step) to get
+   fsmreal. simu->fsmerr is reset to NULL.
+
    @param[in,out] simu Simulation data.
 */
 void filter_fsm(sim_t* simu){

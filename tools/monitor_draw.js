@@ -1,4 +1,6 @@
 "use strict"; //every variable need to be defined
+//Low pass filter an image in place: newData.data=newData.data*lpf+oldData.data*(1-lpf) if both have images of the
+//same size and lpf is not 1. Points are not filtered.
 function lpfDrawdata(newData, oldData, lpf){
   try{
     if('data' in oldData && 'data' in newData && lpf!=1){

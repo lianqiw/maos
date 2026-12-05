@@ -43,41 +43,6 @@
 #include "../sys/sys.h"
 #include "scheduler.h"
 #define BUF_SIZE 4096
-/**
- * @brief Context for an HTTP connection.
- *
- * Encapsulates transport-specific state and I/O operations for a single
- * HTTP connection so callers can treat plain and TLS-backed sockets
- * uniformly.
- *
- * Responsibilities and semantics:
- *  - Holds the underlying OS file descriptor for the connection.
- *  - Optionally holds a TLS/SSL handle when built with OpenSSL.
- *  - Provides function pointers for receiving and sending data. These
- *    functions should follow conventional POSIX-style semantics:
- *      - Return the number of bytes read/written on success.
- *      - Return 0 to indicate EOF (for recv) where applicable.
- *      - Return -1 on error and set errno (or use a transport-specific
- *        error reporting mechanism).
- *  - The caller is responsible for managing the lifecycle of the fd and
- *    the ssl pointer (closing/freeing them as appropriate).
- *
- * Thread-safety:
- *  - Access to a single http_context_t instance is not guaranteed to be
- *    thread-safe. Synchronize externally if the same context will be used
- *    concurrently from multiple threads.
- *
- * Members:
- *  - fd: File descriptor for the underlying socket/connection.
- *  - ssl: (present only when HAVE_OPENSSL is enabled) Pointer to an
- *         OpenSSL SSL object or equivalent TLS state.
- *  - recv: Pointer to a receive function with signature:
- *          int (*recv)(struct http_context_t *ctx, char *buf, size_t nbuf);
- *          Must read up to nbuf bytes into buf.
- *  - send: Pointer to a send function with signature:
- *          int (*send)(struct http_context_t *ctx, const char *buf, size_t nbuf);
- *          Must write up to nbuf bytes from buf.
- */
 /**One message in the output queue of a connection.*/
 typedef struct http_out_t{
 	struct http_out_t *next;
@@ -86,6 +51,16 @@ typedef struct http_out_t{
 	size_t off;//bytes of buf already sent
 	int drop;//it may be dropped when the client is slow (a large drawing message)
 }http_out_t;
+/**
+   State of one http (or https) client connection of the built-in server,
+   which becomes a websocket connection after the upgrade. The socket is
+   non-blocking: received data accumulates in ibuf until a complete request or
+   frame is available, and output is queued in ohead and sent as the socket
+   accepts it (http_flush). Contexts are kept in the array http_context,
+   indexed by searching fd (-1 marks a free slot), and are only used by the
+   scheduler thread. The context does not own the socket: it is closed by
+   listen_port_del() in http_conn_close().
+*/
 typedef struct http_context_t{
 	int fd;
 #if HAVE_OPENSSL

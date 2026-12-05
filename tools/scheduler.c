@@ -793,8 +793,10 @@ static int respond_probe(int sock, int pid){
 /**
    CMD_DRAWCLI (10): called by draw() to cache or request a drawdaemon socket.
    pid>0: save the socket that follows with id pid. -10000<pid<0: reply int 0
-   and the saved socket with id -pid, or -1. Otherwise, request a new
-   drawdaemon from the monitor for pid+10000.
+   and the saved socket with id -pid, or -1. Otherwise (pid==0 or
+   pid<=-10000), ask a monitor to start a new drawdaemon with drawing id
+   pid+10000 (pid if it is 0 or -10000); the reply is sent by send_draw_sock()
+   when the drawdaemon connects, or -1 now if no monitor can be asked.
 */
 static int respond_drawcli(int sock, int pid){
 	int ret=0;

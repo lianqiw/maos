@@ -47,6 +47,12 @@ static inline comp gs_setamp(comp val, real amp){
    Estimate the pupil phase from the pupil and focal plane amplitude using the
    Gerchberg-Saxton algorithm.
 
+   Each iteration propagates the pupil field to the focal plane (FFT), replaces
+   its amplitude by amp2 while keeping the phase, and propagates back. In the
+   pupil plane, either the amplitude is replaced by amp1, or (with mode) the
+   phase update relative to phi1b is projected onto the span of the modes
+   (rmod then mode) and the field is rebuilt from amp1 and the projected phase.
+
    @param[out] pphi1 The final pupil phase estimate in radian. Same dimension as amp1. Can be NULL.
    @param[out] mphi1 The phase update in modes. Only valid if mode and rmod are set. Can be NULL.
    @param[in] amp1 Pupil amplitude map. Size is n*n.

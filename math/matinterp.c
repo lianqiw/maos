@@ -686,6 +686,10 @@ X(mat)* X(bspline_eval)(X(cell)* coeff, X(mat)* x, X(mat)* y, X(mat)* xnew, X(ma
 /**
    Determine the polynomial coefficients that transforms 2-d coordinate (of a grid) in to out.
 
+   The terms x^xo*y^yo are enumerated by increasing order, and the coefficients of the x and y outputs are
+   the least squares solutions obtained with the pseudo inverse (X(pinv)) of the matrix of the terms
+   evaluated at the input points.
+
    @param[in] in input grid. n*2
    @param[in] out distorted grid, n*2
    @param[in] maxorder Maximum order. Positive to limit the total power of x and y; negative to limit the power of each.
@@ -737,6 +741,10 @@ X(mat)* X(poly2fit)(const X(mat)* in, const X(mat)* out, int maxorder){
 /**
    Determine the polynomial coefficients that transforms vector in to out.
    Both column and row vectors are allowed.
+
+   Least squares fit: with M the Vandermonde matrix (columns x.^maxorder, ..., x, 1 from X(polyval) with
+   separate set), the coefficients are inv(M'*M)*M'*y using a Cholesky based inverse (normal equations), which
+   becomes ill conditioned for high orders or large |x|.
 
    @param[in] x input vector
    @param[in] y output

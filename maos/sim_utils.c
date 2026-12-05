@@ -258,9 +258,22 @@ void genatm(sim_t* simu){
 }
 
 /**
-   Evolving the Sodium layer by updating the elongation transfer function. 
-   
+   Evolving the Sodium layer by updating the elongation transfer function.
+
    The trombone position is also updated.
+
+   For each LGS powfs that forms images, the simulation ETF is recomputed when
+   either the sodium profile advances (every llt.coldtrat steps, using column
+   colsim+isim/coldtrat for etfsim and the next column for etfsim2) or the
+   trombone is updated (every zoomdtrat steps with sim.mffocus). At a trombone
+   update, the averaged LGS focus (zoomavg, gradient based) and i0 drift
+   (zoomdrift) error of each WFS (shared by the powfs when zoomshare is set)
+   are integrated into zoomint with gains zoomgain and zoomgain_drift; the old
+   and new positions are converted to sodium range offsets with
+   f2ht=-2*hs^2 and used for etfsim and etfsim2. wfsints() interpolates
+   between etfsim and etfsim2 with weight (isim%dtrat)/dtrat, where dtrat is
+   coldtrat if set, otherwise zoomdtrat. The interpolated trombone position
+   is recorded in simu->zoompos once per step.
 
    @param[in,out] simu Simulation data.
 */

@@ -26,6 +26,15 @@
 /**
    Prepare data for Tomography Fourier Domain Preconditioner.
 
+   Requires a single high order powfs that participates in tomography. The
+   inverse turbulence PSD of each reconstruction layer is formed in Fourier
+   space (from the biharmonic regularization L2'*L2 with tomo.cxxalg=0, or
+   from recon->invpsd otherwise). The shift of each layer for each WFS
+   (ht*theta, plus wind times the loop delay when atm is given) and the WFS
+   noise (recon->neam) are passed with them to fdpcg_mhat() to build the
+   Fourier domain approximation of the tomography left hand side, which
+   fdpcg_new() inverts block by block.
+
    @param[in] parms Simulation parameters.
    @param[in] recon Reconstructor.
    @param[in] powfs WFS type data.

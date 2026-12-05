@@ -270,11 +270,22 @@ static int ws_proxy_read(struct pollfd *pfd, int flag){
 /**
    Handle requests (in text format) from websockets client. The format is
    `PID&COMMAND_NAME;` with field separated by & and terminated by ; or \n.
-   Supported commands are REMOVE, KILL, RESTART, MONITOR, ACTIVE, DRAW, DRAW_FIGFN,
-   DRAW_PAUSE, DRAW_RESUME, and DRAW_SINGLE.
+   Several commands may be in one buffer. Supported commands are REMOVE, KILL,
+   RESTART, MONITOR, ACTIVE, DRAW, DRAW_FIGFN (`PID&DRAW_FIGFN&fig&fn;`),
+   DRAW_PAUSE, DRAW_RESUME, and DRAW_SINGLE. The meaning of PID depends on the
+   command: the job pid, the ACTIVE_* value for ACTIVE, or for DRAW the maos
+   pid (>0) or the drawing id of a waiting draw() request (<=0, as sent in
+   `id&DRAW$`).
 
-   @param[in,out] in The command buffer. Modified in place to separate fields.
-   @param[in] len The length of the command buffer.
+   MONITOR registers the client as a monitor that the scheduler writes to with
+   ws.send. DRAW creates a socket pair, passes one end to maos or the waiting
+   draw() (send_draw_sock) and adds a proxy link that forwards what is
+   received on the other end to the client (ws_proxy_read with ws.forward).
+   The DRAW_* commands are written to the socket of that link.
+
+   @param[in,out] in The command buffer, with in[len] accessible (normally the
+   terminating NUL). Modified in place to separate fields.
+   @param[in] len The length of the command buffer, not including the terminating NUL.
    @param[in] ws Information for the helper function to write to websocket client.
 */
 void ws_proxy_command(char *in, size_t len, ws_proxy_t ws){
@@ -283,7 +294,7 @@ void ws_proxy_command(char *in, size_t len, ws_proxy_t ws){
 		in[len]=0;//make sure string is null terminated
 	}
 	char *end=NULL;//find and mark end of current command
-	while(len>1){//len includes final 0
+	while(len>1){//len excludes the final 0. A remainder of 1 character cannot be a command.
 		if(end){//handle command separation
 			if(end<in+len){//locate next command
 				len-=(end-in);

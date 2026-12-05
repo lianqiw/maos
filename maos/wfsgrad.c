@@ -214,6 +214,17 @@ dmat* wfsgrad_lltopd(sim_t* simu, int iwfs, int isim, real hs){
    physical optics WFS. Calls wfsints() to accumulate WFS subapertures images in
    physical optics mode.
 
+   Steps for each sodium sublayer (llt.nhs, 1 for NGS): ray trace the
+   atmosphere (or its uncontrollable/controllable part with sim.wfsalias or
+   sim.idealwfs), wind shake, petal and segment errors, and surface errors to
+   the WFS OPD; in closed loop, add telescope and LGS focus adjustments and
+   subtract the DM, tip/tilt mirror, and downlink FSM commands; apply ideal
+   NGS modes, MOAO, and the field stop. Geometric gradients are accumulated in
+   gradacc and physical optics images in ints (via wfsints() or pywfs_ints())
+   with the uplink OPD from wfsgrad_lltopd(). At the end of each dtrat
+   integration (wfsflags.gradout), the accumulation is averaged, noise is
+   added, and gradients are computed into gradcl.
+
    @param[in] info Thread data; info->data is sim_t, which is updated, and info->start is the WFS index.
    @return NULL.
 */

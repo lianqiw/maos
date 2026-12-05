@@ -20,9 +20,15 @@
 /**
    solve A*x=b using (preconditioned) conjugate gradient method
 
-   ; input x is first guess if not NULL and warm==1; A is symmetric
-   positive definite (SPD) matrix plus low rand terms.  x0 contains the initial
-   guess. Amul is the operator that applies A to x.
+   A is a symmetric positive definite (SPD) matrix (possibly sparse plus low
+   rank terms) that is only accessed through Amul. The input x is the first
+   guess if it is not NULL and warm==1.
+
+   Standard PCG iteration: r=b-A*x, z=M^-1*r, p=z; then for each step
+   ak=(r'z)/(p'Ap), x+=ak*p, r-=ak*Ap, z=M^-1*r, bk=(r'z)_new/(r'z)_old,
+   p=z+bk*p. The residual r is recomputed from scratch every 100 iterations
+   (restart) to limit round off accumulation. The iteration stops early if ak
+   is not finite (zero right hand side or exact convergence).
 
    @param[in,out] px The output vector. Input for warm restart. Allocated if NULL.
    @param[in] Amul The function that applies y=y+A*x*alpha: (*Amul)(&y,A,x,alpha).
