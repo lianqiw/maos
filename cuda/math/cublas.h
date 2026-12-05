@@ -163,11 +163,12 @@ void cugemm(NumArray<T, Gpu> &C, T beta, const NumArray<T, Gpu> &A, const NumArr
 
 /**
    SVD decomposition of a dense matrix using QR algorithm (cusolverDnXgesvd):
-   A = U * S * Vt.
+   A = U * S * Vt. Economy size, the same as the CPU svd. cusolver requires
+   A.Nx()>=A.Ny().
 
-   @param[out] U Left singular vectors (A.Nx()*A.Nx()). Reallocated.
+   @param[out] U Left singular vectors (A.Nx()*min(A.Nx(), A.Ny())). Reallocated.
    @param[out] S Singular values in descending order (min(A.Nx(), A.Ny())). Reallocated.
-   @param[out] Vt Transpose of right singular vectors (A.Ny()*A.Ny()). Reallocated.
+   @param[out] Vt Transpose of right singular vectors (min(A.Nx(), A.Ny())*A.Ny()). Reallocated.
    @param[in,out] A Input matrix. Its content is destroyed.
    @param[in] stream Stream whose cusolver handle is used.
    @return cusolver info: 0 for success, -i if the i-th parameter is wrong, or
@@ -177,11 +178,12 @@ template<typename T, typename R>
 int cusvd(NumArray<T, Gpu> &U, NumArray<R, Gpu> &S, NumArray<T, Gpu> &Vt, NumArray<T, Gpu> &A, stream_t &stream){
     cusolverDnParams_t params; cusolverDnCreateParams(&params);
     cusolverStatus_t status;
-    S.init(MIN(A.Nx(), A.Ny()), 1);
-    U.init(A.Nx(), A.Nx());
-    Vt.init(A.Ny(), A.Ny());
+    const long nsvd=MIN(A.Nx(), A.Ny());
+    S.init(nsvd, 1);
+    U.init(A.Nx(), nsvd);
+    Vt.init(nsvd, A.Ny());
     size_t wDevice, wHost;
-    status=cusolverDnXgesvd_bufferSize(stream.dn(), params, 'A', 'A', A.Nx(), A.Ny(),
+    status=cusolverDnXgesvd_bufferSize(stream.dn(), params, 'S', 'S', A.Nx(), A.Ny(),
       A.dtype(), A(), A.Nx(), S.dtype(), S(), U.dtype(), U(), U.Nx(), Vt.dtype(), Vt(), Vt.Nx(), A.dtype(), &wDevice, &wHost);
     CHECK(status);
     //Allocate work space
@@ -189,10 +191,11 @@ int cusvd(NumArray<T, Gpu> &U, NumArray<R, Gpu> &S, NumArray<T, Gpu> &Vt, NumArr
     RefP<char> tmpHost(wHost);
     RefP<int, Gpu>tmpans(1);
     int ans;
-    status=cusolverDnXgesvd(stream.dn(), params, 'A', 'A', A.Nx(), A.Ny(),
+    status=cusolverDnXgesvd(stream.dn(), params, 'S', 'S', A.Nx(), A.Ny(),
       A.dtype(), A(), A.Nx(), S.dtype(), S(), U.dtype(), U(), U.Nx(), Vt.dtype(), Vt(), Vt.Nx(), A.dtype(), tmpDevice(), wDevice, tmpHost(), wHost, tmpans());
     CHECK(status);
     DO(cudaMemcpy(&ans, tmpans(), sizeof(int), D2H));
+    cusolverDnDestroyParams(params);
 
     if(ans){
         if(ans<0){
@@ -250,6 +253,7 @@ int cusvdp(NumArray<T, Gpu> &U, NumArray<TS, Gpu> &S, NumArray<T, Gpu> &V, NumAr
       A.dtype(), A(), A.Nx(), S.dtype(), S(), U.dtype(), U(), U.Nx(), V.dtype(), V(), V.Nx(), A.dtype(), tmpDevice(), wDevice, tmpHost(), wHost, tmpans(), &h_err_sigma);
     CHECK(status);
     DO(cudaMemcpy(&ans, tmpans(), sizeof(int), D2H));
+    cusolverDnDestroyParams(params);
     if(ans){
         if(ans<0){
             warning("the %d-th parameter is wrong", -ans);

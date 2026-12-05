@@ -440,6 +440,12 @@ void mat_fftshift(void **state){
 	assert_float_equal(creal(P(v, 0)), 3, 0);
 	assert_float_equal(creal(P(v, 5)), 2, 0);
 	cfree(v);
+	//row vector is shifted along its length
+	dmat *r=dnew(1, 6);
+	for(long i=0; i<6; i++) P(r, i)=(real)i;
+	dfftshift(r);
+	for(long i=0; i<6; i++) assert_float_equal(P(r, i), (i+3)%6, 0);
+	dfree(r);
 	//odd size vector: the last element is not moved (with a warning)
 	dmat *o=dlinspace(0, 1, 5);
 	dfftshift(o);

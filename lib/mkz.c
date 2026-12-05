@@ -81,9 +81,10 @@ dsp* mkzt(loc_t* xloc, real* amp, const loc_t* saloc,
 		real scx=saloc->locx[isa]*dx2+dispx;
 		real scy=saloc->locy[isa]*dy2+dispy;
 		int count=0;
-		/*find points that belongs to this subaperture. */
-		for(int iy=iceil(scy-dsa2); iy<ifloor(scy+dsa2);iy++){
-			for(int ix=iceil(scx-dsa2); ix<ifloor(scx+dsa2);ix++){
+		/*find points that belongs to this subaperture: [scx-dsa2, scx+dsa2), with tolerance for round off. */
+		const real tol=1e-6;
+		for(int iy=iceil(scy-dsa2-tol); iy<iceil(scy+dsa2-tol);iy++){
+			for(int ix=iceil(scx-dsa2-tol); ix<iceil(scx+dsa2-tol);ix++){
 				long ii=loc_map_get(map, ix, iy);
 				if(ii>0){
 					ii--;

@@ -83,6 +83,7 @@ static void petal_do(dsp **ph, dmat **popd, const loc_t *loc, long nx, long ny, 
 			thetai=fmod(thetai, TWOPI);//between 0 and TWOPI
 			real fseg=thetai/dtheta;
 			long iseg=ifloor(fseg);
+			if(iseg>=npetal) iseg-=npetal;//round off when thetai is close to TWOPI
 			int onedge=0;
 			if(fabs(iseg-fseg)<1e-4){
 				onedge=-1;
@@ -399,14 +400,16 @@ petal_t *petal_new(const loc_t *saloc, real dx, const dmat *amp, real pdtheta, r
    Remove blurry caused by otf.
 
    @param[in,out] psf PSF with peak in center. Deblurred in place.
-   @param[in] otf Detector otf with peak in corner.
+   @param[in] otf Detector otf with peak in corner. Frequencies where it is
+   below 1e-6 of its maximum are not changed.
 */
 void deblur(dmat *psf, const dmat *otf){
 	cmat *wvf=cnew(NX(otf), NY(otf));
 	cembedd(wvf, psf, 0);
 	cfft2(wvf, -1);
+	const real thres=dabsmax(otf)*1e-6;//skip (near) zeros of the otf (round off at zero crossings)
 	for(long i=0; i<PN(wvf); i++){
-		if(P(otf, i)) P(wvf, i)/=P(otf, i);
+		if(fabs(P(otf, i))>thres) P(wvf, i)/=P(otf, i);
 	}
 	cfft2(wvf, 1);
 	if(NX(psf)==NX(otf)){
@@ -443,9 +446,18 @@ void petal_solve_sa(dmat **phi1, dmat **mphi1, const petal_t *petal, const dmat 
 	  Recentering removes it and biases the estimate toward zero. Tip/tilt
 	  that is not caused by petals is fitted by the tip/tilt modes (withtt).*/
 	real amax=dmax(amp2);
-	if(amax==0){
+	if(!(amax>0)){//no measurement: the petals are marked as not measured (nsa>1) or not updated (nsa==1).
 		warning("amp2 is zero. cannot proceed\n"); 
 		dfree(amp2);
+		if(mphi1){
+			dinit(mphi1, petal->npetal, 1);
+			dset(*mphi1, petal->nsa>1?NAN:0);
+		}
+		if(phi1){
+			dinit(phi1, NX(petal->amp), NY(petal->amp));
+			dzero(*phi1);
+			if(phi1b&&PN(phi1b)==PN(petal->amp)) memcpy(P(*phi1), P(phi1b), PN(phi1b)*sizeof(real));
+		}
 		return;
 	}
 	for(long i=0; i<PN(amp2); i++){

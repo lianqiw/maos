@@ -308,11 +308,11 @@ R X(absmax)(const X(mat)* A){
 */
 R X(sumabs)(const X(mat)* A){
 	if(!check_mat(A)) return 0;
-	R out=0;
+	RD out=0;//accumulate in double
 	for(long i=0; i<PN(A); i++){
 		out+=ABS(P(A, i));
 	}
-	return out;
+	return (R)out;
 }
 /**
    compute the sum of A.*A
@@ -322,11 +322,11 @@ R X(sumabs)(const X(mat)* A){
 */
 R X(sumsq)(const X(mat)* A){
 	if(!check_mat(A)) return 0;
-	R out=0;
+	RD out=0;//accumulate in double
 	for(long i=0; i<PN(A); i++){
 		out+=ABS2(P(A, i));
 	}
-	return out;
+	return (R)out;
 }
 /**
    compute the sum of (A-B)^2

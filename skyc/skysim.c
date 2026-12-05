@@ -145,8 +145,8 @@ static void* skysim_isky(void *psimu){
 	OMP_TASK_FOR(4)
 		for(long iaster=0; iaster<naster; iaster++){
 			if(parms->skyc.dbgaster<0||iaster==parms->skyc.dbgaster){
-				/*Parallelizing over aster gives same random stream. */
-				seed_rand(&asters[iaster].rand, parms->skyc.seed+iaster+isky+40);
+				/*Parallelizing over aster gives same random stream. Unique per field and asterism (seed+iaster+isky collided).*/
+				seed_rand(&asters[iaster].rand, parms->skyc.seed+40+((unsigned long)isky<<16)+(unsigned long)iaster);
 				/*Compute the reconstructor, nea, sigman and optimize controller. */
 				setup_aster_controller(simu, &asters[iaster], star, parms);
 			}

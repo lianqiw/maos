@@ -368,7 +368,6 @@ static void yaml_powfs_cfg_t(FILE *fp, int indent, const parms_t *parms, const p
 	yaml_key(fp, indent, "phystep");yaml_int(fp, p->phystep);
 	yaml_key(fp, indent, "phytype_recon");yaml_int(fp, p->phytype_recon);
 	yaml_key(fp, indent, "phytype_sim");yaml_int(fp, p->phytype_sim);
-	yaml_key(fp, indent, "phytype_sim1");yaml_int(fp, p->phytype_sim1);
 	yaml_key(fp, indent, "phytype_sim2");yaml_int(fp, p->phytype_sim2);
 	yaml_key(fp, indent, "phyusenea");yaml_int(fp, p->phyusenea);
 	yaml_key(fp, indent, "piinfile");yaml_str(fp, p->piinfile);

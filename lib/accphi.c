@@ -488,15 +488,10 @@ void* prop_thread(thread_t* data){
     const real c4=(0.5-cubic_iac)*cubicn; 
 
 #define WARN_MISSING(ntot)					\
-    {										\
-		static int printed=0;				\
-		if(missing>0 && !printed) {			\
-			printed=1;						\
-			dbg("%ld out of %ld points not covered by input screen\n",\
-				missing, (long)(ntot));		\
-			print_backtrace();				\
-		}									\
-    }
+    do{if(missing>0){						\
+		dbg_once("%ld out of %ld points not covered by input screen\n",\
+			missing, (long)(ntot));			\
+    }}while(0)
 
 #define LINEAR_ADD_NONGRID					\
     long iphi; real tmp=0; real wt=0; real wtsum=0;	\

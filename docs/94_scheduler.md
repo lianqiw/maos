@@ -36,8 +36,11 @@ peer does not stop the scheduler:
 - Drawing data from \c maos (\c ws_proxy_read() in \c scheduler_proxy.c) is
   read as it arrives and forwarded once a message is complete, so a \c maos
   that stops in the middle of a message (e.g., in a debugger) does not block.
-- Replies to the TCP and unix socket clients (\c maos, \c monitor) are still
-  written with a timeout.
+- Messages to the GTK monitors (TCP or unix socket) are queued per monitor and
+  sent as the socket accepts them (\c monitor_write()), so a slow monitor does
+  not stall the scheduler; a monitor with more than 16 MB pending is
+  disconnected and receives the full status when it reconnects. Replies to
+  \c maos are still written with a timeout.
 
 When \c maos asks for a new drawing connection (\c CMD_DRAWCLI), the request
 is queued and sent to the monitor that the user is using

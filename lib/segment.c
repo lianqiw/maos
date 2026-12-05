@@ -331,7 +331,7 @@ dsp *segment_ptt(const dmat *segment, real dx, int nx, int ny){
         return NULL;
     }
     const real drot=PN(segment)>6?P(segment, 6)*M_PI/180.:0;
-    if(fmod(drot, (M_PI/2))<1e-5){//faster
+    if(fabs(remainder(drot, M_PI/2))<1e-5){//faster for multiples of 90 degrees (including negative)
         dsp *ptt_t=segment_ptt_trans(segment, dx, nx, ny);
         dsp *ptt=dsptrans(ptt_t);
         dspfree(ptt_t);

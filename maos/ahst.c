@@ -37,7 +37,6 @@
    science pupil, the assumed NGS mode on DM remain intact, but the influence on
    Science OPD needs to use ray tracing.
 */
-static TIC;
 
 /**
    computes the cross-coupling of NGS modes in science field.
@@ -47,10 +46,9 @@ static TIC;
    @param[in] parms Simulation parameters.
    @param[in] recon Reconstructor. recon->ngsmod must be partially set up.
    @param[in] aper Aperture of science evaluation.
-   @param[in] wt Weight of each evaluation direction. Directions with zero weight only have the tip/tilt part computed.
    @return Newly allocated cross-coupling matrix for each evaluation direction. The caller frees it.
 */
-static dcell* ngsmod_mcc(const parms_t* parms, recon_t* recon, const aper_t* aper, const real* wt){
+static dcell* ngsmod_mcc(const parms_t* parms, recon_t* recon, const aper_t* aper){
 	ngsmod_t* ngsmod=recon->ngsmod;
 	const loc_t* plocs=aper->locs;
 	real* x=plocs->locx;
@@ -68,7 +66,7 @@ static dcell* ngsmod_mcc(const parms_t* parms, recon_t* recon, const aper_t* ape
 	}
 
 	if(ngsmod->nmod>2){
-		tic;
+		TIC;tic;
 		real* mod[nmod];
 		mod[0]=x;
 		mod[1]=y;
@@ -85,7 +83,6 @@ static dcell* ngsmod_mcc(const parms_t* parms, recon_t* recon, const aper_t* ape
 		//dmat *modvec=dnew(nmod, 1);
 		for(int ievl=0; ievl<parms->evl.nevl; ievl++){
 			dmat* MCC=P(mcc,ievl);
-			if(fabs(wt[ievl])<1.e-12) continue;
 			real thetax=P(parms->evl.thetax,ievl);
 			real thetay=P(parms->evl.thetay,ievl);
 
@@ -343,7 +340,7 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 	}
 	ngsmod->scale=pow(1.-ngsmod->hdm/ngsmod->hs, -2);
 	/*modal cross coupling matrix along science for performance evaluation. */
-	ngsmod->MCCP=ngsmod_mcc(parms, recon, aper, P(parms->evl.wt));
+	ngsmod->MCCP=ngsmod_mcc(parms, recon, aper);//for all directions, including zero weight ones (clemp)
 	if(NX(ngsmod->MCCP)==1){
 		ngsmod->MCC=dref(P(ngsmod->MCCP,0));
 	} else{

@@ -779,11 +779,18 @@ static uint32_t pywfs_hash(const pywfs_t *pywfs, uint32_t key){
 	key=dhash(pycfg->wvl, key);
 	key=dhash(pycfg->wvlwts, key);
 	key=chash(P(pywfs->pyramid, 0), key);
+	key=chash(pywfs->nominal, key);
+	key=loc_hash(pywfs->saloc, key);
+	key=dhash(pywfs->sioff, key);
 	if(pywfs->pupilshift){
 		key=dhash(pywfs->pupilshift, key);
 	}
 	key=hashlittle(&pycfg->raw, sizeof(int), key);
 	key=hashlittle(&pycfg->nside, sizeof(int), key);
+	const int iparam[]={pycfg->modulring, pycfg->sigmatch, pycfg->modulpos_i};
+	key=hashlittle(iparam, sizeof(iparam), key);
+	const real rparam[]={pycfg->hs, pycfg->pupelong};
+	key=hashlittle(rparam, sizeof(rparam), key);
 	return key;
 }
 dmat *(*pywfs_mkg_ext)(const pywfs_t *pywfs, const loc_t *locin, const loc_t *locfft, const dmat *mod, real displacex, real displacey)=NULL;

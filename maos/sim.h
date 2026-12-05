@@ -28,6 +28,8 @@ void *perfevl(sim_t *simu);
 void prep_cachedm(sim_t *simu);
 void calc_cachedm(sim_t *simu);
 void filter_dm(sim_t *simu);
+void sim_update_recon_nea(sim_t *simu, int runtime);
+void sim_update_recon_cn2(sim_t *simu, int runtime);
 void update_dm(sim_t *simu);
 void* wfsgrad(sim_t *simu);
 void* wfsints(thread_t *thread_data);

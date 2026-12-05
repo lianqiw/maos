@@ -53,6 +53,9 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 			}
 		}
 	}
+	if(hipowfs==-1){
+		error("No high order powfs participates in tomography. FDPCG cannot be used.\n");
+	}
 	loc_t* saloc=powfs[hipowfs].saloc;
 	const long nps=recon->npsr;
 	long pos=parms->tomo.pos;

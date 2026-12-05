@@ -407,8 +407,13 @@ void writesock(const_anyarray A, int sock){
    @return The array, or NULL if reading failed. Newly allocated; the caller frees it.
 */
 spint* readspint(file_t* fp, long* nx, long* ny){
-	header_t header;
-	read_header(&header, fp);
+	header_t header={0};
+	if(read_header(&header, fp)){
+		free(header.str);
+		if(nx) *nx=0;
+		if(ny) *ny=0;
+		return NULL;
+	}
 	free(header.str);
 	spint* out=NULL;
 	size_t len=(size_t)header.nx*header.ny;

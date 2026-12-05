@@ -428,7 +428,9 @@ void thread_pool_queue(tp_counter_t *counter, thread_fun fun, void *arg, int njo
 				headind=0; 
 				tailind=0;
 			}
-			if(pool.nidle){//no need to hold mutex to call cond_signal
+			//pairs with the fence in run_thread(): either we see the thread idle or it sees the jobs.
+			__atomic_thread_fence(__ATOMIC_SEQ_CST);
+			if(__atomic_load_n(&pool.nidle, __ATOMIC_RELAXED)){//no need to hold mutex to call cond_signal
 				pthread_cond_broadcast(&pool.jobwait);
 			}
 			if(!jobind){
@@ -456,6 +458,17 @@ static void *run_thread(void *data){
 		while(do_job(0));//do until no jobs are left
 		pthread_mutex_lock(&pool.mutex);//acquire lock before modifying pool and wait. 	
 		pool.nidle++;//increment idle counter. no need atomic op. protected by mutex.
+		/*Check again for jobs queued after do_job() returned 0 but before
+		  nidle was incremented, whose wake up would otherwise be lost. Pairs
+		  with the fence in thread_pool_queue().*/
+#if !USE_QUEUE
+		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+		if(__atomic_load_n(&jobsurgent.head, __ATOMIC_RELAXED)||__atomic_load_n(&jobsnormal.head, __ATOMIC_RELAXED)){
+			pool.nidle--;
+			pthread_mutex_unlock(&pool.mutex);
+			continue;
+		}
+#endif
 		if(pool.nidle+1==pool.ncur){//at most ncur-1 threads can be idle as the main thread counts as 1.
 			pthread_cond_broadcast(&pool.idle);//all threads are idle 
 		}

@@ -42,7 +42,7 @@
 #undef	MIN
 #define MIN(a,b) ({__typeof__(a) _m1=(a); __typeof__(b) _m2=(b); (_m1)<(_m2)?(_m1):(_m2);})
 #define RSS(a,b) ({__typeof__(a) _M1=(a); __typeof__(b) _M2=(b); sqrt(_M1*_M1+_M2*_M2);})
-#define CLIP(x,d_,u_) ({__typeof__(d_) d=(d_); __typeof__(u_) u=(u_);x=x<d?d:(x>u?u:x);})
+#define CLIP(x,d_,u_) ({__typeof__(d_) clip_d_=(d_); __typeof__(u_) clip_u_=(u_); (x)=(x)<clip_d_?clip_d_:((x)>clip_u_?clip_u_:(x));})
 /*Address of a compound literal, e.g., prop(ADDR((propdata_t){...})). In C++ a
   compound literal is a temporary and taking its address directly is an error
   without -fpermissive. The temporary is valid until the end of the full
@@ -121,8 +121,8 @@ extern FILE* fplog;
 #define info2(A...) logstd(-2, A)
 #define info3(A...) logstd(-3, A) //most important info
 #define info_once(A...) ({static int done=0; if(!done){done=1; info(A);}})
-#define info_progress(i,n) if((i)%(((n)>>4)+1)==0) fprintf(stderr,">") //;/*if((i)+1==(n)) fprintf(stderr,"\n");*/})
-#define info_errno(A) if(errno) info(A " failed (%d): %s\n", errno, strerror(errno))
+#define info_progress(i,n) do{if((i)%(((n)>>4)+1)==0) fprintf(stderr,">");}while(0) //;/*if((i)+1==(n)) fprintf(stderr,"\n");*/})
+#define info_errno(A) do{if(errno) info(A " failed (%d): %s\n", errno, strerror(errno));}while(0)
 //dbg are not shown at default log level
 #define dbg( A...) logdbg(0, YELLOW, A)//most important dbg
 #define dbg2(A...) logdbg(1, YELLOW, A)
@@ -135,9 +135,9 @@ extern FILE* fplog;
 #define dbg_once(A...) ({static int done=0; if(!done){done=1; dbg_line(A);}})
 #ifndef assert
 #if DEBUG
-#define assert(A) if(!(A)) error("assertion failed: %s\n", #A)
+#define assert(A) do{if(!(A)) error("assertion failed: %s\n", #A);}while(0)
 #else
-#define assert(A)
+#define assert(A) do{}while(0)
 #endif
 #endif
 #if DEBUG
@@ -231,5 +231,5 @@ static inline int check_space(const char *endptr, const char *endstr){
 		READ_ENV_INT(A, 0, INT_MAX);\
     }
 
-#define FREE(A) if(A){free(A); A=NULL;}
+#define FREE(A) do{if(A){free(A); (A)=NULL;}}while(0)
 #endif

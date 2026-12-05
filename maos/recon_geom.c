@@ -1233,6 +1233,31 @@ void setup_recon_dither_dm(recon_t* recon, const powfs_t* powfs, const parms_t* 
 	}
 }
 /**
+   Set the setup-time tomography layer weights recon->wt (before the clipping
+   and normalization in setup_recon_tomo_reg()), r0, and L0 from atmr. With
+   cn2.tomo, the weights are evenly distributed unless cn2.keepht is set; they
+   are updated by the Cn2 estimation during simulation (cn2est_isim()). Also
+   used to restore the setup-time values at the start of a seed
+   (sim_restore_setup()).
+
+   @param[in,out] recon The reconstruction struct. recon->wt (if allocated, only
+   for tomography), r0, and L0 are set. r0 and L0 are also used for the sodium
+   profile fitting (dither_post()).
+   @param[in] parms The parameter struct.
+*/
+void setup_recon_wt(recon_t* recon, const parms_t* parms){
+	recon->r0=parms->atmr.r0;
+	recon->L0=parms->atmr.L0;
+	if(!recon->wt) return;
+	if(parms->cn2.tomo&&recon->cn2est&&!parms->cn2.keepht){
+		dset(recon->wt, 1./NX(recon->wt));/*evenly distributed.  */
+	} else{
+		for(int ips=0; ips<NX(recon->wt); ips++){
+			P(recon->wt, ips)=P(parms->atmr.wt, ips);
+		}
+	}
+}
+/**
    Create reconstruction parameters that are related to the geometry only, and
    will not be updated when estimated WFS measurement noise changes.
 
@@ -1293,27 +1318,17 @@ recon_t* setup_recon_prep(const parms_t* parms, const map_t* aper, const powfs_t
 			cn2est_t* cn2est=recon->cn2est;
 			recon->ht=dref(cn2est->htrecon);
 			recon->os=dref(cn2est->os);
-			recon->wt=dref(P(cn2est->wtrecon, 0));
-			/*the following will be updated later in simulation. */
-			if(parms->cn2.keepht){
-				for(int ips=0; ips<NX(recon->wt); ips++){
-					P(recon->wt, ips)=P(parms->atmr.wt, ips);
-				}
-			} else{
-				dset(recon->wt, 1./NX(recon->wt));/*evenly distributed.  */
-			}
+			recon->wt=dref(P(cn2est->wtrecon, 0));/*updated later in simulation. */
 		} else{/*use input information from atmr */
 			recon->wt=dnew(parms->atmr.nps, 1);
 			recon->ht=dnew(parms->atmr.nps, 1);
 			recon->os=dnew(parms->atmr.nps, 1);
 			for(int ips=0; ips<NX(recon->wt); ips++){
-				P(recon->wt, ips)=P(parms->atmr.wt, ips);
 				P(recon->ht, ips)=P(parms->atmr.ht, ips);
 				P(recon->os, ips)=P(parms->atmr.os, ips);
 			}
 		}
-		recon->r0=parms->atmr.r0;
-		recon->L0=parms->atmr.L0;
+		setup_recon_wt(recon, parms);
 
 		/*sampling of xloc */
 		recon->dx=dnew(NX(recon->ht), 1);
@@ -1329,6 +1344,8 @@ recon_t* setup_recon_prep(const parms_t* parms, const map_t* aper, const powfs_t
 		setup_recon_HXW(recon, parms, NULL);
 		setup_recon_GX(recon, parms);//uses HXW.
 		dspcellfree(recon->HXW);/*only keep HXWtomo for tomography */
+	} else{
+		setup_recon_wt(recon, parms);//r0 and L0 only
 	}
 
 	return recon;

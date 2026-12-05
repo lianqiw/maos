@@ -445,7 +445,7 @@ void* wfsgrad_iwfs(thread_t* info){
 				intsdata->gradref=(do_pistat && !parms->powfs[ipowfs].pistatstc)?*gradcalc:NULL;
 				intsdata->opd=opd;
 				intsdata->lltopd=lltopd;
-				intsdata->isim=isim;
+				intsdata->etf2wt=sim_etf2wt(simu, ipowfs, isim);
 				CALL_THREAD(simu->wfs_ints[iwfs], 1);
 				intsdata->opd=0;
 				if(psfout){
@@ -488,7 +488,7 @@ void* wfsgrad_iwfs(thread_t* info){
 				if(noisy){/*add noise */
 					if(P(parms->save.gradnf, iwfs)){//save noise free gradients
 						if(parms->powfs[ipowfs].type==WFS_SH){
-							shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
+							shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, simu->powfsstate[ipowfs].phytype_sim);
 						} else{
 							pywfs_grad(gradout, powfs[ipowfs].pywfs, P(ints, 0));
 						}
@@ -525,7 +525,7 @@ void* wfsgrad_iwfs(thread_t* info){
 				}
 
 				if(parms->powfs[ipowfs].type==WFS_SH){
-					shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
+					shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, simu->powfsstate[ipowfs].phytype_sim);
 				} else{
 					pywfs_grad(gradout, powfs[ipowfs].pywfs, P(ints, 0));
 				}

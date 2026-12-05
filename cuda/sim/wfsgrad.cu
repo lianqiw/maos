@@ -225,7 +225,7 @@ mtche(Real* restrict grad, Real(*mtches)[2], const Real* restrict ints, int sigm
    @param[in] pixthetax Pixel size along x (rad).
    @param[in] pixthetay Pixel size along y (rad).
    @param[in] nsa Number of subapertures.
-   @param[in] cogmask Pixel weighting mask, nx*ny.
+   @param[in] cogmask Pixel weighting mask, nx*ny per subaperture.
    @param[in] bkgrnd Background to subtract from each pixel.
    @param[in] srot If not NULL, rotation angle of each subaperture (radial pixels).
 */
@@ -233,10 +233,13 @@ __global__ static void
 wcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2, 
 	int nx, int ny, Real pixthetax, Real pixthetay, int nsa, Real* cogmask, Real bkgrnd, Real* srot){
 	__shared__ Real sum[3];
-	if(threadIdx.x<3&&threadIdx.y==0) sum[threadIdx.x]=0.f;
-	__syncthreads();//is this necessary?
+	if(threadIdx.x==0&&threadIdx.y==0){//blockDim.x may be less than 3 (quad cell)
+		sum[0]=sum[1]=sum[2]=0.f;
+	}
+	__syncthreads();
 	int isa=blockIdx.x;
 	ints+=isa*nx*ny;
+	cogmask+=isa*nx*ny;
 	const Real cx=(nx-1)*0.5f;//moments about the center: replacing sum[0] by scale only scales the result.
 	const Real cy=(ny-1)*0.5f;
 	//loop can be replaced if block dimension matches nx, ny exactly.
@@ -280,7 +283,7 @@ wcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2,
    @param[in,out] res Result in device memory, accumulated into.
    @param[in] ints Subaperture images, nx*ny per subaperture.
    @param[in] nxy Number of pixels per subaperture.
-   @param[in] cogmask Pixel weighting mask, nx*ny. If set, thres is ignored.
+   @param[in] cogmask Pixel weighting mask, nxy per subaperture. If set, thres is ignored.
    @param[in] thres Pixels not exceeding thres after background subtraction are excluded.
    @param[in] bkgrnd Background to subtract from each pixel.
 */
@@ -324,8 +327,10 @@ __global__ static void
 tcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2, 
 	int nx, int ny, Real pixthetax, Real pixthetay, int nsa, Real thres, Real bkgrnd, Real* srot){
 	__shared__ Real sum[3];
-	if(threadIdx.x<3&&threadIdx.y==0) sum[threadIdx.x]=0.f;
-	__syncthreads();//is this necessary?
+	if(threadIdx.x==0&&threadIdx.y==0){//blockDim.x may be less than 3 (quad cell)
+		sum[0]=sum[1]=sum[2]=0.f;
+	}
+	__syncthreads();
 	int isa=blockIdx.x;
 	ints+=isa*nx*ny;
 	const Real cx=(nx-1)*0.5f;//moments about the center: replacing sum[0] by scale only scales the result.
@@ -562,7 +567,7 @@ static void wfsgrad_callback(cudaStream_t stream, cudaError_t status, void *data
 	const int do_phy=(parms->powfs[ipowfs].usephy&&isim>=parms->powfs[ipowfs].phystep);
 	const int dtrat=parms->powfs[ipowfs].dtrat;
 	const int dtrat_output=((isim+1)%dtrat==0);
-	const int phytype=parms->powfs[ipowfs].phytype_sim;
+	const int phytype=simu->powfsstate[ipowfs].phytype_sim;
 	info("wfsgrad_callback runs with op=%d, iwfs=%d\n", data->op, data->iwfs);
 	CUDA_CHECK_ERROR;
 	switch(data->op){
@@ -594,9 +599,26 @@ static void wfsgrad_callback(cudaStream_t stream, cudaError_t status, void *data
 	free(data);
 }*/
 /**
+   Zero the gradients of subapertures whose normalized area is below saat.
+
+   @param[in,out] grad Gradients. x at grad[isa] and y at grad[isa+nsa].
+   @param[in] saa Normalized subaperture area.
+   @param[in] saat Threshold of the normalized area.
+   @param[in] nsa Number of subapertures.
+*/
+__global__ static void
+zero_vignetted_do(Real* grad, const Real* saa, Real saat, int nsa){
+	for(int isa=blockIdx.x*blockDim.x+threadIdx.x; isa<nsa; isa+=blockDim.x*gridDim.x){
+		if(saa[isa]<saat){
+			grad[isa]=0;
+			grad[isa+nsa]=0;
+		}
+	}
+}
+/**
    Calculate SHWFS gradients from subaperture images using matched filter or
    CoG according to phytype_sim. Other types are handled by the CPU version,
-   with output in simu->gradcl.
+   with output in simu->gradcl. Gradients of subapertures with saa<saat are zero.
 
    @param[out] gradcalc Gradients.
    @param[in] ints Subaperture images.
@@ -619,7 +641,7 @@ static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>
 	//static int last_phytype=-1;
 	const Real cogthres=parms->powfs[ipowfs].cogthres;
 	const Real cogoff=parms->powfs[ipowfs].cogoff;
-	switch(parms->powfs[ipowfs].phytype_sim){
+	switch(simu->powfsstate[ipowfs].phytype_sim){
 	case 0:
 		break; //no-op
 	case PTYPE_MF://Matched filter
@@ -639,6 +661,8 @@ static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>
 		Real scale1=0;
 		Real* scale2=0;
 		Real* cogmask=cuwfs[iwfs].cogmask();
+		//the kernels loop over pixels: limit the block to 32x32 (1024) threads.
+		const dim3 cogthread(MIN(pixpsax, 32), MIN(pixpsay, 32));
 		switch(parms->powfs[ipowfs].sigmatch){
 		case 0://No signal level match. Use sum(i0) as denominator. Linear.
 			if(cuwfs[iwfs].i0sum){
@@ -654,7 +678,7 @@ static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>
 		case 2:{//Use averaged instantaneous intensity of pixels included in CoG.
 			Real cogsum;
 			curmat res(1, 1);
-			cogsum_do<<<nsa, dim3(MIN(pixpsax, 32), MIN(pixpsay, 32)), 0, stream>>>
+			cogsum_do<<<nsa, cogthread, 0, stream>>>
 				(res, ints[0], pixpsax*pixpsay, cogmask, cogthres, cogoff);
 			DO(cudaMemcpyAsync(&cogsum, res(), sizeof(Real), D2H, stream));
 			CUDA_SYNC_STREAM;
@@ -667,12 +691,12 @@ static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>
 		}
 		Real* srot=parms->powfs[ipowfs].radpix?cuwfs[iwfs].srot():NULL;
 		if(cogmask){
-			wcog_do<<<nsa, dim3(pixpsax, pixpsay), 0, stream>>>
+			wcog_do<<<nsa, cogthread, 0, stream>>>
 			(gradcalc, ints[0], scale1, scale2,
 				pixpsax, pixpsay, pixthetax, pixthetay, nsa,
 				cogmask, cogoff, srot);
 		}else{
-			tcog_do<<<nsa, dim3(pixpsax, pixpsay), 0, stream>>>
+			tcog_do<<<nsa, cogthread, 0, stream>>>
 			(gradcalc, ints[0], scale1, scale2,
 				pixpsax, pixpsay, pixthetax, pixthetay, nsa,
 				cogthres, cogoff, srot);
@@ -681,9 +705,15 @@ static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>
 	break;
 	default://Use CPU version
 		cp2cpu(&simu->ints->p[iwfs], ints, stream);//this already syncs stream.
-		info_once("Calling shwfs_grad CPU version for phytype %d\n", parms->powfs[ipowfs].phytype_sim);
+		info_once("Calling shwfs_grad CPU version for phytype %d\n", simu->powfsstate[ipowfs].phytype_sim);
 		shwfs_grad_wrap(&simu->gradcl->p[iwfs], simu->ints->p[iwfs],
-			parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
+			parms, powfs, iwfs, simu->powfsstate[ipowfs].phytype_sim);
+	}
+	const int phytype=simu->powfsstate[ipowfs].phytype_sim;
+	if((phytype==PTYPE_MF||phytype==PTYPE_COG)&&parms->powfs[ipowfs].saat>0){
+		//vignetted subapertures are not measured (as in the CPU version shwfs_grad)
+		zero_vignetted_do<<<DIM(nsa, 256), 0, stream>>>
+			(gradcalc, cupowfs[ipowfs].saa.R(wfsind)(), parms->powfs[ipowfs].saat, nsa);
 	}
 	CUDA_CHECK_ERROR;
 }
@@ -922,7 +952,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 							} else{
 								shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, cupowfs, parms, powfs, simu, iwfs, ipowfs, stream);
 							}
-							if(parms->powfs[ipowfs].phytype_sim<3){
+							if(simu->powfsstate[ipowfs].phytype_sim<3){
 								zfarr_push_scale(simu->save->gradnf[iwfs], isim, gradcalc, 1, stream);
 							} else{//CPU version
 								zfarr_push(simu->save->gradnf[iwfs], isim, simu->gradcl->p[iwfs]);
@@ -1008,7 +1038,7 @@ void gpu_wfsgrad_sync(sim_t* simu, int iwfs){
 		const int save_gradgeom=parms->save.gradgeom->p[iwfs];
 		const int do_phy=(parms->powfs[ipowfs].usephy&&isim>=parms->powfs[ipowfs].phystep);
 		if(do_phy){
-			if(parms->powfs[ipowfs].phytype_sim<3){//3 is handled in cpu.
+			if(simu->powfsstate[ipowfs].phytype_sim<3){//3 is handled in cpu.
 				cp2cpu(&simu->gradcl->p[iwfs], cuwfs[iwfs].gradcalc, stream);
 			}
 			if(save_gradgeom){//also do geom grad during phy grad sims
@@ -1043,8 +1073,8 @@ void gpu_save_pistat(sim_t* simu){
 				curcell tmp=cuwfs[iwfs].pistatout;
 				curcellscale(tmp, 1.f/(Real)nstep, stream);
 				if(parms->sim.skysim){
-					cuwrite(tmp, stream, "%s/pistat/pistat_seed%d_sa%d_x%g_y%g.bin",
-						dirskysim, simu->seed,
+					cuwrite(tmp, stream, "%s/pistat/pistat_seed%d_powfs%d_sa%d_x%g_y%g.bin",
+						dirskysim, simu->seed, ipowfs,
 						parms->powfs[ipowfs].order,
 						parms->wfs[iwfs].thetax*206265,
 						parms->wfs[iwfs].thetay*206265);

@@ -99,18 +99,22 @@ char* mydirname(const char* fn){
 
    @param[in,out] src Source file stream, read until EOF.
    @param[in,out] dest Destination file stream.
-   @return 0 on success, -1 if a write failed.
+   @return 0 on success, -1 if a read or write failed.
 */
 static int copyfile_fp(FILE* src, FILE* dest){
 	int ans=0;
 	char buffer[4096];
 	size_t br, bw;
-	while(!feof(src)){
-		br=fread(buffer, 1, 4096, src);
+	while((br=fread(buffer, 1, 4096, src))>0){
 		if((bw=fwrite(buffer, 1, br, dest))!=br){
 			warning("copyfile: Write failed %ld of %ld written: %s\n",	(long)bw, (long)br, strerror(errno));
 			ans=-1;
+			break;
 		}
+	}
+	if(ferror(src)){
+		warning("copyfile: Read failed: %s\n", strerror(errno));
+		ans=-1;
 	}
 	return ans;
 }
@@ -119,7 +123,7 @@ static int copyfile_fp(FILE* src, FILE* dest){
 
    @param[in] src Source file name.
    @param[in] dest Destination file name.
-   @return 0 on success, -1 if a write failed, 1 if a file cannot be opened.
+   @return 0 on success, -1 if a read or write failed, 1 if a file cannot be opened.
 */
 int copyfile(const char* src, const char* dest){
 	int ans=0;
@@ -629,8 +633,11 @@ void remove_file_older(const char* fndir, int level, long sec){
 void mymkdir(const char* format, ...){
 	format2fn;
 	if(!fn) return;
-	while(fn[strlen(fn)-1]=='/')
-		fn[strlen(fn)-1]='\0';
+	size_t nfn=strlen(fn);
+	while(nfn>0 && fn[nfn-1]=='/'){
+		fn[--nfn]='\0';
+	}
+	if(!nfn) return;//root directory
 	if(mkdir(fn, 0777)==-1&&errno!=EEXIST){
 	//perror("mkdir");
 		char* tmp=strrchr(fn, '/');
@@ -638,10 +645,11 @@ void mymkdir(const char* format, ...){
 			error("Unable to mkdir '%s'\n", fn);
 			return;
 		}
-		tmp[0]='\0';
-		mymkdir("%s", fn);
-
-		tmp[0]='/';
+		if(tmp>fn){//parent is not root
+			tmp[0]='\0';
+			mymkdir("%s", fn);
+			tmp[0]='/';
+		}
 		if(mkdir(fn, 0777)==-1&&errno!=EEXIST){
 			error("Unable to mkdir '%s'\n", fn);
 		}
@@ -1022,8 +1030,10 @@ void parse_argopt(char* cmds, argopt_t* options){
 			}
 			start+=5;
 			if(*start0=='\n') start0++;
-			start[0]='\n';//restore
-			start++;
+			if(start<cmds_end){//do not overwrite the terminating NUL
+				start[0]='\n';
+				start++;
+			}
 			//The following is disabled to avoid inconsistency
 			//str_swap(&conf_start, start0, start);//gather conf files before key=values
 		} else if(start[0]=='['){/*make sure we don't split brackets that are part of value. */
@@ -1082,7 +1092,7 @@ void set_realtime(int icpu, int niceness){
 	*/
 	//fail stack
 	struct rlimit rl;
-	if(!getrlimit(RLIMIT_STACK, &rl)){
+	if(!getrlimit(RLIMIT_STACK, &rl) && rl.rlim_cur!=RLIM_INFINITY && rl.rlim_cur/2<=INT_MAX){
 		const int NSTACK=(int)(rl.rlim_cur/2);
 		char tmp[NSTACK];
 		memset(tmp, 0, NSTACK);

@@ -91,14 +91,18 @@ R X(norm)(const X(mat)* A){
    Compute the (sample) standard deviation of all elements of A.
 
    @param[in] A The matrix.
-   @return The standard deviation, or 0 if A is invalid.
+   @return The standard deviation, or 0 if A is invalid or has fewer than 2 elements.
 */
 R X(std)(const X(mat)* A){
 	if(!check_mat(A)) return 0;
-	long N=A->nx*A->ny;
-	T sum=X(sum)(A);
-	R var=(X(sumsq)(A)-ABS2(sum)/N)/(N-1);
-	return sqrt(var);
+	long N=PN(A);
+	if(N<2) return 0;
+	T mean=X(sum)(A)/(R)N;
+	RD var=0;//two pass to avoid cancellation
+	for(long i=0; i<N; i++){
+		var+=ABS2(P(A, i)-mean);
+	}
+	return (R)sqrt(var/(N-1));
 }
 /**
    Fill A with random uniform numbers between [0, 1)*max.
@@ -729,7 +733,7 @@ void X(cwmd)(X(mat)* restrict A, const XR(mat)* restrict B){
 */
 void X(abs2_inplace)(X(mat)* A, R scale){
 	if(!check_mat(A)) return;
-	for(int i=0; i<A->nx*A->ny; i++){
+	for(long i=0; i<A->nx*A->ny; i++){
 		P(A,i)=ABS2(P(A,i))*scale;
 	}
 }
@@ -741,7 +745,7 @@ void X(abs2_inplace)(X(mat)* A, R scale){
 void X(abs_inplace)(X(mat)* A){
 	if(!check_mat(A)) return;
 	/*put abs to real */
-	for(int i=0; i<A->nx*A->ny; i++){
+	for(long i=0; i<A->nx*A->ny; i++){
 		P(A,i)=ABS(P(A,i));
 	}
 }

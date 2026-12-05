@@ -63,8 +63,14 @@ typedef struct MONITOR_T{
 	int hidden;//the monitor is hidden (ACTIVE_HIDDEN)
 	double prefer;//time when the user asked for drawing requests to be sent here (ACTIVE_PREFER). 0: none
 	int id;//unique id (>0) of the monitor, as the socket number may be reused
+	char *obuf;//output queue of a monitor written through sock (func is NULL): complete messages not yet sent
+	size_t olen;//bytes in obuf
+	size_t ooff;//bytes of obuf already sent
+	size_t ocap;//capacity of obuf
+	int pollout;//POLLOUT is requested from listen_port as obuf has data
 	struct MONITOR_T* next;
 }MONITOR_T;
+#define MONITOR_OUT_MAX (16<<20) /**<a monitor with more than this many bytes pending is dropped (it reconnects and receives the full status)*/
 #define DRAW_PREFER_SEC 3600 /**<duration of ACTIVE_PREFER*/
 #define DRAW_ACTIVE_SEC 600 /**<a monitor used within this time receives the drawing requests*/
 #define DRAW_FALLBACK_SEC 3 /**<if the chosen monitor does not answer within this time, the request is sent to the others*/
@@ -79,6 +85,11 @@ static double usage_cpu;
 static void scheduler_timeout(void);
 static void monitor_send_initial(MONITOR_T* ic);
 static void monitor_send_load(void);
+static int respond(struct pollfd *pfd, int flag);
+static void monitor_drop(int sock);
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0 /*SIGPIPE is ignored by the scheduler*/
+#endif
 /**every 3 seconds*/
 static time_t lasttime3=0;
 /**every 10 seconds*/
@@ -392,6 +403,110 @@ void monitor_activity(int sock, int what){
 	}
 }
 /**
+   Find the monitor that the scheduler writes to through socket sock (not with func).
+
+   @param[in] sock Socket descriptor.
+   @return The monitor, or NULL if there is none.
+*/
+static MONITOR_T *monitor_get_sock(int sock){
+	if(sock<0) return NULL;
+	for(MONITOR_T* ic=pmonitor; ic; ic=ic->next){
+		if(ic->sock==sock && !ic->func) return ic;
+	}
+	return NULL;
+}
+/**
+   Send the output queue of a monitor as the socket accepts it, without
+   blocking, and request POLLOUT from listen_port while data remains, so that a
+   slow monitor does not stall the scheduler. respond() calls it again when the
+   socket becomes writable.
+
+   @param[in,out] ic The monitor.
+   @return 0 on success (data may remain queued), -1 if the connection failed.
+*/
+static int monitor_flush(MONITOR_T *ic){
+	while(ic->ooff<ic->olen){
+		ssize_t n=send(ic->sock, ic->obuf+ic->ooff, ic->olen-ic->ooff, MSG_DONTWAIT|MSG_NOSIGNAL);
+		if(n<0){
+			if(errno==EINTR) continue;
+			if(errno==EAGAIN||errno==EWOULDBLOCK) break;
+			return -1;
+		}
+		ic->ooff+=(size_t)n;
+	}
+	if(ic->ooff==ic->olen){
+		ic->ooff=ic->olen=0;
+	}
+	const int want=ic->olen?1:0;
+	if(want!=ic->pollout){
+		ic->pollout=want;
+		listen_port_add(ic->sock, (short)(POLLIN|(want?POLLOUT:0)), respond, "responder");
+	}
+	return 0;
+}
+/**
+   Queue one complete message (two parts, e.g., header and payload) to a monitor
+   that is written through its socket and send what the socket accepts now.
+   As the whole message is queued at once, messages are never interleaved.
+
+   @param[in,out] ic The monitor.
+   @param[in] p1 First part.
+   @param[in] n1 Length of p1.
+   @param[in] p2 Second part, or NULL.
+   @param[in] n2 Length of p2.
+   @return 0 on success, -1 if the connection failed or more than MONITOR_OUT_MAX bytes would be pending.
+*/
+static int monitor_write(MONITOR_T *ic, const void *p1, size_t n1, const void *p2, size_t n2){
+	if(!ic || ic->sock<0) return -1;
+	const size_t nadd=n1+(p2?n2:0);
+	if(ic->olen-ic->ooff+nadd>MONITOR_OUT_MAX){
+		warning_time("(%d) too much data is pending for a slow monitor.\n", ic->sock);
+		return -1;
+	}
+	if(ic->ooff){//discard the sent part
+		memmove(ic->obuf, ic->obuf+ic->ooff, ic->olen-ic->ooff);
+		ic->olen-=ic->ooff;
+		ic->ooff=0;
+	}
+	if(ic->olen+nadd>ic->ocap){
+		size_t cap=ic->ocap?ic->ocap:4096;
+		while(cap<ic->olen+nadd) cap*=2;
+		char *tmp=myrealloc(ic->obuf, cap, char);
+		if(!tmp) return -1;
+		ic->obuf=tmp;
+		ic->ocap=cap;
+	}
+	memcpy(ic->obuf+ic->olen, p1, n1);
+	ic->olen+=n1;
+	if(p2 && n2){
+		memcpy(ic->obuf+ic->olen, p2, n2);
+		ic->olen+=n2;
+	}
+	return monitor_flush(ic);
+}
+/**
+   Write a reply to a client socket. For a monitor that is written through its
+   socket, the reply is queued after its pending messages (monitor_write()), so
+   that it is not interleaved with them; the monitor is dropped on failure.
+   Otherwise it is written directly.
+
+   @param[in] sock Socket descriptor.
+   @param[in] buf Data.
+   @param[in] len Length of buf.
+   @return 0 on success, nonzero on failure.
+*/
+static int sock_reply(int sock, const void *buf, size_t len){
+	MONITOR_T *ic=monitor_get_sock(sock);
+	if(ic){
+		if(monitor_write(ic, buf, len, NULL, 0)){
+			monitor_drop(sock);
+			return -1;
+		}
+		return 0;
+	}
+	return stwrite(sock, buf, len);
+}
+/**
    Ask one monitor to start a drawdaemon for pid.
 
    @param[in] pm The monitor.
@@ -410,11 +525,11 @@ static int monitor_send_draw(MONITOR_T *pm, int pid){
 			((int*)buf)[0]=DRAW_ENTRY;
 			((int*)buf)[1]=nlen;
 			((int*)buf)[2]=-1;//-1 indicate text data
-			ans=stwrite(pm->sock, buf, nlen+padding);
+			ans=monitor_write(pm, buf, nlen+padding, NULL, 0);
 		}
 	}else{
 		int moncmd[3]={MON_DRAWDAEMON,0,pid};
-		ans=stwrite(pm->sock, moncmd, sizeof(moncmd));
+		ans=monitor_write(pm, moncmd, sizeof(moncmd), NULL, 0);
 	}
 	return ans;
 }
@@ -787,7 +902,7 @@ static int respond_trace(int sock, int pid){
 static int respond_probe(int sock, int pid){
 	(void)pid;
 	int cmd2[3]={MON_VERSION, 0, 0};
-	stwrite(sock, &cmd2, sizeof(cmd2));
+	sock_reply(sock, &cmd2, sizeof(cmd2));
 	return 0;
 }
 /**
@@ -1033,10 +1148,23 @@ static int respond(struct pollfd *pfd, int flag){
 	}
 	if(flag==-1){//ask client to shutdown
 		int cmd[3]={-1, 0, 0};
-		stwrite(pfd->fd, cmd, 3*sizeof(int));
+		sock_reply(pfd->fd, cmd, 3*sizeof(int));
 		return 0;//do not block reading. the reply is handled when it arrives.
 	}
 	int sock=pfd->fd;
+	const short revents=pfd->revents;//saved as monitor_flush() and listen_port_add() reset pfd->revents
+	if(revents&POLLOUT){//the queued data of a monitor can be sent (monitor_flush)
+		MONITOR_T *ic=monitor_get_sock(sock);
+		if(!ic){//the monitor is removed. stop polling for writing.
+			listen_port_add(sock, POLLIN, respond, "responder");
+		}else if(monitor_flush(ic)){
+			dbg_time("(%d:%s) write to monitor failed, remove\n", sock, get_sockname(sock));
+			monitor_drop(sock);
+		}
+		if(!(revents&(POLLIN|POLLHUP|POLLERR|POLLNVAL))){
+			return 0;//nothing to read. do not block reading.
+		}
+	}
 	/*
 	   Don't modify sock in this routine. otherwise select
 	   will complain Bad file descriptor
@@ -1111,7 +1239,7 @@ static void scheduler_timeout(void){
 void monitor_add(int sock, int flag, int (*func)(char* buf, int nlen, int mode, void *userdata), void* userdata){
 	//dbg_time("added monitor on sock %d\n",sock);
 	set_sockname(sock, "monitor");
-	if(sock>=0) socket_send_timeout(sock, 5);
+	if(sock>=0) socket_send_timeout(sock, 5);//for other replies. monitor messages are queued (monitor_write).
 	MONITOR_T *node=NULL;
 	for(MONITOR_T *ic=pmonitor; ic; ic=ic->next){
 		if(ic->sock==sock){
@@ -1141,8 +1269,10 @@ void monitor_add(int sock, int flag, int (*func)(char* buf, int nlen, int mode, 
 	node->userdata=userdata;
 	if(!func && !node->http && flag<0){//tell the GTK monitor the version, e.g., whether it supports CMD_ACTIVE
 		int cmd[3]={MON_VERSION, scheduler_version, 0};
-		if(stwrite(sock, cmd, sizeof(cmd))){
+		if(monitor_write(node, cmd, sizeof(cmd), NULL, 0)){
 			dbg_time("(%d:%s) send version failed\n", sock, get_sockname(sock));
+			monitor_drop(sock);
+			return;
 		}
 	}
 	monitor_send_initial(node);
@@ -1168,6 +1298,7 @@ void monitor_remove(int sock){
 			unset_sockname(ic->sock);
 			if(ic->sock>=0) shutdown(ic->sock, SHUT_WR);
 			//close(ic->sock);// close panics accept
+			free(ic->obuf);//POLLOUT, if requested, is cleared by respond()
 			free(ic);
 			return;
 		}else{
@@ -1175,6 +1306,19 @@ void monitor_remove(int sock){
 		}
 	}
 	warning_time("Monitor is not found fd=%d\n", sock);
+}
+/**
+   Remove a monitor that failed or is too slow (monitor_write()). Unlike
+   monitor_remove(), a monitor written through its socket is also shut down for
+   reading, so that respond() sees the end of the connection and closes it even
+   if the client is stuck.
+
+   @param[in] sock Socket of the monitor.
+*/
+static void monitor_drop(int sock){
+	const int direct=monitor_get_sock(sock)?1:0;
+	monitor_remove(sock);
+	if(direct) shutdown(sock, SHUT_RD);
 }
 /**
    Format job path or status as text for http (websocket) monitors.
@@ -1227,18 +1371,19 @@ static int monitor_send_do(RUN_T* irun, const char* path, MONITOR_T *ic){
 			((int*)buf)[0]=DRAW_ENTRY;
 			((int*)buf)[1]=nlen;
 			((int*)buf)[2]=-1;//-1 indicate text data. >=0: binary data for draw
-			ans=stwrite(ic->sock, buf, nlen+padding);
+			ans=monitor_write(ic, buf, nlen+padding, NULL, 0);
 		}
 	}else{//write to TCP client
-		int cmd[3];
+		int cmd[4];
 		cmd[1]=irun->pidnew;
 		cmd[2]=irun->pid;
 		if(path){/*don't do both. */
 			cmd[0]=MON_PATH;
-			ans=(stwrite(ic->sock, cmd, 3*sizeof(int))||stwritestr(ic->sock, path));
+			cmd[3]=(int)strlen(path)+1;//same layout as stwritestr()
+			ans=monitor_write(ic, cmd, 4*sizeof(int), path, (size_t)cmd[3]);
 		} else{
 			cmd[0]=MON_STATUS;
-			ans=(stwrite(ic->sock, cmd, 3*sizeof(int))||stwrite(ic->sock, &irun->status, sizeof(status_t)));
+			ans=monitor_write(ic, cmd, 3*sizeof(int), &irun->status, sizeof(status_t));
 		}
 	}
 	return ans;
@@ -1257,11 +1402,12 @@ redo:
 	for(ic=pmonitor; ic; ic=ic->next){
 		if(monitor_send_do(irun, path, ic)){
 			dbg_time("monitor_send to fd=%d failed, remove\n", ic->sock);
-			monitor_remove(ic->sock);
+			monitor_drop(ic->sock);
 			goto redo;
 		}
 	}
 }
+static int gpu_usage_enabled=1;/**<scheduler state: whether nvidia-smi query works*/
 /**
    Query nvidia-smi for GPU usage. GPU usage query is disabled permanently after
    the first failure.
@@ -1270,13 +1416,12 @@ redo:
    @return Fraction of GPUs that use more than 500 MB of memory, or 0 if disabled.
 */
 double get_usage_gpu(double* const gpu_mem){
-	static int enabled=1;
 	*gpu_mem=0;
-	if(enabled){
+	if(gpu_usage_enabled){
 		FILE* fp=popen("nvidia-smi --format=csv,nounits,noheader --query-gpu=memory.used,memory.total", "r");
 		if(!fp){
 			dbg_time("popen nvidia-smi failed, disable gpu usage\n");
-			enabled=0;
+			gpu_usage_enabled=0;
 		} else{
 			long used0=0, total0=0;
 			long used, total;
@@ -1291,7 +1436,7 @@ double get_usage_gpu(double* const gpu_mem){
 			}
 			pclose(fp);
 			if(!total0||!ngpu){
-				enabled=0;
+				gpu_usage_enabled=0;
 				dbg_time("total0=0, disable gpu usage.\n");
 				return 0;
 			}
@@ -1325,8 +1470,8 @@ static void monitor_send_load(void){
 		if(!ic->load)
 			continue;
 
-		if(stwrite(sock, cmd, sizeof(int)*3)){
-			monitor_remove(sock);
+		if(monitor_write(ic, cmd, sizeof(int)*3, NULL, 0)){
+			monitor_drop(sock);
 		}
 	}
 }
@@ -1340,13 +1485,13 @@ static void monitor_send_initial(MONITOR_T* ic){
 	int sock=ic->sock;
 	for(RUN_T* irun=runned_head(); irun; irun=irun->next){
 		if(monitor_send_do(irun, irun->path, ic)||monitor_send_do(irun, NULL, ic)){
-			monitor_remove(sock);
+			monitor_drop(sock);
 			return;
 		}
 	}
 	for(RUN_T* irun=running_head(); irun; irun=irun->next){
 		if(monitor_send_do(irun, irun->path, ic)||monitor_send_do(irun, NULL, ic)){
-			monitor_remove(sock);
+			monitor_drop(sock);
 			return;
 		}
 	}

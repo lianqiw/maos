@@ -150,12 +150,19 @@ int segment_use_powfs(const parms_t *parms, int ipowfs){
    closed loop. The projection to global piston, tip, tilt, and focus,
    which are controlled by other loops, is also computed.
 
+   It depends on saneai and is rebuilt when the reconstructor NEA is updated
+   (sim_update_recon_nea()); existing data is freed first.
+
    @param[in,out] recon The reconstruction struct. GSseg, RSseg, segglb and segglbr are set.
    @param[in] parms The parameter struct.
 */
 void segment_setup_wrap(recon_t *recon, const parms_t *parms){
 	if(!parms->recon.segment) return;
 	TIC;tic;
+	cellfree(recon->GSseg);
+	chol_free(recon->RSseg);
+	dfree(recon->segglb);
+	dfree(recon->segglbr);
 	loc_t *ploc=recon->ploc;
 	dsp *hseg=segment_mkh(parms, ploc);
 	const long nmod=NY(hseg);
@@ -288,10 +295,13 @@ void segment_recon(sim_t *simu){
 	}
 	if((isim+1-parms->recon.segmentstep)%parms->recon.segmentdtrat!=0) return;
 	//right hand side in the same blocks as the normal matrix
-	const long nmod=NY(P(recon->GSseg, 0)?P(recon->GSseg, 0):P(recon->GSseg, parms->nwfsr-1));
+	long nmod=0;
 	long nrhs=0;
 	for(int iwfsr=0; iwfsr<parms->nwfsr; iwfsr++){
-		if(P(recon->GSseg, iwfsr)) nrhs+=NY(P(recon->GP, iwfsr));
+		if(P(recon->GSseg, iwfsr)){
+			nmod=NY(P(recon->GSseg, iwfsr));
+			nrhs+=NY(P(recon->GP, iwfsr));
+		}
 	}
 	dmat *rhs=dnew(nmod+nrhs, 1);
 	dmat *rhs0=dnew_do(nmod, 1, P(rhs), NULL);//view

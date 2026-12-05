@@ -129,6 +129,17 @@ static void test_norm_std(void **state){
 	assert_float_equal(dmean(NULL), 0, 0);
 	assert_float_equal(dnorm(NULL), 0, 0);
 	assert_float_equal(dstd(NULL), 0, 0);
+	{
+		dmat *A1=dnew(1, 1);
+		P(A1, 0)=3;
+		assert_float_equal(dstd(A1), 0, 0);//a single element has no spread
+		dfree(A1);
+		//large offset: the one pass formula cancels
+		dmat *Ao=dnew(4, 1);
+		for(int i=0; i<4; i++) P(Ao, i)=(sizeof(real)==sizeof(float)?1e3:1e8)+i;
+		assert_float_equal(dstd(Ao), sqrt(5./3.), 1e-6);
+		dfree(Ao);
+	}
 	assert_false(dhasnan(A));
 	P(A, 7)=NAN;
 	assert_true(dhasnan(A));
@@ -551,6 +562,9 @@ static void test_elementwise(void **state){
 	scwlog(sl);
 	assert_float_equal(P(sl, 1), log(10), 1e-5);
 	sfree(sl);
+	dmat *l1=dlogspace(2, 3, 1);//a single value is 10^emin
+	assert_float_equal(P(l1, 0), 100, 1e-12);
+	dfree(l1);
 	dfree(ls); dfree(ex);
 	dfree(E); dfree(D); dfree(B2); dfree(v); dfree(C); dfree(Bc); dfree(B);
 	dfree(y); dfree(p); dfree(x); dfree(A);
@@ -747,6 +761,16 @@ static void test_complex_values(void **state){
 	cmat *yv=cpolyval(y, coeff, 0);//complex x also works for polyval
 	cfree(yv);
 	cfree(coeff);
+	{//row vectors
+		dmat *xr=dnew(1, 5), *yr=dnew(1, 5);
+		for(int i=0; i<5; i++){ P(xr, i)=i; P(yr, i)=2*i*i-3*i+1; }
+		dmat *cr=dpolyfit(xr, yr, 2);
+		assert_int_equal(PN(cr), 3);
+		assert_float_equal(P(cr, 0), 2, 1e3*TOL);
+		assert_float_equal(P(cr, 1), -3, 1e3*TOL);
+		assert_float_equal(P(cr, 2), 1, 1e3*TOL);
+		dfree(xr); dfree(yr); dfree(cr);
+	}
 	//blend of complex values agrees with blending the real and imaginary parts
 	cmat *A=cnew(8, 8), *B=cnew(6, 6);
 	dmat *Ar=dnew(8, 8), *Br=dnew(6, 6);

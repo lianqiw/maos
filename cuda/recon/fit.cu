@@ -69,6 +69,14 @@ cufit_grid::cufit_grid(const parms_t* parms, const recon_t* recon, const curecon
 	if(recon->fit->actslave){
 		cp2gpu(actslave, recon->fit->actslave, 1);
 	}
+	tikcr=0;
+	if(fabs(recon->fit->cfg.tikcr)>1.e-15){/*same as in setup_fit_matrix()*/
+		long nact=0;
+		for(int idm=0; idm<ndm; idm++){
+			nact+=P(recon->fit->cfg.aloc, idm)->nloc;
+		}
+		tikcr=recon->fit->cfg.tikcr*4./nact;
+	}
 	if(recon->fit->actT){//HA in CPU includes actT, which the ray tracing below does not.
 		cp2gpu(actT, recon->fit->actT, 1);
 		dmact=curcell(ndm, 1, grid->anx, grid->any);
@@ -264,7 +272,7 @@ void cufit_grid::Rt(curcell& xout, Real beta, const curcell& xin, Real alpha, st
 	do_hxpt(xout, alpha, stream);
 }
 /**
-   Left hand side operator: xout=xout*beta+alpha*(HA'*W*HA+NW*NW'+actslave)*xin.
+   Left hand side operator: xout=xout*beta+alpha*(HA'*W*HA+NW*NW'+actslave+tikcr)*xin.
    xout is allocated if empty.
 
    @param[in,out] xout Output. Allocated if empty, otherwise scaled by beta and accumulated into.
@@ -294,6 +302,9 @@ void cufit_grid::L(curcell& xout, Real beta, const curcell& xin, Real alpha, str
 	ctoc("NW");
 	if(actslave){
 		cuspmul(xout.M(), actslave, xin.M(), 1, 'n', alpha, stream);
+	}
+	if(tikcr){
+		Add(xout.M(), (Real)1, xin.M(), alpha*tikcr, stream);
 	}
 	ctoc("SL");
 	ctoc_final("FitL");

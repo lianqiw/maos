@@ -46,6 +46,10 @@ dmat* psd1d(const dmat* v, long nseg){
 	}
 	if(nseg<=1) nseg=1;
 	const long lseg2=nx/(nseg+1);
+	if(lseg2<1){
+		error("The sequence (length %ld) is too short for %ld segments.\n", nx, nseg);
+		return NULL;
+	}
 	const long lseg=lseg2*2;
 	dmat* psd=dnew(lseg2+1, ncol);
 	cmat* hat=cnew(lseg, 1);

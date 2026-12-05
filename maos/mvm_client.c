@@ -91,10 +91,11 @@ void mvm_client_init(const char* host, int port, dmat* mvm, int ngpu){
    Send gradients grad to the MVM server and receive DM commands into dm.
 
    @param[in] mvmsize The number of gradients sent each time (<=0 to scan different sizes for timing).
+   @param[in,out] nscan The size used by the last call when scanning (mvmsize<=0). Start with 0.
    @param[out] dm DM commands. Must be preallocated; the content is overwritten.
    @param[in] grad Gradients of each WFS.
 */
-void mvm_client_recon(int mvmsize, dcell* dm, dcell* grad){
+void mvm_client_recon(int mvmsize, int *nscan, dcell* dm, dcell* grad){
 	if(sock_mvm<0){
 		error("please call mvm_client_init first\n");
 	}
@@ -126,8 +127,8 @@ void mvm_client_recon(int mvmsize, dcell* dm, dcell* grad){
 	AReal* pdmall=dmall;
 	int neach=mvmsize;//testing parms->sim.mvmsize;
 	if(neach<=0){//scan different sizes.
-		static int neach0=10;
-		neach=(neach0+=10);
+		if(*nscan<10) *nscan=10;
+		neach=(*nscan+=10);
 	}
 	if(neach>ngtot) neach=(int)ngtot;
 	TIC;real tk0=tic;

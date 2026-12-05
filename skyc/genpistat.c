@@ -69,14 +69,10 @@ static void* calc_pistat(void *pdata){
 		long msa=parms->maos.msa[ipowfs];/*in 1-d */
 		const long avgstart=100;
 		char fnwvf[PATH_MAX], fnpistat[PATH_MAX], fnphygrad[PATH_MAX], fnneaspec[PATH_MAX];
-		snprintf(fnwvf, PATH_MAX, "%s/wvfout/wvfout_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
-		snprintf(fnpistat, PATH_MAX, "%s/pistat/pistat_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
-		snprintf(fnphygrad, PATH_MAX, "%s/phygrad/phygrad_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
-		snprintf(fnneaspec, PATH_MAX, "%s/neaspec/neaspec_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
+		skyc_fn(fnwvf, parms, dirstart, "wvfout", seed, ipowfs, thetax, thetay);
+		skyc_fn(fnpistat, parms, dirstart, "pistat", seed, ipowfs, thetax, thetay);
+		skyc_fn(fnphygrad, parms, dirstart, "phygrad", seed, ipowfs, thetax, thetay);
+		skyc_fn(fnneaspec, parms, dirstart, "neaspec", seed, ipowfs, thetax, thetay);
 
 		if(zfexist("%s",fnwvf)&&(!zfexist("%s",fnpistat)||!zfexist("%s",fnphygrad)||!zfexist("%s",fnneaspec))){
 			dmat* mapply=dnew(2, 1);
@@ -306,7 +302,6 @@ void prep_bspstrehl(sim_s* simu){
 		}
 	}
 	for(int ipowfs=0; ipowfs<parms->maos.npowfs; ipowfs++){
-		long msa=parms->maos.msa[ipowfs];
 		long nsa=parms->maos.nsa[ipowfs];
 		long nwvl=parms->maos.nwvl;
 		dcell* strehlgrid=dcellnew(nsa, nwvl);
@@ -318,9 +313,7 @@ void prep_bspstrehl(sim_s* simu){
 			for(long gx=-ng; gx<=ng; gx++){
 				real thetax=gx*ngsgrid;
 				char fnpistat[PATH_MAX];
-				snprintf(fnpistat, PATH_MAX,
-					"%s/pistat/pistat_seed%ld_sa%ld_x%g_y%g",
-					dirstart, seed, msa, thetax, thetay);
+				skyc_fn(fnpistat, parms, dirstart, "pistat", seed, ipowfs, thetax, thetay);
 
 				if(zfexist("%s",fnpistat)){
 					dcell* tmp=dcellread("%s", fnpistat);
@@ -377,7 +370,6 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 			P(nonlin, ipowfs)=dcellread("%s", fnnonlin);
 		} else{
 			dcell* avgpi=0;
-			const long msa=parms->maos.msa[ipowfs];
 			const long nsa=parms->maos.nsa[ipowfs];
 			const long pixpsa=parms->skyc.pixpsa[ipowfs];
 			const real pixtheta=parms->skyc.pixtheta[ipowfs];
@@ -419,8 +411,7 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 				for(int rx=-1; rx<=1; rx++){
 					for(int ry=-1; ry<=1; ry++){
 						if(ig==0?(abs(rx)+abs(ry))!=0:(abs(rx)+abs(ry))!=1) continue;
-						snprintf(fnpistat, PATH_MAX, "%s/pistat/pistat_seed%ld_sa%ld_x%g_y%g",
-							dirstart, seed, msa, ig*ngsgrid*rx, ig*ngsgrid*ry);
+						skyc_fn(fnpistat, parms, dirstart, "pistat", seed, ipowfs, ig*ngsgrid*rx, ig*ngsgrid*ry);
 						if(!zfexist("%s",fnpistat)){
 							error("%s doesn't exist\n", fnpistat);
 						} else{

@@ -504,7 +504,7 @@ void* reconstruct(sim_t* simu){
 				segment_recon(simu);
 			}
 			if(recon->cn2est){
-				cn2est_isim(simu->cn2res, recon, parms, parms->cn2.psol?simu->gradlastol:simu->gradlastcl, &simu->tomo_update);
+				cn2est_isim(simu->cn2res, &simu->icn2, recon, parms, parms->cn2.psol?simu->gradlastol:simu->gradlastcl, &simu->tomo_update);
 			}//if cn2est
 		}
 
@@ -520,7 +520,7 @@ void* reconstruct(sim_t* simu){
 		//The following takes gradin as input and computs dmrecon in dmout.
 		if(parms->recon.mvm){
 			if(parms->sim.mvmport){
-				mvm_client_recon(parms->sim.mvmsize, dmout, gradin);
+				mvm_client_recon(parms->sim.mvmsize, &simu->mvm_nscan, dmout, gradin);
 			} else
 #if USE_CUDA
 				if((parms->gpu.tomo&&parms->gpu.fit)||parms->gpu.lsr){

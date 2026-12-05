@@ -376,6 +376,9 @@ int X(resize)(X(mat)* A, long nx, long ny){
 		}
 		A->nx=nx;
 		A->ny=ny;
+#ifndef COMP_INTEGER
+		if(A->fft) {X(fft_free_plan)(A->fft); A->fft=NULL;}//the plan refers to the old buffer and size
+#endif
 	}
 	return 0;
 }

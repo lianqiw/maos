@@ -23,11 +23,8 @@
 #define RAND_THREAD 32 //how many subapertures per block
 struct cuetf_t{
 	cucmat etf;
-	int icol;
-	double hs;
-	cuetf_t(){
-		icol=0;
-		hs=0;
+	const etf_t *src;/**<The CPU ETF (powfs_t.etfsim or etfsim2) copied to etf, for reuse. Not dereferenced.*/
+	cuetf_t():src(NULL){
 	}
 };
 struct cudtf_t{

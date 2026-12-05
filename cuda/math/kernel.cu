@@ -185,14 +185,11 @@ __global__ void sum_do(Real* restrict res, const Real* a, const int n){
 	}
 }
 /**
-  In each block, we first do the reduction in each warp. This avoid syncthreads
-  and if test. Then we copy results from each wrap to the first wrap and do the
-  reduction again. *res+=sum(a); *res must be initialized by the caller.
-  Requires blockDim.x==DIM_REDUCE (REDUCE_WRAP warps of WRAP_SIZE threads) and
-  uses static shared memory. Each warp does an inclusive scan in volatile
-  shared memory (padded by WRAP_SIZE/2 zeros) relying on implicit lockstep
-  execution of the lanes, and the last element of each warp is reduced by
-  REDUCE_WRAP threads the same way.
+  Reduction: *res+=sum(a), accumulated in double precision. *res must be
+  initialized by the caller. Each warp reduces with warp shuffle, then the
+  first warp reduces the partial sums of the warps. Requires blockDim.x to be
+  a multiple of WRAP_SIZE and at most WRAP_SIZE*WRAP_SIZE (DIM_REDUCE is
+  used by sum2_wrap()). Uses static shared memory.
 
   @param[in,out] res Result in device memory, accumulated into.
   @param[in] a Input array of length n.
@@ -200,41 +197,31 @@ __global__ void sum_do(Real* restrict res, const Real* a, const int n){
 */
 __global__ void sum2_do(Real* restrict res, const Real* a, const int n){
 	typedef double sumtype;//use double to reduce truncation errors
-	__shared__ sumtype ssb[REDUCE_WRAP*REDUCE_STRIDE];
+	__shared__ sumtype ssb[WRAP_SIZE];
 	const int idx=threadIdx.x;
 	const int wrap=idx/WRAP_SIZE; //which wrap
 	const int jdx=(WRAP_SIZE-1)&idx;//index within this wrap
-	volatile sumtype* s=ssb+REDUCE_STRIDE*wrap+jdx+WRAP_SIZE/2;
-	s[-16]=0;
-	//Read in vector from global mem
+	const int nwrap=blockDim.x/WRAP_SIZE;
 	sumtype sum=0;
 	const int step=blockDim.x*gridDim.x;
 	for(int i=blockIdx.x*blockDim.x+idx; i<n; i+=step){
 		sum+=a[i];
 	}
-	s[0]=sum;
-	//Handle each wrap without sync
+	//reduce within each wrap
 #pragma unroll
-	for(int i=0; i<5; i++){
-		int offset=1<<i;
-		sum+=s[-offset];//every thread retrives current value
-		s[0]=sum;//every thread write new value.
+	for(int offset=WRAP_SIZE/2; offset>0; offset>>=1){
+		sum+=__shfl_down_sync(0xffffffffu, sum, offset);
 	}
+	if(jdx==0) ssb[wrap]=sum;
 	__syncthreads();//synchronize different wraps
-	if(idx<REDUCE_WRAP){//use a few threads for reduce
-		sumtype sum2=ssb[REDUCE_STRIDE*idx+WRAP_SIZE/2+WRAP_SIZE-1];
-		//reuse sb for size of REDUCE_WRAP+REDUCE_WRAP/2;
-		ssb[idx]=0;
-		volatile sumtype* s2=ssb+REDUCE_WRAP/2+idx;
-		s2[0]=sum2;
-#pragma unroll	
-		for(int i=0; i<REDUCE_WRAP_LOG2; i++){
-			int offset=1<<i;
-			sum2+=s2[-offset];
-			s2[0]=sum2;
+	if(wrap==0){//reduce the results of the wraps
+		sum=(jdx<nwrap)?ssb[jdx]:0;
+#pragma unroll
+		for(int offset=WRAP_SIZE/2; offset>0; offset>>=1){
+			sum+=__shfl_down_sync(0xffffffffu, sum, offset);
 		}
-		if(idx+1==REDUCE_WRAP){
-			atomicAdd(res, sum2);
+		if(jdx==0){
+			atomicAdd(res, (Real)sum);
 		}
 	}
 }

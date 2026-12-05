@@ -485,7 +485,8 @@ DEF_ENV_FLAG(CN2EST_NO_NEGATIVE, 1);
 
 /**
    Do the Cn2 Estimation from the accumulated covariance. Results are stored in
-   cn2est->wt, r0, r0m, and wtrecon.
+   cn2est->wt, r0, r0m, and wtrecon. If the total layer weight is not positive,
+   r0m is set to 0 (no valid estimate) and wtrecon is kept.
 
    @param[in,out] cn2est Cn2 estimation data.
    @param[in] verbose Whether to print the results.
@@ -591,11 +592,14 @@ void cn2est_est(cn2est_t* cn2est, int verbose){
 	}
 	if(wtsumsum>0){
 		cn2est->r0m=pow(wtsumsum/NX(cn2est->wt), -3./5.);
+		dcellzero(cn2est->wtrecon);
+		dcellmm(&cn2est->wtrecon, cn2est->wtconvert, cn2est->wt, "nn", 1);
+		/*only 1 cell. norm to sum to 1. */
+		dnormalize_sumabs(P(cn2est->wtrecon,0), 1);
+	}else{//no valid estimate: r0m=0 marks it; wtrecon (referenced by the tomography) keeps its last valid value.
+		warning("cn2est: total layer weight is %g, no valid estimate.\n", wtsumsum);
+		cn2est->r0m=0;
 	}
-	dcellzero(cn2est->wtrecon);
-	dcellmm(&cn2est->wtrecon, cn2est->wtconvert, cn2est->wt, "nn", 1);
-	/*only 1 cell. norm to sum to 1. */
-	dnormalize_sumabs(P(cn2est->wtrecon,0), 1);
 	if(verbose){
 		info2("Mean : r0=%.4fm theta0=%.2f\" ", cn2est->r0m,
 			turb_theta0(cn2est->r0m, (int)P(cn2est->wtrecon,0)->nx,
@@ -613,7 +617,10 @@ void cn2est_est(cn2est_t* cn2est, int verbose){
 	}
 }
 /**
-   Reset the accumulation
+   Reset the accumulation and the estimated r0 (r0 and r0m are set to 0, which
+   means not available, until cn2est_est() estimates them from data with
+   positive total weight), so that no result from the previous accumulation
+   persists.
 
    @param[in,out] cn2est Cn2 estimation data.
 */
@@ -623,6 +630,8 @@ void cn2est_reset(cn2est_t* cn2est){
 		cn2est->count=0;/*reset the counter; */
 		ccellzero(cn2est->covc);/*reset the numbers. */
 	}
+	dzero(cn2est->r0);
+	cn2est->r0m=0;
 }
 
 /**

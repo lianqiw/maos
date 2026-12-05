@@ -186,8 +186,8 @@ __attribute__((weak)) int current_gpu(){
 	return igpu;
 }
 /**
-   Scale and add host arrays: p1=p1*alpha+p2*beta. Specialized below for
-   complex arrays of different precision.
+   Scale and add host arrays: p1=p1*alpha+p2*beta. p1 is not read if alpha is
+   0. Specialized below for complex arrays of different precision.
 
    @param[in,out] p1 Array of length n.
    @param[in] alpha Scaling factor of p1.
@@ -197,8 +197,14 @@ __attribute__((weak)) int current_gpu(){
 */
 template <typename T, typename R, typename S>
 void scale_add(T* p1, R alpha, const S* p2, R beta, long n){
-	for(long i=0; i<n; i++){
-		p1[i]=p1[i]*alpha+p2[i]*beta;
+	if(alpha==(R)0){//do not read p1: it may be uninitialized or contain NaN.
+		for(long i=0; i<n; i++){
+			p1[i]=p2[i]*beta;
+		}
+	}else{
+		for(long i=0; i<n; i++){
+			p1[i]=p1[i]*alpha+p2[i]*beta;
+		}
 	}
 }
 /**
@@ -212,9 +218,16 @@ void scale_add(T* p1, R alpha, const S* p2, R beta, long n){
 */
 template <>
 void scale_add<double2, double, float2>(double2* p1, double alpha, const float2* p2, double beta, long n){
-	for(long i=0; i<n; i++){
-		p1[i].x=p1[i].x*alpha+p2[i].x*beta;
-		p1[i].y=p1[i].y*alpha+p2[i].y*beta;
+	if(alpha==0){//do not read p1
+		for(long i=0; i<n; i++){
+			p1[i].x=p2[i].x*beta;
+			p1[i].y=p2[i].y*beta;
+		}
+	}else{
+		for(long i=0; i<n; i++){
+			p1[i].x=p1[i].x*alpha+p2[i].x*beta;
+			p1[i].y=p1[i].y*alpha+p2[i].y*beta;
+		}
 	}
 }
 /**
@@ -228,9 +241,16 @@ void scale_add<double2, double, float2>(double2* p1, double alpha, const float2*
 */
 template <>
 void scale_add<float2, float, double2>(float2* p1, float alpha, const double2* p2, float beta, long n){
-	for(long i=0; i<n; i++){
-		p1[i].x=p1[i].x*alpha+p2[i].x*beta;
-		p1[i].y=p1[i].y*alpha+p2[i].y*beta;
+	if(alpha==0){//do not read p1
+		for(long i=0; i<n; i++){
+			p1[i].x=p2[i].x*beta;
+			p1[i].y=p2[i].y*beta;
+		}
+	}else{
+		for(long i=0; i<n; i++){
+			p1[i].x=p1[i].x*alpha+p2[i].x*beta;
+			p1[i].y=p1[i].y*alpha+p2[i].y*beta;
+		}
 	}
 }
 /**

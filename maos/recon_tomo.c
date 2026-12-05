@@ -556,6 +556,7 @@ static void* Tomo_prop_do(void *pdata){
 				reshape(xx, xxr->nx, xxr->ny);	
 				dembed(xxr, xx, -recon->wfsr[iwfs].misregc);
 				reshape(xxr, recon->ploc->nloc, 1);
+				reshape(xx, recon->ploc->nloc, 1);//xx may be reused (work)
 			}else{
 				xxr=dnew(recon->ploc->nloc, 1);
 				prop(ADDR((propdata_t){.locin=recon->ploc, .phiin=P(xx), .locout=recon->ploc, .phiout=P(xxr), 

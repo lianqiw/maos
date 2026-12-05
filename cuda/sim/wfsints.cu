@@ -27,6 +27,7 @@ extern "C"
 {
 #endif
 #include "../../maos/utils.h"
+#include "../../maos/sim_utils.h"
 #if !USE_CPP
 }
 #endif
@@ -446,9 +447,7 @@ void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim){
 			zfarr_push_scale(simu->save->wfslltopd[iwfs], isim, lltopd, 1, stream);
 		}
 		if(cuwfs[iwfs].dtf&&cuwfs[iwfs].dtf[0].etf[1].etf){//dtf only exists with physical optics (not for pistatout or psfout alone)
-			const int dtrat=parms->powfs[ipowfs].llt->coldtrat?parms->powfs[ipowfs].llt->coldtrat:parms->powfs[ipowfs].zoomdtrat;
-			wt2=(real)(isim%dtrat)/(real)dtrat;
-			//wt2=(real)isim/dtrat; wt2=wt2-floor(wt2);
+			wt2=sim_etf2wt(simu, ipowfs, isim);
 			wt1=1.-wt2;
 			//if(iwfs==0) dbg("isim=%d, wt1=%g, wt2=%g\n", isim, wt1, wt2);
 		}else{

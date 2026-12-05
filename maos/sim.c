@@ -28,6 +28,7 @@
 #include "plot_utils.h"
 #include "fdpcg.h"
 #include "save.h"
+#include "segment_utils.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
 #endif
@@ -117,7 +118,11 @@ void prepare_isim(sim_t *simu){
 	if(parms->sim.dmproj){
 		/* temporarily disable FR.M so that Mfun is used.*/
 		cell *FRM=recon->fit->FR.M; recon->fit->FR.M=NULL;
+		/* Mfun traces the atmosphere at reconisim, which lags by one step in
+		 closed loop. dmproj is used at wfsisim and perfisim. No other task runs now.*/
+		const int reconisim=simu->reconisim; simu->reconisim=simu->wfsisim;
 		muv_solve(&simu->dmproj, &recon->fit->FL, &recon->fit->FR, NULL);
+		simu->reconisim=reconisim;
 		recon->fit->FR.M=FRM;/*set FR.M back*/
 		if(parms->save.dm){
 			zfarr_push(simu->save->dmproj, simu->wfsisim, simu->dmproj);
@@ -144,6 +149,59 @@ void prepare_isim(sim_t *simu){
 	}
 }
 /**
+   Rebuild the NEA dependent part of the reconstructor (saneai, the dithering
+   DM mode reconstructor, and the control matrices of setup_recon_control()) on
+   CPU and GPU.
+
+   @param[in,out] simu Simulation data.
+   @param[in] runtime 1: use the NEA updated during simulation (simu->powfsstate, see
+   dither_post()). 0: restore the setup-time reconstructor at the start of a seed
+   (the caller resets recon->wt, r0, and L0 with setup_recon_wt()).
+
+   The MVM, if used, is rebuilt (setup_recon_mvm_update()), followed by the
+   other parts that depend on saneai or the reconstructor: the noise
+   propagation estimate recon->sigmanhi (recon.psd=2) and the segment
+   reconstructor (recon.segment, CPU only). The noise covariance recon->ecnn
+   (sim.ecnn) is a setup-time diagnostic and is not updated.
+*/
+void sim_update_recon_nea(sim_t *simu, int runtime){
+	const parms_t *parms=simu->parms;
+	recon_t *recon=simu->recon;
+	setup_recon_saneai(recon, parms, simu->powfs, runtime?simu->powfsstate:NULL);
+	setup_recon_dither_dm(recon, simu->powfs, parms);//depends on saneai
+	setup_recon_control(recon, parms, simu->powfs);
+	recon->nea_update=runtime;
+	if(parms->gpu.tomo&&simu->opdr){
+		dcellzero(simu->opdr);//zero out warm restart data. [essential in GPU.]
+	}//In CPU, keep it as the initial guess of CG. Zeroing it makes evl.tomo evaluate a zero tomography result for one step.
+#if USE_CUDA
+	if(parms->gpu.tomo){
+		gpu_update_recon_control(parms, recon);
+	}
+#endif
+	setup_recon_mvm_update(parms, recon, simu->powfs);
+	setup_recon_sigmanhi(recon, parms, 0);//needs the MVM
+	if(parms->recon.segment){
+		segment_setup_wrap(recon, parms);//uses saneai
+	}
+}
+/**
+   Update the tomography regularization (and the MVM) with the turbulence
+   profile in recon->wt, r0, and L0 on CPU and GPU.
+
+   @param[in,out] simu Simulation data.
+   @param[in] runtime 1: use the profile estimated during simulation (cn2est_isim()).
+   0: restore the setup-time reconstructor at the start of a seed (the caller,
+   sim_restore_setup(), resets recon->wt, r0, and L0 with setup_recon_wt()).
+*/
+void sim_update_recon_cn2(sim_t *simu, int runtime){
+	const parms_t *parms=simu->parms;
+	recon_t *recon=simu->recon;
+	setup_recon_update_cn2(recon, parms);//also updates GPU (at a seed restore, sim_restore_setup() has reset recon->wt, r0, and L0)
+	setup_recon_mvm_update(parms, recon, simu->powfs);
+	recon->cn2_update=runtime;
+}
+/**
    Post process each isim: update the reconstructor if requested by simu->tomo_update.
 
    @param[in,out] simu Simulation data.
@@ -151,18 +209,9 @@ void prepare_isim(sim_t *simu){
 void postproc_isim(sim_t *simu){
 	if(simu->tomo_update){//This part causes random CUDA error in Geforce.
 		if(simu->tomo_update==1){//Only update cn2 regularization term
-			setup_recon_update_cn2(simu->recon, simu->parms);
-			//Already updates GPU in this routine
-		} else{//Also update noise in reconstructor.
-			setup_recon_control(simu->recon, simu->parms, simu->powfs);
-			if(simu->parms->gpu.tomo){
-				dcellzero(simu->opdr);//zero out warm restart data. [essential in GPU.]
-			}//In CPU, keep it as the initial guess of CG. Zeroing it makes evl.tomo evaluate a zero tomography result for one step.
-#if USE_CUDA
-			if(simu->parms->gpu.tomo){
-				gpu_update_recon_control(simu->parms, simu->recon);
-			}
-#endif
+			sim_update_recon_cn2(simu, 1);
+		} else{//Also update noise in reconstructor, with the NEA updated by dither_post(). Includes the cn2 regularization.
+			sim_update_recon_nea(simu, 1);
 		}
 		simu->tomo_update=0;
 	}
@@ -216,11 +265,18 @@ void maos_isim(int isim){
 			//task for each wfs
 			QUEUE_THREAD(&group, simu->wfsgrad_pre, 0);
 		}
+		//With tomo.ahst_idealngs=2, perfevl sets simu->Merr_lo used by reconstruct, so it runs first (as with PARALLEL=0).
+		const int evl_first=parms->tomo.ahst_idealngs==2;
+		if(!NO_EVL&&evl_first){
+			WAIT(&group, 0);//wait for GPU tasks to be queued before calling sync
+			QUEUE(&group, perfevl_job, simu, 1, 0);
+			WAIT(&group, 0);
+		}
 		if(!NO_RECON){
 			//don't put this first. It has cpu overhead in computing gradol
 			QUEUE(&group, reconstruct_job, simu, 1, 0);
 		}
-		if(!NO_EVL){
+		if(!NO_EVL&&!evl_first){
 			if(parms->gpu.evl){
 				//wait for GPU tasks to be queued before calling sync
 				WAIT(&group, 0);
@@ -274,7 +330,6 @@ void maos_isim(int isim){
 */
 void maos_sim(){
 	const parms_t* parms=global->parms;
-	recon_t* recon=global->recon;
 	int simend=parms->sim.end;
 	int simstart=parms->sim.start;
 	if(sim_pipe[0]==0){
@@ -289,13 +344,10 @@ void maos_sim(){
 	dmat* restot=dnew(parms->evl.nmod, 1);
 	for(int iseed=0; iseed<parms->sim.nseed&&!signal_caught; iseed++){
 		sim_t* simu=NULL;
-		while(!(simu=maos_iseed(iseed))){
+		while(iseed<parms->sim.nseed&&!(simu=maos_iseed(iseed))){//skip seeds locked by another maos
 			iseed++;
 		}
-		if(recon&&recon->cn2est){//temporary. Should put runtime data in simu.
-			cn2est_reset(recon->cn2est);
-		}
-
+		if(!simu) break;
 #ifdef HAVE_NUMA_H
 		numa_set_localalloc();
 #endif
@@ -305,6 +357,7 @@ void maos_sim(){
 				simu->pause=mypause(0, sim_pipe[0]);
 			}
 		}/*isim */
+		const long nsim=simu->perfisim+1;//number of steps evaluated (less than sim.end if the run stopped early)
 		long isim0=simstart;//steps before sim.start are not simulated (NAN)
 		if(!parms->sim.evlol){//determine starting point
 			/*Going backward from the end, stop when the RMS error before isim0,
@@ -312,7 +365,7 @@ void maos_sim(){
 			  isim0 to the end (1.44 in variance, which cle holds). Using an
 			  average instead of a single step makes the starting point, and
 			  therefore the reported mean, insensitive to the noise of individual
-			  steps. At least the second half is averaged so that a peak of the
+			  steps. At least the last quarter is averaged so that a peak of the
 			  error near the end (e.g., a turbulence event) does not exclude the
 			  rest of the simulation. A threshold of 1.2 in variance was reached
 			  by the slow variation of the turbulence (1.1-1.2 before step 100 in
@@ -321,24 +374,35 @@ void maos_sim(){
 			  and the tip/tilt by 30%.*/
 			const long nwin=10;
 			const long imin=MAX(1, simstart);
-			const long nmin=MAX(25, (simend-imin)/2);
+			const long nmin=MAX(25, (nsim-imin)/4);
 			double sumc=0;
-			for(isim0=simend-1; isim0>imin; isim0--){
+			for(isim0=nsim-1; isim0>imin; isim0--){
 				sumc+=P(simu->cle, 0, isim0);
-				if((simend-isim0)>nmin){
+				if((nsim-isim0)>nmin){
 					const long nw=MIN(nwin, isim0-imin);//at least 1 as isim0>imin
 					double sumw=0;
 					for(long iw=1; iw<=nw; iw++){
 						sumw+=P(simu->cle, 0, isim0-iw);
 					}
-					if(sumw/nw>1.44*sumc/(simend-isim0)){
+					if(sumw/nw>1.44*sumc/(nsim-isim0)){
 						break;
 					}
 				}
 			}
+			/*Round the starting point up to a quarter of the simulation (1/4,
+			  1/2, or 3/4 as at least the last quarter is averaged), so that the
+			  number of steps averaged, and the reported mean, only changes when
+			  the detected starting point crosses a quarter. Small differences
+			  (e.g., GPU vs CPU or the number of threads) moved it by a few
+			  steps, which changed the mean tip/tilt by 10-20%.*/
+			const long nq=(nsim-simstart)/4;
+			if(nq>0){
+				isim0=simstart+((isim0-simstart+nq-1)/nq)*nq;
+				if(isim0>simstart+3*nq) isim0=simstart+3*nq;
+			}
 		}
+		if(isim0>nsim) isim0=nsim;//nothing evaluated
 		/*Compute average performance*/
-		const long nsim=simu->perfisim+1;
 		//const long isim0=parms->sim.closeloop?MIN(MAX(20, nsim/5), nsim/2):0;
 		const dmat* cle=parms->sim.evlol?simu->ole:simu->cle;
 		for(long i=isim0; i<nsim; i++){

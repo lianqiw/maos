@@ -54,8 +54,9 @@ void gpu_wfsgrad_update_etf(const parms_t* parms, const powfs_t* powfs, int ipow
 			for(int iwvl=0; iwvl<nwvl; iwvl++){
 				int skip_1=0;
 				if(powfs[ipowfs].etfsim2){
-					if(fabs(cuwfs[iwfs].dtf[iwvl].etf[1].hs-powfs[ipowfs].etfsim[iwvl].hs)<1
-					&&cuwfs[iwfs].dtf[iwvl].etf[1].icol==powfs[ipowfs].etfsim[iwvl].icol){
+					//etfsim is the previous etfsim2, reused by sim_update_sodium(). A newly computed etfsim cannot have
+					//the address of the previous etfsim2, which is only released after etfsim is computed.
+					if(powfs[ipowfs].etfsim&&cuwfs[iwfs].dtf[iwvl].etf[1].src==powfs[ipowfs].etfsim+iwvl){
 						//dbg("Reuse etf2 as etf for next step for wfs %d\n", iwfs);
 						skip_1=1;
 						cucmat tmp=cuwfs[iwfs].dtf[iwvl].etf[0].etf;
@@ -100,14 +101,8 @@ void gpu_wfsgrad_update_etf(const parms_t* parms, const powfs_t* powfs, int ipow
 						}
 					}
 				}
-				if(powfs[ipowfs].etfsim){
-					cuwfs[iwfs].dtf[iwvl].etf[0].icol=powfs[ipowfs].etfsim[iwvl].icol;
-					cuwfs[iwfs].dtf[iwvl].etf[0].hs=powfs[ipowfs].etfsim[iwvl].hs;
-				}
-				if(powfs[ipowfs].etfsim2){
-					cuwfs[iwfs].dtf[iwvl].etf[1].icol=powfs[ipowfs].etfsim2[iwvl].icol;
-					cuwfs[iwfs].dtf[iwvl].etf[1].hs=powfs[ipowfs].etfsim2[iwvl].hs;
-				}
+				cuwfs[iwfs].dtf[iwvl].etf[0].src=powfs[ipowfs].etfsim?powfs[ipowfs].etfsim+iwvl:NULL;
+				cuwfs[iwfs].dtf[iwvl].etf[1].src=powfs[ipowfs].etfsim2?powfs[ipowfs].etfsim2+iwvl:NULL;
 			}
 		}
 	}
@@ -119,16 +114,26 @@ void gpu_wfsgrad_update_etf(const parms_t* parms, const powfs_t* powfs, int ipow
    @param[in] parms Simulation parameters.
    @param[in] powfs WFS type data.
    @param[in] ipowfs WFS type index.
+   @param[in] phytype Physical optics gradient type in use (powfs.phytype_sim at setup, sim_t.powfsstate during simulation).
 */
-void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipowfs){
+void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipowfs, int phytype){
 	const int* wfsgpu=cuglobal->wfsgpu();
 	Array<cuwfs_t>& cuwfs=cuglobal->wfs;
-	if(parms->powfs[ipowfs].usephy&&powfs[ipowfs].intstat){
+	if(parms->powfs[ipowfs].usephy&&!powfs[ipowfs].intstat){//intstat created during simulation is removed at a new seed.
+		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
+			int iwfs=P(parms->powfs[ipowfs].wfs, jwfs);
+			gpu_set(wfsgpu[iwfs]);
+			cuwfs[iwfs].mtche.deinit();
+			cuwfs[iwfs].cogmask.deinit();
+			cuwfs[iwfs].i0sum.deinit();
+			cuwfs[iwfs].i0sumsum=0;
+		}
+	}else if(parms->powfs[ipowfs].usephy&&powfs[ipowfs].intstat){
 		dbg("powfs%d: updating matched filter in GPU\n", ipowfs);
 		const int iwfs0=parms->powfs[ipowfs].wfs->p[0];
 		const int nsa=powfs[ipowfs].saloc->nloc;
-		const int multi=(parms->powfs[ipowfs].phytype_sim==PTYPE_MF&&NY(powfs[ipowfs].intstat->mtche)>1)
-		||(parms->powfs[ipowfs].phytype_sim==PTYPE_COG&&(NY(powfs[ipowfs].intstat->cogmask)>1
+		const int multi=(phytype==PTYPE_MF&&NY(powfs[ipowfs].intstat->mtche)>1)
+		||(phytype==PTYPE_COG&&(NY(powfs[ipowfs].intstat->cogmask)>1
 			||NY(powfs[ipowfs].intstat->cogsum)>1||NY(powfs[ipowfs].intstat->i0sum)>1));
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 			int iwfs=P(parms->powfs[ipowfs].wfs, jwfs);
@@ -141,26 +146,28 @@ void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipow
 			}
 			if(multi||iwfs2==iwfs){
 				const int icol=multi?jwfs:0;
-				if(parms->powfs[ipowfs].phytype_sim==PTYPE_MF){//matched filter
+				if(phytype==PTYPE_MF){//matched filter
 					dmat* mtche=dcell_col(powfs[ipowfs].intstat->mtche, icol);
 					//Delete old referenced values.
 					cuwfs[iwfs].mtche.deinit();
 					cp2gpu(cuwfs[iwfs].mtche, mtche);
 					dfree(mtche);
 				}
-				if(parms->powfs[ipowfs].phytype_sim==PTYPE_COG && powfs[ipowfs].intstat->cogmask){//matched filter
-					dmat* cogmask=dcell_col(powfs[ipowfs].intstat->cogmask, icol);
+				if(phytype==PTYPE_COG){//CoG mask. Removed if absent (restored at a new seed).
 					//Delete old referenced values.
 					cuwfs[iwfs].cogmask.deinit();
-					cp2gpu(cuwfs[iwfs].cogmask, cogmask);
-					dfree(cogmask);
+					if(powfs[ipowfs].intstat->cogmask){
+						dmat* cogmask=dcell_col(powfs[ipowfs].intstat->cogmask, icol);
+						cp2gpu(cuwfs[iwfs].cogmask, cogmask);
+						dfree(cogmask);
+					}
 				}
-				if(parms->powfs[ipowfs].phytype_sim==PTYPE_COG && powfs[ipowfs].intstat->cogsum){//sum of i0 included in CoG
-					cuwfs[iwfs].i0sum.deinit();
+				//Delete old referenced values. Removed if absent (restored at a new seed).
+				cuwfs[iwfs].i0sum.deinit();
+				cuwfs[iwfs].i0sumsum=0;
+				if(phytype==PTYPE_COG && powfs[ipowfs].intstat->cogsum){//sum of i0 included in CoG
 					cp2gpu(cuwfs[iwfs].i0sum, &PR(powfs[ipowfs].intstat->cogsum, 0, jwfs), nsa, 1);
 				}else if(powfs[ipowfs].intstat->i0sum){
-					//Delete old referenced values.
-					cuwfs[iwfs].i0sum.deinit();
 					cp2gpu(cuwfs[iwfs].i0sum, &PR(powfs[ipowfs].intstat->i0sum, 0, jwfs), nsa, 1);
 					cuwfs[iwfs].i0sumsum=PR(powfs[ipowfs].intstat->i0sumsum, jwfs, 0);
 				}
@@ -483,7 +490,7 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 	}/*for iwfs */
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 		gpu_wfsgrad_update_etf(parms, powfs, ipowfs);
-		gpu_wfsgrad_update_ref(parms, powfs, ipowfs);
+		gpu_wfsgrad_update_ref(parms, powfs, ipowfs, parms->powfs[ipowfs].phytype_sim);
 	}
 	gpu_print_mem("wfs init");
 }

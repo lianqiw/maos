@@ -303,6 +303,9 @@ static void apply_h(cmat* out, const cmat* in, real dx, real wvl, real z){
    nx*ny*sum(abs(in)^2). Input argument scale should be supplied to cancel this
    scaling. 
 
+   For the FFT method, a short propagation distance (that does not meet the
+   sampling requirement) is done in two steps.
+
    The brutal force method (method=0) has the exact solution without using
    fresnel approximation. It is however very slow. The results agrees with
    method=1 or 2 when the sampling agrees and the approximation holds.
@@ -316,7 +319,15 @@ static void apply_h(cmat* out, const cmat* in, real dx, real wvl, real z){
    @param[in] scale Scaling to be applied to out to preserve energy. 0: determine from input.
    @param[in] method Propagation method, 0: brutal force, 1: FFT, 2: angular spectrum, -1: auto between 1 and 2.
 */
+static void fresnel_prop_do(cmat** pout, real* pdxout, const cmat* in, real dxin, real wvl, real z, real scale, int method, int split);
 void fresnel_prop(cmat** pout, real* pdxout, const cmat* in, real dxin, real wvl, real z, real scale, int method){
+	fresnel_prop_do(pout, pdxout, in, dxin, wvl, z, scale, method, 1);
+}
+/**
+   Implements fresnel_prop(). The FFT method (method=1) with a short
+   propagation distance is done in two steps (z+zmin and -zmin) if split is set.
+*/
+static void fresnel_prop_do(cmat** pout, real* pdxout, const cmat* in, real dxin, real wvl, real z, real scale, int method, int split){
 	if(method){
 		if(!*pout){
 			*pout=cnew(NX(in), NY(in));
@@ -326,25 +337,24 @@ void fresnel_prop(cmat** pout, real* pdxout, const cmat* in, real dxin, real wvl
 				return;
 			}
 		}
-
-		real ratio=pow(fabs(z), 3)*8*wvl/pow(dxin*NX(in), 4);
-		if(ratio<1e6){
-			real zmin=pow(1e6/ratio,1./3)*z*1.1;
-			warning_once("ratio is only %g, will use a two step propagation for %g and %g.\n", ratio, z+zmin, -zmin);
-			real dxout1=0;
-			fresnel_prop(pout, &dxout1, in, dxin, wvl, z+zmin, scale, method);
-			fresnel_prop(pout, pdxout, *pout, dxout1, wvl, -zmin, scale, method);
-			return;
-		}
-		
 		if(method==-1){
 			//when dp is smaller than dx, use angular spectrum method.
-			real dp=z* wvl/(dxin*NX(in));
+			real dp=fabs(z)*wvl/(dxin*NX(in));
 			if(dp<dxin){
 				method=2;
 			}else{
 				method=1;
 			}
+		}
+		real ratio=pow(fabs(z), 3)*8*wvl/pow(dxin*NX(in), 4);
+		if(method==1&&split&&ratio<1e6&&z!=0){//only the FFT method needs it. The angular spectrum method is exact.
+			real zmin=pow(1e6/ratio,1./3)*z*1.1;
+			warning_once("ratio is only %g, will use a two step propagation for %g and %g.\n", ratio, z+zmin, -zmin);
+			real dxout1=0;
+			fresnel_prop_do(pout, &dxout1, in, dxin, wvl, z+zmin, scale, method, 0);
+			//the second step does not scale the energy further (unless normalized by scale=0).
+			fresnel_prop_do(pout, pdxout, *pout, dxout1, wvl, -zmin, scale>0?1./sqrt(PN(in)):0, method, 0);
+			return;
 		}
 	}
 	if(scale<=0){

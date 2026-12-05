@@ -136,8 +136,7 @@ dsp* laplacian_map(long nx, long ny, real dx, real r0, real weight){
    Each point is coupled to its 4 nearest neighbors with weight 1/4 (1/2 for
    the remaining neighbor when one of a pair is missing) and to itself with
    weight -1, scaled by laplacian_coef() (or the 3 or 2 neighbor variants at
-   the edge). The rows follow the scan order of loc->map, which equals the
-   loc order only when loc is sorted by y and then x.
+   the edge). The rows follow the loc order.
 
    @param[in] loc Grid coordinates. Its map is created if not yet.
    @param[in] r0 Fried parameter (m).
@@ -177,10 +176,23 @@ dsp* laplacian_loc(loc_t* loc, real r0, real weight){
 	cfs[3]=laplacian_coef4(r0, weight, loc->dx);
 	cfs[4]=cf;
 #endif
+	//map position of each point so that the columns (rows after transpose) follow the loc order.
+	lmat* mpos=lnew(2, loc->nloc);
 	for(iy=0; iy<NY(map); iy++){
 		for(ix=0; ix<NX(map); ix++){
-			long iphi0;
-			if((iphi0=loc_map_get(map, ix, iy))>0){
+			long iphi0=loc_map_get(map, ix, iy);
+			if(iphi0>0){
+				P(mpos, 0, iphi0-1)=ix;
+				P(mpos, 1, iphi0-1)=iy;
+			}
+		}
+	}
+	for(long iloc=0; iloc<loc->nloc; iloc++){
+		ix=(int)P(mpos, 0, iloc);
+		iy=(int)P(mpos, 1, iloc);
+		{
+			long iphi0=iloc+1;
+			{
 				*(pp++)=px-px0;
 				long iphiL=loc_map_get(map, ix-1, iy);
 				long iphiR=loc_map_get(map, ix+1, iy);
@@ -267,6 +279,7 @@ dsp* laplacian_loc(loc_t* loc, real r0, real weight){
 			}
 		}
 	}
+	lfree(mpos);
 	*pp=px-px0;
 	if(px-px0>L2->nzmax){
 		error("Over flow happened\n");

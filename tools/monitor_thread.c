@@ -378,13 +378,14 @@ static void save_all_jobs(){
 			} else{
 				id=1;
 			}
-			if(pos){
-				pos[0]='\0';
-				if(!lastpath[id]||strcmp(lastpath[id], spath)){//a different folder.
-					free(lastpath[id]); lastpath[id]=strdup(spath);
-					fprintf(fp[id], "cd %s\n", spath);
+			if(pos){//do not modify spath, which the GUI thread may be reading
+				char *dir=strndup(spath, pos-spath);
+				if(!lastpath[id]||strcmp(lastpath[id], dir)){//a different folder.
+					free(lastpath[id]); lastpath[id]=dir;
+					fprintf(fp[id], "cd %s\n", dir);
+				}else{
+					free(dir);
 				}
-				pos[0]='/';
 				fprintf(fp[id], "%s\n", pos+1);
 			} else{
 				fprintf(fp[id], "%s\n", spath);

@@ -393,13 +393,11 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]){
 	default:
 		usage();
 	}
-	if(howmany>0){
-		if(start>0){
-			start--;//convert to C index.
-		}
-		if(start<0){
-			start=0;
-		}
+	if(start>0){
+		start--;//convert to C index. also needed when howmany=0 (read from start to the end).
+	}
+	if(start<0){
+		start=0;
 	}
 	fp=zfopen(fn, "rb");
 	if(!fp){

@@ -23,6 +23,6 @@
 
 void psfr_calc(sim_t *simu, dcell *opdr, dcell *dmpsol, dcell *dmerr, dcell *dmerr_lo);
 cn2est_t* cn2est_prepare(const parms_t *parms, const powfs_t *powfs);
-void cn2est_isim(dcell *cn2res, recon_t *recon, const parms_t *parms, const dcell *grad, int *tomo_update);
+void cn2est_isim(dcell *cn2res, int *icn2, recon_t *recon, const parms_t *parms, const dcell *grad, int *tomo_update);
 
 #endif

@@ -448,6 +448,8 @@ int spawn_process(const char *exename, const char *const *args, const char *path
 	pid_t pid=fork();
 	pid_t ans=0;
 	if(pid<0){//fork failed.
+		close(pipfd[0]);
+		close(pipfd[1]);
 		return -1;
 	} else if(pid>0){//parant
 		close(pipfd[1]);

@@ -192,7 +192,7 @@ static void muv_direct_prep_lowrank(dmat** Up, dmat** Vp, spchol_t* C, dmat* MI,
 	   Vp=-M^{-1}*[V*(I-Up'*V)^{-1}]
 	\f]
 
-   @param[in,out] A The muv_t struct. The factorization (C or MI, Up, Vp) is stored into it. With svd, U and V are absorbed into MI and freed.
+   @param[in,out] A The muv_t struct. The factorization (C or MI, Up, Vp) is stored into it. With svd, U and V are absorbed into MI (and kept for muv()).
    @param[in] svd 0: Cholesky factorization. Otherwise use SVD; if |svd|<1 it is the SVD inversion threshold.
 */
 void muv_direct_prep(muv_t* A, real svd){
@@ -204,11 +204,9 @@ void muv_direct_prep(muv_t* A, real svd){
 	if(use_svd){/*Do SVD */
 		dfree(A->MI);
 		A->MI=dcell2m(A->M);
-		if(A->U && A->V){//absorb info M. no need for separate low rank.
+		if(A->U && A->V){//absorb into MI. no need for separate low rank. U and V are kept for muv().
 			dmat* U=dcell2m(A->U);
 			dmat* V=dcell2m(A->V);
-			cellfree(A->U);
-			cellfree(A->V);
 			dmm(&A->MI, 1, U, V, "nt", -1); 
 			dfree(U);
 			dfree(V);
@@ -221,16 +219,11 @@ void muv_direct_prep(muv_t* A, real svd){
 		A->C=chol_factorize(muvM);
 		dspfree(muvM);
 	}
-	if(A->U&&A->V){
+	if(!use_svd&&A->U&&A->V){
 		dmat* U=dcell2m(A->U);
 		dmat* V=dcell2m(A->V);
 		if(U&&V&&NX(U)&&NY(U)){
 			muv_direct_prep_lowrank(&A->Up, &A->Vp, A->C, A->MI, U, V);
-			if(use_svd){
-				dmm(&A->MI, 1, A->Up, A->Vp, "nt", -1);
-				dfree(A->Up);
-				dfree(A->Vp);
-			}
 		}
 		dfree(V);
 		dfree(U);

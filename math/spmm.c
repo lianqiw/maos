@@ -192,7 +192,7 @@ static void X(spmm_do)(X(mat)** yout, const X(sp)* A, const X(mat)* x, const cha
 	mm_t D=parse_trans(A, x, trans);
 	if(!D.nz || X(init)(yout, transy?D.ny:D.nx, transy?D.nx:D.ny)) return;//invalid input
 	X(mat)* y=*yout;
-	if(x->ny==1&&trans[1]=='n'&&transy==0){
+	if(x->ny==1&&trans[1]=='n'&&trans[0]!='N'&&transy==0){//spmv does not handle 'N'
 		X(spmv)(y, A, x, trans[0], alpha);
 	} else{
 

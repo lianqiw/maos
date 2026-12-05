@@ -48,9 +48,7 @@ typedef float2 fcomplex;
 #define NG2D 8
 #define WRAP_SIZE 32
 #define REDUCE_WRAP 8
-#define REDUCE_WRAP_LOG2 3
 #define DIM_REDUCE (WRAP_SIZE*REDUCE_WRAP)
-#define REDUCE_STRIDE (WRAP_SIZE+WRAP_SIZE/2+1)
 #if CUDA_DOUBLE
 typedef double2 Comp;
 typedef double  Real;

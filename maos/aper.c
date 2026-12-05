@@ -23,7 +23,6 @@
 
 
 #include "common.h"
-static TIC;
 #include "aper.h"
 
 /**
@@ -35,7 +34,7 @@ static TIC;
 */
 aper_t* setup_aper(const parms_t* const parms){
 	aper_t* aper=mycalloc(1, aper_t);
-	tic;
+	TIC;tic;
 
 	if(parms->load.locs){
 		char* fn=parms->load.locs;

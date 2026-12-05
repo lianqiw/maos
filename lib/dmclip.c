@@ -53,7 +53,7 @@ long dmclip_stroke(dmat *cmd, const dmat *stroke){
 }
 /**
    Limit the difference between two neighboring actuators to thres. A stuck
-   actuator is not moved, except when both are stuck, in which case x2 is moved.
+   actuator is not moved, so nothing is done if both are stuck.
 
    @param[in,out] x1 Command of the first actuator.
    @param[in,out] x2 Command of the second actuator.
@@ -64,7 +64,7 @@ long dmclip_stroke(dmat *cmd, const dmat *stroke){
 */
 static inline int limit_diff(real *x1, real *x2, real thres, long stuck1, long stuck2){
 	real diff=*x2-*x1;
-	if(fabs(diff)>thres){
+	if(fabs(diff)>thres && !(stuck1 && stuck2)){
 		real ratio=signbit(diff)?-.49999:.49999;
 		if(stuck1){
 			*x2=*x1+thres*ratio*2;
@@ -82,16 +82,16 @@ static inline int limit_diff(real *x1, real *x2, real thres, long stuck1, long s
 /**
    Limit the difference between neighboring actuators of a square grid to
    iastroke, and between diagonal neighbors to sqrt(2)*iastroke, by moving each
-   pair over the limit symmetrically (stuck actuators are not moved). Only the
-   (ix+1, iy+1) diagonal is checked; the (ix+1, iy-1) diagonal is not. As fixing
-   one pair may break another, it is repeated until no pair is over the limit,
-   up to 100 times.
+   pair over the limit symmetrically (stuck actuators are not moved; a pair of
+   stuck actuators is left as is). Both the (ix+1, iy+1) and (ix+1, iy-1)
+   diagonals are checked. As fixing one pair may break another, it is repeated
+   until no pair is over the limit, up to 100 times.
 
    @param[in,out] cmd The commands of the actuators, nact*1.
    @param[in] aloc The actuator grid. Its map is created if not yet.
    @param[in] iastroke The maximum difference between neighboring actuators.
    @param[in] stuck Nonzero for stuck actuators, nact*1. May be NULL.
-   @return The number of pairs over the limit at the start. A warning is
+   @return The number of (fixable) pairs over the limit at the start. A warning is
    printed if some are still over the limit after 100 iterations.
 */
 long dmclip_ia(dmat *cmd, const loc_t *aloc, real iastroke, const lmat *stuck){
@@ -130,6 +130,11 @@ long dmclip_ia(dmat *cmd, const loc_t *aloc, real iastroke, const lmat *stuck){
 							pstuck?pstuck[iact1]:0, pstuck?pstuck[iact2]:0);
 					}
 					iact2=(ix+1<NX(map)&&iy+1<NY(map))?(long)P(map, ix+1, iy+1):0;
+					if(iact2>0){
+						count+=limit_diff(pc+iact1, pc+iact2, iastroked,
+							pstuck?pstuck[iact1]:0, pstuck?pstuck[iact2]:0);
+					}
+					iact2=(ix+1<NX(map)&&iy>0)?(long)P(map, ix+1, iy-1):0;
 					if(iact2>0){
 						count+=limit_diff(pc+iact1, pc+iact2, iastroked,
 							pstuck?pstuck[iact1]:0, pstuck?pstuck[iact2]:0);

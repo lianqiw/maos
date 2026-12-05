@@ -26,7 +26,7 @@
 
 #include "draw.h"
 #include "cure.h"
-PNEW(lock);//protect the list and TCP socket from race condition
+PNEW(lock);//protects sock_draws and the fields marked (L) in sockinfo_t. See sockinfo_t.
 #define MAXDRAW 1024
 
 
@@ -41,7 +41,9 @@ int draw_id=DRAW_ID_MAOS;
 /**Directly launch drawdaemon without forking a draw_helper*/
 int draw_direct=0;
 /**if set, draw will be disabled*/
-int draw_disabled=0;
+int draw_disabled=0;//accessed with DRAW_DISABLED and SET_DRAW_DISABLED as threads read it without lock
+#define DRAW_DISABLED __atomic_load_n(&draw_disabled, __ATOMIC_ACQUIRE)
+#define SET_DRAW_DISABLED(v) __atomic_store_n(&draw_disabled, v, __ATOMIC_RELEASE)
 /**if ==1, only draw active frame and skip if line is busy. if ==-1, disable draw_single altogether. otherwise draw all frames.*/
 int draw_single=0;
 /**socket of draw_helper*/
@@ -79,17 +81,46 @@ typedef struct list_t{
 	struct list_t* child;//child list
 }list_t;
 
+/**
+   A connection to a drawdaemon.
+
+   Locking design:
+   - The global mutex lock protects the list sock_draws and the fields marked
+     (L). It is held only briefly, never across a socket write or a thread
+     join, so the listener thread, which takes it to update figfn, pause, and
+     draw_single, never waits for a blocked write.
+   - The per connection mutex wlock serializes writes to fd so that messages
+     from different threads are not interleaved. Failing to TRYLOCK it means
+     the line is busy (frames are then skipped when draw_single==1).
+   - A thread that uses the connections takes a snapshot of the list with a
+     reference on each node under lock (sock_get()), uses them without lock,
+     and drops the references (sock_put()). The list holds one reference.
+   - A connection is removed (on write failure or by draw_final()) by
+     unlinking it and dropping the list reference (sock_remove_locked()).
+     Whoever drops the last reference stops the listener thread, closes the
+     socket (or sends it to the scheduler for reuse), and frees the node
+     (sockinfo_free()), so a node is never freed while another thread uses it.
+   - fd and thread are set before the node is added to the list and do not
+     change until it is freed.
+*/
 typedef struct sockinfo_t{
-	int fd;//socket;
-	int pause;//do not draw anything
-	int draw_single;//only draw active figure
-	list_t* list; //list of existing figures
-	char* figfn[2];//active figure group and name
-    pthread_t thread;//thread that is listening
-	struct sockinfo_t* next;//next dradaemon
+	int fd;//socket.
+	int listening;//thread is valid
+	pthread_t thread;//thread that is listening
+	pthread_mutex_t wlock;//serializes writes to fd
+	int nref;//(L) number of references. The list holds one.
+	int removed;//(L) removed from the list
+	int reuse;//(L) send the socket to the scheduler for reuse when freed
+	int pause;//(L) do not draw anything
+	int draw_single;//(L) only draw active figure
+	list_t* list; //(L) list of existing figures
+	char* figfn[2];//(L) active figure group and name
+	int nskip;//(L) number of consecutive frames skipped because the line is busy
+	int nplot;//(L) number of consecutive frames drawn
+	struct sockinfo_t* next;//(L) next drawdaemon
 }sockinfo_t;
-sockinfo_t *sock_draws=NULL;
-int use_udp=0;
+static sockinfo_t *sock_draws=NULL;
+static const int use_udp=0;
 /**
    Write an int to a buffer stream.
 
@@ -134,83 +165,111 @@ static inline int fwritestr(FILE* fbuf, const char* str){
 		bufp[1]=(int)bufsize-3*sizeof(int);\
 	}
 
-int plot_empty(sockinfo_t *ps, const char *fig, const char *fn);
+static int plot_empty(sockinfo_t *ps, const char *fig, const char *fn);
 /**
    Listen to drawdaemon for update of fig, fn. The hold values are stored in figfn.
-   Also handles pause, resume, and draw_single toggling. Runs in a separate thread.
+   Also handles pause, resume, and draw_single toggling. Runs in a separate thread
+   until the socket is closed or the thread is cancelled by sockinfo_free(). It
+   can only be cancelled while waiting for data, never while holding lock.
 
    @param[in,out] psock_data Drawdaemon connection; figfn, pause, and draw_single are updated.
    @return NULL.
 */
+/**
+   Cancellation cleanup handler of listen_drawdaemon(): frees a string being read.
+
+   @param[in,out] pstr Pointer to the string pointer. The string is freed and set to NULL.
+*/
+static void free_pstr(void *pstr){
+	char **pp=(char **)pstr;
+	free(*pp);
+	*pp=NULL;
+}
 static void* listen_drawdaemon(void *psock_data){
 	sockinfo_t *sock_data=(sockinfo_t *)psock_data;
-	int fd=sock_data->fd;
-	char** figfn=sock_data->figfn;
-	//info("draw is listening to drawdaemon at %d\n", sock_draw);
-
-	int cmd;
-	int nlen=0;
-
+	const int fd=sock_data->fd;
+	//Signal handlers may call draw_final(), which joins this thread. Do not run them here.
+	thread_block_signal();
+	pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
 	if(!socket_recv_timeout(fd, 0)){
         //make sure it blocks when no data is readable
         dbg("started listening at %d\n", fd);
     }else{
         dbg("set timeout=0 failed for %d\n", fd);
     }
-	while(sock_data->fd!=-1){
+	//The thread may be cancelled while reading fig or fn: the cleanup handlers free them.
+	char *fig=0, *fn=0;
+	pthread_cleanup_push(free_pstr, &fig);
+	pthread_cleanup_push(free_pstr, &fn);
+	while(1){
+		int cmd=0;
+		int nlen=0;
+		fig=0; fn=0;//handed over or freed below
+		pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL);
 		int ans=streadint(fd, &cmd);
+		if(!ans && cmd==DRAW_ENTRY){//every message in new format start with DRAW_ENTRY.
+			streadint(fd, &nlen);
+			streadint(fd, &cmd);
+		}
+		if(!ans && cmd==DRAW_FIGFN){
+			streadstr(fd, &fig);
+			streadstr(fd, &fn);
+		}
+		pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
 		if(ans<0){
 			warning("streadint %d failed with %d. Stop listening.\n", fd, ans);
 			break;
 		}
-		if(cmd==DRAW_ENTRY){//every message in new format start with DRAW_ENTRY.
-			streadint(fd, &nlen);
-			streadint(fd, &cmd);
-		}
 		switch(cmd){
 		case DRAW_FIGFN:
-		{
-			char* fig=0, * fn=0;
-			streadstr(fd, &fig);
-			streadstr(fd, &fn);
 			if(fig&&fn){
-				if(figfn[0]&&figfn[1]&&(strcmp(figfn[0], fig)||strcmp(figfn[1], fn))){
-					if(sock_data->draw_single==1){
-						dbg2("draw %d switch to fig=%s, fn=%s\n", fd, fig, fn);
-					}
-				}
+				LOCK(lock);
+				char **figfn=sock_data->figfn;
+				int changed=sock_data->draw_single==1&&figfn[0]&&figfn[1]&&(strcmp(figfn[0], fig)||strcmp(figfn[1], fn));
 				free(figfn[0]);
 				free(figfn[1]);
 				figfn[0]=fig;
 				figfn[1]=fn;
+				if(changed){
+					dbg2("draw %d switch to fig=%s, fn=%s\n", fd, fig, fn);
+				}
+				UNLOCK(lock);
+				fig=0; fn=0;//owned by sock_data now
+			}else{
+				free(fig); fig=0;
+				free(fn); fn=0;
 			}
-		}
 			break;
 		case DRAW_PAUSE:
+			LOCK(lock);
 			sock_data->pause=1;
+			UNLOCK(lock);
 			dbg2("draw %d paused\n", fd);
 			break;
 		case DRAW_RESUME:
+			LOCK(lock);
 			sock_data->pause=0;
+			UNLOCK(lock);
 			dbg2("draw %d resumed\n", fd);
 			break;
 		case DRAW_SINGLE:
-			sock_data->draw_single=!sock_data->draw_single;
-			info("draw %d draw_single change to %d\n", fd, sock_data->draw_single);
+		{
+			LOCK(lock);
+			int single=sock_data->draw_single=!sock_data->draw_single;
+			UNLOCK(lock);
+			info("draw %d draw_single change to %d\n", fd, single);
+		}
 			break;
 		default:
-			if(nlen){
-				void* p=malloc(nlen);
-				stread(fd, p, nlen);
-				free(p);
-			}
 			dbg("Unknown cmd: %d with size %d from socket %d. Close connection.\n", cmd, nlen, fd);
-			//do not close(fd) here: sockinfo_close() closes p->fd later and the number may have been reused.
+			//do not close(fd) here: sockinfo_free() closes it later and the number may have been reused.
+			//The next read fails and stops this thread; the next write fails and removes the connection.
 			shutdown(fd, SHUT_RDWR);
 			break;
 		}
-		cmd=0;
 	}
+	pthread_cleanup_pop(1);
+	pthread_cleanup_pop(1);
 	//dbg_time("Stopped listening to drawdaemon at %d, errno=%d, %s\n", fd, errno, strerror(errno));
 	return NULL;
 }
@@ -259,16 +318,12 @@ static void list_destroy(list_t** head){
 	}
 }
 /**
-   Add fd to list of drawing socks. lock is already locked. Sends client
-   information to drawdaemon and starts a thread listening to it.
+   Send client information to a new drawdaemon connection.
 
    @param[in] sock Socket connected to drawdaemon. Closed if writing to it fails.
    @return 0 on success, -1 on failure.
 */
-int draw_add(int sock){
-	//Check that the drawdaemon is live.
-	if(sock==-1) return -1;
-	draw_disabled=0;
+static int draw_hello(int sock){
 	char *buf=0;
 	size_t bufsize=0;
 	FILE *fbuf=open_memstream(&buf,&bufsize);
@@ -289,52 +344,146 @@ end2:
 		ans=-1;
 	}
 	free_default(buf);
-	if(ans==-1) return -1;
-	sockinfo_t *p=NULL;
-	for(p=sock_draws; p; p=p->next){
-		if(p->fd==-1){
-			break;
-		}
-	}
-	if(!p){
-		p=mycalloc(1, sockinfo_t);
-		p->next=sock_draws;
-		sock_draws=p;
-	}
+	return ans==-1?-1:0;
+}
+/**
+   Add a connection to the list of drawing socks and start a thread listening to it. lock must be held.
+
+   @param[in] sock Socket connected to drawdaemon.
+*/
+static void draw_insert_locked(int sock){
+	sockinfo_t *p=mycalloc(1, sockinfo_t);
 	p->fd=sock;
+	PINIT(p->wlock);
+	p->nref=1;
 	if(draw_single!=-1){
 		p->draw_single=1;
 	}
-	pthread_create(&p->thread, NULL, listen_drawdaemon, p);
+	if(!pthread_create(&p->thread, NULL, listen_drawdaemon, p)){
+		p->listening=1;
+	}else{
+		warning("Unable to create thread to listen to drawdaemon at %d\n", sock);
+	}
+	p->next=sock_draws;
+	sock_draws=p;
+}
+/**
+   Add fd to list of drawing socks. Sends client information to drawdaemon and
+   starts a thread listening to it.
+
+   @param[in] sock Socket connected to drawdaemon. Closed if writing to it fails.
+   @return 0 on success, -1 on failure.
+*/
+int draw_add(int sock){
+	if(sock==-1) return -1;
+	SET_DRAW_DISABLED(0);
+	if(draw_hello(sock)) return -1;
+	LOCK(lock);
+	draw_insert_locked(sock);
+	UNLOCK(lock);
 	return 0;
 }
 /**
-   Close a drawdaemon connection and stop the listening thread. The struct itself is kept.
+   Stop the listening thread, close the drawdaemon connection (or send it to
+   the scheduler for reuse if reuse is set), and free the struct. Called
+   without lock by whoever drops the last reference.
 
-   @param[in,out] p Drawdaemon connection. fd is set to -1 and lists are freed.
-   @param[in] reuse Whether to send the socket to the scheduler for reuse.
+   @param[in] p Drawdaemon connection. Freed.
 */
-static void sockinfo_close(sockinfo_t *p, int reuse){
-	if(reuse && p->fd!=-1){
-		if(!WRITECMD(p->fd, DRAW_FINAL, 0)){
-			dbg("send %d back to scheduler for reuse\n", p->fd);
-			scheduler_socket(1, &p->fd, draw_id);
-		}
-	}
-	if(p->thread){
+static void sockinfo_free(sockinfo_t *p){
+	if(p->listening){
 		void *ans;
-		if(pthread_cancel(p->thread) || pthread_join(p->thread, &ans)){
-			dbg("Unable to cancel or join thread\n");
+		pthread_cancel(p->thread);//fails harmlessly if the thread has exited.
+		if(pthread_join(p->thread, &ans)){
+			dbg("Unable to join thread\n");
 		}
-		p->thread=0;
 	}
-	if(p->fd!=-1){
-		close(p->fd);
-		p->fd=-1;
+	if(p->reuse && !WRITECMD(p->fd, DRAW_FINAL, 0)){
+		dbg("send %d back to scheduler for reuse\n", p->fd);
+		scheduler_socket(1, &p->fd, draw_id);
 	}
+	close(p->fd);
 	list_destroy(&p->list);
-	FREE(p->figfn[0]);
-	FREE(p->figfn[1]);
+	free(p->figfn[0]);
+	free(p->figfn[1]);
+	PDEINIT(p->wlock);
+	free(p);
+}
+/**
+   Take a snapshot of the drawdaemon connections with a reference on each.
+
+   @param[out] pn Number of connections.
+   @return Array of connections (NULL if none). Release with sock_put().
+*/
+static sockinfo_t **sock_get(int *pn){
+	sockinfo_t **ps=NULL;
+	int n=0;
+	LOCK(lock);
+	for(sockinfo_t *p=sock_draws; p; p=p->next) n++;
+	if(n){
+		ps=mycalloc(n, sockinfo_t*);
+		n=0;
+		for(sockinfo_t *p=sock_draws; p; p=p->next){
+			p->nref++;
+			ps[n++]=p;
+		}
+	}
+	UNLOCK(lock);
+	*pn=n;
+	return ps;
+}
+/**
+   Drop the references taken by sock_get() and free the array. Frees connections that are no longer referenced.
+
+   @param[in] ps Array of connections from sock_get(). Freed.
+   @param[in] n Number of connections.
+*/
+static void sock_put(sockinfo_t **ps, int n){
+	for(int i=0; i<n; i++){
+		LOCK(lock);
+		int nref=--ps[i]->nref;
+		UNLOCK(lock);
+		if(!nref) sockinfo_free(ps[i]);
+	}
+	free(ps);
+}
+/**
+   Remove a connection from the list and drop the reference of the list. lock must be held.
+   Drawing is disabled when the last connection is removed so that drawdaemon is not relaunched;
+   draw_add() enables it again.
+
+   @param[in,out] p Drawdaemon connection.
+   @param[in] reuse Whether to send the socket to the scheduler for reuse when it is freed.
+   @return The remaining number of references. The caller frees the connection if 0.
+*/
+static int sock_remove_locked(sockinfo_t *p, int reuse){
+	if(!p->removed){
+		for(sockinfo_t **curr=&sock_draws; *curr; curr=&(*curr)->next){
+			if(*curr==p){
+				*curr=p->next;
+				break;
+			}
+		}
+		p->next=NULL;
+		p->removed=1;
+		p->reuse=reuse;
+		p->nref--;
+		if(!sock_draws){
+			dbg("no drawdaemon is connected. set draw_disabled=1\n");
+			SET_DRAW_DISABLED(1);//do not try to restart drawdaemon
+		}
+	}
+	return p->nref;
+}
+/**
+   Remove a connection after a write failure. The caller holds a reference to it.
+
+   @param[in,out] p Drawdaemon connection.
+*/
+static void sock_remove(sockinfo_t *p){
+	LOCK(lock);
+	sock_remove_locked(p, 0);
+	UNLOCK(lock);
 }
 
 /**
@@ -359,7 +508,7 @@ static int launch_drawdaemon(){
 	} else{
 		perror("socketpair");
 		warning("socket pair failed, cannot launch drawdaemon, set draw_disabled=1\n");
-		draw_disabled=1;
+		SET_DRAW_DISABLED(1);
 		sv2[0]=-1;
 	}
 	return sv2[0];
@@ -410,17 +559,21 @@ void draw_helper(void){
 	}
 }
 /**
-   Open a connection to drawdaemon. sock_draw may be set externally, in which case helper=-1.
+   Open a connection to drawdaemon if none is connected. Connections may also be added externally with draw_add().
    Tries to reuse an idle drawdaemon via the scheduler, then to launch one. Sets draw_disabled on failure.
 
    @return 0 if a drawdaemon is connected, nonzero otherwise.
 */
 static int get_drawdaemon(){
 	signal(SIGPIPE, SIG_IGN);
+	//lock is held throughout so that only one drawdaemon is launched. No listener waits for it as the list is empty.
+	LOCK(lock);
 	if(sock_draws){//drawdaemon already connected
+		UNLOCK(lock);
 		return 0;
 	}
-	if(draw_disabled){
+	if(DRAW_DISABLED){
+		UNLOCK(lock);
 		return -1;
 	}
 	int DRAW_NOREUSE=0;
@@ -438,7 +591,6 @@ static int get_drawdaemon(){
 		if(display&&!strlen(display)) display=NULL;
 	}
 #endif
-	LOCK(lock);
 	int sock=-1;
 	//First try reusing existing idle drawdaemon with the same id.
 	while(sock==-1 && !scheduler_socket(-1, &sock, draw_id)){
@@ -462,7 +614,7 @@ static int get_drawdaemon(){
 		} else{//use helper to launch
 			if(stwriteint(sock_helper, draw_id)||streadfd(sock_helper, &sock)){
 				sock=-1;
-				draw_disabled=1;
+				SET_DRAW_DISABLED(1);
 				close(sock_helper);
 				sock_helper=-1;
 				warning("Unable to talk to the helper to launch drawdaemon. set draw_disabled=1.\n");
@@ -472,35 +624,53 @@ static int get_drawdaemon(){
 		}
 	}
 	//prevent hang. too small timeout will prevent large data from passing through.
-	if(sock==-1 || draw_add(sock) || socket_send_timeout(sock, 60)){
-		draw_disabled=1;
+	if(sock!=-1 && socket_send_timeout(sock, 60)){
+		close(sock);
 		sock=-1;
+	}
+	if(sock!=-1 && draw_hello(sock)){
+		sock=-1;//draw_hello() closes sock on failure.
+	}
+	if(sock==-1){
+		SET_DRAW_DISABLED(1);
 		warning("Unable to open drawdaemon. Disable drawing. set draw_disabled=1\n");
+	}else{
+		draw_insert_locked(sock);
 	}
 	UNLOCK(lock);
 	return sock==-1;
 }
 /**
    Tell drawdaemon that this client will no long use the socket. Send the socket to scheduler for future reuse.
+   A connection that another thread is using is closed when that thread is done with it.
 
    @param[in] reuse Whether to send the sockets to the scheduler for reuse.
 */
 void draw_final(int reuse){
-	//called from other threads, need to lock
-	//may be failed if it is invoked by signal handler while draw is in progress
-	if(!sock_draws) return;
-	if(!TRYLOCK(lock)){
-		for(sockinfo_t **curr=&sock_draws; *curr;){
-			sockinfo_t *p=*curr;
-			*curr=p->next;
-			sockinfo_close(p, reuse);
-			FREE(p);
+	//Called from other threads or a signal handler. lock is only held briefly, but give up if it stays
+	//held (e.g., by the thread the signal handler interrupted) instead of deadlocking.
+	int locked=0;
+	for(int itry=0; itry<100 && !(locked=!TRYLOCK(lock)); itry++){
+		usleep(1000);
+	}
+	if(!locked) return;
+	sockinfo_t *pfree=NULL;//connections no longer referenced
+	if(sock_draws){
+		while(sock_draws){
+			sockinfo_t *p=sock_draws;
+			if(!sock_remove_locked(p, reuse)){
+				p->next=pfree;
+				pfree=p;
+			}
 		}
-		if(!sock_draws){
-			dbg("draw_final. set draw_disabled=1\n");
-			draw_disabled=1;//do not try to restart drawdaemon
-		}
-		UNLOCK(lock);
+		dbg("draw_final. set draw_disabled=1\n");
+		SET_DRAW_DISABLED(1);//do not try to restart drawdaemon
+	}
+	UNLOCK(lock);
+	while(pfree){
+		sockinfo_t *p=pfree;
+		pfree=p->next;
+		sockinfo_free(p);
 	}
 }
 
@@ -511,40 +681,48 @@ void draw_final(int reuse){
    3) pause must not be set set.
    If the page does not yet exist in the list, it is inserted and an empty page is sent instead.
 
-   @param[in,out] ps Drawdaemon connection. Its list of pages is updated.
+   @param[in,out] ps Drawdaemon connection. Its list of pages is updated. The caller holds a reference.
    @param[in] fig Category of the figure.
    @param[in] fn Name of the figure. NULL to check fig only.
    @return 0: do not draw. 1: always draw. 2: draw if lock success.
 */
 static int check_figfn(sockinfo_t *ps, const char* fig, const char* fn){
-	if(draw_disabled||ps->fd==-1||ps->pause) return 0;
-	if(!(draw_single==1 && ps->draw_single==1)) return 1;
-	LOCK(lock);
-	list_t* child=0;
-	list_search(&ps->list, &child, fig, 1);
-	int found=0;
-	if(child){
-		if(fn){
-			found=list_search(&child->child, NULL, fn, 1);
-		} else{//don't check fn if not set
-			found=1;
-		}
-	}
+	if(DRAW_DISABLED) return 0;
 	int ans=0;//default is false
-	if(!found){//page is not found
-		//ans=3; //draw without test lock
-		plot_empty(ps, fig, fn);
-	} else{//page is found
-		char** figfn=ps->figfn;
-		if(!mystrcmp(figfn[0], fig)){
-			if(!fn){
-				ans=1;//draw without test lock
-			} else if(!mystrcmp(figfn[1], fn)){
-				ans=2;//draw if lock success
+	int empty=0;
+	LOCK(lock);
+	if(ps->removed||ps->pause){
+		ans=0;
+	}else if(!(draw_single==1 && ps->draw_single==1)){
+		ans=1;
+	}else{
+		list_t* child=0;
+		list_search(&ps->list, &child, fig, 1);
+		int found=0;
+		if(child){
+			if(fn){
+				found=list_search(&child->child, NULL, fn, 1);
+			} else{//don't check fn if not set
+				found=1;
+			}
+		}
+		if(!found){//page is not found
+			empty=1;
+		} else{//page is found
+			char** figfn=ps->figfn;
+			if(!mystrcmp(figfn[0], fig)){
+				if(!fn){
+					ans=1;//draw without test lock
+				} else if(!mystrcmp(figfn[1], fn)){
+					ans=2;//draw if lock success
+				}
 			}
 		}
 	}
 	UNLOCK(lock);
+	if(empty){
+		plot_empty(ps, fig, fn);
+	}
 	return ans;
 }
 
@@ -557,32 +735,43 @@ static int check_figfn(sockinfo_t *ps, const char* fig, const char* fn){
 */
 int draw_current(const char* fig, const char* fn){
     int current=0;
-	if(draw_disabled){
+	if(DRAW_DISABLED){
         current=0;
     }else if(draw_single!=1){
         current=1;
     }else{
-		for(sockinfo_t *ps=sock_draws; ps; ps=ps->next){
-			if(ps->fd==-1) continue;
-            if((current=check_figfn(ps, fig, fn))){
+		int n=0;
+		sockinfo_t **ps=sock_get(&n);
+		sockinfo_t *pc=NULL;
+		for(int i=0; i<n; i++){
+            if((current=check_figfn(ps[i], fig, fn))){
+				pc=ps[i];
                 break;
             }
         }
         if(current==2){//check whether draw is busy
-			static int nskip=0;
-			static int nplot=0;
-            if(TRYLOCK(lock)!=0){//trylock failed
+			int busy=TRYLOCK(pc->wlock);
+			if(!busy) UNLOCK(pc->wlock);
+			int nskip=0, nplot=0;
+			LOCK(lock);
+			if(busy){
+				pc->nskip++;
+				nplot=pc->nplot;
+				pc->nplot=0;
+			}else{
+				pc->nplot++;
+				nskip=pc->nskip;
+				pc->nskip=0;
+			}
+			UNLOCK(lock);
+			if(busy){
                 current=0;
-				nskip++;
                 if(nplot) dbg2("Skip after plot %d times\n", nplot);
-				nplot=0;
-            } else{//trylock success
-				nplot++;
+            } else{
 				if(nskip) dbg2("Resume after skip %d times\n", nskip);
-				nskip=0;
-                UNLOCK(lock);
             }
         }
+		sock_put(ps, n);
     }
 	return current;
 }
@@ -601,13 +790,12 @@ int draw_current_format(const char *fig, const char *format,...){
    Send an empty page with category fig and name fn to the drawdaemon
    connected via ps so that the page appears in the GUI.
 
-   @param[in,out] ps Drawdaemon connection. Closed on write failure.
+   @param[in,out] ps Drawdaemon connection. Removed on write failure. The caller holds a reference.
    @param[in] fig Category of the figure.
    @param[in] fn Name of the figure.
-   @return 0 on success, -1 on write failure (the socket is closed), 1 if serialization fails.
+   @return 0 on success, -1 on write failure (the connection is removed), 1 if serialization fails.
 */
-int plot_empty(sockinfo_t *ps, const char *fig, const char *fn){
-	if(ps->fd==-1) return -1;
+static int plot_empty(sockinfo_t *ps, const char *fig, const char *fn){
 	char *buf=0;
 	int ans=0;
 	size_t bufsize=0;
@@ -621,10 +809,16 @@ int plot_empty(sockinfo_t *ps, const char *fig, const char *fn){
 end2:
 	BUF_POSTPROC;
 	//do not use send_buf here 
-	if(bufsize && !ans && stwrite(ps->fd,buf,bufsize)){
-		info("write to %d failed: %s\n",ps->fd,strerror(errno));
-		ans=-1;
-		sockinfo_close(ps, 0); 
+	if(bufsize && !ans){
+		block_signal(1);//do not interrupt a message
+		LOCK(ps->wlock);
+		if(stwrite(ps->fd,buf,bufsize)){
+			info("write to %d failed: %s\n",ps->fd,strerror(errno));
+			ans=-1;
+		}
+		UNLOCK(ps->wlock);
+		block_signal(0);
+		if(ans==-1) sock_remove(ps);
 	}
 	free_default(buf);
 	return ans;
@@ -640,35 +834,41 @@ end2:
    @param[in] always Whether to send regardless of whether the page is current.
    @return 0 on success, -1 if writing to any drawdaemon failed.
 */
-int send_buf(const char *fig, const char *fn, char *buf, size_t bufsize, int always){
+static int send_buf(const char *fig, const char *fn, char *buf, size_t bufsize, int always){
 	int ans=0;
-	for(sockinfo_t *ps=sock_draws; ps; ps=ps->next){
+	int n=0;
+	sockinfo_t **ps=sock_get(&n);
+	for(int i=0; i<n; i++){
+		sockinfo_t *p=ps[i];
 		/*Draw only if 1) first time (check with check_figfn), 2) is current active*/
-		int fd=ps->fd;
-		if(fd==-1) continue;
-		int needed_i=always?1:check_figfn(ps, fig, fn);
+		int needed_i=always?1:check_figfn(p, fig, fn);
 		if(needed_i==2){
-			if(TRYLOCK(lock)){//line busy
+			if(TRYLOCK(p->wlock)){//line busy
 				needed_i=0;
 			}
 		}else if(needed_i){
-			LOCK(lock);
+			LOCK(p->wlock);
 		}
 		if(needed_i){
-			block_signal(1);//avoid kill/term signal while holding mutex
+			int failed=0;
+			block_signal(1);//do not interrupt a message
 			if(use_udp){
 				error("To be implemented\n");//use sendmmsg with GSO is fastest.
 			} else{
-				if(stwrite(fd, buf, bufsize)){
-					info("write to %d failed: %s\n", fd, strerror(errno));
-					ans=-1;
-					sockinfo_close(ps, 0);//keep struct to avoice race condition
+				if(stwrite(p->fd, buf, bufsize)){
+					info("write to %d failed: %s\n", p->fd, strerror(errno));
+					failed=1;
 				}
 			}
 			block_signal(0);
-			UNLOCK(lock);
+			UNLOCK(p->wlock);
+			if(failed){
+				ans=-1;
+				sock_remove(p);
+			}
 		}
 	}
+	sock_put(ps, n);
 	return ans;
 }
 typedef float dtype;
@@ -683,21 +883,26 @@ typedef float dtype;
    @return 0 if succeeded or nothing to draw, -1 if sending failed, 1 if serialization failed.
 */
 int draw(const char* fig, const plot_data data, const plot_opts_t opts, const char* format, ...){
-	if(draw_disabled) return 0;
+	if(DRAW_DISABLED) return 0;
 	format2fn;
 
 	int ans=0;
 	if(!get_drawdaemon()){
 		int needed=opts.always?1:0;
-		for(sockinfo_t *ps=sock_draws; needed!=1 && ps; ps=ps->next){
-			/*Draw only if 1) first time (check with check_figfn), 2) is current active*/
-			int needed_i=check_figfn(ps, fig, fn);
-			if(needed_i){
-				//dbg("%s %s: %d\n", fig, fn, needed_i);
-				if(!needed||needed==3){
-					needed=needed_i;
+		if(needed!=1){
+			int n=0;
+			sockinfo_t **ps=sock_get(&n);
+			for(int i=0; needed!=1 && i<n; i++){
+				/*Draw only if 1) first time (check with check_figfn), 2) is current active*/
+				int needed_i=check_figfn(ps[i], fig, fn);
+				if(needed_i){
+					//dbg("%s %s: %d\n", fig, fn, needed_i);
+					if(!needed||needed==3){
+						needed=needed_i;
+					}
 				}
 			}
+			sock_put(ps, n);
 		}
 		char* buf=0;
 		size_t bufsize=0;

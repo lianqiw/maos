@@ -1142,7 +1142,8 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 			if(intstat->i0->keywords){
 				real dt=search_keyword_num(intstat->i0->keywords, "dt");
 				if(!isinf(dt)){
-					real ratio=parms->sim.dt*parms->powfs[ipowfs].dtrat/dt;
+					//sim.dt=0 without frozen flow: the signal level is that of sim.dtref.
+					real ratio=(parms->sim.dt>0?parms->sim.dt:parms->sim.dtref)*parms->powfs[ipowfs].dtrat/dt;
 					info("Scale loaded i0/gx/gy by %g\n", ratio);
 					dcellscale(intstat->i0, ratio);
 					dcellscale(intstat->gx, ratio);
@@ -1262,7 +1263,7 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 				//First, recreate sepsf without opdbias
 				int SODIUM_FIT=0;
 				READ_ENV_INT(SODIUM_FIT, 0, 1);
-				if(SODIUM_FIT){
+				if(SODIUM_FIT&&parms->powfs[ipowfs].llt){
 					sodium_fit_wrap(NULL, NULL, &intstat->i0, &intstat->gx, &intstat->gy, intstat->i0, parms, powfs, ipowfs,
 					parms->powfs[ipowfs].r0, parms->powfs[ipowfs].L0, 1, 0, -1);
 				}
@@ -1275,7 +1276,7 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 
 	/*Generating Matched filter */
 	if(parms->powfs[ipowfs].phytype_recon==PTYPE_MF||parms->powfs[ipowfs].phytype_sim==PTYPE_MF){
-		mtch_wrap(parms, powfs, ipowfs);
+		mtch_wrap(parms, powfs, ipowfs, 0);
 		if(parms->save.setup){
 			writebin(powfs[ipowfs].intstat->mtche, "powfs%d_mtche", ipowfs);
 		}
@@ -1522,6 +1523,93 @@ void free_powfs_unused(const parms_t* parms, powfs_t* powfs){
 }
 
 /**
+   Free intstat and all its data.
+
+   @param[in] intstat The intstat to free. May be NULL.
+*/
+static void intstat_free(intstat_t* intstat){
+	if(!intstat) return;
+	cellfree(intstat->fotf);
+	cellfree(intstat->sepsf);
+	cellfree(intstat->i0);
+	cellfree(intstat->gx);
+	cellfree(intstat->gy);
+	dfree(intstat->i0sum);
+	dfree(intstat->i0sumsum);
+	cellfree(intstat->mtche);
+	dcellfree(intstat->cogmask);
+	dfree(intstat->cogsum);
+	free(intstat);
+}
+/**
+   Replace the intstat fields that dither_post() modifies during simulation (i0,
+   gx, gy, mtche, i0sum, i0sumsum, cogmask, cogsum) by copies of those of another
+   intstat.
+
+   @param[in,out] out The intstat to update.
+   @param[in] in The intstat to copy from.
+*/
+static void intstat_copy_runtime(intstat_t* out, const intstat_t* in){
+	cellfree(out->i0); out->i0=dcelldup(in->i0);
+	cellfree(out->gx); out->gx=dcelldup(in->gx);
+	cellfree(out->gy); out->gy=dcelldup(in->gy);
+	cellfree(out->mtche); out->mtche=dcelldup(in->mtche);
+	dcellfree(out->cogmask); out->cogmask=dcelldup(in->cogmask);
+	dfree(out->i0sum); out->i0sum=ddup(in->i0sum);
+	dfree(out->i0sumsum); out->i0sumsum=ddup(in->i0sumsum);
+	dfree(out->cogsum); out->cogsum=ddup(in->cogsum);
+}
+/**
+   Keep a copy of the data of powfs ipowfs that dither_post() modifies during
+   simulation (intstat i0, gx, gy, mtche, i0sum, i0sumsum, cogmask, cogsum, and
+   sanea) before its first modification, so that powfs_runtime_restore() can
+   restore it at the start of the next seed, and mark the data as modified. Does
+   nothing in the last seed.
+
+   @param[in] parms The parameter struct.
+   @param[in,out] powfs The powfs struct array. intstat_setup and sanea_setup are set.
+   @param[in] ipowfs Index of the powfs.
+   @param[in] iseed Index of the current seed.
+*/
+void powfs_runtime_save(const parms_t* parms, powfs_t* powfs, int ipowfs, int iseed){
+	powfs_t* p=powfs+ipowfs;
+	if(iseed+1>=parms->sim.nseed) return;
+	if(!p->setup_saved){
+		if(p->intstat){
+			p->intstat_setup=mycalloc(1, intstat_t);
+			intstat_copy_runtime(p->intstat_setup, p->intstat);
+		}
+		p->sanea_setup=dcelldup(p->sanea);
+		p->setup_saved=1;
+	}
+	p->runtime_modified=1;
+}
+/**
+   Restore the data of powfs ipowfs saved by powfs_runtime_save() if it was
+   modified in the previous seed. The sodium fitting cache, which keeps the
+   result of the previous fitting, is also dropped.
+
+   @param[in,out] powfs The powfs struct array.
+   @param[in] ipowfs Index of the powfs.
+   @return 1 if the data is restored, 0 if it was not modified.
+*/
+int powfs_runtime_restore(powfs_t* powfs, int ipowfs){
+	powfs_t* p=powfs+ipowfs;
+	if(!p->runtime_modified) return 0;
+	if(p->intstat_setup){
+		intstat_copy_runtime(p->intstat, p->intstat_setup);
+	}else{//intstat was created during simulation
+		intstat_free(p->intstat);
+		p->intstat=NULL;
+	}
+	dcellfree(p->sanea);
+	p->sanea=dcelldup(p->sanea_setup);
+	sodium_fit_cache_free(p->sodium_cache);
+	p->sodium_cache=NULL;
+	p->runtime_modified=0;
+	return 1;
+}
+/**
    Free the SHWFS specific data of a powfs.
 
    @param[in,out] powfs The powfs struct array.
@@ -1532,18 +1620,11 @@ static void free_powfs_shwfs(powfs_t* powfs, int ipowfs){
 	dspcellfree(powfs[ipowfs].GS0);
 	dcellfree(powfs[ipowfs].neasim);
 	dcellfree(powfs[ipowfs].sanea);
-	if(powfs[ipowfs].intstat){
-		intstat_t* intstat=powfs[ipowfs].intstat;
-		cellfree(intstat->fotf);
-		cellfree(intstat->mtche);
-		cellfree(powfs[ipowfs].intstat->i0);
-		dfree(intstat->i0sum);
-		dfree(intstat->i0sumsum);
-		dcellfree(intstat->cogmask);
-		dfree(intstat->cogsum);
-		free(intstat);
-		powfs[ipowfs].intstat=NULL;
-	}
+	intstat_free(powfs[ipowfs].intstat);
+	powfs[ipowfs].intstat=NULL;
+	intstat_free(powfs[ipowfs].intstat_setup);
+	powfs[ipowfs].intstat_setup=NULL;
+	dcellfree(powfs[ipowfs].sanea_setup);
 
 	dcellfree(powfs[ipowfs].srot);
 	dcellfree(powfs[ipowfs].srsa);

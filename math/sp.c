@@ -37,7 +37,7 @@ X(sp)* X(spnew)(long nx, long ny, long nzmax){
 	if(ny<0) ny=0;
 	X(sp)* sp=mycalloc(1, X(sp));
 	sp->id=M_SPT;
-	sp->pp=mymalloc((ny+1), spint);
+	sp->pp=mycalloc((ny+1), spint);//zero so that pp[ny] (number of nonzeros) is valid
 	if(nzmax>0){
 		sp->pi=mymalloc(nzmax, spint);
 		sp->px=mymalloc(nzmax, T);
@@ -102,6 +102,7 @@ X(sp)* X(spref)(const X(sp)* A){
 		atomic_add_fetch(A->nref,1);
 	}
 	memcpy(out, A, sizeof(X(sp)));
+	out->fp=NULL;//only the owner writes to and closes the file
 	return out;
 }
 /**
@@ -1368,14 +1369,14 @@ X(sp)* X(spperm)(X(sp)* A, int reverse, long* pcol, long* prow){
    block sizes of bs.
 
    @param[in] A Square block diagonal sparse matrix.
-   @param[in] bs Block size.
+   @param[in] bs Block size. Must divide the size of A.
    @return Newly allocated sparse inverse, or NULL if A is NULL; the caller frees it.
 */
 X(sp)* X(spinvbdiag)(const X(sp)* A, long bs){
 	if(!A) return 0;
 	assert_sp(A);
-	if(A->nx!=A->ny||bs<=0){
-		error("Must be a square matrix and bs must be positive\n");
+	if(A->nx!=A->ny||bs<=0||A->nx%bs){
+		error("Must be a square matrix and bs must be positive and divide the size\n");
 		return NULL;
 	}
 	long nb=A->nx/bs;
@@ -1414,14 +1415,14 @@ X(sp)* X(spinvbdiag)(const X(sp)* A, long bs){
    Extract the diagonal blocks of size bs into cell arrays.
 
    @param[in] A Square block diagonal sparse matrix.
-   @param[in] bs Block size.
+   @param[in] bs Block size. Must divide the size of A.
    @return Newly allocated cell array of nx/bs dense blocks, or NULL if A is NULL; the caller frees it.
 */
 X(cell)* X(spblockextract)(const X(sp)* A, long bs){
 	if(!A) return 0;
 	assert_sp(A);
-	if(A->nx!=A->ny||bs<=0){
-		error("Must be a square matrix and bs must be positive\n");
+	if(A->nx!=A->ny||bs<=0||A->nx%bs){
+		error("Must be a square matrix and bs must be positive and divide the size\n");
 		return NULL;
 	}
 	long nb=A->nx/bs;

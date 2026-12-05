@@ -19,14 +19,14 @@
 /**
    Convert column vector nsax2 or nsax3 to sparse matrix. The third column of nea is coupling.
 
-   @param[in] nea NEA (or its inverse or Cholesky factor) of size nsa x ng or nsa x 3.
+   @param[in] nea NEA (or its inverse or Cholesky factor) of size nsa x ng, or nsa x 3 if ng is 2.
    @param[in] ll Whether to fill the lower left (yx) coupling term.
    @param[in] ur Whether to fill the upper right (xy) coupling term.
    @param[in] ng Number of gradients per subaperture. If ng>2, treat as diagonal matrix (for raw PWFS).
    @return The (nsa*ng) x (nsa*ng) sparse matrix. Newly allocated; the caller frees it.
 */
 dsp* nea2sp(const dmat* nea, int ll, int ur, int ng){
-	if(NY(nea) != ng && NY(nea)!=3){
+	if(NY(nea) != ng && !(ng==2 && NY(nea)==3)){
 		error("nea has wrong format:%ldx%ld. Expect 2 or 3 columns.\n", NX(nea), NY(nea));
 	}
 	if(NY(nea)==ng){//off-diagonal not available
@@ -80,20 +80,21 @@ void nea_check(dmat *nea, long nsa, int ng){
 	} else if(NY(nea)==1){
 		reshape(nea, nsa, NX(nea)/nsa);
 	}
-	if(NX(nea)!=nsa||(NY(nea)!=ng&&NY(nea)!=3)){
-		error("nea has wrong format (%ldx%ld), should be (%ldx%d).\n", NX(nea), NY(nea), nsa, 3);
+	if(NX(nea)!=nsa||(NY(nea)!=ng&&!(ng==2&&NY(nea)==3))){
+		error("nea has wrong format (%ldx%ld), should be (%ldx%d).\n", NX(nea), NY(nea), nsa, ng==2?3:ng);
 	}
 }
 /**
    Common routine for nea_chol, nea_mm, and nea_inv to prepare the output.
 
-   @param[in,out] pout The output. Allocated if NULL; resized if it needs the cross term column.
-   @param[in] in The input, nsa x ng or nsa x 3.
+   @param[in,out] pout The output. Allocated if NULL; resized if it needs the
+   cross term column. Its cross term column is zeroed if the input has none.
+   @param[in] in The input, nsa x ng, or nsa x 3 if ng is 2.
    @param[in] ng Number of gradients per subaperture.
    @return 1 if the cross term (third column) is present and ng is 2, 0 otherwise.
 */
 static int nea_prep(dmat **pout, const dmat *in, const int ng){
-	if(NY(in)!=ng&&NY(in)!=3){
+	if(NY(in)!=ng&&!(ng==2&&NY(in)==3)){
 		error("in has wrong format: %ldx%ld\n", NX(in), NY(in));
 	}
 	int isxy=(NY(in)>ng&&ng==2)?1:0;//cross term
@@ -102,6 +103,8 @@ static int nea_prep(dmat **pout, const dmat *in, const int ng){
 		*pout=dnew(NX(in), ncol);
 	}else if(isxy&&NY((*pout))!=ncol){
 		dresize(*pout, NX(in), ncol);
+	}else if(!isxy&&ng==2&&NY(*pout)==3&&*pout!=in){//remove stale cross term
+		memset(PCOL(*pout, 2), 0, NX(*pout)*sizeof(real));
 	}
 	return isxy;
 }
@@ -181,7 +184,7 @@ void nea_inv(dmat **pout, const dmat *in, int ng, real scale){
 			if(isfinite(invdet)){
 				P(out, isa, 0)=invdet*yy;
 				P(out, isa, 1)=invdet*xx;
-				if(xy) P(out, isa, 2)=-invdet*xy;
+				if(isxy) P(out, isa, 2)=-invdet*xy;
 			}
 		}
 	} else{

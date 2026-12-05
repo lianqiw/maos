@@ -262,9 +262,9 @@ static inline void sum_wrap(Real* res, const Real* a, const int n, cudaStream_t 
 	sum_do<<<REDUCE(n), DIM_REDUCE*sizeof(double), stream>>>(res, a, n);
 }
 /**
-   Accumulate the sum of a into *res (device memory) using the warp
-   synchronous shared memory reduction sum2_do (no warp shuffle); *res must be
-   initialized. Launched with DIM_REDUCE threads per block.
+   Accumulate the sum of a into *res (device memory) using the warp shuffle
+   reduction sum2_do; *res must be initialized. Launched with DIM_REDUCE
+   threads per block.
 
    @param[in,out] res Result in device memory, accumulated into.
    @param[in] a Array of length n.

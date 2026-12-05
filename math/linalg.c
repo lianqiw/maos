@@ -119,6 +119,7 @@ X(mat)* X(tmcc)(const X(mat)* A, const X(mat)* wt){
    @param[in] amp The weighting vector of length Mod->nx. Can be NULL for uniform weighting.
 */
 void X(gramschmidt)(X(mat)*restrict Mod, R* restrict amp){
+	if(isempty(Mod)) return;//also avoids a VLA of size 0
 	const long nmod=Mod->ny;
 	const long nx=Mod->nx;
 	R wtsum=(R)nx;
@@ -421,7 +422,8 @@ X(mat) *X(pinv)(const X(mat) *A, const_anyarray W){
    Then compute exp(A*beta*2^-n) using Tylor expansion.
    Then compute the final answer by taking exponential of 2^n.
 
-   Here threshold is 10 and n=ceil(log2(10*|beta|*max(absmax(A), sqrt(X(norm)(A))))) (at least 0). The
+   Here threshold is 10 and n=ceil(log2(10*|beta|*max(absmax(A), ||A||_F))) (at least 0), where ||A||_F
+   is the Frobenius norm, an upper bound of the 2-norm. The
    Taylor series is truncated after the term of power 9, and the result is squared n times.
 
    @param[in,out] out Output matrix; allocated if NULL, otherwise scaled by alpha and accumulated into.
@@ -437,7 +439,7 @@ void X(expm)(X(mat)** out, R alpha, const X(mat)* A, R beta){
 	//first determine the scaling needed
 	int scaling=0;
 	{
-		R norm=sqrt(X(norm)(A));
+		R norm=X(norm)(A)*sqrt((R)A->ny);//Frobenius norm
 		R max2=X(absmax)(A);
 		if(norm<max2){
 			norm=max2;
@@ -466,9 +468,8 @@ void X(expm)(X(mat)** out, R alpha, const X(mat)* A, R beta){
 	}
 	X(add)(out, alpha, result, 1);
 	if(X(hasnan)(*out)){
-		static int count=-1; count++;
 		dbg("scaling=%d. exp2=%g\n", scaling, exp2(-scaling));
-		writebin(A, "error_expm_%d_%f", count, beta);
+		writebin(A, "error_expm_%f", beta);
 		error("expm returns NaN\n");
 	}
 	X(free)(m_small);
@@ -550,7 +551,7 @@ void X(svd)(X(mat)** U, XR(mat)** Sdiag, X(mat)** VT, const X(mat)* A){
 		return;
 	}
 //#if !defined(COMP_SINGLE) && !defined(COMP_COMPLEX)
-	if(NX(A)>500&&X(svd_ext)){
+	if(NX(A)>500&&NX(A)>=NY(A)&&X(svd_ext)){//the GPU routine requires nx>=ny
 		//dbg_once("Using external routine for dsvd of size %ldx%ld\n", NX(A), NY(A));
 		X(svd_ext)(U, Sdiag, VT, A);
 		return;

@@ -163,7 +163,8 @@ static void amoeba(T** p, T y[], int ndim, T ftol,
    Search minimum along multiple dimenstions using the downhill simplex method. The initial simplex is
    created by perturbing each dimension of x by 5%.
 
-   @param[in,out] x Initial (warm restart) values on input and the minimum location on output.
+   @param[in,out] x Initial (warm restart) values on input and the minimum location on output. Entries
+   should be nonzero: a zero entry is not perturbed, so that dimension is not searched.
    @param[in] nmod Number of dimensions.
    @param[in] ftol Absolute convergence tolerance of the function value.
    @param[in] nmax Maximum number of function evaluations (5000 if not positive).
