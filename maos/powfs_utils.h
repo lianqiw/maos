@@ -27,9 +27,9 @@
 #ifndef AOS_MAOS_POWFS_UTILS_H
 #define AOS_MAOS_POWFS_UTILS_H
 #include "common.h"
-void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs);
+void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs, int update);
 void cog_wrap(const parms_t* parms, powfs_t* powfs, int ipowfs, int update);
-void setup_shwfs_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int mode, int icol, real deltah, real thresh);
+void setup_shwfs_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int mode, real col, real deltah, real thresh);
 void etf_release(powfs_t* powfs, etf_t** petf);
 void shwfs_grad_wrap(dmat **pgrad, const dcell *ints, const parms_t *parms, const powfs_t *powfs, int iwfs, int phytype);
 void maxapriori(real *g, const dmat *ints, const parms_t *parms, 

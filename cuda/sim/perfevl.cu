@@ -54,14 +54,14 @@ const int TT_NBX=128;
 */
 __global__ static void calc_ptt_do(Real* cc, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
 	const Real* restrict amp){
-	__shared__ Real ccb[4][TT_NBX];
+	__shared__ double ccb[4][TT_NBX];//accumulate in double to avoid round off
 
 	for(int i=0; i<4; i++){
 		ccb[i][threadIdx.x]=0.f;
 	}
 	int istep=blockDim.x*gridDim.x;
 	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<nloc; i+=istep){
-		const Real tmp=phi[i]*amp[i];
+		const double tmp=(double)phi[i]*amp[i];
 		ccb[0][threadIdx.x]+=tmp*phi[i];
 		ccb[1][threadIdx.x]+=tmp;
 		ccb[2][threadIdx.x]+=tmp*loc[i][0];
@@ -77,7 +77,7 @@ __global__ static void calc_ptt_do(Real* cc, const Real(*restrict loc)[2], const
 	}
 	__syncthreads();
 	if(threadIdx.x<4){
-		atomicAdd(&cc[threadIdx.x], ccb[threadIdx.x][0]);
+		atomicAdd(&cc[threadIdx.x], (Real)ccb[threadIdx.x][0]);
 	}
 }
 /**
@@ -145,16 +145,16 @@ static int calc_ptt_post(real* rmsout, real* coeffout, const real ipcc, const dm
 */
 __global__ static void calc_ngsmod_do(Real* cc, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
 	const Real* restrict amp){
-	__shared__ Real ccb[7][TT_NBX];
+	__shared__ double ccb[7][TT_NBX];//accumulate in double to avoid round off
 
 #pragma unroll
 	for(int i=0; i<7; i++){
 		ccb[i][threadIdx.x]=0.f;
 	}
 	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<nloc; i+=blockDim.x*gridDim.x){
-		const Real tmp=phi[i]*amp[i];
-		const Real x=loc[i][0];
-		const Real y=loc[i][1];
+		const double tmp=(double)phi[i]*amp[i];
+		const double x=loc[i][0];
+		const double y=loc[i][1];
 		ccb[0][threadIdx.x]+=tmp*phi[i];
 		ccb[1][threadIdx.x]+=tmp;
 		ccb[2][threadIdx.x]+=tmp*x;
@@ -175,7 +175,7 @@ __global__ static void calc_ngsmod_do(Real* cc, const Real(*restrict loc)[2], co
 	__syncthreads();
 
 	if(threadIdx.x<7){
-		atomicAdd(&cc[threadIdx.x], ccb[threadIdx.x][0]);
+		atomicAdd(&cc[threadIdx.x], (Real)ccb[threadIdx.x][0]);
 	}
 }
 /**
@@ -436,8 +436,9 @@ void* gpu_perfevl_queue(thread_t* info){
 				||(parms->evl.psfol==2&&parms->evl.psf->p[ievl]))){
 			  //calculate Openloop PSF. we also test psfisim to synchronize with psfcl.
 			curmat opdcopy;
+			//cc_ol[0] is the OPD norm; the PTT inner products start at cc_ol[1] (as in calc_ptt_post).
 			curmv(cuglobal->perf.coeff[ievl](), 0, cudata->perf.imcc,
-				cuglobal->perf.cc_ol[ievl](), 'n', 1, stream);
+				cuglobal->perf.cc_ol[ievl]()+1, 'n', 1, stream);
 			Copy(opdcopy, iopdevl, stream);
 			if(parms->evl.pttr->p[ievl]){//remove piston/tip/tilt
 				curaddptt(opdcopy, cudata->perf.locs(), cuglobal->perf.coeff[ievl](), -1, -1, -1, stream);
@@ -513,7 +514,7 @@ void* gpu_perfevl_queue(thread_t* info){
 		PERFEVL_WFE_GPU(cuglobal->perf.cc_cl[ievl](), cuglobal->perf.ccb_cl[ievl]);
 		if(do_psf_cov&&(parms->evl.psf->p[ievl]&1)){//also do normal psf
 			curmv(cuglobal->perf.coeff[ievl](), 0, cudata->perf.imcc,
-				cuglobal->perf.cc_cl[ievl](), 'n', 1, stream);
+				cuglobal->perf.cc_cl[ievl]()+1, 'n', 1, stream);
 			if(parms->evl.pttr->p[ievl]){
 				curaddptt(iopdevl, cudata->perf.locs(), cuglobal->perf.coeff[ievl], -1, -1, -1, stream);
 			} else{
@@ -588,19 +589,21 @@ void* gpu_perfevl_sync(thread_t* info){
 		real* pclmp=PCOL(simu->clmp->p[ievl], isim);
 		real* polep=PCOL(simu->olep->p[ievl], isim);
 		real* pclep=PCOL(simu->clep->p[ievl], isim);
-		CUDA_SYNC_STREAM;
-		PERFEVL_WFE_CPU(ans1, polep, polmp, simu->oleNGSmp, cuglobal->perf.ccb_ol[ievl]);
-		PERFEVL_WFE_CPU(ans2, pclep, pclmp, simu->cleNGSmp, cuglobal->perf.ccb_cl[ievl]);
-		if(ans1||ans2){
-			static int status=0;
-			if(status>2){
-				error("Step %5d: Perfevl fails, quite after %d redos\n", isim, status);
+		for(int iredo=0; ; iredo++){
+			CUDA_SYNC_STREAM;
+			PERFEVL_WFE_CPU(ans1, polep, polmp, simu->oleNGSmp, cuglobal->perf.ccb_ol[ievl]);
+			PERFEVL_WFE_CPU(ans2, pclep, pclmp, simu->cleNGSmp, cuglobal->perf.ccb_cl[ievl]);
+			if(!ans1&&!ans2) break;
+			if(iredo>2){
+				error("Step %5d: Perfevl fails, quit after %d redos\n", isim, iredo);
 			}else{
 				warning("Step %5d: Perfevl fails, redo\n", isim);
 			}
-			status++;
-			gpu_perfevl_queue(info);
-			gpu_perfevl_sync(info);
+			//redo this direction only
+			thread_t info2=*info;
+			info2.start=ievl;
+			info2.end=ievl+1;
+			gpu_perfevl_queue(&info2);
 		}
 		//info("thread %ld gpu %d ievl %d end\n", thread_id(), cudata->igpu, ievl);
 	}//for ievl

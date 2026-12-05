@@ -56,6 +56,6 @@ enum{
 
 void mvm_client_init(const char *host, int port, dmat *mvm, int ngpu);
 void mvm_client_send_m(dmat *mvm, int ngpu);
-void mvm_client_recon(int mvmsize, dcell *dm, dcell *grad);
+void mvm_client_recon(int mvmsize, int *nscan, dcell *dm, dcell *grad);
 void mvm_client_close(void);
 #endif

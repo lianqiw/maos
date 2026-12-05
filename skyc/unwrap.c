@@ -178,10 +178,8 @@ static void convert_wvf(GENPISTAT_S* data){
 		long msa=parms->maos.msa[ipowfs];/*in 1-d */
 		char fnwvf[PATH_MAX], fnphase[PATH_MAX];
 		mymkdir("%s/phase", dirstart);
-		snprintf(fnwvf, PATH_MAX, "%s/wvfout/wvfout_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
-		snprintf(fnphase, PATH_MAX, "%s/phase/phase_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
+		skyc_fn(fnwvf, parms, dirstart, "wvfout", seed, ipowfs, thetax, thetay);
+		skyc_fn(fnphase, parms, dirstart, "phase", seed, ipowfs, thetax, thetay);
 		if(!zfexist("%s",fnwvf)||zfexist("%s",fnphase)){
 			continue;
 		}

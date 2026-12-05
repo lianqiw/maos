@@ -38,6 +38,7 @@ protected:
     culoc_t floc;
     dir_t *dir;
     cusp actslave;
+    Real tikcr;     /**<Tikhonov regularization added to the left hand side (fit.tikcr scaled as in setup_fit_matrix()).*/
     cusp actT;      /**<Treatment of stuck, extrapolated, and floating actuators included in the CPU HA (dmfit_t.actT).*/
     curcell dmact;  /**<DM commands after actT.*/
     map2map hxp, hxp0, hxp1, ha, ha0, ha1;

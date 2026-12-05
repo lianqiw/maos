@@ -1048,8 +1048,9 @@ void sho_free(sho_t *sho){
    Also compute the average position between 0 and dt (for WFS integration) if avg is set.
 
    dt is divided into ceil(dt/sho->dt) sub steps (sho->dt is 1% of the
-   resonance period). Each sub step is an explicit (forward) Euler update:
-   ddx=-c1*dx-c2*x+c2*xi, x+=dt*dx, dx+=dt*ddx.
+   resonance period). Each sub step is a semi-implicit (symplectic) Euler
+   update: ddx=-c1*dx-c2*x+c2*xi, dx+=dt*ddx, x+=dt*dx. Unlike the explicit
+   Euler update, it is stable for small damping.
 
    @param[out] xout_ Output position (or average position if avg is set). Allocated if NULL.
    @param[in,out] sho SHO state. If NULL, xi is copied to xout_.
@@ -1074,8 +1075,8 @@ void sho_step(panyarray xout_, sho_t *sho, anyarray xi_, real dt, int avg){
 		dcelladd(&sho->ddx, 0, sho->dx, -sho->c1);
 		dcelladd(&sho->ddx, 1, sho->x,  -sho->c2);
 		dcelladd(&sho->ddx, 1, xi,       sho->c2);
-		dcelladd(&sho->x,   1, sho->dx,  dt);//update position
-		dcelladd(&sho->dx,  1, sho->ddx, dt);//update position
+		dcelladd(&sho->dx,  1, sho->ddx, dt);//update velocity
+		dcelladd(&sho->x,   1, sho->dx,  dt);//update position with the new velocity
 		if(avg) dcelladd(xout, 1, sho->x, scale);
 	}
 	if(!avg){

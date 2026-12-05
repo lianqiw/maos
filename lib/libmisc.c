@@ -98,7 +98,8 @@ void addnoise_grad(dmat* grad, const dmat* neal, rand_t* srand){
    For each spot, the peak is searched in a wsize*wsize window centered at the
    nominal position, then the CoG of the pixels above 20% (of the max-min range
    above the min) is computed in a wsize*wsize window centered at the peak. The
-   windows are not checked against the image boundary.
+   windows are clipped by the image boundary. A spot whose search window is
+   entirely outside of the image gets NAN position and zero intensity.
 
    @param[in,out] cg n*3 The determined position (in pixel) and total intensity. Allocated if NULL.
    The position is left unchanged if the thresholded sum does not exceed the threshold.
@@ -113,13 +114,14 @@ int cog_multi(dmat** cg, const dmat* im, const dmat* loc, int wsize){
 	}
 	dmat* pcg=*cg;
 	int wsize2=(wsize-1)/2;
+	const int nx=(int)NX(im), ny=(int)NY(im);
 	for(int iloc=0; iloc<NX(loc); iloc++){
 		int cx=P(loc, iloc, 0);
 		int cy=P(loc, iloc, 1);
 		int cx2=cx, cy2=cy;
 		real  cmax=-INFINITY, cmin=INFINITY;
-		for(int jy=cy-wsize2; jy<=cy+wsize2; jy++){
-			for(int jx=cx-wsize2; jx<=cx+wsize2; jx++){
+		for(int jy=MAX(0, cy-wsize2); jy<=MIN(ny-1, cy+wsize2); jy++){
+			for(int jx=MAX(0, cx-wsize2); jx<=MIN(nx-1, cx+wsize2); jx++){
 				if(P(im, jx, jy)>cmax){
 					cmax=P(im, jx, jy);
 					cx2=jx;
@@ -130,16 +132,17 @@ int cog_multi(dmat** cg, const dmat* im, const dmat* loc, int wsize){
 				}
 			}
 		}
-		//Invalid subimage
-		if(abs(cx2-cx)>wsize2||abs(cy2-cy)>wsize2){
+		//Invalid subimage (outside of the image)
+		if(cmax==-INFINITY){
 			P(pcg, iloc, 0)=NAN;
 			P(pcg, iloc, 1)=NAN;
+			P(pcg, iloc, 2)=0;
 			continue;
 		}
 		real thres=cmax*0.2+cmin*0.8;
 		real sum=0, sumx=0, sumy=0;
-		for(int jy=cy2-wsize2; jy<=cy2+wsize2; jy++){
-			for(int jx=cx2-wsize2; jx<=cx2+wsize2; jx++){
+		for(int jy=MAX(0, cy2-wsize2); jy<=MIN(ny-1, cy2+wsize2); jy++){
+			for(int jx=MAX(0, cx2-wsize2); jx<=MIN(nx-1, cx2+wsize2); jx++){
 				real val=P(im, jx, jy);
 				if(val>thres){
 					sum+=val;

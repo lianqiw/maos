@@ -2632,7 +2632,6 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 			}
 		}
 	
-		powfsi->phytype_sim1=powfsi->phytype_sim;//save value
 
 		if(powfsi->skip!=2){//Only for none Truth WFS
 			if(powfsi->type==WFS_PY&&lltcfg){
@@ -2698,6 +2697,9 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 	lresize(parms->lopowfs, parms->nlopowfs, 1);
 	if(parms->npowfs&&!parms->nhipowfs){
 		warning("There is no high order WFS.\n");
+	}
+	if(parms->sim.dtrat_lo<0){//no WFS measures tip/tilt. Avoid negative rates used in modulo and division.
+		parms->sim.dtrat_lo=parms->sim.dtrat_lofast=(parms->sim.dtrat_hi>0?parms->sim.dtrat_hi:1);
 	}
 	if(parms->sim.dtrat_lo%parms->sim.dtrat_lofast!=0){
 		error("Slower dtrat=%d has to be multiple of %d\n",parms->sim.dtrat_lo,parms->sim.dtrat_lofast);
@@ -3345,6 +3347,8 @@ static void setup_parms_postproc_recon(parms_t *parms){
 			parms->nmoao=0;
 			free(parms->moao);
 			parms->moao=NULL;
+		}else if(parms->recon.mvm){//MOAO fits the tomography output (simu->opdr), which the MVM does not compute.
+			error("MOAO is not supported with recon.mvm.\n");
 		}
 	}
 	if(parms->recon.split){//recon.split is determined in postproc_sim
@@ -3709,7 +3713,8 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}
 		/*required memory to hold memory. */
 		long covmem=(long)round(pow(parms->aper.d/parms->evl.dx,4))*8*fnd;
-		if(covmem>MAX(NMEM,LONG_MAX/2)&&parms->evl.dx>parms->atmr.dx*0.25+EPS){/*4G or actual */
+		const long memlim=MIN(NMEM>0?NMEM:LONG_MAX, 4L<<30);/*4G or actual memory*/
+		if(covmem>memlim&&parms->evl.dx>parms->atmr.dx*0.25+EPS){
 			warning("parms->evl.dx=%g is probably too large to save ecxx. Recommend parms->evl.dx=%g\n",parms->evl.dx,parms->atmr.dx*0.25);
 		}
 	}
@@ -3857,7 +3862,6 @@ static void setup_parms_postproc_misc(parms_t *parms){
 		}
 	}
 	for(int ievl=0; ievl<parms->evl.nevl; ievl++){
-		parms->evl.npsf+=(P(parms->evl.psf,ievl)>0);
 		if((P(parms->evl.psf,ievl)&2)){//request ngs mode removed PSF
 			if(!parms->recon.split||!isinf(P(parms->evl.hs, ievl))){
 				P(parms->evl.psf, ievl)^=2;
@@ -3869,6 +3873,7 @@ static void setup_parms_postproc_misc(parms_t *parms){
 				P(parms->evl.psf,ievl)^=2;
 			}
 		}
+		parms->evl.npsf+=(P(parms->evl.psf,ievl)>0);//after evl.psf is final (used to average evl.psfol==2)
 	}
 	if(parms->dbg.dmoff){
 		if(NX(parms->dbg.dmoff)!=parms->ndm){

@@ -164,12 +164,15 @@ int stwritestrarr(int sfd, const char* const* str, int nstr){
    @param[in] sfd Socket or file descriptor.
    @param[out] str Newly allocated array of newly allocated strings; the caller frees each string and the array.
    @param[out] nstr Number of strings.
-   @return 0 on success, nonzero on failure.
+   @return 0 on success, nonzero on failure, including a negative count or one above 2^20.
 */
 int streadstrarr(int sfd, char*** str, int* nstr){
 	int ans=streadint(sfd, nstr);
 	if(ans) return ans;
-	if(*nstr<0) return -1;
+	if(*nstr<0||*nstr>(1<<20)){//protect against corrupted or malicious count
+		warning("string count %d is invalid\n", *nstr);
+		return -1;
+	}
 	*str=mycalloc((size_t)*nstr, char*);
 	for(int istr=0; istr<*nstr&&!ans; istr++){
 		ans=streadstr(sfd, &(*str)[istr]);

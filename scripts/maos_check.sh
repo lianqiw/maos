@@ -38,22 +38,22 @@ esac
 
 case $D in
     5)
-	REF_GPU=(1203.2 107.8 108.1 125.4 122.5 120.5 117.5 126.8 136.6 634.3 560.0 115.2 147.6 143.9 140.9 144.1 124.0 129.1 161.1 168.5 160.1 160.3 159.4 151.7 159.4 162.3 0.3 13.6) #2026-12-03 hesperus D=5, with the GPU fitting, CBS, and tomography iteration fixes
-	REF_GPU_TT=(1082.1 21.8 22.9 23.2 21.8 25.8 19.5 27.5 27.3 492.3 389.2 22.7 60.0 54.8 36.2 47.5 26.7 52.6 63.7 76.8 59.8 60.0 60.0 59.8 60.2 65.1 0.2 1.2) #2026-12-03 hesperus D=5, with the GPU fitting, CBS, and tomography iteration fixes
-	REF_CPU=(1203.2 107.2 108.5 125.4 122.2 120.4 117.6 126.7 137.2 633.8 564.0 117.2 147.3 144.3 140.9 143.7 123.9 127.1 161.6 168.9 159.9 160.3 158.3 152.0 160.2 163.2 0.3 13.6) #2026-12-03 hesperus D=5
-	REF_CPU_TT=(1082.1 20.9 24.6 23.3 19.7 26.4 19.8 26.5 26.4 491.6 389.7 20.5 60.5 56.7 36.0 45.8 26.8 48.3 64.6 77.0 59.7 60.2 59.8 60.5 60.2 67.1 0.2 1.2) #2026-12-03 hesperus D=5
+	REF_GPU=(1203.2 106.9 107.3 125.3 122.5 120.1 116.6 127.7 136.6 647.6 562.1 115.3 147.6 142.4 140.6 143.1 124.2 128.8 160.6 171.5 159.2 158.7 157.1 150.8 158.2 161.2 0.3 13.4) #2026-12-05 hesperus D=5, mean from the quarter of the simulation after convergence
+	REF_GPU_TT=(1082.1 19.9 23.3 23.8 23.4 24.9 16.9 29.7 26.1 511.5 384.5 22.6 62.5 54.8 36.8 46.3 26.9 52.6 65.3 83.4 61.3 60.2 60.1 57.2 61.0 63.9 0.2 1.1) #2026-12-05 hesperus D=5, mean from the quarter of the simulation after convergence
+	REF_CPU=(1203.2 106.6 107.8 125.4 121.6 120.0 116.6 127.3 136.9 646.5 567.1 116.6 147.6 142.9 140.4 142.8 124.1 128.1 160.5 169.9 158.9 158.4 157.0 151.2 158.1 162.9 0.3 13.3) #2026-12-05 hesperus D=5, mean from the quarter of the simulation after convergence
+	REF_CPU_TT=(1082.1 19.9 23.8 23.9 19.0 24.5 16.8 28.1 27.2 509.9 385.1 20.0 63.6 56.2 36.3 45.2 27.0 50.4 66.1 79.1 61.0 60.8 60.3 57.7 60.9 67.4 0.2 1.2) #2026-12-05 hesperus D=5, mean from the quarter of the simulation after convergence
 	;;
     10)
-	REF_GPU=(1494.0 110.8 110.5 126.6 117.8 128.1 115.1 190.3 201.6 924.8 759.6 121.9 146.9 136.2 141.1 142.2 128.5 117.1 156.7 170.0 159.5 159.9 158.0 146.8 158.8 162.3 1.8 21.2 47.3 22.0) #2026-12-03 hesperus D=10, with the GPU fitting, CBS, and tomography iteration fixes; petal and segment control (LTAO, Keck) added
-	REF_GPU_TT=(1133.8 25.0 23.5 23.2 23.4 24.5 24.8 48.9 41.7 664.6 501.1 15.7 30.4 45.5 22.5 30.9 12.0 24.4 40.3 73.6 44.1 44.0 45.1 25.0 45.3 48.1 0.9 3.3 7.8 3.5) #2026-12-03 hesperus D=10, with the GPU fitting, CBS, and tomography iteration fixes; petal and segment control (LTAO, Keck) added
-	REF_CPU=(1494.0 110.9 111.0 126.4 117.9 128.1 115.2 189.9 198.9 924.8 759.9 120.8 146.4 136.9 141.0 142.2 128.5 116.8 156.6 166.3 159.3 158.8 160.0 146.7 158.1 161.0 1.8 20.9 47.4 21.9) #2026-12-03 hesperus D=10; petal and segment control (LTAO, Keck) added
-	REF_CPU_TT=(1133.8 25.2 24.6 22.9 24.6 24.6 24.9 48.0 36.5 664.6 501.1 14.2 30.3 47.3 22.3 30.8 12.0 22.2 40.7 66.3 43.8 44.3 44.3 24.4 44.0 46.5 0.9 3.2 7.8 3.4) #2026-12-03 hesperus D=10; petal and segment control (LTAO, Keck) added
+	REF_GPU=(1494.0 111.4 111.2 126.2 117.6 127.1 114.9 193.2 197.7 922.9 769.1 122.0 149.1 136.3 140.8 141.7 127.9 117.7 156.6 168.4 158.9 157.8 157.4 146.6 157.9 160.5 1.9 21.2 46.7 20.1) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
+	REF_GPU_TT=(1133.8 26.6 27.5 22.2 22.9 24.0 23.6 52.9 38.2 662.4 514.7 16.0 30.4 43.9 23.8 30.2 12.5 25.1 40.2 70.5 41.5 40.6 41.6 25.6 42.2 45.2 1.0 3.3 7.6 3.1) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
+	REF_CPU=(1494.0 111.2 111.1 126.4 117.5 127.2 114.9 191.6 198.4 922.5 769.8 120.9 150.3 135.7 140.6 141.6 127.9 116.8 155.9 163.2 159.3 157.7 158.9 146.1 157.9 160.1 1.8 20.9 46.8 20.0) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
+	REF_CPU_TT=(1133.8 25.9 25.7 24.9 23.0 23.8 23.9 51.3 39.9 662.0 514.7 14.4 32.0 43.0 23.4 30.3 12.6 22.1 38.8 57.2 41.6 40.5 40.9 23.6 41.0 43.9 0.9 3.2 7.6 3.0) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
 	;;
     30)
-	REF_GPU=(1835.9 118.3 118.0 124.7 122.2 149.5 134.9 384.8 402.1 795.6 769.1 128.4 135.3 136.4 145.1 146.7 131.6 124.9 160.4 178.2 168.0 160.9 159.4 163.6 0.9 48.9 208.5 168.7 29.3 16.7) #2026-12-03 hesperus D=30, with the GPU fitting, CBS, and tomography iteration fixes; petal (recon.petalasync=0, 400 steps) and segment control added 2026-12-04; petal and segment control with LTAO
-	REF_GPU_TT=(826.4 33.7 32.3 31.6 29.6 55.1 57.5 48.6 64.5 195.3 159.0 8.0 28.5 26.4 23.7 31.3 3.2 15.6 30.0 48.4 27.4 26.1 27.0 28.9 0.4 28.8 54.1 52.8 8.1 1.8) #2026-12-03 hesperus D=30, with the GPU fitting, CBS, and tomography iteration fixes; petal (recon.petalasync=0, 400 steps) and segment control added 2026-12-04; petal and segment control with LTAO
-	REF_CPU=(1835.9 118.0 118.8 124.3 122.8 000.0 135.3 385.3 400.9 794.3 769.1 127.8 134.5 136.6 145.0 146.2 131.6 124.3 160.3 178.3 168.0 000.0 159.2 162.7 1.0 49.4 209.3 000.0 29.4 16.7) #2026-12-03 hesperus D=30; petal (recon.petalasync=0, 400 steps) and segment control added 2026-12-04; petal and segment control with LTAO
-	REF_CPU_TT=(826.4 32.0 33.5 30.0 32.0 000.0 58.2 49.3 64.0 194.1 159.1 9.2 27.9 27.1 23.7 30.7 3.2 16.2 30.5 49.2 26.3 000.0 27.3 27.4 0.4 29.5 57.5 000.0 8.1 2.1) #2026-12-03 hesperus D=30; petal (recon.petalasync=0, 400 steps) and segment control added 2026-12-04; petal and segment control with LTAO
+	REF_GPU=(1835.9 119.3 118.9 125.4 123.0 149.5 133.0 391.9 407.4 787.3 763.9 128.6 134.8 135.9 145.1 146.1 131.3 124.8 159.6 176.6 168.9 160.3 159.1 163.5 0.9 48.8 207.9 167.4 26.6 14.9) #2026-12-05 hesperus D=30, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
+	REF_GPU_TT=(826.4 36.5 35.0 34.9 32.5 55.0 53.9 49.3 63.7 192.7 161.4 8.6 24.1 24.5 24.7 30.4 3.0 14.2 27.4 43.9 26.4 24.1 26.0 28.6 0.4 28.7 53.5 49.2 7.6 1.6) #2026-12-05 hesperus D=30, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
+	REF_CPU=(1835.9 119.0 118.8 125.7 122.6 000.0 133.1 391.0 406.4 787.3 763.5 127.9 134.6 136.6 144.8 145.6 131.3 124.2 159.6 176.9 168.5 000.0 159.2 163.1 1.0 49.3 208.2 000.0 26.7 14.8) #2026-12-05 hesperus D=30, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
+	REF_CPU_TT=(826.4 35.6 34.2 34.5 32.1 000.0 54.3 48.3 61.2 193.3 161.5 8.7 23.5 26.7 24.5 30.4 3.0 15.1 27.3 44.5 26.1 000.0 27.5 28.2 0.4 29.5 58.0 000.0 7.6 1.9) #2026-12-05 hesperus D=30, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
 	;;
     *)
 	REF_GPU=()

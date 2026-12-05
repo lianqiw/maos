@@ -51,13 +51,12 @@ void prep_GP(Array<short2, Gpu>& GPp, Real* GPscale, cusp& GPf, const dsp* GP, c
 		const spint* pp=GPt->pp;
 		const spint* pi=GPt->pi;
 		const real* px=GPt->px;
-		//convert the max Real to max 2 byte integer
-		const real pxscale=floor(32767./dvecabsmax(px, GPt->nzmax));
 		const int zmax=(int)round(pos);
 		const int np1=zmax+1;
 		const int np=np1*np1;
 		int nsa=saloc->nloc;
-		short2* partxy=mycalloc(np*nsa, short2);//need to zero memory
+		//accumulate in real first; entries may add up in the same slot
+		real(*partxy)[2]=(real(*)[2])mycalloc(np*nsa*2, real);//need to zero memory
 		const real dx1=1./ploc->dx;
 		const real dy1=1./ploc->dy;
 		for(int ic=0; ic<GPt->ny; ic++){
@@ -82,18 +81,22 @@ void prep_GP(Array<short2, Gpu>& GPp, Real* GPscale, cusp& GPf, const dsp* GP, c
 				if(zx>zmax) zx=zmax;
 				if(zy<0) zy=0;
 				if(zy>zmax) zy=zmax;
-				if(ic<nsa){
-					partxy[np*isa+zx+zy*np1].x+=(short)round(px[ir]*pxscale);
-				} else{
-					partxy[np*isa+zx+zy*np1].y+=(short)round(px[ir]*pxscale);
-				}
+				partxy[np*isa+zx+zy*np1][ic<nsa?0:1]+=px[ir];
 			}
 		}
 		dspfree(GPt);
+		//convert the max value to max 2 byte integer
+		const real pxscale=floor(32767./dvecabsmax(partxy[0], np*nsa*2));
+		short2* partxys=mycalloc(np*nsa, short2);
+		for(int i=0; i<np*nsa; i++){
+			partxys[i].x=(short)round(partxy[i][0]*pxscale);
+			partxys[i].y=(short)round(partxy[i][1]*pxscale);
+		}
 		GPp.init(np, nsa);
-		DO(cudaMemcpy(GPp(), partxy, sizeof(short2)*np*nsa, H2D));
+		DO(cudaMemcpy(GPp(), partxys, sizeof(short2)*np*nsa, H2D));
 		*GPscale=1./pxscale;
 		myfree(partxy);//need to match myfree with mycalloc
+		myfree(partxys);
 	} else{/*use sparse */
 		dbg("GP uses sparse matrix: pos=%g, xdiff=%g, ydiff=%g.\n", pos, xdiff, ydiff);
 		GPf=cusp(GP);

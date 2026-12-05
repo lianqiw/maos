@@ -41,6 +41,9 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 	const int ndm=parms->ndm;
 	const int nwfs=parms->nwfsr;
 	cell* GAlsr;
+	/*Free old matrices if any (when the reconstructor is updated). */
+	muv_free(&recon->LR);
+	muv_free(&recon->LL);
 	if(parms->recon.split){ //high order wfs only in split mode. 
 		GAlsr=recon->GAhi;
 	} else{ //all wfs in integrated mode. 

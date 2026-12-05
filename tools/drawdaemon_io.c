@@ -503,22 +503,52 @@ static void drawdata_clear_older(float timclear){
 		}
 	}
 }
-//CATCH_TO handles time out.
-#define READ_BUF_INT(p) p=*(int*)(buf+boff); boff+=sizeof(int)
-#define READ_BUF_N(p, len) memcpy(p, buf+boff,len); boff+=len
-#define READ_BUF_STR(p) 
+//CATCH_TO handles time out. BUF_CHECK closes the connection if a command reads beyond the message.
+#define BUF_CHECK(len) if((long)(len)<0 || boff+(long)(len)>blen){close(sock); sock=-1; warning_time("invalid message: read %ld bytes at %d of %d.\n", (long)(len), boff, blen); break;}
+#define READ_BUF_INT(p) BUF_CHECK(sizeof(int)); memcpy(&p, buf+boff, sizeof(int)); boff+=sizeof(int)
+#define READ_BUF_N(p, len) BUF_CHECK(len); memcpy(p, buf+boff,len); boff+=len
 #define CATCH_TO(A,p) if(A) {if(errno==EAGAIN ||errno==EWOULDBLOCK){continue;}else{ close(sock); sock=-1; dbg_time("read " #p " failed %s.", strerror(errno)); break;}}
 #define CATCH(A,p) if(A) {close(sock); sock=-1; dbg_time("read " #p " failed %s.", strerror(errno)); break;}
 #define STREADINT_TO(p) if(boff<blen){READ_BUF_INT(p);} else CATCH_TO(streadint(sock, &p), p)
 #define STREADINT(p) if(boff<blen){READ_BUF_INT(p);} else CATCH(streadint(sock, &p),p)
 #define STREAD(p,len) if(boff<blen){READ_BUF_N(p, len);} else CATCH(stread(sock,p,len),p)
-#define STREADSTR(p)  if(boff<blen){int len; READ_BUF_INT(len); p=(char*)realloc(p, len); READ_BUF_N(p, len);}else CATCH(streadstr(sock, &p),p)
-//read and convert incoming data to float
+#define STREADSTR(p)  if(boff<blen){int len; READ_BUF_INT(len); BUF_CHECK(len); p=(char*)realloc(p, len); READ_BUF_N(p, len);}else CATCH(streadstr(sock, &p),p)
+//read and convert incoming data to float. The buffers are allocated with FLT_BYTES per element, the largest
+//byte_float, as byte_float can change between plots while the capacity is tracked in elements.
+#define FLT_BYTES sizeof(double)
 #define STREADFLT(p,len) if(boff<blen){READ_BUF_N(p, len*byte_float);}else CATCH(stread(sock, p, len*byte_float),p) \
 if(byte_float==8){								\
 	for(int i=0; i<len; i++){					\
 	    ((float*)p)[i]=(float)(((double*)p)[i]);\
 	}											\
+}
+/**
+   Replace client_path and client_path_full (~ expanded) in the GUI thread, which uses them, and update the title.
+   Called through g_idle_add().
+
+   @param[in] path The new path. Ownership is taken.
+   @return FALSE so that it runs once.
+*/
+static gboolean set_client_path(gpointer path){
+	free(client_path); client_path=(char*)path;
+	free(client_path_full);
+	if(client_path && client_path[0]=='~'){
+		client_path_full=stradd(HOME, client_path+1, NULL);
+	}else{
+		client_path_full=client_path?strdup(client_path):NULL;
+	}
+	update_title(NULL);
+	return FALSE;
+}
+/**
+   Replace client_exename in the GUI thread, which uses it. Called through g_idle_add().
+
+   @param[in] exename The new name. Ownership is taken.
+   @return FALSE so that it runs once.
+*/
+static gboolean set_client_exename(gpointer exename){
+	free(client_exename); client_exename=(char*)exename;
+	return FALSE;
 }
 /**socket*/
 int sock;
@@ -629,6 +659,9 @@ void *listen_draw(void *user_data){
 			if(cmd==DRAW_ENTRY){//every message in new format start with DRAW_ENTRY.
 				STREADINT(nlen);
 				STREADINT(cmd);
+				if(nlen<0){
+					close(sock); sock=-1; warning_time("invalid message length %d\n", nlen); break;
+				}
 				if(1 && nlen && boff>=blen){//read into buffer
 					if(nlen>bsize){
 						buf=(char*)realloc(buf, nlen);
@@ -659,14 +692,10 @@ void *listen_draw(void *user_data){
 				long tot=header[0]*header[1];
 				if(drawdata->nmax<tot){
 					drawdata->nmax=tot;
-					drawdata->p0=(float*)realloc(drawdata->p0, tot*byte_float);//use byte_float to avoid overflow
-					if(lpf<1){
-						free(drawdata->p1);//recreate below; 
-						drawdata->p1=NULL;
-					}
-					
+					drawdata->p0=(float*)realloc(drawdata->p0, tot*FLT_BYTES);
+					free(drawdata->p1);//recreate below when lpf<1. p1 is NULL or has nmax elements.
+					drawdata->p1=NULL;
 					drawdata->p=(char*)realloc(drawdata->p, tot*sizeof(int));
-					
 				}
 				if(tot>0){
 					if(lpf<1&&drawdata->p1){
@@ -677,7 +706,7 @@ void *listen_draw(void *user_data){
 					}else{
 						STREADFLT(drawdata->p0, tot);
 						if(lpf<1&&!drawdata->p1){
-							drawdata->p1=(float*)realloc(drawdata->p1, tot*byte_float);
+							drawdata->p1=(float*)malloc(drawdata->nmax*FLT_BYTES);
 						}
 					}
 				}
@@ -717,7 +746,7 @@ void *listen_draw(void *user_data){
 				STREADINT(drawdata->square);
 				drawdata->grid=1;
 				if(drawdata->ptsdim[ipts][0]*drawdata->ptsdim[ipts][1]<nptsx*nptsy){
-					drawdata->pts[ipts]=(float*)realloc(drawdata->pts[ipts], nptsx*nptsy*byte_float);
+					drawdata->pts[ipts]=(float*)realloc(drawdata->pts[ipts], nptsx*nptsy*FLT_BYTES);
 					//drawdata->icumu=0;
 				}
 				drawdata->ptsdim[ipts][0]=nptsx;
@@ -759,14 +788,14 @@ void *listen_draw(void *user_data){
 			case DRAW_CIRCLE:
 				STREADINT(drawdata->ncir);
 				if(drawdata->ncirmax<drawdata->ncir){
-					drawdata->cir=(float(*)[4])realloc(drawdata->cir, 4*drawdata->ncir*byte_float);
+					drawdata->cir=(float(*)[4])realloc(drawdata->cir, 4*drawdata->ncir*FLT_BYTES);
 					drawdata->ncirmax=drawdata->ncir;
 				}
 				STREADFLT(drawdata->cir, 4*drawdata->ncir);
 				break;
 			case DRAW_LIMIT:
 				if(!drawdata->limit_data){
-					drawdata->limit_data=(float*)malloc(4*byte_float);
+					drawdata->limit_data=(float*)malloc(4*FLT_BYTES);
 				}
 				STREADFLT(drawdata->limit_data, 4);
 				drawdata->limit_manual=1;
@@ -829,7 +858,7 @@ void *listen_draw(void *user_data){
 				//currently, points uses real (default to double), while image uses float.
 				//memory in drawdaemon are allocated ALWAYS using float
 				STREADINT(byte_float);
-				if(byte_float>8){
+				if(byte_float!=4 && byte_float!=8){
 					error("invalid byte_float=%d\n", byte_float);
 				}
 				break;
@@ -887,21 +916,25 @@ void *listen_draw(void *user_data){
 				STREADINT(drawdata->zlog);
 				break;
 			case DRAW_PATH:
-				STREADSTR(client_path);
-				if(client_path && client_path[0]=='~'){
-					client_path_full=stradd(HOME, client_path+1, NULL);
-				}
-				g_idle_add(update_title, NULL);
+			{//client_path is used by the GUI thread, so it is replaced there
+				char *path=NULL;
+				STREADSTR(path);
+				g_idle_add(set_client_path, path);
+			}
 				break;
 			case DRAW_EXENAME:
-				STREADSTR(client_exename);
+			{
+				char *exename=NULL;
+				STREADSTR(exename);
+				g_idle_add(set_client_exename, exename);
+			}
 				break;
 			case DRAW_DX:
 			{
 				int ndx=0;
 				STREADINT(ndx);
 				if(!drawdata->dx || ndx>drawdata->ndx){
-					drawdata->dx=(float*)realloc(drawdata->dx, byte_float*ndx);
+					drawdata->dx=(float*)realloc(drawdata->dx, FLT_BYTES*ndx);
 				}
 				drawdata->ndx=ndx;
 				STREADFLT(drawdata->dx, drawdata->ndx);
@@ -924,7 +957,7 @@ void *listen_draw(void *user_data){
 				}
 				if(drawdata->nx&&drawdata->ny){/*draw image */
 					if(!drawdata->limit_data){
-						drawdata->limit_data=mycalloc(4, float);
+						drawdata->limit_data=(float*)calloc(4, FLT_BYTES);//DRAW_LIMIT may read doubles into it
 						drawdata->limit_manual=0;
 					}
 					if(!drawdata->limit_manual){

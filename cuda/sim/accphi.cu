@@ -260,8 +260,13 @@ void atm2loc(Real* phiout, const culoc_t& loc, Real hs, Real hc, Real thetax, Re
 		const Real vy=cuatm[ips].vy;
 		const Real scale=1.f-(ht-hc)/(hs-hc);
 		if(scale<0) continue;
-		const Real dispx=(ht*thetax+scale*misregx-vx*dt*isim-cuatm[ips].ox)/dx;
-		const Real dispy=(ht*thetay+scale*misregy-vy*dt*isim-cuatm[ips].oy)/dy;
+		//computed in double: the wind displacement grows with isim.
+		real dispx=((real)ht*thetax+(real)scale*misregx-(real)vx*dt*isim-cuatm[ips].ox)/dx;
+		real dispy=((real)ht*thetay+(real)scale*misregy-(real)vy*dt*isim-cuatm[ips].oy)/dy;
+		if(cuglobal->atm_full){//the screen is periodic: keep the displacement within one period for precision.
+			dispx-=cuatm[ips].nx*floor(dispx/cuatm[ips].nx);
+			dispy-=cuatm[ips].ny*floor(dispy/cuatm[ips].ny);
+		}
 		const int nloc=loc.Nloc();
 
 #define COMM loc(),loc.Nloc(),scale/dx,scale/dy, dispx, dispy, atmalpha*wt

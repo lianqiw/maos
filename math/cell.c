@@ -118,7 +118,7 @@ cell* cellref(const_anyarray in){
 		if(A->keywords) out->keywords=strdup(A->keywords);
 		if(A->m) out->m=cellref(A->m);
 		return out;
-	}else switch(in.c->id){
+	}else switch(in.c->id&0xFFFF){//loc_t/map_t are referenced as dmat
 		case M_DBL: return (cell*)dref(in.dm); break;
 		case M_CMP: return (cell*)cref(in.cm); break;
 		case M_FLT: return (cell*)sref(in.sm); break;
@@ -322,6 +322,17 @@ void cellfree_do(anyarray A_){
 		if(dc->fp && !zfisasync(dc->fp)){//async writing is not supported for fits or compressed files. write all data now.
 			writedata(dc->fp, dc, 0);
 		}
+		if(dc->fft){//created by XR(cell_fft2plan) for a 2 element real cell
+#if HAS_FFTWF==1
+			if(PN(dc)&&P(dc,0)&&(P(dc,0)->id&0xFFFF)==M_FLT){
+				sfft_free_plan(dc->fft);
+			}else
+#endif
+			{
+				dfft_free_plan(dc->fft);
+			}
+			dc->fft=NULL;
+		}
 		for(int ix=0; ix<PN(dc); ix++){
 			cellfree_do(P(dc,ix));
 		}
@@ -331,10 +342,6 @@ void cellfree_do(anyarray A_){
 		}
 		if(dc->m){
 			cellfree_do(dc->m);dc->m=NULL;		
-		}
-		if(dc->fft){
-			dfft_free_plan(dc->fft);
-			dc->fft=NULL;
 		}
 		if(dc->fp) zfclose(dc->fp);
 		free(dc);

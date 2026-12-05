@@ -497,13 +497,15 @@ void XR(fft1)(XR(mat)* A, int dir){
 /**
    shift frequency components by n/2
 
-   @param[in,out] A The matrix shifted in place. Dimensions should be even.
+   @param[in,out] A The matrix shifted in place. Dimensions should be even. A row or column vector is
+   shifted along its length.
 */
 void X(fftshift)(X(mat)* A){
 	if(!check_mat(A)) return;
 	long i;
-	const long nx=A->nx;
-	const long ny=A->ny;
+	const int isvec=(A->nx==1||A->ny==1);//row or column vector
+	const long nx=isvec?PN(A):A->nx;
+	const long ny=isvec?1:A->ny;
 	if((nx&1)==1){
 		warning_once("nx=%ld is not multiple of 2\n", nx);
 	}

@@ -53,7 +53,7 @@ private:
 public:
     int nmoao;
     cumoao_t **moao;/**<moao configurations for GPU*/
-    X(mat) *moao_gwfs, *moao_gevl;
+    X(mat) *moao_gwfs=0, *moao_gevl=0;/**<moao gain for each wfs and evl*/
     curcccell dm_moao;/**<moao output*/
     curcell dm_wfs;/**<moao results for wfs for warm restart*/
     curcell dm_evl;/**<moao results for evl for warm restart*/
@@ -89,6 +89,8 @@ public:
             delete[] moao;
             moao=0; nmoao=0;
         }
+        X(free)(moao_gwfs); moao_gwfs=0;
+        X(free)(moao_gevl); moao_gevl=0;
     }
     void reset_mvm(){
         if(MVM){

@@ -473,6 +473,9 @@ static void perfevl_mean(sim_t* simu){
 		dmulvec(pcleNGSm, recon->ngsmod->IMCC, pcleNGSdot, 1);
 		real* poleNGSm=PCOL(simu->oleNGSm, isim);
 		dmulvec(poleNGSm, recon->ngsmod->IMCC, poleNGSdot, 1);
+		//NGS mode residual for clemp and NGS mode removal. pcleNGSm may get mintc added below.
+		real* pcleNGSmr=pcleNGSm;
+		real cleNGSm_res[nngsmod];
 		if(parms->recon.split){
 			if(simu->parms->tomo.ahst_idealngs==1){
 				//Magically remove NGS modes
@@ -489,6 +492,8 @@ static void perfevl_mean(sim_t* simu){
 				//Add current low order command to form PSOL measurement for skyc.
 				const dcell* mintc=P(simu->Mint_lo->mintc,0);//empty before the first low order update.
 				if(mintc&&P(mintc,0)){
+					memcpy(cleNGSm_res, pcleNGSm, nngsmod*sizeof(real));
+					pcleNGSmr=cleNGSm_res;
 					for(int imod=0; imod<nngsmod; imod++){
 						pcleNGSm[imod]+=P(P(mintc,0),imod);
 					}
@@ -518,9 +523,9 @@ static void perfevl_mean(sim_t* simu){
 			real* pcleNGSmp=PCOL(P(simu->cleNGSmp,ievl), isim);
 			real sum=0;
 			for(int imod=0; imod<nngsmod; imod++){
-				sum+=pcleNGSmp[imod]*pcleNGSm[imod];
+				sum+=pcleNGSmp[imod]*pcleNGSmr[imod];
 			}
-			real sum2=dwdot(pcleNGSm, P(recon->ngsmod->MCCP,ievl), pcleNGSm);
+			real sum2=dwdot(pcleNGSmr, P(recon->ngsmod->MCCP,ievl), pcleNGSmr);
 			real tot2=P(P(simu->clep,ievl),0,isim)-2.*sum+sum2;
 			P(P(simu->clemp,ievl),0,isim)=tot2;/*LGS mode */
 			P(P(simu->clemp,ievl),1,isim)=tt;/*TT mode */
@@ -530,7 +535,7 @@ static void perfevl_mean(sim_t* simu){
 		if(isim>=parms->evl.psfisim&&(do_psf||parms->evl.cov||parms->evl.opdmean)){
 #if USE_CUDA
 			if(parms->gpu.evl){
-				gpu_perfevl_ngsr(simu, pcleNGSm);
+				gpu_perfevl_ngsr(simu, pcleNGSmr);
 			} else{
 #endif
 				const aper_t* aper=simu->aper;
@@ -541,7 +546,7 @@ OMP_TASK_FOR(4)
 						dmat* iopdevl=P(simu->evlopd,ievl);
 						ngsmod_opd(iopdevl, aper->locs, recon->ngsmod,
 							P(parms->evl.thetax,ievl), P(parms->evl.thetay,ievl),
-							pcleNGSm, -1);
+							pcleNGSmr, -1);
 						if(parms->plot.run){
 							draw_opdamp("Evlcl", aper->locs, iopdevl, aper->amp1,
 								(plot_opts_t){.zlim=parms->plot.opdmax, .title="Science Closed loop OPD", .xlabel="x (m)", .ylabel="y (m)"}, "ngsr %ld", ievl);
@@ -577,20 +582,19 @@ OMP_TASK_FOR(4)
 	}/*if split */
 
 	if(parms->sim.noatm==0){
-		static int ct=0;
 		if(P(simu->cle,0,isim)>MAX(P(simu->ole,0,isim)*100, 1e-12)){
-			ct++;
+			simu->diverge_count++;
 			warning("Step %5d: The loop is diverging: OL: %g CL: %g\n",
 				isim, sqrt(P(simu->ole,0,isim))*1e9,
 				sqrt(P(simu->cle,0,isim))*1e9);
 			simu->last_report_time=0; //force print out.
 			draw_single=0;
-			if(ct>10){
+			if(simu->diverge_count>10){
 				warning("Exit after this time step.\n");
 				signal_caught=1;
 			}
 		} else{
-			ct=0;
+			simu->diverge_count=0;
 		}
 	}
 }

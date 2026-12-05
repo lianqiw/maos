@@ -119,6 +119,12 @@ typedef struct powfs_t{
     dcell *bkgrndc;     /**<wfs background image calibration. from parms->powfs[ipowfs].bkgrndfnc.*/
     //subaperture noise equivalent angles.
     dcell *sanea;       /**<computed sanea (nsa*3) for each WFS. (rad^2)*/
+    /*Copy of the data that dither_post() modifies during the simulation, kept
+      when sim.nseed>1 to restore at the start of the next seed (powfs_runtime_save()).*/
+    intstat_t *intstat_setup;/**<i0, gx, gy, mtche, i0sum, i0sumsum, cogmask, cogsum at the end of setup.*/
+    dcell *sanea_setup; /**<sanea at the end of setup.*/
+    int setup_saved;    /**<intstat_setup and sanea_setup are saved (intstat_setup is NULL if intstat was).*/
+    int runtime_modified;/**<intstat, sanea, or sodium_cache was modified in this seed.*/
     //int namp;         /**<number of amplitude maps*/
     int pixpsax;        /**<number of detector pixels along x*/
     int pixpsay;        /**<number of detector pixels along y*/
@@ -278,6 +284,8 @@ typedef struct recon_t{
     dcell *ecnn;       /**<covairance of Hx*(E*Cnn*E^t)*Hx^t: noise propagation to science.*/
     dmat *neam;        /**<subaperture averaged nea for each wfs*/
     real neamhi;     /**<average of neam for high order wfs.*/
+    int nea_update;  /**<saneai and the control matrices were rebuilt in this seed with the NEA updated by dither_post() (sim_t.tomo_update=2); restored at the start of the next seed.*/
+    int cn2_update;  /**<the tomography regularization was updated in this seed with the estimated Cn2 profile (sim_t.tomo_update=1); restored at the start of the next seed.*/
     real sigmanlo;   /**<Wavefront error (m^2) due to noise for lo order.*/
     real sigmanhi;   /**<Wavefront error (m^2) due to noise for high order. Needs to multiply with simu->gradscale^2.*/
 
@@ -403,7 +411,7 @@ typedef struct wfsints_t{
     shwfs_ints_work_t **work;/**<Work space of shwfs_ints() for each thread partition (thread_t.ithread), kept to avoid allocating the arrays (and creating their FFT plans) at each step.*/
     int nwork;   /**<Number of work spaces (thread partitions).*/
     int iwfs;
-    int isim;
+    real etf2wt; /**<Weight of etfsim2 in the ETF interpolation (sim_etf2wt()).*/
 }wfsints_t;
 /**
   data for dithering statistics collection
@@ -444,6 +452,19 @@ typedef struct {
     int ogout;    /**<OG output count or 0 if no update*/
 	//int zoomout;  /**<Trombone zoom output*/
 }wfsflags_t;
+/**
+   Per powfs WFS state that changes during simulation. Initialized from parms
+   in sim_init() at the start of each seed, so that it does not carry over to
+   the next seed. parms is not modified during simulation.
+*/
+typedef struct powfs_state_t{
+    int phytype_sim; /**<Physical optics gradient type in use. Starts as powfs.phytype_sim; set to powfs.phytype_sim2 by dither_post() once i0 is measured.*/
+    int nea_update;  /**<powfs.sanea was computed from the measured i0 by dither_post(); the reconstructor then uses it regardless of powfs.phyusenea or neareconfile (setup_recon_saneai()).*/
+    int etf_isim0;   /**<Step at which sim_update_sodium() last updated etfsim and etfsim2: start of the ETF interpolation interval.*/
+    int etf_nstep;   /**<Length of the ETF interpolation interval: etfsim2 is for step etf_isim0+etf_nstep. 0: not interpolated (see sim_etf2wt()).*/
+    real etf_col;    /**<Sodium profile column (fractional) of etfsim2.*/
+    real etf_dh;     /**<Sodium range offset (m) of etfsim2.*/
+}powfs_state_t;
 /**
    contains all the run time data struct.
 */
@@ -513,6 +534,7 @@ typedef struct sim_t{
     dcell *gradlastcl; /**<cl grad from last time step, for reconstructor*/
     dcell *gradlastol; /**<psol grad from last time step, for reconstructor*/
     dcell *cn2res;     /**<Cn2 Estimation Result*/
+    int icn2;          /**<Number of Cn2 estimations saved in cn2res*/
     dcell *gradoff;    /**<Offset to grads to subtract from measurement. */
     dcell *gradoffacc; /**<Accumulates gradoff to determine its average*/
     dcell *gradoffdrift;/**<for drift control*/
@@ -707,12 +729,17 @@ typedef struct sim_t{
     int reconisim;     /**<The time step for the gradlast data struct. =isim for OL, =isim-1 for CL*/
     long nclip_max;    /**<Maximum number of DM actuators clipped by stroke so far, for printing.*/
     wfsflags_t *wfsflags;/**<Runtime flags for each wfs*/
+    powfs_state_t *powfsstate;/**<Runtime state of each powfs*/
     /*maintain pointer of other structs for use in thread functions.*/
     const parms_t *parms; /**<pointer to parms*/
     const aper_t *aper;/**<pointer to aper*/
     recon_t *recon;    /**<pointer to recon*/
     powfs_t *powfs;    /**<pointer to powfs*/
     real last_report_time;/**<The time we lasted reported status to the scheduler.*/
+    real last_save_time;/**<The time we last saved the results periodically.*/
+    int report_nstep;  /**<Print progress every this many steps.*/
+    int diverge_count; /**<Number of consecutive steps that the loop is diverging.*/
+    int mvm_nscan;     /**<Number of gradients sent each time by mvm_client_recon() when scanning sizes.*/
     int tomo_update;   /**<Triggering setup_recon_tomo_upate*/
     int pause;         /**<pause simulation every this many steps. Copies from sim.pause*/
     pthread_mutex_t dmadd_mutex;//protects dmoff and dmint_add, which are updated by wfsgrad (twfs_recon, petal_recon) and used by filter_cl().

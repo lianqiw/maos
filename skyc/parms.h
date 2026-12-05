@@ -47,6 +47,7 @@ typedef struct maos_s{
     /*The following are vectors for each powfs. */
     int *nsa;      /**<total number of subapertures*/
     int *msa;      /**<order of correction in 1-d*/
+    int *ipowfs;   /**<WFS type index in maos, which names the files saved by maos (see skyc_fn()). NULL if maos.conf is from an older maos without it.*/
     int *ncomp;    /**<size of saved psf/wvf*/
     int *embfac;   /**<embeding factor of saved psf. determines the PSF sampling.*/
     real *dxsa;  /**<subaperture size*/
@@ -183,4 +184,5 @@ typedef struct arg_s{
 
 parms_s *setup_parms(const arg_s *arg);
 void free_parms(parms_s *parms);
+void skyc_fn(char *fn, const parms_s *parms, const char *dir, const char *kind, long seed, int ipowfs, real thetax, real thetay);
 #endif

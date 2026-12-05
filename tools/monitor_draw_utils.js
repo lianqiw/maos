@@ -311,6 +311,7 @@ function makeCumu(y, dx, cumStart, cumPlot){
     }else {
       cumStart=Math.round(cumStart);
     }
+    if(cumStart>y.length) cumStart=y.length;//avoid negative array size
     let y2;
     if (byteFloat == 4) {//use slice to avoid byteoffset alignment error.
       y2 = new Float32Array(y.length-cumStart);

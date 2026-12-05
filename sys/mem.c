@@ -112,10 +112,12 @@ static void memkey_init(int enabled){
 		memfree=0;
 		memkey_maxadd=0;
 		memkey_maxdel=0;
-		memkey_len=0x1FFFFFF;
-		dbg("initializing memkey_all for %u of %lu bytes\n", memkey_len, sizeof(memkey_t));
-		memkey_all=(memkey_t*)calloc_default(memkey_len+1, sizeof(memkey_t));
-		memkey_thres=memkey_len>>1;
+		const unsigned int len=0x1FFFFFF;
+		dbg("initializing memkey_all for %u of %lu bytes\n", len, sizeof(memkey_t));
+		memkey_all=(memkey_t*)calloc_default(len+1, sizeof(memkey_t));
+		memkey_thres=len>>1;
+		//publish memkey_len only after the table is ready as it enables memkey_add/del in other threads.
+		__atomic_store_n(&memkey_len, len, __ATOMIC_RELEASE);
 		MEM_DEBUG=enabled;//enable after we setup.
 	}else if(!enabled && memkey_len){
 		MEM_DEBUG=enabled;//disable before we clean up.
@@ -168,18 +170,27 @@ static void memkey_add(void *p, size_t size){
 			//try to occupy slot using CAS
 			if(atomic_compare_exchange_n(&memkey_all[ind].p, &dummy, p)){//success
 				memkey_all[ind].size=size;
+				memkey_all[ind].nfunc=0;//the slot may be reused
 				if(funtrace[0]){
 					memcpy(memkey_all[ind].funtrace, funtrace, funtrace_len);
 				} else{
 #ifndef __CYGWIN__
 					memkey_all[ind].nfunc=backtrace(memkey_all[ind].func, DT);
+#else
+					memkey_all[ind].funtrace[0]=0;
 #endif
 				}
-				if(counter>memkey_maxadd){
-					memkey_maxadd=counter;
-					if(memkey_maxadd>100){
-						dbg("Max try is %u for add\n", memkey_maxadd);
-					}
+				/*raise memkey_maxadd atomically: a plain update by two threads
+				  can lower it below a probe already used, so that memkey_del
+				  stops early and reports the entry as not found (and leaked).*/
+				unsigned int maxadd=__atomic_load_n(&memkey_maxadd, __ATOMIC_RELAXED);
+				while(counter>maxadd){
+					if(__atomic_compare_exchange_n(&memkey_maxadd, &maxadd, counter, 0, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED)){
+						if(counter>100){
+							dbg("Max try is %u for add\n", counter);
+						}
+						break;
+					}//else: maxadd is updated with the current value.
 				}
 				break;
 			}//else: failed, occupied by another thread. Try next slot
@@ -198,12 +209,14 @@ static void memkey_add(void *p, size_t size){
 static size_t memkey_del(void *p){
 	size_t size=0;
 	unsigned int counter=0;
-	for(unsigned int ind=addr2ind(p); counter<=memkey_maxadd ; ind=(ind+1)&memkey_len, counter++){
+	int found=0;
+	for(unsigned int ind=addr2ind(p); counter<=__atomic_load_n(&memkey_maxadd, __ATOMIC_SEQ_CST); ind=(ind+1)&memkey_len, counter++){
 		if(memkey_all[ind].p==p){//found. no race condition can occure
 			__atomic_add_fetch(&memfree, memkey_all[ind].size, MEM_ORDER);
 			atomic_sub_fetch(&memcnt, 1);
-			memkey_all[ind].p=0;
 			size=memkey_all[ind].size;
+			__atomic_store_n(&memkey_all[ind].p, (void*)0, __ATOMIC_RELEASE);//release the slot after reading size
+			found=1;
 			break;
 		}
 	}
@@ -213,8 +226,8 @@ static size_t memkey_del(void *p){
 			dbg("Max try is %u for del\n", memkey_maxdel);
 		}
 	}
-	if(counter>memkey_maxadd){
-		memkey_notfound++;
+	if(!found){
+		__atomic_add_fetch(&memkey_notfound, 1, __ATOMIC_RELAXED);
 		//dbg("%16p: unable to find after %u tries\n", p, memkey_maxadd);
 		//print_backtrace();
 	}
@@ -229,10 +242,10 @@ static void print_mem_debug(){
 		dbg("MEM_DEBUG was not enabled, canceled.\n");
 		return;
 	}
+	if(memkey_notfound) info3("%u memory is not found to delete.\n", memkey_notfound);
 	if(!memcnt){
 		info3("All allocated memory are freed.\n");
 	} else{
-		if(memkey_notfound) info3("%u memory is not found to delete.\n", memkey_notfound);
 		if(memalloc > memfree){
 			info3("%u (%'lu B) allocated memory not freed. \n", memcnt, (memalloc-memfree));
 		}
@@ -942,9 +955,9 @@ static void init_mem(){
 		realloc_default=(void *(*)(void *, size_t))dlsym(RTLD_DEFAULT, "realloc");
 		free_default=(void(*)(void *))dlsym(RTLD_DEFAULT, "free");
 		read_sys_env();
-		void init_process(void);
-		init_process();//call before memkey_init to avoid mem counting
 		memkey_init(MEM_DEBUG);
+		void init_process(void);
+		init_process();//after memkey_init, so that free_process() frees recorded memory
 		init_hosts();
 		//fpconsole=fdopen(dup(fileno(stdout)), "a");
 	}

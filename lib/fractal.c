@@ -39,7 +39,7 @@ typedef struct vkcov_t{
 	dmat* KI;/*inverse of K. */
 	struct vkcov_t* next;
 }vkcov_t;
-vkcov_t* head=NULL;
+static vkcov_t* vkcov_head=NULL;//cache of vkcov_t. protected by mutex_cov.
 PNEW(mutex_cov);
 /**
    Look up the cached von Karman covariance data with matching parameters.
@@ -52,7 +52,7 @@ PNEW(mutex_cov);
    @return Reference to the cached data (do not free), or NULL if not found.
 */
 static vkcov_t* vkcov_get(real r0, real L0, real dx, long n, long ninit){
-	for(vkcov_t* p=head; p; p=p->next){
+	for(vkcov_t* p=vkcov_head; p; p=p->next){
 		if(fabs(p->r0-r0)<EPS&&(fabs(p->L0-L0)<EPS||(isinf(p->L0)&&isinf(L0)))
 			&&fabs(p->dx-dx)<EPS&&p->n==n&&p->ninit==ninit){
 			return p;
@@ -66,8 +66,8 @@ static vkcov_t* vkcov_get(real r0, real L0, real dx, long n, long ninit){
    Free the cached von Karman covariance data used by fractal operators.
 */
 void fractal_cache_free(){
-	for(vkcov_t* p=head; p; p=head){
-		head=p->next;
+	for(vkcov_t* p=vkcov_head; p; p=vkcov_head){
+		vkcov_head=p->next;
 		dfree(p->cov);
 		dfree(p->C);
 		dfree(p->K);
@@ -100,14 +100,14 @@ static vkcov_t* vkcov_calc(real r0, real L0, real dx, long n, long ninit){
 	node->n=n;
 	node->ninit=ninit;
 	long nroot=(long)round(log2((real)n-1));
-	node->next=head;
+	node->next=vkcov_head;
 	if(r0>=L0){
 		error("Illegal parameter: r0=%g, L0=%g\n", r0, L0);
 	}
-	if(!head){
+	if(!vkcov_head){
 		register_deinit(fractal_cache_free, NULL);
 	}
-	head=node;
+	vkcov_head=node;
 	dmat* r=dnew(2, nroot+2);
 	real sqrt2=sqrt(2);
 	P(r, 0, 0)=0;

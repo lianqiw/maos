@@ -36,11 +36,7 @@ void* wfsints(thread_t* thread_data){
 	const int ipowfs=parms->wfs[iwfs].powfs;
 	const int wfsind=(int)P(parms->powfs[ipowfs].wfsind, iwfs);
 	const llt_cfg_t* lltcfg=parms->powfs[ipowfs].llt;
-	real etf2wt=0;
-	if(lltcfg&&powfs[ipowfs].etfsim2){
-		const int dtrat=lltcfg->coldtrat?lltcfg->coldtrat:parms->powfs[ipowfs].zoomdtrat;
-		etf2wt=(real)(data->isim%dtrat)/(real)dtrat;
-	}
+	const real etf2wt=(lltcfg&&powfs[ipowfs].etfsim2)?data->etf2wt:0;
 	const shwfs_ints_cfg_t cfg={
 		.pts=powfs[ipowfs].pts,
 		.amp=PR(powfs[ipowfs].amp, wfsind),

@@ -708,26 +708,57 @@ void gpu_setup_recon_mvm(const parms_t* parms, recon_t* recon){
 	}
 }
 /**
-   Update the GPU tomography solver after control parameters change. Not
-   implemented for MVM.
+   Rebuild the MVM in GPU during simulation after the reconstructor is updated
+   (setup_recon_mvm_update()). If recon->MVM is NULL (gpu.tomo and gpu.fit),
+   it is assembled by gpu_setup_recon_mvm() while the GPU reconstructors in
+   use are set aside, as that routine creates and deletes temporary ones (MOAO,
+   whose DM grids they would register again, is not supported with recon.mvm;
+   setup_parms() errors out). The MVM solver of the GPU reconstructor is then
+   replaced by the new MVM.
+
+   @param[in] parms Simulation parameters.
+   @param[in,out] recon Reconstruction data. recon->MVM is set if NULL.
+*/
+void gpu_update_recon_mvm(const parms_t* parms, recon_t* recon){
+	if(!parms->recon.mvm) return;
+	gpu_set(cuglobal->recongpu);
+	if(cudata->recon){
+		cudata->recon->reset_mvm();//release the GPU memory before assembly.
+	}
+	cuglobal->mvm=curmat();
+	if(!recon->MVM){
+		curecon_t** saved=new curecon_t*[NGPU];
+		for(int igpu=0; igpu<NGPU; igpu++){
+			gpu_set(igpu);
+			saved[igpu]=cudata->recon;
+			cudata->recon=NULL;
+		}
+		gpu_setup_recon_mvm(parms, recon);
+		for(int igpu=0; igpu<NGPU; igpu++){
+			gpu_set(igpu);
+			cudata->recon=saved[igpu];
+		}
+		delete[] saved;
+	}
+	gpu_set(cuglobal->recongpu);
+	if(cudata->recon){
+		cudata->recon->init_mvm(parms, recon);
+	}
+}
+/**
+   Update the GPU tomography solver after control parameters change. For MVM,
+   the GPU reconstructor has no tomography solver; the MVM is rebuilt by
+   gpu_update_recon_mvm() instead.
 
    @param[in] parms Simulation parameters.
    @param[in] recon Reconstruction data.
 */
 void gpu_update_recon_control(const parms_t* parms, recon_t* recon){
+	if(parms->recon.mvm) return;
 	gpu_set(cuglobal->recongpu);
-	for(int igpu=0; igpu<NGPU; igpu++){
-		if((parms->recon.mvm&&parms->gpu.tomo&&parms->gpu.fit)||igpu==cuglobal->recongpu){
-			gpu_set(igpu);
-			curecon_t* curecon=cudata->recon;
-			if(parms->recon.mvm){
-				error("Please implement\n");
-			}else{
-				//curecon->init_fit(parms, recon);//temp
-				curecon->init_tomo(parms, recon);
-			}
-		}
-	}
+	curecon_t* curecon=cudata->recon;
+	//curecon->init_fit(parms, recon);//temp
+	curecon->init_tomo(parms, recon);
 }
 /**
    Update the GPU tomography operators after the turbulence profile is updated.

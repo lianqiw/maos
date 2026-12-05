@@ -147,7 +147,7 @@ void maos_setup(const parms_t* parms){
 		}
 		//assemble subaperture noise equivalent angle (SANEA) from powfs information
 		//The following solvers needs SANEA
-		setup_recon_saneai(recon, parms, powfs);
+		setup_recon_saneai(recon, parms, powfs, NULL);
 		setup_recon_dither_dm(recon, powfs, parms);//depends on saneai
 		if(!NO_RECON){
 			setup_recon_control(recon, parms, powfs);

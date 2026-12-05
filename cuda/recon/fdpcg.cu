@@ -64,12 +64,13 @@ cufdpcg_t::cufdpcg_t(fdpcg_t* fdpcg, const curecon_geom* _grid)
 	cp2gpu(perm, P(fdpcg->permhf), nb*bs, 1);
 	int nps=grid->npsr;
 	int count=0;
-	int osi=-1;
+	int osi=-1, osj=-1;
 	NumArray<int> start(nps);
 	for(int ips=0; ips<nps; ips++){
-	/*group layers with the same os together in a batch fft.*/
-		if(osi!=grid->xnx[ips]){
+	/*group consecutive layers with the same grid size together in a batch fft.*/
+		if(osi!=grid->xnx[ips]||osj!=grid->xny[ips]){
 			osi=grid->xnx[ips];
+			osj=grid->xny[ips];
 			start[count]=ips;
 			count++;
 		}

@@ -975,7 +975,7 @@ int setup_aster_select(real* result, aster_s* aster, int naster, star_s* star,
 				if(parms->skyc.estimate&&parms->skyc.nsky==1){
 					char temp2[1023];
 					snprintf(temp2, 1023, "(x=%.1f, y=%.1f, J=%.1f) ", star[istar].thetax*RAD2AS, star[istar].thetay*RAD2AS, P(star[istar].mags,0));
-					strncat(temp1, temp2, 1023);
+					strncat(temp1, temp2, sizeof(temp1)-strlen(temp1)-1);//the limit is the space left
 				}
 			}
 			if(parms->skyc.estimate){

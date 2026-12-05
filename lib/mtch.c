@@ -176,13 +176,16 @@ void mtch(dmat** mtche, dmat** neaout, const dmat* i0, const dmat* gx, const dma
 	/*adding rayleigh backscatter poisson noise. */
 	real rne2=rne*rne;
 	for(long i=0; i<i0n; i++){/*noise weighting. */
+		real var;//noise variance (divided by qe)
 		if(P(i0,i)<0){//ignore negative pixels.
-			P(wt,i)=1./rne2;
+			var=rne2;
 		} else if(qe){
-			P(wt,i)=P(qe,i)/(rne2/(P(qe,i))+bkgrnd+P(i0,i)+(bkgrnd2?bkgrnd2[i]:0));
+			var=rne2/(P(qe,i))+bkgrnd+P(i0,i)+(bkgrnd2?bkgrnd2[i]:0);
 		} else{
-			P(wt,i)=1./(rne2+bkgrnd+P(i0,i)+(bkgrnd2?bkgrnd2[i]:0));
+			var=rne2+bkgrnd+P(i0,i)+(bkgrnd2?bkgrnd2[i]:0);
 		}
+		if(!(var>0)) var=1;//zero variance (rne=0 without signal) is replaced by 1 to avoid infinite weight.
+		P(wt,i)=(qe&&P(i0,i)>=0)?P(qe,i)/var:1./var;
 	}
 
 	dmat* tmp=dpinv(i0g, wt);

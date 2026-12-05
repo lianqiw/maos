@@ -130,6 +130,7 @@ function App() {
       hostname += port;
     }
     let ws;
+    if (!(wssReconnectRef.current[host] > 0)) wssReconnectRef.current[host] = 1;//retry also if the first attempt fails (removeHost disables it)
     if (wssRef.current[host] && wssRef.current[host].readyState === WebSocket.OPEN) {
       return true;//no need to setup event handlers again
     } else {
@@ -184,7 +185,8 @@ function App() {
             requestDraw(host, i[0]);
             //console.log(now(), "Answer drawing for "+i[0])
             continue;//skip setJob
-          }else if (i.length == 3 && i[1]==='PATH') {//0: pid, 1: PATH, 2: path+args
+          }else if (i.length >= 3 && i[1]==='PATH') {//0: pid, 1: PATH, 2: path+args
+            if (i.length > 3) i[2] = i.slice(2).join('&');//the command line contains &
             let startdir = "";
             const ip = i[2].indexOf(" ");
             if (ip != -1) {

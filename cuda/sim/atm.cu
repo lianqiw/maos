@@ -160,13 +160,13 @@ void gpu_atm2gpu(const mapcell* atmc, const dmat* atmscale, const parms_t* parms
 	cuglobal->atm_dtrat=parms->atm.dtrat;
 	cuglobal->atm_interp=parms->atm.interp;
 	cuglobal->atm_nps=parms->atm.nps;
-	static int iseed0=-1;
+	int &iseed0=cuglobal->atm_iseed;
 	if(iseed0!=iseed){
 		dfree(cuglobal->atmscale);
 		if(atmscale) cuglobal->atmscale=ddup(atmscale);
 	}
 	/*The minimum size to cover the meta-pupil*/
-	static int nx0=0, ny0=0;
+	int &nx0=cuglobal->atm_nx0, &ny0=cuglobal->atm_ny0;
 	int atm_match=1;//whether atm matches parms. mismatch happens when atm is loaded from file 
 	if(PN(atmc)!=parms->atm.nps){
 		atm_match=0;

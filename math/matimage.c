@@ -423,7 +423,7 @@ void X(shift2center)(X(mat)* A, R offsetx, R offsety){
 
    @param[in,out] A The destination matrix.
    @param[in] B The matrix to blend in. Not modified.
-   @param[in] overlap Width of the overlapping area (pixel).
+   @param[in] overlap Width of the overlapping area (pixel). Less than 2 replaces without blending.
 */
 void X(blend)(X(mat)* restrict A, X(mat)* restrict B, int overlap){
 	const long ninx=B->nx;
@@ -446,6 +446,7 @@ void X(blend)(X(mat)* restrict A, X(mat)* restrict B, int overlap){
 	X(mat)* pA=A;
 	X(mat)* pB=B;
 	R wty, wtx;
+	if(overlap<2) overlap=0;//no blending: the weights are (overlap-1) based
 	for(long iy=0; iy<iylen; iy++){
 		T* restrict outi=&P(pA, ixstart+skipx, iystart+skipy+iy);
 		T* restrict ini=&P(pB, ixstart, iystart+iy);

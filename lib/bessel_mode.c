@@ -33,7 +33,7 @@ typedef struct {
    @param[in] type 0 for Jm(x) (Dirichlet), otherwise Jm'(x) (Neumann).
    @return Jm(x) or Jm'(x).
 */
-double target_func(int m, double x, int type) {
+double bessel_target_func(int m, double x, int type) {
     if (type == 0) return jn(m, x); // Dirichlet
     if (x < 1e-9) return (m == 1) ? 0.5 : 0.0; // Neumann: J1'(0)=0.5
     return 0.5 * (jn(m - 1, x) - jn(m + 1, x));
@@ -49,25 +49,25 @@ double target_func(int m, double x, int type) {
    @param[in] type 0 for Dirichlet (roots of Jm), 1 for Neumann (roots of Jm').
    @return The next root, or 1e9 if no root is found below k_cutoff+5.
 */
-double find_next_root(int m, double start, double k_cutoff, int type) {
+double bessel_next_root(int m, double start, double k_cutoff, int type) {
     // Neumann (type 1) has a root at exactly 0 for m=0
     if (type == 1 && m == 0 && start < 0) return 0.0;
     
     // Dirichlet (type 0) or m > 0 Neumann: roots are > 0
     double a = (start < 0) ? 0.1 : start + 1e-5;
     double b = a + 0.3; 
-    double fa = target_func(m, a, type);
+    double fa = bessel_target_func(m, a, type);
 
-    while (fa * target_func(m, b, type) > 0) {
+    while (fa * bessel_target_func(m, b, type) > 0) {
         a = b;
-        fa = target_func(m, a, type);
+        fa = bessel_target_func(m, a, type);
         b += 0.3;
         if (b > k_cutoff + 5.0) return 1e9;
     }
 
     for (int i = 0; i < 60; i++) {
         double mid = (a + b) / 2.0;
-        if (fa * target_func(m, mid, type) < 0) b = mid; else a = mid;
+        if (fa * bessel_target_func(m, mid, type) < 0) b = mid; else a = mid;
     }
     return (a + b) / 2.0;
 }
@@ -78,7 +78,7 @@ double find_next_root(int m, double start, double k_cutoff, int type) {
    @param[in] b Pointer to the second bmode_t.
    @return -1, 0, or 1 if the alpha of a is less than, equal to, or greater than that of b.
 */
-int cmp_alpha(const void *a, const void *b) {
+static int cmp_alpha(const void *a, const void *b) {
     double d = ((bmode_t*)a)->alpha - ((bmode_t*)b)->alpha;
     return (d > 0) - (d < 0);
 }
@@ -117,7 +117,7 @@ dmat* bessel_modes(const loc_t *loc, double D, double k_cutoff, int type) {
         int found_in_m = 0;
 		double alpha = -1;
         while (1) {
-            alpha = find_next_root(m, alpha, k_cutoff, type);
+            alpha = bessel_next_root(m, alpha, k_cutoff, type);
             if (alpha > k_cutoff) break;
 			if(mode_count==mode_max){
 				mode_max*=2;

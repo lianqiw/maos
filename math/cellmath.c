@@ -83,7 +83,7 @@ void X(celldropzero)(X(cell)* B, R thres){
 			X(mat)* tmp=P(Bp, ix, iy);
 			if(!tmp) continue;
 			int hasnonzero=0;
-			for(int ixy=0; ixy<tmp->nx*tmp->ny; ixy++){
+			for(long ixy=0; ixy<tmp->nx*tmp->ny; ixy++){
 				if(ABS(P(tmp, ixy))>thres){
 					hasnonzero=1;
 					break;
@@ -428,7 +428,8 @@ OMP_FOR(8)
 /**
    Calculate A_=A_*ac+B_*bc;
 
-   Takes parameters of matrix, sparse matrix, or cell array of them.
+   Takes parameters of matrix, sparse matrix, or cell array of them. A non-cell B added to a cell A is
+   added to its first block.
 
    @param[in,out] pA_ Array A, allocated if NULL (except for sparse B).
    @param[in] ac Scaling of A.
@@ -450,8 +451,17 @@ void X(celladd)(panyarray pA_, R ac, const_anyarray B_, R bc){
 	}
 	if(iscell(B) && PN(B)==1 && *pA && !iscell(*pA)){
 		B=P(B, 0);//convert single cell to num array if A is num array
-	}else if(!iscell(B) && iscell(*pA)){
+	}else if(!iscell(B) && iscell(*pA)){//B is added to the first block; the others are scaled by ac
+		if(!PN(*pA)){
+			error("A is an empty cell\n");
+			return;
+		}
 		X(celladd)(&P(*pA, 0), ac, B, bc);
+		if(ac!=1){
+			for(long i=1; i<PN(*pA); i++){
+				X(cellscale)(P(*pA, i), ac);
+			}
+		}
 		return;
 	}
 	if(iscell(B)){//cell add to cell

@@ -105,6 +105,21 @@ char* DIRSTART=NULL;
 /**The result directory (set by maos)*/
 char *DIROUT=NULL;
 /**
+   Replace the directory prefix dir of path by sub in place, only when dir is a
+   whole path component of path (followed by / or the end).
+
+   @param[in,out] path Path to modify.
+   @param[in] dir Directory prefix to replace.
+   @param[in] sub Replacement, not longer than dir.
+*/
+static void dirrep(char *path, const char *dir, const char *sub){
+	if(!path || !dir || !dir[0]) return;
+	size_t ndir=strlen(dir);
+	if(!strncmp(path, dir, ndir) && (path[ndir]=='/' || path[ndir]=='\0' || dir[ndir-1]=='/')){
+		mystrrep(path, dir, sub);
+	}
+}
+/**
    Set the HOME, TEMP, USER names.
 */
 void init_process(void){
@@ -184,7 +199,7 @@ void init_process(void){
 	}
 	DIRBUILD=myabspath(BUILDDIR);
 
-	mystrrep(DIRSTART, DIRBUILD, BUILDDIR);
+	dirrep(DIRSTART, DIRBUILD, BUILDDIR);
 	
 	{/*PATH to executable*/
 		char exepath[PATH_MAX];
@@ -199,11 +214,11 @@ void init_process(void){
 			} else{
 				DIREXE=mystrdup(DIRSTART);
 			}
-			mystrrep(DIREXE, DIRBUILD, BUILDDIR);
+			dirrep(DIREXE, DIRBUILD, BUILDDIR);
 		}
 	}
 
-	mystrrep(DIRSTART, HOME, "~");
+	dirrep(DIRSTART, HOME, "~");
 	//dbg("DIRSTART=%s\n", DIRSTART);
 	
 	NCPU=get_ncpu();
@@ -252,12 +267,12 @@ void init_process(void){
 void set_dirout(const char *dir){
 	if(DIROUT) free(DIROUT);
 	DIROUT=myabspath(dir);
-	mystrrep(DIROUT, DIRBUILD, BUILDDIR);
-	mystrrep(DIROUT, HOME, "~");
+	dirrep(DIROUT, DIRBUILD, BUILDDIR);
+	dirrep(DIROUT, HOME, "~");
 	//dbg("DIROUT=%s\n", DIROUT);
 }
 /**
-   Free the path strings (DIRBUILD, DIRCACHE, DIROUT, HOST, etc.) allocated by
+   Free the path strings (DIRBUILD, DIRCACHE, DIROUT, EXENAME, HOST, etc.) allocated by
    init_process(). TEMP and HOME are kept.
 */
 void free_process(){
@@ -266,6 +281,7 @@ void free_process(){
 	free(DIRCACHE); DIRCACHE=NULL;
 	free(DIRLOCK); DIRLOCK=NULL;
 	free(DIREXE); DIREXE=NULL;
+	free(EXENAME); EXENAME=NULL;
 	free(DIRSTART); DIRSTART=NULL;
 	free(DIROUT); DIROUT=NULL;
 	free(HOST); HOST=NULL;

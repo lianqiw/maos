@@ -39,8 +39,8 @@ The files needed by `skyc` are saved in subfolder `skysim` of the output
 folder:
 - `maos.conf`: The `maos.*` keys that describe the presimulation (`maos.r0z`,
   `maos.dt`, `maos.zadeg`, `maos.D`, `maos.hc`, `maos.hs`, `maos.nmod`,
-  `maos.wvl`, `maos.ngsgrid`, `maos.npowfs`, `maos.msa`, `maos.nsa`,
-  `maos.seeds`, `maos.nstep`, the file names below, etc.). It ends with
+  `maos.wvl`, `maos.ngsgrid`, `maos.npowfs`, `maos.msa`, `maos.ipowfs`,
+  `maos.nsa`, `maos.seeds`, `maos.nstep`, the file names below, etc.). It ends with
   `include="skyc.conf"` so that it can be used directly as the skyc
   configuration.
 - `RescleNGSm_1.bin` and `RescleNGSmp_1.bin`: Hard links to the files in
@@ -51,13 +51,16 @@ folder:
   number is the zenith angle.
 - `powfs1_loc.bin`, `powfs1_amp.bin`, `powfs1_saloc.bin`: The pupil grid,
   amplitude, and subaperture locations of each NGS powfs.
-- `wvfout/wvfout_seed1_sa2_x0_y0.bin`: For each NGS WFS on the grid, the time
-  history of the complex PSF of each subaperture and wavelength. `sa2` is the
-  subaperture order (2 for 2x2) and `x0_y0` is the location in arcsec.
-- `ztiltout/ztiltout_seed1_sa2_x0_y0.bin`: The corresponding time history of
-  the geometric (z-tilt) gradients.
-- `gradoff/gradoff_sa2_x0_y0.bin`: The gradient offset of each NGS WFS, when
-  it exists.
+- `wvfout/wvfout_seed1_powfs1_sa2_x0_y0.bin`: For each NGS WFS on the grid,
+  the time history of the complex PSF of each subaperture and wavelength.
+  `powfs1` is the WFS type index in maos (listed in `maos.ipowfs`), `sa2` is
+  the subaperture order (2 for 2x2), and `x0_y0` is the location in arcsec.
+  Files saved by older versions of maos, named without `powfs1`, are still
+  read by `skyc`, but are shared by WFS types of the same order.
+- `ztiltout/ztiltout_seed1_powfs1_sa2_x0_y0.bin`: The corresponding time
+  history of the geometric (z-tilt) gradients.
+- `gradoff/gradoff_powfs1_sa2_x0_y0.bin`: The gradient offset of each NGS WFS,
+  when it exists.
 
 \section postsim Sky coverage post processing simulation
 
@@ -70,7 +73,9 @@ Options:
 - `-o DIR`: Output folder (relative to the current folder). A time stamped
   folder is used if omitted.
 - `-c FILE.conf`: Use `FILE.conf` as the baseline configuration. By default
-  `maos.conf` in the current folder is used.
+  `maos.conf` in the current folder is used. If `FILE.conf` does not set
+  `skyc.nsky` (a partial configuration such as `skyc_ttf.conf`), `maos.conf`
+  is also read, with lower priority.
 - `-d`: Run in the background (detached) through the scheduler.
 - `-n N`: Number of threads.
 - `-O`: Rerun seeds that are already done.

@@ -79,8 +79,9 @@ static void print_nea(const dcell* sanea, const lcell* sprint, const loc_t* salo
    @param[in] parms The parameter struct.
    @param[in,out] powfs The powfs struct array. intstat->mtche, intstat->i0sum, intstat->i0sumsum, and sanea are set.
    @param[in] ipowfs Index of the powfs.
+   @param[in] update 0: at setup with the modeled i0. 1: i0 is measured during simulation, with gx, gy along x/y (powfs.radgx is not used).
 */
-void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs){
+void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs, int update){
 	info("Generating matched filter for powfs %d\n", ipowfs);
 	const real bkgrnd=parms->powfs[ipowfs].bkgrnd*parms->powfs[ipowfs].dtrat;
 	const real bkgrndc=bkgrnd*parms->powfs[ipowfs].bkgrndc;
@@ -104,7 +105,7 @@ void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs){
 		intstat->i0, gxs, gys, parms->powfs[ipowfs].qe,
 		powfs[ipowfs].bkgrnd, powfs[ipowfs].bkgrndc, bkgrnd, bkgrndc,
 		parms->powfs[ipowfs].rne, parms->powfs[ipowfs].radpixtheta, parms->powfs[ipowfs].pixtheta,
-		parms->powfs[ipowfs].radpix?powfs[ipowfs].srot:NULL, parms->powfs[ipowfs].radgx, mtchcr, sigratio
+		parms->powfs[ipowfs].radpix?powfs[ipowfs].srot:NULL, update?0:parms->powfs[ipowfs].radgx, mtchcr, sigratio
 	);
 	if(powfs[ipowfs].srsa){
 		print_nea(powfs[ipowfs].sanea, powfs[ipowfs].sprint, powfs[ipowfs].saloc);
@@ -142,13 +143,13 @@ void wfspupmask(const parms_t* parms, loc_t* loc, dmat* amp, int iwfs){
    Check whether an existing ETF matches the sodium profile column and range.
 
    @param[in] etf The ETF. May be NULL.
-   @param[in] icol Column of the sodium profile.
+   @param[in] col Column of the sodium profile. A fractional column never matches.
    @param[in] hs Range to the sodium layer (m).
-   @param[in] thresh Tolerance of the range (m).
+   @param[in] thresh Tolerance of the range (m). 0 for exact match.
    @return 1 if etf is not NULL and matches, 0 otherwise.
 */
-static int etf_match(etf_t* etf, int icol, real hs, real thresh){
-	return (etf&&etf->icol==icol&&fabs(etf->hs-hs)<thresh);
+static int etf_match(etf_t* etf, real col, real hs, real thresh){
+	return (etf&&etf->icol==col&&fabs(etf->hs-hs)<=thresh);
 }
 /**
    Clear one of etfprep, etfsim, etfsim2 and free it if no other one shares it.
@@ -170,11 +171,13 @@ void etf_release(powfs_t* powfs, etf_t** petf){
    @param[in] parms The parameter struct.
    @param[in] ipowfs Index of the powfs.
    @param[in] mode 0: for preparation of matched filter (etfprep). 1: for simulation (etfsim). 2: for simulation, next profile for linear interpolation (etfsim2).
-   @param[in] icol Column of the sodium profile to use.
+   @param[in] col Column of the sodium profile to use. If fractional, the
+   ETF is interpolated linearly between the two neighboring columns (the ETF is
+   linear in the sodium profile) and not reused (etf_t.icol is set to INT_MIN).
    @param[in] deltah Offset of the sodium layer range (m).
-   @param[in] thresh Tolerance of the range (m) to reuse an existing ETF.
+   @param[in] thresh Tolerance of the range (m) to reuse an existing ETF. 0 for exact match.
 */
-void setup_shwfs_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int mode, int icol, real deltah, real thresh){
+void setup_shwfs_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int mode, real col, real deltah, real thresh){
 	if(!parms->powfs[ipowfs].llt) return;
     etf_t** petf=0;
 	const dcell* sodium=powfs[ipowfs].sodium;
@@ -184,18 +187,18 @@ void setup_shwfs_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int mode,
 			dbg("Using sodiumprep for etfprep\n");
 			sodium=powfs[ipowfs].sodiumprep;
 			petf=&powfs[ipowfs].etfprep;
-		} else if(etf_match(powfs[ipowfs].etfsim, icol, parms->powfs[ipowfs].hs+deltah, thresh)){
+		} else if(etf_match(powfs[ipowfs].etfsim, col, parms->powfs[ipowfs].hs+deltah, thresh)){
 			powfs[ipowfs].etfprep=powfs[ipowfs].etfsim;
 			dbg("Using etfsim as etfprep\n");
 		}else{
 			petf=&powfs[ipowfs].etfprep;
 		}
 	} else if(mode==1){/*first pair for interpolation*/
-		if(etf_match(powfs[ipowfs].etfsim, icol, parms->powfs[ipowfs].hs+deltah, thresh)){
+		if(etf_match(powfs[ipowfs].etfsim, col, parms->powfs[ipowfs].hs+deltah, thresh)){
 			dbg2("No need to update etfsim\n");
 		} else{
 			etf_release(&powfs[ipowfs], &powfs[ipowfs].etfsim);
-			if(etf_match(powfs[ipowfs].etfsim2, icol, parms->powfs[ipowfs].hs+deltah, thresh)){
+			if(etf_match(powfs[ipowfs].etfsim2, col, parms->powfs[ipowfs].hs+deltah, thresh)){
 				//reuse etfsim2 as etfsim
 				dbg2("reuse etfsim2 as etfsim.\n");
 				powfs[ipowfs].etfsim=powfs[ipowfs].etfsim2;
@@ -204,7 +207,7 @@ void setup_shwfs_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int mode,
 			}
 		}
 	} else if(mode==2){/*second pair for interpolation*/
-		if(etf_match(powfs[ipowfs].etfsim2, icol, parms->powfs[ipowfs].hs+deltah, thresh)){
+		if(etf_match(powfs[ipowfs].etfsim2, col, parms->powfs[ipowfs].hs+deltah, thresh)){
 			dbg2("No need to update etfsim2\n");
 		} else{
 			etf_release(&powfs[ipowfs], &powfs[ipowfs].etfsim2);
@@ -214,11 +217,24 @@ void setup_shwfs_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int mode,
 		error("Invalid mode=%d\n", mode);
 	}
 	if(petf){
-		//dbg("mketf: powfs %d using column %d with dh=%g\n", ipowfs, icol, deltah);
-		*petf=mketf(powfs[ipowfs].dtf, sodium, icol,
+		//dbg("mketf: powfs %d using column %g with dh=%g\n", ipowfs, col, deltah);
+		const int icol0=(int)floor(col);
+		const real frac=col-icol0;
+		*petf=mketf(powfs[ipowfs].dtf, sodium, icol0,
 					powfs[ipowfs].srot, powfs[ipowfs].srsa,
 					parms->powfs[ipowfs].hs+deltah,
 					parms->sim.htel, parms->sim.za,	!parms->powfs[ipowfs].llt->na_interp);
+		if(frac>0){//interpolate with the next column
+			etf_t* etf2=mketf(powfs[ipowfs].dtf, sodium, icol0+1,
+					powfs[ipowfs].srot, powfs[ipowfs].srsa,
+					parms->powfs[ipowfs].hs+deltah,
+					parms->sim.htel, parms->sim.za,	!parms->powfs[ipowfs].llt->na_interp);
+			for(int iwvl=0; iwvl<(*petf)->nwvl; iwvl++){
+				ccelladd(&(*petf)[iwvl].etf, 1.-frac, etf2[iwvl].etf, frac);
+				(*petf)[iwvl].icol=INT_MIN;//not a single column. never matched.
+			}
+			etf_free_do(etf2);
+		}
 	}
 }
 /**
@@ -395,7 +411,7 @@ void cog_wrap(const parms_t* parms, powfs_t* powfs, int ipowfs, int update){
 	if(parms->powfs[ipowfs].sigmatch==0&&(parms->powfs[ipowfs].cogthres||parms->powfs[ipowfs].cogoff||parms->powfs[ipowfs].cogmask>0)){
 		setup_shwfs_cog_sum(parms, powfs, ipowfs);
 	}
-	if(!parms->powfs[ipowfs].phyusenea){
+	if(update||!parms->powfs[ipowfs].phyusenea){//NEA from the measured i0 during simulation
 		setup_shwfs_cog_nea(parms, powfs, ipowfs);
 	}
 }

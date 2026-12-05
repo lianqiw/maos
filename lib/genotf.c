@@ -162,6 +162,8 @@ static void *genotf_wrap(thread_t* info){
 			ccp(&P(otf,isa), otffull);/*just copy the full array */
 		} else if(!area||P(area,isa)>0.01){
 			genotf_do(&P(otf,isa), pttr, data->npsfx, data->npsfy, loc, amp?P(amp)+isa*nxsa:NULL, opdbiasi, wvl, B, pval);
+		} else if(P(otf,isa)){//skipped subaperture: remove stale value of reused output
+			czero(P(otf,isa));
 		}
 	}
 	//if(!detached && nsa>10) info2("Thread %ld done\n", info->ithread);
@@ -253,7 +255,7 @@ static dmat* loc_sep(const loc_t* loc){
 
    2020-01-21: Compute OTF using nyquist sampling and then upsample with FFT.
 
-   @param[in,out] potf The otf array for output. Allocated if NULL; otherwise each OTF is overwritten.
+   @param[in,out] potf The otf array for output. Allocated if NULL; otherwise each OTF is overwritten (zeroed for (sub)apertures with area below 0.01).
    @param[in] loc the aperture grid (same for all apertures)
    @param[in] amp The amplitude map of all the (sub)apertures. NULL for uniform amplitude.
    @param[in] opdbias The static OPD bias (complex part of amp). NULL for none.

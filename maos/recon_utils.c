@@ -220,30 +220,27 @@ static void cn2est_moveht(recon_t* recon){
    tomography weights.
 
    @param[in,out] cn2res Saved results. cn2res[0] holds r0 and cn2res[1] holds the layer weights, one column per estimation. May be NULL.
+   @param[in,out] icn2 Number of estimations saved in cn2res (per seed).
    @param[in,out] recon The reconstruction struct. recon->wt, r0, and L0 are updated if cn2.tomo is set.
    @param[in] parms The parameter struct.
    @param[in] grad The WFS gradients.
-   @param[out] tomo_update Set to 1 if the tomography needs to be updated.
+   @param[in,out] tomo_update Set to 1 if the tomography needs to be updated (kept if already set).
 */
-void cn2est_isim(dcell* cn2res, recon_t* recon, const parms_t* parms, const dcell* grad, int* tomo_update){
+void cn2est_isim(dcell* cn2res, int *icn2, recon_t* recon, const parms_t* parms, const dcell* grad, int* tomo_update){
 	cn2est_t* cn2est=recon->cn2est;
 	cn2est_push(cn2est, grad);
-	static int icn2=-1;
 	if(cn2est->count%parms->cn2.step==0){
-		icn2++;
 		int nset=cn2est->count/parms->cn2.step;
 		cn2est_est(cn2est, parms->cn2.verbose);/*do the CN2 estimation */
-		if(parms->cn2.reset&&(nset%parms->cn2.reset)==0){
-			cn2est_reset(cn2est);
-		}
-
-		//icn2 is static and not reset between seeds. Guard against writing past the end of cn2res.
-		if(cn2res && icn2<NX(P(cn2res, 0))){
-			P(P(cn2res, 0), icn2)=cn2est->r0m;
-			memcpy(PCOL(P(cn2res, 1), icn2), P(P(cn2est->wtrecon, 0)),
+		if(cn2res && *icn2<NX(P(cn2res, 0))){
+			P(P(cn2res, 0), *icn2)=cn2est->r0m;
+			memcpy(PCOL(P(cn2res, 1), *icn2), P(P(cn2est->wtrecon, 0)),
 				NX(cn2est->htrecon)*sizeof(real));
 		}
-		if(parms->cn2.tomo){
+		(*icn2)++;
+		if(parms->cn2.tomo&&!(cn2est->r0m>0)){
+			warning("cn2est: no valid estimate; the tomography is not updated.\n");
+		}else if(parms->cn2.tomo){
 			if(parms->cn2.moveht){
 				cn2est_moveht(recon);
 			}
@@ -260,7 +257,12 @@ void cn2est_isim(dcell* cn2res, recon_t* recon, const parms_t* parms, const dcel
 			recon->r0=cn2est->r0m;
 			recon->L0=cn2est->L0;
 
-			*tomo_update=1;
+			if(!*tomo_update){//2 (NEA update) also updates the cn2 regularization.
+				*tomo_update=1;
+			}
+		}
+		if(parms->cn2.reset&&(nset%parms->cn2.reset)==0){//after r0m is used.
+			cn2est_reset(cn2est);
 		}
 	}
 }

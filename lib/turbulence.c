@@ -608,14 +608,15 @@ real turb_greenwood(real r0, int nps, real* ws, real* wt){
    @param[in] wt Layer weights.
    @param[in] hc1 Conjugation height (m) of the ground DM.
    @param[in] hc2 Conjugation height (m) of the altitude DM.
-   @return Generalized isoplanatic angle (radian).
+   @return Generalized isoplanatic angle (radian). It is the isoplanatic angle
+   of a single DM if hc1 equals hc2.
 */
 real turb_theta2(real r0, int nps, real* ht, real* wt, real hc1, real hc2){
 	real wh=0;
 	real hh=pow(fabs(hc2-hc1), 5./3.);//symmetric in hc1 and hc2
 	for(int ips=0; ips<nps; ips++){
 		real t1=0.5*pow(fabs(ht[ips]-hc1), 5./3.)+0.5*pow(fabs(ht[ips]-hc2), 5./3.);
-		real t2=-0.25*hh-0.25/hh*pow(pow(fabs(ht[ips]-hc1), 5./3.)-pow(fabs(ht[ips]-hc2), 5./3.), 2);
+		real t2=hh?(-0.25*hh-0.25/hh*pow(pow(fabs(ht[ips]-hc1), 5./3.)-pow(fabs(ht[ips]-hc2), 5./3.), 2)):0;//hc1==hc2 is a single DM
 		wh+=wt[ips]*(t1+t2);
 	}
 	return 0.3144*r0*pow(wh, -3./5.);

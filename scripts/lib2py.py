@@ -182,7 +182,10 @@ def handle_type(argtype, argname, leading, isconst=False):
             prep_type=argtype
             #py2c='pointer(dict_to_struct('+argname+', struct='+argtype+'))'
             py2c=argname
-            prep_in=f'    if isinstance({argname}, dict): {argname}=pointer(dict_to_struct({argname}, struct={argtype})) \n'
+            if isref: #pointer to struct
+                prep_in=f'    if isinstance({argname}, dict): {argname}=pointer(dict_to_struct({argname}, struct={argtype})) \n'
+            else: #struct passed by value
+                prep_in=f'    if isinstance({argname}, dict): {argname}=dict_to_struct({argname}, struct={argtype}) \n'
         else:
             print('Unknown argument:', argtype, argname)
             pytype='Unknown'

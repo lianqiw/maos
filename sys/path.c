@@ -42,7 +42,8 @@ static PATH_T* PATH=NULL;
 PNEW(mutex_path);
 /**
    Add a directory to path. Higher priority is searched first. An existing
-   entry is moved according to the new priority.
+   entry is moved forward if the new priority is higher, otherwise it is kept
+   with its priority.
 
    @param[in] priority Priority of the directory.
    @param[in] format printf-style format of the directory name, followed by its arguments.
@@ -57,35 +58,33 @@ void addpath2(int priority, const char *format, ...){
 	}
 	LOCK(mutex_path);
 	PATH_T **curr;
-	PATH_T **ins=NULL;//location for insertion
 	int replace=0;
-	for(curr=&PATH;*curr;){
-		PATH_T *old=*curr;
-		if(!strcmp(old->path, abspath)){//this only happens if old->priority>priority or equal but at the place of insertion.
-			dbg2("Path already exists (%d)\n", priority);
-			if(ins){
-				replace=1;
-				*curr=old->next;
-				free(old->path); 
-				free(old); old=NULL;
-			}else{
-				free(abspath);abspath=NULL;break;
+	//an existing entry with higher or equal priority is kept. Otherwise it is removed and inserted again.
+	for(curr=&PATH; *curr; curr=&(*curr)->next){
+		if(!strcmp((*curr)->path, abspath)){
+			PATH_T *old=*curr;
+			if(old->priority>=priority){
+				dbg2("Path already exists (%d)\n", old->priority);
+				free(abspath);
+				UNLOCK(mutex_path);
+				return;
 			}
+			*curr=old->next;
+			free(old->path);
+			free(old);
+			replace=1;
+			break;
 		}
-		if(!ins && old->priority<=priority){
-			ins=curr;//record location for insertion
-		}
-		if(old) curr=&old->next;
 	}
-	if(abspath){
-		dbg("Path is %s: %s (%d)\n", replace?"moved":"added", abspath, priority);
-		PATH_T *node=mycalloc(1, PATH_T);
-		node->path=abspath; abspath=NULL;
-		node->priority=priority;
-		if(!ins) ins=&PATH;
-		node->next=*ins;
-		*ins=node;
-	}
+	//insert before the first entry with priority not higher than priority.
+	PATH_T **ins;
+	for(ins=&PATH; *ins && (*ins)->priority>priority; ins=&(*ins)->next);
+	dbg("Path is %s: %s (%d)\n", replace?"moved":"added", abspath, priority);
+	PATH_T *node=mycalloc(1, PATH_T);
+	node->path=abspath;
+	node->priority=priority;
+	node->next=*ins;
+	*ins=node;
 	UNLOCK(mutex_path);
 }
 /**
@@ -180,11 +179,12 @@ char* search_file(const char* fn, int current){
 	} else{
 		PATH_T* ia;
 		char fntmp[PATH_MAX];
+		LOCK(mutex_path);
 		for(ia=PATH;ia;ia=ia->next){
-			strcpy(fntmp, ia->path);
-			if(strlen(ia->path)>0&&fntmp[strlen(ia->path)-1]!='/')
-				strcat(fntmp, "/");
-			strcat(fntmp, fn);
+			size_t np=strlen(ia->path);
+			if(snprintf(fntmp, sizeof(fntmp), "%s%s%s", ia->path, (np>0&&ia->path[np-1]!='/')?"/":"", fn)>=(int)sizeof(fntmp)){
+				continue;//too long
+			}
 			if(exist(fntmp)){
 				if(!fnout){
 					fnout=strdup(fntmp);
@@ -193,6 +193,7 @@ char* search_file(const char* fn, int current){
 				}
 			}
 		}
+		UNLOCK(mutex_path);
 	}
 	return fnout;
 }

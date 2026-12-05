@@ -44,6 +44,22 @@ mxArray *loc2mx(const loc_t*loc){
     return out;
 }
 /**
+   Copy the sparse index arrays to a Matlab sparse array, converting spint
+   (which may be 32 bit) to mwIndex.
+
+   @param[in,out] out Matlab sparse array with nzmax and ny+1 index entries allocated.
+   @param[in] pi Row indices (nzmax entries).
+   @param[in] pp Column pointers (ny+1 entries).
+   @param[in] nzmax Number of nonzeros.
+   @param[in] ny Number of columns.
+*/
+static inline void sp2mx_index(mxArray *out, const spint *pi, const spint *pp, long nzmax, long ny){
+    mwIndex *ir=mxGetIr(out);
+    mwIndex *jc=mxGetJc(out);
+    for(long i=0; i<nzmax; i++) ir[i]=(mwIndex)pi[i];
+    for(long i=0; i<=ny; i++) jc[i]=(mwIndex)pp[i];
+}
+/**
    Convert a real sparse matrix to a Matlab sparse array. Data is copied.
 
    @param[in] A Sparse matrix. May be NULL.
@@ -53,8 +69,7 @@ mxArray *dsp2mx(const dsp*A){
     if(!A) return mxCreateSparse(0, 0, 0, mxREAL);
     mxArray *out=0;
     out=mxCreateSparse(A->nx,A->ny,A->nzmax,mxREAL);
-    memcpy(mxGetIr(out),A->pi,A->nzmax*sizeof(long));
-    memcpy(mxGetJc(out),A->pp,(A->ny+1)*sizeof(long));
+    sp2mx_index(out, A->pi, A->pp, A->nzmax, A->ny);
     memcpy(mxGetPr(out),A->px,A->nzmax*sizeof(double));
     return out;
 }
@@ -68,8 +83,7 @@ mxArray *csp2mx(const csp*A){
     if(!A) return mxCreateSparse(0, 0, 0, mxCOMPLEX);
     mxArray *out=0;
     out=mxCreateSparse(A->nx,A->ny,A->nzmax,mxCOMPLEX);
-    memcpy(mxGetIr(out),A->pi,A->nzmax*sizeof(long));
-    memcpy(mxGetJc(out),A->pp,(A->ny+1)*sizeof(long));
+    sp2mx_index(out, A->pi, A->pp, A->nzmax, A->ny);
 #if MX_HAS_INTERLEAVED_COMPLEX
     memcpy(mxGetData(out),A->px,A->nzmax*sizeof(dcomplex));
 #else
@@ -262,6 +276,7 @@ dsp *mx2dsp(const mxArray *A){
     if(!mxIsDouble(A) || mxIsComplex(A)) error("Only double is supported\n");
     dsp *out=0;
     if(A && mxGetM(A) && mxGetN(A)){
+	if(sizeof(spint)!=sizeof(mwIndex)) error("Sparse index type does not match Matlab's (requires 64 bit spint)\n");
 	out=(dsp*)calloc(1, sizeof(dsp));
 	out->id=M_DSP64;
 	out->nx=mxGetM(A);
@@ -286,6 +301,7 @@ csp *mx2csp(const mxArray *A){
     if(!mxIsDouble(A) || !mxIsComplex(A)) error("Only double dcomplex is supported\n");
     csp *out=0;
     if(A && mxGetM(A) && mxGetN(A)){
+	if(sizeof(spint)!=sizeof(mwIndex)) error("Sparse index type does not match Matlab's (requires 64 bit spint)\n");
 	out=(csp*)calloc(1, sizeof(csp));
 	out->id=M_CSP64;
 	out->nx=mxGetM(A);

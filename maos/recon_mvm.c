@@ -90,7 +90,7 @@ setup_recon_lsr_mvm(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 	} else{
 		dcell* LR=NULL;
 		if(P(recon->LR.M,0)->id==M_REAL){
-			LR=dcell_cast(recon->LR.M);
+			LR=dcelldup(dcell_cast(recon->LR.M));//copy: modified below
 		} else{
 			dspcellfull(&LR, dspcell_cast(recon->LR.M), 'n', 1);
 		}
@@ -98,9 +98,7 @@ setup_recon_lsr_mvm(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 			dcellmm(&LR, recon->LR.U, recon->LR.V, "nt", -1);
 		}
 		muv_solve(&MVM, &recon->LL, NULL, LR);
-		if(LR!=(dcell*)recon->LR.M){
-			dcellfree(LR);
-		}
+		dcellfree(LR);
 	}
 	recon->MVM=dcell2m(MVM);
 	dcellfree(MVM);
@@ -291,4 +289,49 @@ void setup_recon_mvm(const parms_t* parms, recon_t* recon, const powfs_t* powfs)
 		mvm_client_init(parms->sim.mvmhost, parms->sim.mvmport, recon->MVM, parms->sim.mvmngpu);
 	}
 	toc2("setup_recon_mvm");
+}
+/**
+   Rebuild the MVM after the reconstructor is updated during simulation (NEA
+   update by sim_update_recon_nea() or turbulence profile update by
+   sim_update_recon_cn2(), and their restoration at the start of a seed). The
+   MVM is assembled in GPU if gpu.tomo and gpu.fit are set, otherwise in CPU,
+   and copied to the GPU reconstructor if the GPU does the MVM. It is not saved.
+   A loaded MVM (load.mvm) or the one in the MVM server (sim.mvmport) is not
+   updated.
+
+   @param[in] parms The parameter struct.
+   @param[in,out] recon The reconstruction struct. recon->MVM is replaced.
+   @param[in] powfs The powfs struct array.
+*/
+void setup_recon_mvm_update(const parms_t* parms, recon_t* recon, const powfs_t* powfs){
+	if(!parms->recon.mvm||parms->sim.idealtomo) return;
+	if(parms->load.mvm){
+		warning("The loaded MVM (load.mvm) is not updated with the reconstructor.\n");
+		return;
+	}
+	if(parms->sim.mvmport){
+		warning("The MVM in the MVM server (sim.mvmport) is not updated with the reconstructor.\n");
+		return;
+	}
+	TIC;tic;
+	info("Rebuild the MVM.\n");
+	dfree(recon->MVM);
+#if USE_CUDA
+	if(parms->gpu.tomo&&parms->gpu.fit){
+		gpu_update_recon_mvm(parms, recon);//assemble in GPU and use it.
+	}
+#endif
+	if(!recon->MVM){
+		if(parms->recon.alg==RECON_MVR){
+			setup_recon_mvr_mvm(recon, parms, powfs);
+		} else{
+			setup_recon_lsr_mvm(recon, parms, powfs);
+		}
+	}
+#if USE_CUDA
+	if(parms->gpu.lsr){//LSR (gpu.tomo and gpu.fit are not set)
+		gpu_update_recon_mvm(parms, recon);//copy to GPU.
+	}
+#endif
+	toc2("setup_recon_mvm_update");
 }

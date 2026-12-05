@@ -55,6 +55,9 @@ public:
 	int atm_dtrat;  /**saves parms->atm.dtrat;*/
 	int atm_interp; /**<saves parms->atm.interp */
 	int atm_nps;    /**<saves parms->atm.nps;*/
+	int atm_iseed;  /**<seed of the atmosphere in GPU. -1 before initialization.*/
+	int atm_nx0;    /**<size of the atmosphere hosted in GPU*/
+	int atm_ny0;    /**<size of the atmosphere hosted in GPU*/
     cuperf_g perf;
     Array<cuwfs_t>wfs;
     Array<atm_prep_t>atm_prep_data;
@@ -62,7 +65,7 @@ public:
     /**
        Initialize members to zero.
     */
-    cuglobal_t():atmscale(0), recongpu(0), atm_full(0), atm_dtrat(0), atm_interp(0), atm_nps(0){
+    cuglobal_t():atmscale(0), recongpu(0), atm_full(0), atm_dtrat(0), atm_interp(0), atm_nps(0), atm_iseed(-1), atm_nx0(0), atm_ny0(0){
     }
     /**
        Free atmscale.

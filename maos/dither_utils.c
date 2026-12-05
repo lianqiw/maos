@@ -19,7 +19,8 @@
 #include "common.h"
 #include "dither_utils.h"
 #include "plot_utils.h"
-#include "powfs_utils.h"
+#include "powfs.h"
+#include "recon.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
 #endif
@@ -122,7 +123,7 @@ static void wfsgrad_focus_drift(dmat* grad, sim_t* simu, real gain, int iwfs, in
 static void wfsgrad_sa_drift(sim_t* simu, int ipowfs){
 	const parms_t* parms=simu->parms;
 	const powfs_t* powfs=simu->powfs;
-	if(parms->powfs[ipowfs].dither_gdrift==0||parms->powfs[ipowfs].phytype_sim!=PTYPE_MF) return;
+	if(parms->powfs[ipowfs].dither_gdrift==0||simu->powfsstate[ipowfs].phytype_sim!=PTYPE_MF) return;
 	dmat* goff=0;
 	intstat_t* intstat=simu->powfs[ipowfs].intstat;
 	const int isim=simu->wfsisim;
@@ -439,6 +440,21 @@ static void dither_plot(sim_t *simu, int ipowfs){
 	dfree(val);
 }
 /**
+   Request a reconstructor update (simu->tomo_update=2, see postproc_isim())
+   after powfs.sanea of ipowfs is updated (powfsstate.nea_update is set), if
+   the reconstructor uses this NEA (setup_recon_saneai()).
+
+   @param[in,out] simu Simulation data.
+   @param[in] ipowfs The powfs index.
+*/
+static void dither_recon_nea_update(sim_t *simu, int ipowfs){
+	const parms_t *parms=simu->parms;
+	if(simu->powfsstate[ipowfs].nea_update&&parms->powfs[ipowfs].skip!=3
+		&&parms->powfs[ipowfs].nwfsr>0&&!parms->load.saneai){
+		simu->tomo_update=2;
+	}
+}
+/**
    Apply the statistics accumulated by dither_acc() at the end of each optical
    gain update cycle (wfsflags.ogout) of every dithering powfs.
 
@@ -453,15 +469,26 @@ static void dither_plot(sim_t *simu, int ipowfs){
    - Regenerate the matched filter (mtch_wrap()) or the CoG references
      (cog_wrap()) and, when LGS focus is high pass filtered, absorb the focus
      step caused by the new reference into simu->lgsfocuslpf.
-   - Request a tomography update (simu->tomo_update) for high order WFS.
+   - Request a reconstructor update (simu->tomo_update=2) when the NEA used by
+     the reconstructor is updated (any WFS type, MVR or LSR).
 
    Otherwise (CoG or pyramid WFS), update the gradient scaling (optical gain)
    simu->gradscale either globally from the ratio of the applied to the
    measured dithering amplitude, or per gradient from pd->gg0, with the
-   adjustment clipped to avoid divergence, and scale sanea accordingly.
+   adjustment clipped to avoid divergence, and scale sanea by the square of the
+   change of the average gain, as the noise of the scaled gradients scales so.
+   If the reconstructor uses sanea (physical optics with powfs.phyusenea=0;
+   not the pyramid WFS, which requires phyusenea=1), powfsstate.nea_update is
+   set so that the next reconstructor update uses the scaled NEA; an update is
+   not requested for this small change, as a rebuild is costly.
 
-   Note that it changes some parms->powfs fields (phytype_sim, phytype_recon,
-   radgx, neareconfile, phyusenea) in place.
+   The physical optics gradient type in use (simu->powfsstate.phytype_sim) is
+   switched to powfs.phytype_sim2 after the first update; parms is not
+   modified. The new i0, gx, gy are along x/y (not radgx) and the NEA is
+   always computed from i0 (not phyusenea or neareconfile); powfsstate.nea_update
+   makes the reconstructor use it when it is rebuilt (postproc_isim()). The
+   setup-time intstat and sanea modified here are saved by powfs_runtime_save()
+   and restored at the start of the next seed (sim_init()).
 
    @param[in,out] simu Simulation data.
 */
@@ -475,6 +502,8 @@ void dither_post(sim_t* simu){
 		const int nwfs=parms->powfs[ipowfs].nwfs;
 
 		if(simu->wfsflags[ipowfs].ogout){//This is matched filter or cog update
+			//keep the setup-time intstat and sanea modified below for the next seed.
+			powfs_runtime_save(parms, powfs, ipowfs, simu->iseed);
 			const long nsa=powfs[ipowfs].saloc->nloc;
 			const real scale1=(real)parms->powfs[ipowfs].dither_pllrat/(real)parms->powfs[ipowfs].dither_ograt;
 			int ptype2=parms->powfs[ipowfs].phytype_sim2;
@@ -493,7 +522,6 @@ void dither_post(sim_t* simu){
 					powfs[ipowfs].intstat=mycalloc(1, intstat_t);
 				}
 				intstat_t* intstat=powfs[ipowfs].intstat;
-				parms->powfs[ipowfs].radgx=0;//ensure derivate is interpreted as along x/y.
 				int pixpsax=powfs[ipowfs].pixpsax;
 				int pixpsay=powfs[ipowfs].pixpsay;
 				if(!intstat->i0||NY(intstat->i0)!=nwfs){
@@ -538,7 +566,7 @@ void dither_post(sim_t* simu){
 							/*Compute the gradient of i0 using old gradient
 							algorithm and subtract from the gradient offset to
 							prevent sudden jump of gradient measurement.*/
-							shwfs_grad_wrap(&goff, intstat->i0, parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
+							shwfs_grad_wrap(&goff, intstat->i0, parms, powfs, iwfs, simu->powfsstate[ipowfs].phytype_sim);
 							dadd(&P(simu->gradoff, iwfs), 1, goff, -1);
 							dfree(goff);
 							if(parms->powfs[ipowfs].dither_glpf!=1){
@@ -678,7 +706,7 @@ void dither_post(sim_t* simu){
 				}
 				if(parms->powfs[ipowfs].dither==1&&(!simu->gradoffdrift||!P(simu->gradoffdrift, P(parms->powfs[ipowfs].wfs, 0)))){
 					//Use gradoff before adjustment is not good. There are difference between i and i0.
-					if(parms->powfs[ipowfs].phytype_sim==PTYPE_MF){
+					if(simu->powfsstate[ipowfs].phytype_sim==PTYPE_MF){
 						info2("Step %5d: powfs%d set gradoffdrift to cog of initial i0\n", isim, ipowfs);
 					} else{
 						info2("Step %5d: powfs%d set gradoffdrift to cog of created i0 + gradoff\n", isim, ipowfs);
@@ -689,34 +717,29 @@ void dither_post(sim_t* simu){
 					for(int jwfs=0; jwfs<nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
 						shwfs_grad_wrap(&P(simu->gradoffdrift, iwfs), powfs[ipowfs].intstat->i0, parms, powfs, iwfs, PTYPE_COG);
-						if(parms->powfs[ipowfs].phytype_sim!=PTYPE_MF){
+						if(simu->powfsstate[ipowfs].phytype_sim!=PTYPE_MF){
 							dadd(&P(simu->gradoffdrift, iwfs), 1, P(simu->gradoff, iwfs), 1);//added on 2021-08-11
 						}
 					}
 				}
 
-				if(parms->powfs[ipowfs].phytype_sim!=ptype2){
-					//the following parms changes need to be moved to simu. It affects the next seed.
-					parms->powfs[ipowfs].phytype_sim=ptype2;
-					parms->powfs[ipowfs].phytype_recon=parms->powfs[ipowfs].phytype_sim;
+				if(simu->powfsstate[ipowfs].phytype_sim!=ptype2){
+					simu->powfsstate[ipowfs].phytype_sim=ptype2;
 					info2("Step %5d: powfs %d changed to %s\n", isim, ipowfs,
-						parms->powfs[ipowfs].phytype_sim==PTYPE_MF?"matched filter":"CoG");
+						ptype2==PTYPE_MF?"matched filter":"CoG");
 				}
-				//Generating matched filter
-				if(parms->powfs[ipowfs].neareconfile||parms->powfs[ipowfs].phyusenea){
-					dbg("Step %5d: powfs %d disable neareconfile and phyusenea\n", isim, ipowfs);
-					parms->powfs[ipowfs].neareconfile=NULL;
-					parms->powfs[ipowfs].phyusenea=0;
-				}
+				//Generating matched filter or CoG references, with NEA from i0.
 				if(ptype2==PTYPE_MF){
-					parms->powfs[ipowfs].phytype_recon=PTYPE_MF;//Make sure nea is used for reconstruction.
-					mtch_wrap(parms, powfs, ipowfs);
+					mtch_wrap(parms, powfs, ipowfs, 1);
 				}else if(ptype2==PTYPE_COG){//CoG mask, pixel sum, and NEA from the new i0
 					cog_wrap(parms, powfs, ipowfs, 1);
 				}
+				if(ptype2==PTYPE_MF||ptype2==PTYPE_COG){//the reconstructor uses the new sanea (setup_recon_saneai)
+					simu->powfsstate[ipowfs].nea_update=1;
+				}
 #if USE_CUDA
 				if(parms->gpu.wfs&&(ptype2==PTYPE_MF||ptype2==PTYPE_COG)){
-					gpu_wfsgrad_update_ref(parms, powfs, ipowfs);
+					gpu_wfsgrad_update_ref(parms, powfs, ipowfs, ptype2);
 				}
 #endif
 				if(focus_old){//see above
@@ -747,17 +770,16 @@ void dither_post(sim_t* simu){
 					}
 				}
 
-				if(!parms->powfs[ipowfs].lo&&parms->recon.alg==RECON_MVR){//no need to update LSR.
-					simu->tomo_update=2;
-				}
+				dither_recon_nea_update(simu, ipowfs);
 				if(parms->powfs[ipowfs].dither_gdrift>0&&parms->powfs[ipowfs].dither==1){
 					wfsgrad_sa_drift(simu, ipowfs);
 				}
 			} else {
-				if(parms->powfs[ipowfs].phytype_sim!=ptype2){
+				if(simu->powfsstate[ipowfs].phytype_sim!=ptype2){
 					error("Does not support switching to CoG.\n");
 				}
 				//For CoG gain
+				int sanea_scaled=0;
 				for(int jwfs=0; jwfs<nwfs; jwfs++){
 					int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
 					dither_t* pd=simu->dither[iwfs];
@@ -779,7 +801,7 @@ void dither_post(sim_t* simu){
 					if(ogsingle){//single gain for all subapertures. For Pyramid WFS
 						ogtype="globally";
 						real gerr=pd->a2m/pd->a2me;
-#define HIA_G_UPDATA 0
+#define HIA_G_UPDATE 0
 #if HIA_G_UPDATE //HIA method.
 						real adj=parms->powfs[ipowfs].dither_gog*mgold*(gerr-1);
 						if(fabs(adj)>0.1) adj*=0.1/fabs(adj);
@@ -852,6 +874,7 @@ void dither_post(sim_t* simu){
 					pd->a2me*=(mgnew/mgold);//Adjust for updated gain
 					if(powfs[ipowfs].sanea&&jwfs<PN(powfs[ipowfs].sanea)){//sanea is per wfs or shared (by the first wfs)
 						dscale(P(powfs[ipowfs].sanea, jwfs), pow(mgnew/mgold, 2));
+						sanea_scaled=1;
 					}
 					if(parms->save.dither){
 						writebin(P(simu->gradscale, iwfs), "extra/gradscale_wfs%d_%d", iwfs, isim);
@@ -859,6 +882,13 @@ void dither_post(sim_t* simu){
 							writebin(P(simu->gradscale2, iwfs), "extra/gradscale2_wfs%d_%d", iwfs, isim);
 						}
 					}
+				}
+				if(sanea_scaled&&nea_from_powfs(parms, simu->powfsstate, ipowfs)){//the reconstructor uses sanea
+					/*The scaled NEA is used at the next reconstructor update (e.g., a
+					  matched filter update) and restored for the next seed. A
+					  rebuild of the reconstructor for each optical gain update, a
+					  small change, would be too costly.*/
+					simu->powfsstate[ipowfs].nea_update=1;
 				}
 			}
 		}

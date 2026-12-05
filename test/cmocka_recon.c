@@ -334,7 +334,11 @@ static void recon_muv_direct(void **state){
 			assert_non_null(A.Vp);
 		} else if(alg==2){
 			assert_non_null(A.MI);
-			assert_null(A.U);/*absorbed into MI*/
+			assert_non_null(A.U);/*absorbed into MI, and kept for muv()*/
+			dcell *xr=split_vec(p.xref), *y=NULL;
+			muv(&y, &A, xr, 1);/*still applies the low rank terms*/
+			assert_cell_near_vec(y, p.b, 1e3*TOL);
+			dcellfree(xr); dcellfree(y);
 		}
 		dcell *x=NULL;
 		muv_solve(&x, &A, NULL, b);
@@ -1007,12 +1011,23 @@ static void recon_dmclip(void **state){
 			if(ix+1<n) assert_true(fabs(P(cmd2, i+1)-P(cmd2, i))<=0.3+1e-12);
 			if(iy+1<n) assert_true(fabs(P(cmd2, i+n)-P(cmd2, i))<=0.3+1e-12);
 			if(ix+1<n&&iy+1<n) assert_true(fabs(P(cmd2, i+n+1)-P(cmd2, i))<=0.3*1.414+1e-12);
+			if(ix+1<n&&iy>0) assert_true(fabs(P(cmd2, i-n+1)-P(cmd2, i))<=0.3*1.414+1e-12);
 		}
 	}
 	/*within the limit: not changed*/
 	dmat *cmd3=ddup(cmd2);
 	assert_int_equal(dmclip_ia(cmd3, aloc, 0.3, NULL), 0);
 	assert_dmat_near(cmd3, cmd2, 0);
+	/*a pair of stuck neighbors over the limit is left as is*/
+	{
+		loc_t *aloc2=mksqloc_auto(2, 1, 0.5, 0.5);
+		dmat *cmd4=dnew(2, 1); P(cmd4, 1)=1;
+		lmat *stuck2=lnew(2, 1); P(stuck2, 0)=1; P(stuck2, 1)=1;
+		assert_int_equal(dmclip_ia(cmd4, aloc2, 0.3, stuck2), 0);
+		assert_float_equal(P(cmd4, 0), 0, 0);
+		assert_float_equal(P(cmd4, 1), 1, 0);
+		lfree(stuck2); dfree(cmd4); locfree(aloc2);
+	}
 	lfree(stuck); dfree(stroke); dfree(cmd); dfree(cmd2); dfree(cmd3); locfree(aloc);
 }
 /**

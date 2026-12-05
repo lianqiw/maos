@@ -436,10 +436,22 @@ typedef struct{
    @param[in] y Right hand side.
    @param[in] start First column.
    @param[in] end One past the last column (must be nonzero).
+   @param[in] mt Whether it is called concurrently by multiple threads. If so, a
+   private cholmod_common is used as it is not thread safe.
 */
-static void chol_solve_cholmod(dmat** x, const spchol_t* A, const dmat* y, long start, long end){
+static void chol_solve_cholmod(dmat** x, const spchol_t* A, const dmat* y, long start, long end, int mt){
 	cholmod_dense* y2=d2chol(y, start, end);
-	cholmod_dense* x2=MOD(solve)(CHOLMOD_A, A->L, y2, A->c);
+	cholmod_common c_local;
+	cholmod_common *c=A->c;
+	if(mt){
+		MOD(start)(&c_local);
+		c_local.itype=CHOL_ITYPE;
+		c=&c_local;
+	}
+	cholmod_dense* x2=MOD(solve)(CHOLMOD_A, A->L, y2, c);
+	if(mt){
+		MOD(finish)(&c_local);
+	}
 	if(y2->x!=PCOL(y, start)){
 		free(y2->x);//data is converted. else: referenced
 	}
@@ -599,11 +611,12 @@ static void chol_solve_upper(const dsp* A, dmat* y2, long start, long end){
    @param[in] y Right hand side.
    @param[in] start First column.
    @param[in] end One past the last column. 0 means y->ny.
+   @param[in] mt Whether it is called concurrently by multiple threads.
 */
-static void chol_solve_each(dmat** x, spchol_t* A, const dmat* y, long start, long end){
+static void chol_solve_each(dmat** x, spchol_t* A, const dmat* y, long start, long end, int mt){
 	if(end==0) end=y->ny;
 	if(A->L){
-		chol_solve_cholmod(x, A, y, start, end);
+		chol_solve_cholmod(x, A, y, start, end, mt);
 	} else{
 		dmat* y2=0;
 		chol_perm(&y2, A->Cp, y, 0, start, end-start, 1);
@@ -626,7 +639,7 @@ static void chol_solve_each(dmat** x, spchol_t* A, const dmat* y, long start, lo
 */
 static void* chol_solve_thread(thread_t* info){
 	CHOLSOLVE_T* data=(CHOLSOLVE_T*)info->data;
-	chol_solve_each(&data->x, data->A, data->y, info->start, info->end);
+	chol_solve_each(&data->x, data->A, data->y, info->start, info->end, 1);
 	return NULL;
 }
 /**
@@ -638,7 +651,7 @@ static void* chol_solve_thread(thread_t* info){
 */
 void chol_solve(dmat** x, spchol_t* A, const dmat* y){
 	if(y->ny==1){
-		chol_solve_each(x, A, y, 0, 0);
+		chol_solve_each(x, A, y, 0, 0, 0);
 	} else{//Multi-threaded call
 		if(!*x) *x=dnew(y->nx, y->ny);
 		CHOLSOLVE_T data={*x,A,y};

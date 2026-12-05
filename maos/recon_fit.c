@@ -35,14 +35,19 @@ static void fit_opd_atm(dcell *opd, const dmfit_t *fit, int isim){
 	const parms_t* parms=global->parms;
 	sim_t* simu=global->simu;
 	const int nfit=(int)NX(fit->cfg.thetax);
-	const real atmscale=simu->atmscale?P(simu->atmscale, isim):1;
+	const real atmscale=(simu->atmscale&&!parms->atm.dtrat)?P(simu->atmscale, isim):1;
 	for(int ifit=0; ifit<nfit; ifit++){
 		real hs=P(fit->cfg.hs, ifit);
 		for(int ips=0; ips<parms->atm.nps; ips++){
-			prop(ADDR((propdata_t){.mapin=P(simu->atm, ips), .locout=fit->cfg.floc, .phiout=P(P(opd, ifit)),
-				.alpha=atmscale, .hs=hs, .thetax=P(fit->cfg.thetax, ifit), .thetay=P(fit->cfg.thetay, ifit),
-				.shiftx=-P(simu->atm, ips)->vx*isim*parms->sim.dt,
-				.shifty=-P(simu->atm, ips)->vy*isim*parms->sim.dt, .wrap=1}));
+			map_t *atmi=P(simu->atm, ips);
+			real wt=1, vx=atmi->vx, vy=atmi->vy;
+			if(parms->atm.dtrat>0){//movie: interpolate between frames
+				atmi=P(simu->atm, atm_interp(&wt, ips, isim, parms->atm.dtrat, (int)NX(simu->atm), parms->atm.interp));
+				vx=0; vy=0;
+			}
+			prop(ADDR((propdata_t){.mapin=atmi, .locout=fit->cfg.floc, .phiout=P(P(opd, ifit)),
+				.alpha=atmscale*wt, .hs=hs, .thetax=P(fit->cfg.thetax, ifit), .thetay=P(fit->cfg.thetay, ifit),
+				.shiftx=-vx*isim*parms->sim.dt, .shifty=-vy*isim*parms->sim.dt, .wrap=1}));
 		}
 		//No need to utilize ncpa.surf or ncpa.tsurf if ncpa.calib=1
 	}

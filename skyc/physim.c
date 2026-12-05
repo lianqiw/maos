@@ -238,11 +238,18 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 		if(st_slow){
 			servo_reset(st_slow);
 		}
+		//reset all the loop state so that each repetition is independent
+		dzero(mreal);
+		dzero(merrm);
+		dzero(mreal_slow);
+		dcellzero(merr_slow);
 		dcellzero(zgradc);
 		dcellzero(gradout);
+		dcellzero(gradslow);
 		if(ints){
 			for(int iwfs=0; iwfs<aster->nwfs; iwfs++){
 				dcellzero(ints[iwfs]);
+				dcellzero(psf[iwfs]);
 			}
 		}
 		for(long istep=0; istep<nstep; istep++){

@@ -25,8 +25,8 @@
 /*Non-static library functions without a public prototype.*/
 void petal_connect(dmat **mout, dmat *mphi, int npetal, long nsa);
 void deblur(dmat *psf, const dmat *otf);
-double find_next_root(int m, double start, double k_cutoff, int type);
-double target_func(int m, double x, int type);
+double bessel_next_root(int m, double start, double k_cutoff, int type);
+double bessel_target_func(int m, double x, int type);
 
 /** max |A'*A/n-I| */
 static real ortho_err(const dmat *A, real n){
@@ -273,18 +273,18 @@ static void modes_kl(void **state){
 static void modes_bessel(void **state){
 	(void)state;
 	/*first roots: J0 2.404826, J1 3.831706, J0' (after 0) 3.831706, J1' 1.841184, J2' 3.054237*/
-	assert_float_equal(find_next_root(0, -1, 10, 0), 2.404825557695773, 1e-9);
-	assert_float_equal(find_next_root(1, -1, 10, 0), 3.831705970207512, 1e-9);
-	assert_float_equal(find_next_root(0, 2.5, 10, 0), 5.520078110286311, 1e-9);
-	assert_float_equal(find_next_root(0, -1, 10, 1), 0, 0);
-	assert_float_equal(find_next_root(0, 0, 10, 1), 3.831705970207512, 1e-9);
-	assert_float_equal(find_next_root(1, -1, 10, 1), 1.841183781340659, 1e-9);
-	assert_float_equal(find_next_root(2, -1, 10, 1), 3.054236928227140, 1e-9);
+	assert_float_equal(bessel_next_root(0, -1, 10, 0), 2.404825557695773, 1e-9);
+	assert_float_equal(bessel_next_root(1, -1, 10, 0), 3.831705970207512, 1e-9);
+	assert_float_equal(bessel_next_root(0, 2.5, 10, 0), 5.520078110286311, 1e-9);
+	assert_float_equal(bessel_next_root(0, -1, 10, 1), 0, 0);
+	assert_float_equal(bessel_next_root(0, 0, 10, 1), 3.831705970207512, 1e-9);
+	assert_float_equal(bessel_next_root(1, -1, 10, 1), 1.841183781340659, 1e-9);
+	assert_float_equal(bessel_next_root(2, -1, 10, 1), 3.054236928227140, 1e-9);
 	/*no root before the cutoff*/
-	assert_true(find_next_root(5, -1, 2, 0)>1e8);
-	assert_float_equal(target_func(2, 1.3, 1), 0.5*(jn(1, 1.3)-jn(3, 1.3)), 1e-15);
-	assert_float_equal(target_func(1, 0, 1), 0.5, 0);//J1'(0)=(J0(0)-J2(0))/2
-	assert_float_equal(target_func(2, 0, 1), 0, 0);
+	assert_true(bessel_next_root(5, -1, 2, 0)>1e8);
+	assert_float_equal(bessel_target_func(2, 1.3, 1), 0.5*(jn(1, 1.3)-jn(3, 1.3)), 1e-15);
+	assert_float_equal(bessel_target_func(1, 0, 1), 0.5, 0);//J1'(0)=(J0(0)-J2(0))/2
+	assert_float_equal(bessel_target_func(2, 0, 1), 0, 0);
 	const real D=2;
 	loc_t *loc=mkannloc(D, 0, D/64, 0);
 	const long nloc=loc->nloc;

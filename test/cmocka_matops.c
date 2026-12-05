@@ -686,9 +686,81 @@ static void matops_expm(void **state){
 	dexpm(&E3, 2, A, 1);
 	dscale(E1, 3);
 	assert_dmat_near(E3, E1, 1e-9*dabsmax(E1));
+	//large matrix with small elements: exp(c*J)=I+(exp(c*n)-1)/n*J for J=ones(n,n). Needs scaling by the
+	//full (Frobenius) norm, not by absmax.
+	{
+		const int n=100;
+		const real c=0.2;
+		dmat *J=dnew(n, n);
+		dset(J, c);
+		dmat *EJ=NULL;
+		dexpm(&EJ, 0, J, 1);
+		const real off=(exp(c*n)-1)/n;
+		const real rtol=(sizeof(real)==sizeof(float)?1e-4:1e-9)*off;
+		assert_float_equal(P(EJ, 0, 1), off, rtol);
+		assert_float_equal(P(EJ, 3, 3), 1+off, rtol);
+		dfree(J); dfree(EJ);
+	}
 	dfree(B); dfree(Z); dfree(D); dfree(N); dfree(G); dfree(A); dfree(E1); dfree(E2); dfree(EE); dfree(E3);
 }
 
+/** spnew zeros the column pointers, cmulsp and cspmm with conjugation ('N') match dense products,
+    spinvbdiag inverts a block diagonal matrix, and blend with overlap 1 has no NaN. */
+static void matops_spfix(void **state){
+	(void)state;
+	dsp *S=dspnew(3, 4, 5);
+	for(long i=0; i<=4; i++) assert_int_equal(S->pp[i], 0);
+	dspfree(S);
+	//dense reference
+	cmat *Ad=cnew(4, 3);
+	cmat *x=cnew(2, 3);
+	for(long i=0; i<PN(Ad); i++){
+		if(i%3) P(Ad, i)=COMPLEX(i+1, 0.5*i-1);
+	}
+	for(long i=0; i<PN(x); i++) P(x, i)=COMPLEX(0.3*i, 1-i);
+	csp *A=c2sp(Ad, 0);
+	//y=x*A^H
+	cmat *y=NULL, *yr=NULL;
+	cmulsp(&y, x, A, "nc", 1);
+	cmm(&yr, 0, x, Ad, "nc", 1);
+	assert_int_equal(NX(y), 2);
+	assert_int_equal(NY(y), 4);
+	for(long i=0; i<PN(y); i++){
+		assert_float_equal(creal(P(y, i)), creal(P(yr, i)), TOL);
+		assert_float_equal(cimag(P(y, i)), cimag(P(yr, i)), TOL);
+	}
+	//y=conj(A)*v with a vector v
+	cmat *v=cnew(3, 1);
+	for(long i=0; i<3; i++) P(v, i)=COMPLEX(i+1, -0.5*i);
+	cmat *yv=NULL;
+	cspmm(&yv, A, v, "Nn", 1);
+	for(long ix=0; ix<4; ix++){
+		dcomplex ref=0;
+		for(long iy=0; iy<3; iy++) ref+=conj(P(Ad, ix, iy))*P(v, iy);
+		assert_float_equal(creal(P(yv, ix)), creal(ref), TOL);
+		assert_float_equal(cimag(P(yv, ix)), cimag(ref), TOL);
+	}
+	cfree(Ad); cfree(x); cspfree(A); cfree(y); cfree(yr); cfree(v); cfree(yv);
+	//block diagonal inverse
+	dmat *Bd=dnew(4, 4);
+	P(Bd, 0, 0)=2; P(Bd, 1, 1)=3; P(Bd, 0, 1)=P(Bd, 1, 0)=1;
+	P(Bd, 2, 2)=4; P(Bd, 3, 3)=5; P(Bd, 2, 3)=P(Bd, 3, 2)=2;
+	dsp *Bs=d2sp(Bd, 0);
+	dsp *Bi=dspinvbdiag(Bs, 2);
+	dmat *Bid=NULL, *BI=NULL;
+	dspfull(&Bid, Bi, 'n', 1);
+	dmm(&BI, 0, Bd, Bid, "nn", 1);
+	assert_identity(BI, TOL);
+	dfree(Bd); dspfree(Bs); dspfree(Bi); dfree(Bid); dfree(BI);
+	//blend with overlap of 1 replaces the center
+	dmat *O=dnew(6, 6), *Bb=dnew(4, 4);
+	dset(Bb, 2);
+	dblend(O, Bb, 1);
+	assert_false(dhasnan(O));
+	assert_float_equal(P(O, 1, 1), 2, 0);
+	assert_float_equal(P(O, 0, 0), 0, 0);
+	dfree(O); dfree(Bb);
+}
 /** riccati converges to the solution of the discrete algebraic Riccati equation (the disabled test_reccati with synthesized input). */
 static void matops_riccati(void **state){
 	(void)state;
@@ -912,6 +984,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(matops_sho),
 	cmocka_unit_test(matops_cellmm),
 	cmocka_unit_test(matops_expm),
+	cmocka_unit_test(matops_spfix),
 	cmocka_unit_test(matops_riccati),
 	cmocka_unit_test(matops_sde_fit),
 	cmocka_unit_test(matops_kalman),

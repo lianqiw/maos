@@ -51,11 +51,11 @@ X(mat)* X(polyval)(const X(mat) *x, const X(mat) *coeff, const int separate){
    @param[in] emin log10 of the first value.
    @param[in] emax log10 of the last value.
    @param[in] n Number of values.
-   @return The nx1 vector 10.^linspace(emin, emax, n). Newly allocated; the caller frees it.
+   @return The nx1 vector 10.^linspace(emin, emax, n) (10^emin if n is 1). Newly allocated; the caller frees it.
 */
 X(mat)* X(logspace)(R emin, R emax, long n){
 	X(mat)* out=X(new)(n, 1);
-	R esep=(emax-emin)/(n-1);
+	R esep=n>1?(emax-emin)/(n-1):0;
 	//OMP_SIMD()
 	for(long i=0; i<n; i++){
 		P(out, i)=pow(10, emin+esep*i);
@@ -767,7 +767,9 @@ X(mat) *X(polyfit)(const XR(mat) *x, const X(mat) *y, const int maxorder){
 	X(mat) *mod=X(polyval)(xx, coeff, 1);
 	X(mat) *my=0;//M^T * y
 	X(mat) *mm=0;//M^T * M
-	X(mm)(&my, 1, mod, y, "tn", 1);
+	X(mat) *yc=X(ref_reshape)(y, PN(y), 1);//column vector
+	X(mm)(&my, 1, mod, yc, "tn", 1);
+	X(free)(yc);
 	X(mm)(&mm, 1, mod, mod, "tn", 1);
 	X(invspd_inplace)(mm);
 	X(zero)(coeff);

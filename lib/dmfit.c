@@ -150,8 +150,8 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
    operator. typically include piston on each DM and tip/tilt on certain
    DMs. Becareful with tip/tilt contraint when using CBS.
 
-   @param[in,out] fit The fit struct. fit->NW is set, and fit->actslave if
-   cfg.slave is set and there is at least one low rank term (it returns early otherwise).
+   @param[in,out] fit The fit struct. fit->NW is set (with empty cells if there
+   is no low rank term), and fit->actslave if cfg.slave is set.
 */
 static void
 setup_fit_lrt(dmfit_t* fit){
@@ -169,48 +169,50 @@ setup_fit_lrt(dmfit_t* fit){
 	if(fit->cfg.lrt_tt){
 		nnw+=2*(ndm-1);
 	}
-	if(nnw==0) return;
-	dcell* actcpl=dcelldup(fit->actcpl);
-	if(fit->cfg.exclude_stuck){
-	//avoid stuck actuators for piston constraint.
-		act_stuck(fit->cfg.aloc, actcpl, fit->cfg.actstuck);
-	}
-	for(int idm=0; idm<ndm; idm++){
-		long nloc=P(fit->cfg.aloc,idm)->nloc;
-		P(fit->NW,idm)=dnew(nloc, nnw);
-	}
-	int inw=0;/*current column */
-	if(fit->cfg.lrt_piston){
-		dbg("Adding piston constraint to fit matrix\n");
+	if(nnw>0){
+		dcell* actcpl=dcelldup(fit->actcpl);
+		if(fit->cfg.exclude_stuck){
+			//avoid stuck actuators for piston constraint.
+			act_stuck(fit->cfg.aloc, actcpl, fit->cfg.actstuck);
+		}
 		for(int idm=0; idm<ndm; idm++){
 			long nloc=P(fit->cfg.aloc,idm)->nloc;
-			real* p=P(P(fit->NW,idm))+(inw+idm)*nloc;
-			const real* cpl=actcpl?P(P(actcpl,idm)):NULL;
-			for(long iloc=0; iloc<nloc; iloc++){
-				if(!cpl || cpl[iloc]>0.1){ //don't count floating or stuck actuators
-					p[iloc]=fitscl;
+			P(fit->NW,idm)=dnew(nloc, nnw);
+		}
+		int inw=0;/*current column */
+		if(fit->cfg.lrt_piston){
+			dbg("Adding piston constraint to fit matrix\n");
+			for(int idm=0; idm<ndm; idm++){
+				long nloc=P(fit->cfg.aloc,idm)->nloc;
+				real* p=P(P(fit->NW,idm))+(inw+idm)*nloc;
+				const real* cpl=actcpl?P(P(actcpl,idm)):NULL;
+				for(long iloc=0; iloc<nloc; iloc++){
+					if(!cpl || cpl[iloc]>0.1){ //don't count floating or stuck actuators
+						p[iloc]=fitscl;
+					}
 				}
 			}
+			inw+=ndm;
 		}
-		inw+=ndm;
-	}
-	if(fit->cfg.lrt_tt){
-		dbg("Adding TT constraint on upper DMs to fit matrix.\n");
-		const real factor=fitscl*2./loc_diam(P(fit->cfg.aloc,0));
-		for(int idm=1; idm<ndm; idm++){
-			long nloc=P(fit->cfg.aloc,idm)->nloc;
-			real* p=P(P(fit->NW,idm))+(inw+(idm-1)*2)*nloc;
-			real* p2x=p;
-			real* p2y=p+nloc;
-			const real* cpl=P(P(actcpl,idm));
-			for(long iloc=0; iloc<nloc; iloc++){
-				if(cpl[iloc]>0.1){
-					p2x[iloc]=P(fit->cfg.aloc,idm)->locx[iloc]*factor;/*x tilt */
-					p2y[iloc]=P(fit->cfg.aloc,idm)->locy[iloc]*factor;/*y tilt */
+		if(fit->cfg.lrt_tt){
+			dbg("Adding TT constraint on upper DMs to fit matrix.\n");
+			const real factor=fitscl*2./loc_diam(P(fit->cfg.aloc,0));
+			for(int idm=1; idm<ndm; idm++){
+				long nloc=P(fit->cfg.aloc,idm)->nloc;
+				real* p=P(P(fit->NW,idm))+(inw+(idm-1)*2)*nloc;
+				real* p2x=p;
+				real* p2y=p+nloc;
+				const real* cpl=actcpl?P(P(actcpl,idm)):NULL;
+				for(long iloc=0; iloc<nloc; iloc++){
+					if(!cpl || cpl[iloc]>0.1){
+						p2x[iloc]=P(fit->cfg.aloc,idm)->locx[iloc]*factor;/*x tilt */
+						p2y[iloc]=P(fit->cfg.aloc,idm)->locy[iloc]*factor;/*y tilt */
+					}
 				}
 			}
+			inw+=2*(ndm-1);
 		}
-		inw+=2*(ndm-1);
+		cellfree(actcpl);
 	}
 	if(fit->cfg.slave){
 		//TIC;tic;
@@ -227,7 +229,6 @@ setup_fit_lrt(dmfit_t* fit){
 		}
 		//toc2("slaving");
 	}
-	cellfree(actcpl);
 }
 /**
    Assemble the DM fitting matrix
@@ -241,8 +242,8 @@ setup_fit_lrt(dmfit_t* fit){
 
    For details see www.opticsinfobase.org/abstract.cfm?URI=josaa-19-9-1803
 
-   FR.U, used for the low rank part of FL, is only built together with FR.M
-   (cfg.assemble set and FR.M not loaded).
+   FR.M and FR.V are built if cfg.assemble is set and they are not loaded. FR.U,
+   also used for the low rank part of FL, is built if it is not loaded.
 
    @param[in,out] fit The fit struct. fit->FR and fit->FL are set.
 */
@@ -294,7 +295,8 @@ setup_fit_matrix(dmfit_t* fit){
 			fit->FR.M=NULL;
 			fit->FR.V=NULL;
 		}
-		/*Always need FR.U as it is used to do FL.U, FL.V */
+	}
+	if(!fit->FR.U){/*Always need FR.U as it is used to do FL.U, FL.V */
 		fit->FR.U=dcellnew(ndm, 1);
 		dmat** FRU=P(fit->FR.U);
 		dmat frui={0}; dmat *pfrui=&frui;
@@ -302,7 +304,7 @@ setup_fit_matrix(dmfit_t* fit){
 			long nx=NY(P(HA,0,idm));
 			FRU[idm]=dnew(nx, nfit);
 			for(int ifit=0; ifit<nfit; ifit++){
-			/*notice the sqrt. */
+				/*notice the sqrt. */
 				if(fabs(P(fit->cfg.wt,ifit))<1.e-12) continue;
 				dcols(&frui, FRU[idm], ifit, 1);
 				dcellmm(&pfrui, P(HA, ifit, idm), fit->cfg.W1, "tn", sqrt(P(fit->cfg.wt,ifit)));
@@ -519,7 +521,7 @@ void dmfit_rhs(dcell** xout, const void* A,
 }
 /**
    Apply the left hand side operator FL without the assembled matrix:
-   \f$xout=xout+alpha*(\sum_i wt_i H_{A,i}^T W H_{A,i}+NW NW^T+actslave) xin\f$.
+   \f$xout=xout+alpha*(\sum_i wt_i H_{A,i}^T W H_{A,i}+NW NW^T+actslave+tikcr*4/nact) xin\f$.
    It is the function of FL (muv_t.Mfun). Slower than the assembled matrix with
    multiple directions.
 
@@ -541,5 +543,12 @@ void dmfit_lhs(dcell** xout, const void* A,
 	dcellfree(xp);
 	if(fit->actslave){
 		dcellmm(xout, fit->actslave, xin, "nn", alpha);
+	}
+	if(fabs(fit->cfg.tikcr)>1.e-15){/*same as in setup_fit_matrix()*/
+		long nact=0;
+		for(int idm=0; idm<NX(fit->cfg.aloc); idm++){
+			nact+=P(fit->cfg.aloc, idm)->nloc;
+		}
+		dcelladd(xout, 1, xin, alpha*fit->cfg.tikcr*4./nact);
 	}
 }

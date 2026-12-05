@@ -604,10 +604,11 @@ loc_t* loc_from_map(const map_t* map, real thres){
    @param[in] x Coordinates along x.
    @param[in] nx Number of points.
    @return Newly allocated loc with y set to 0; the caller frees it with locfree(). NULL if x is NULL or nx is 0.
+   The sampling is 1 if nx is 1.
 */
 loc_t* mk1dloc_vec(real* x, long nx){
-	if(!x||!nx) return NULL;
-	real dx=fabs((x[nx-1]-x[0])/(nx-1));
+	if(!x||nx<=0) return NULL;
+	real dx=nx>1?fabs((x[nx-1]-x[0])/(nx-1)):1;
 	loc_t* loc=locnew(nx, dx, dx);
 	memcpy(loc->locx, x, sizeof(real)*nx);
 	return loc;
@@ -1102,7 +1103,11 @@ void loc_create_stat_do(loc_t* loc){
 	long nloc=loc->nloc;
 	real dx=locstat->dx=loc->dx;
 	real dy=locstat->dy=loc->dy;
-	long ncolmax=(long)round((locy[nloc-1]-locy[0])/dy)+2;
+	if(nloc<=0){//empty loc: no column
+		locstat->cols=mycalloc(1, locstatcol_t);
+		return;
+	}
+	long ncolmax=labs(lround((locy[nloc-1]-locy[0])/dy))+2;
 	locstat->cols=mymalloc(ncolmax, locstatcol_t);
 	long colcount=0;
 	/*do first column separately. */
@@ -1613,8 +1618,8 @@ void loc_mean(real* xm, real* ym, const loc_t* loc){
 		x+=loc->locx[i];
 		y+=loc->locy[i];
 	}
-	*xm=x/loc->nloc;
-	*ym=y/loc->nloc;
+	*xm=loc->nloc?x/loc->nloc:0;
+	*ym=loc->nloc?y/loc->nloc:0;
 }
 
 /**
