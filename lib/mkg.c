@@ -105,6 +105,16 @@ typedef struct{
    Returns the transpose of a average gradient operator that converts the OPDs defined
    on xloc to subapertures defines on saloc with ploc as the intermediate pupil plane.
 
+   The OPD is assumed bilinearly interpolated from ploc. For each subaperture,
+   the integral of the amplitude weighted x and y derivative of the
+   interpolated OPD over the subaperture is evaluated analytically, one ploc
+   cell quadrant at a time (DO_CALC, partial cells are integrated over their
+   overlap when do_partial is set), and normalized by the integrated
+   amplitude. Subapertures with less than 1% of the area illuminated give no
+   gradient. If xloc differs from ploc, each ploc point is further mapped onto
+   xloc by bilinear interpolation (with scale and displacement), and the ploc
+   amplitude is reduced where xloc does not cover it.
+
    @param[in] xloc The grid on which OPDs are defined.
    @param[in] ploc The grid on the aperture plane.
    @param[in] pamp The amplitude on ploc.

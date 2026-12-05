@@ -198,6 +198,15 @@ dtf_t* mkdtf(const dmat* wvls, real dxsa, real embfac, long notfx, long notfy, l
    Compute the elongation transfer function (ETF) for LGS WFS subapertures from
    the sodium profile. The DTF nominal is fused into the ETF.
 
+   A sodium atom at range h is seen by a subaperture at distance rsa from the
+   LLT at radial angle theta=rsa/h-rsa/hs. With no_interp, the ETF is the
+   direct sum ETF(k)=sum_j P(h_j)exp(-2*pi*i*k_r*theta_j) over the profile
+   points, with k_r the radial component of the spatial frequency k. Otherwise
+   the profile is interpolated onto a uniform 1-d radial angle grid (2x over
+   sampled and 2x padded), normalized to sum to the profile sum (i0scale),
+   Fourier transformed, and the 1-d ETF is interpolated onto the 2-d frequency
+   grid along the radial direction srot.
+
    @param[in] dtfs The dtfs, one per wavelength.
    @param[in] sodium_ The sodium profile. In each cell first column is coordinate (m). Different cells must have the same coordinate. Can also be a dmat.
    @param[in] icol Which sodium profile column to use (wrapped).

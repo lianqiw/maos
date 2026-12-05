@@ -27,12 +27,13 @@
 #include "photon.h"
 #include "mtch.h"
 /**
-   Create "star" data array from star information. Stars outside of minrad or too close to a brighter star are
-   dropped.
+   Create "star" data array from star information. Stars within skyc.minrad of the center or within skyc.keepout of
+   an already kept star are dropped; in the latter case, the kept star takes the position and magnitudes of the
+   brighter of the two. With skyc.ngsalign, positions are snapped to the NGS grid (inside the patrol field).
 
    @param[in] parms Simulation parameters.
    @param[in,out] coord Star coordinates (rad) and magnitudes, one column per star. Its ny is reduced to the number of
-   kept stars.
+   kept stars, but the columns are not compacted, so they no longer correspond to the returned stars.
    @return Array of coord->ny stars, or NULL if there is no star. Newly allocated; free with free_star().
 */
 static star_s* setup_star_create(const parms_s* parms, dmat* coord){

@@ -271,6 +271,15 @@ static dcell* ngsmod_mode(const parms_t* parms, recon_t* recon){
    AHST parameters that are related to the geometry only, and
    will not be updated when estimated WFS measurement noise changes.
 
+   The low order (NGS) modes are tip/tilt, plus, when the high order WFS are
+   LGS (finite range): the three plate scale modes (indps) for multiple DMs and
+   evaluation directions, focus (indfocus) when there is a non-LGS WFS with
+   order>1, and astigmatism (indastig) for LTAO with multiple high order WFS.
+   It computes the modal cross coupling in the science field (MCCP, MCC, IMCC),
+   the modes on the DM grids (Modes), the mode to NGS gradient interaction
+   matrix (GM), and the projectors (Pngs, Pngs2) and biases (Mbias) used to
+   remove the NGS modes from the LGS DM commands according to tomo.ahst_wt.
+
    @param[in] parms Simulation parameters.
    @param[in,out] recon Reconstructor. recon->ngsmod is allocated and set up.
    @param[in] aper Aperture of science evaluation.

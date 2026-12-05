@@ -21,6 +21,16 @@
 /**
    Compute rayleigh backscatter patterns for all WFS. All input are in SI unit.
 
+   For each scattering layer (rows of tau: height, transmission, scattering
+   fraction), each viewing WFS, and each laser beam, the beam is modeled as a
+   truncated gaussian (sigma sbeam, diameter dbeam) centered at the beam
+   location at that layer. For each subaperture, the backscatter image is the
+   beam intensity sampled at the layer positions seen by the npsf*npsf image
+   pixels (pixel size dtheta), scaled by the fraction of photons collected
+   (two way transmission, scattering fraction, the Rayleigh phase function at
+   180 degree, and the solid angle (dsa/ht)^2). Subapertures whose field of
+   view does not overlap the beam are skipped.
+
    @param[in] cfg The configuration, including subaperture grid, WFS directions, LLT locations and scattering layers.
    @return Newly allocated nsa*nwfs cell of npsf*npsf backscatter PSF for each subaperture, or NULL if cfg is NULL; the caller frees it.
 */

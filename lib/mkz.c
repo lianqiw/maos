@@ -22,6 +22,13 @@
    Returns the transpose of a ztilt gradient operator that converts the OPDs defined
    on xloc to subapertures defines on saloc.
 
+   For each subaperture, the xloc points that fall inside the subaperture
+   (projected onto xloc with scale and displacement, half open interval in grid
+   units) are collected, the (amplitude weighted) piston/tip/tilt covariance
+   matrix mcc of these points is formed and inverted, and the tip and tilt rows
+   of the least squares fit, mcc^-1*[1 x y]'*amp, are the operator entries. The
+   x and y gradient operators are concatenated.
+
    @param[in] xloc The grid on which OPDs are defined.
    @param[in] amp The amplitude on xloc. NULL for uniform amplitude.
    @param[in] saloc The subaperture coordinate.

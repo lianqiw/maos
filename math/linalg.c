@@ -421,6 +421,9 @@ X(mat) *X(pinv)(const X(mat) *A, const_anyarray W){
    Then compute exp(A*beta*2^-n) using Tylor expansion.
    Then compute the final answer by taking exponential of 2^n.
 
+   Here threshold is 10 and n=ceil(log2(10*|beta|*max(absmax(A), sqrt(X(norm)(A))))) (at least 0). The
+   Taylor series is truncated after the term of power 9, and the result is squared n times.
+
    @param[in,out] out Output matrix; allocated if NULL, otherwise scaled by alpha and accumulated into.
    @param[in] alpha Scaling of the existing out.
    @param[in] A The matrix.
@@ -669,6 +672,10 @@ void X(svd_cache)(X(mat)** U, XR(mat)** Sdiag, X(mat)** VT, const X(mat)* A){
    computes pow(A,power) in place using svd.
    Eigenvalues that are smaller than thres1 * max eigen value or smaller than thres2 * previous eigen value
    (sorted descendantly) are dropped together with all smaller ones. A zero threshold is disabled.
+
+   With A=U*S*V', the result is V*S^power*U' (conjugate transpose for complex), using the singular values
+   in place of the eigenvalues. This is the (truncated) pseudo inverse for power=-1 for any square A, but is
+   pow(A,power) for other powers only if A is symmetric (Hermitian) positive semi-definite, where U=V.
 
    @param[in,out] A The square matrix.
    @param[in] power power of eigen values. usually -1 for inverse

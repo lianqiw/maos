@@ -133,6 +133,12 @@ dsp* laplacian_map(long nx, long ny, real dx, real r0, real weight){
 /**
    Generate laplacian on loc_t
 
+   Each point is coupled to its 4 nearest neighbors with weight 1/4 (1/2 for
+   the remaining neighbor when one of a pair is missing) and to itself with
+   weight -1, scaled by laplacian_coef() (or the 3 or 2 neighbor variants at
+   the edge). The rows follow the scan order of loc->map, which equals the
+   loc order only when loc is sorted by y and then x.
+
    @param[in] loc Grid coordinates. Its map is created if not yet.
    @param[in] r0 Fried parameter (m).
    @param[in] weight Weight (fraction of Cn2) of this layer.

@@ -59,6 +59,13 @@ stfun_t* stfun_new(long nx, long ny, real* amp){
 /**
    Accumulate the OPD for structure function computation.
 
+   With amplitude a and OPD f, the amplitude weighted structure function is
+   D(r)=sum_x a(x)a(x+r)[f(x)-f(x+r)]^2 / sum_x a(x)a(x+r)
+   =[2*Re((a f^2)*a) - 2*(a f)*(a f)] / (a*a), where * denotes correlation.
+   The correlations are computed with zero padded (2x) FFTs: this routine
+   accumulates Re(F(a f^2) F(a)^*) - |F(a f)|^2, the factor 2 is applied and
+   the denominator divided in stfun_result().
+
    @param[in,out] A The stfun data.
    @param[in] opd OPD of nx*ny points.
 */

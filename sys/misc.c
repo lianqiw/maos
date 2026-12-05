@@ -822,11 +822,28 @@ void str_swap(char**pdest, char *begin, char *end){
 	}
 }
 /**
-   Parse command line arguments. The remaining string contains whatever is not yet parsed.
-   This is more relaxed than the built in getopd
+   Parse command line arguments in place. The remaining string contains whatever is not yet parsed.
+   This is more relaxed than the built in getopt.
+
+   The string is scanned once from left to right:
+   - Whitespace and newlines between items are replaced by spaces.
+   - With options, -k (short) or --name (long, matched as a prefix, followed
+     by optional spaces and =) is looked up in options. Unknown options are left in
+     place. If the option takes a value (valtype), it is the following word,
+     after spaces. Integer and double values default to 1 when absent and are
+     appended to an array when valtype is 2; strings may be quoted (see
+     cmd_string()). The value is stored to val, or val is called with it if isfun
+     is set. The option and its value are then removed from cmds with
+     str_swap(), which shifts the rest of the string left.
+   - For key=value, the whitespace before the key is replaced by a newline, so
+     that each entry starts on its own line.
+   - For a word ending with .conf, the whitespace before it and the character
+     after it are replaced by newlines.
+   - Text in brackets [] (nested, optionally followed by ' for transpose) or in
+     quotes is skipped so that it is not split. -o starts a new line.
 
    @param[in,out] cmds Command line string. Parsed options are removed and key=value entries are separated by newline.
-   @param[in,out] options NULL terminated option table. Parsed values are stored to or passed to their val.
+   @param[in,out] options NULL terminated option table. Parsed values are stored to or passed to their val. May be NULL to only split the configuration.
 */
 void parse_argopt(char* cmds, argopt_t* options){
 	if(!cmds) return;

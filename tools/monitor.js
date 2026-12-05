@@ -115,6 +115,13 @@ function App() {
       }
     }
   }
+  //Open the monitor websocket (maos-monitor-protocol) to the scheduler of host. Returns false if it cannot be
+  //created, true otherwise (including when it is already open). The scheduler sends text messages, each terminated
+  //by $ (; in the older format), with fields separated by &:
+  //  pid&PATH&command line: the start directory, arguments, and -o output directory of the job are extracted.
+  //  pid&STATUS&pidnew&status&start time&errhi&errlo&iseed&nseed&isim&nsim&rest&tot&step time: status 14 removes the job.
+  //  id&DRAW: open a drawing tab for maos pid (>0) or the drawing id of a waiting draw() request (<=0).
+  //A job is matched by PID and host. A closed connection is retried with exponential backoff (reconnect).
   function connect(host) {
     if (!host || host.length == 0) return false;
     var hostname=hosts[host]

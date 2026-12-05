@@ -131,6 +131,11 @@ function maybeDecompress(buffer) {
     return buffer;
   }
 }
+//Parse one drawing message (a page) received from the scheduler into a drawData object. The buffer may be zstd
+//compressed (maybeDecompress). The format matches lib/draw.c and listen_draw() in tools/drawdaemon_io.c: a sequence
+//of DRAW_ENTRY, payload length, command, and payload (little endian). Floating point arrays use byteFloat bytes per
+//element (draw.float), which persists across messages. Parsing stops at draw.end; unknown commands are skipped
+//using the payload length. Errors are logged and the data parsed so far is returned.
 function procBuffer(rawBuffer) {
   //rawBuffer may be compressed.
   //console.log("Got ArrayBuffer data with bytes ", wsBuf.byteLength);
@@ -295,6 +300,8 @@ function procBuffer(rawBuffer) {
   }
   return drawData;
 }//function procbuffer
+//Make the x and y values of a line plot with x spacing dx. If cumPlot is set, y is replaced by its cumulative root
+//mean square starting from cumStart (a fraction of the length if less than 1, otherwise an index).
 function makeCumu(y, dx, cumStart, cumPlot){
   if(cumPlot){
     if(cumStart<0){
@@ -414,6 +421,10 @@ function updateclim(data, layout, tau, drawData) {
   }
   return st.display;
 }
+//Convert a parsed drawData into plotly traces and update layout (title, axis labels, log scale, aspect ratio).
+//An image becomes a heatmap with manual (zlim) or automatic (updateclim) color limits, optionally in log scale.
+//Points with ny==2 are x-y pairs (markers if square), others are lines versus index times dx (or xRange), which may
+//be cumulative (makeCumu). Circles are added as closed lines. Returns the array of traces.
 function makeTraces(drawData, layout) {
   Object.assign(layout.title, {'text':('title' in drawData?drawData['title']:"")})
   Object.assign(layout.xaxis, { showgrid: true, showline: true, mirror: true, ticks: "inside", zeroline: false, 

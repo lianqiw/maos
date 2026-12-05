@@ -546,9 +546,21 @@ int npts=0;
 /**
    Thread function that receives drawing commands from the client and queues each
    completed page to the GUI with addpage(). user_data is either a socket number
-   or a hostname; with a hostname the socket is obtained through the scheduler,
-   retrying every 60 seconds on failure, and reconnects after disconnection. Runs
-   until keep_listen is cleared.
+   or a hostname; with a hostname the socket is obtained through the scheduler
+   (CMD_DRAWSER with -draw_id), retrying every 60 seconds on failure, and
+   reconnects after disconnection. Runs until keep_listen is cleared.
+
+   Protocol (see lib/draw.c): each message is DRAW_ENTRY, the payload length,
+   and the command, followed by the payload, which is read into a buffer and
+   parsed from it with the STREAD* macros (an older client sends commands
+   without DRAW_ENTRY, which are read from the socket directly). A page is
+   DRAW_START, DRAW_FIG, DRAW_NAME, then data and attribute commands, and
+   DRAW_END. DRAW_NAME selects (or creates) the drawdata with drawdata_get()
+   and locks its datamutex, which is held until DRAW_END so that
+   cairo_draw_thread() does not use data that is being updated. Floating point
+   arrays are sent with byte_float bytes per element (DRAW_FLOAT) and are
+   converted to float in place. DRAW_HEARTBEAT is sent by the scheduler every
+   10 seconds; the socket has a 30 second receive timeout.
 
    @param[in] user_data Socket number or hostname as a string. If NULL, uses previous information.
    @return NULL.

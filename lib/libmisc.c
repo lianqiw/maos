@@ -95,8 +95,13 @@ void addnoise_grad(dmat* grad, const dmat* neal, rand_t* srand){
 /**
    Determine the CoG on multiple locations near the nominal position.
 
+   For each spot, the peak is searched in a wsize*wsize window centered at the
+   nominal position, then the CoG of the pixels above 20% (of the max-min range
+   above the min) is computed in a wsize*wsize window centered at the peak. The
+   windows are not checked against the image boundary.
+
    @param[in,out] cg n*3 The determined position (in pixel) and total intensity. Allocated if NULL.
-   Position is NaN if the peak is outside of the window.
+   The position is left unchanged if the thresholded sum does not exceed the threshold.
    @param[in] im 2-d array contains the image
    @param[in] loc n*2 array. contains the nominal position (in pixel) of each peak
    @param[in] wsize window size

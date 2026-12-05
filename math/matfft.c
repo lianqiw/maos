@@ -296,6 +296,11 @@ void (*X(fft2_ext))(X(mat)* A, int dir)=NULL;
 /**
    Do 2d FFT transforms in place. No scaling is applied.
 
+   A vector is transformed as 1d. The data is column major (x fastest), so the dimensions are passed to FFTW
+   (row major) in reverse order. dir=-1 is FFTW_FORWARD, sum_x A(x)*exp(-2*pi*i*k*x/n), and dir=1 the backward
+   transform with exp(+2*pi*i*k*x/n). The zero frequency is at index 0 (use X(fftshift) to center it). The plan
+   is created on first use with FFTW_ESTIMATE, stored in A->fft and tied to the memory of A.
+
    @param[in,out] A The array.
    @param[in] dir FFT direction: -1 for forward and 1 for inverse.
 */
@@ -340,6 +345,10 @@ void X(fft2s)(X(mat)* A, int dir){/*symmetrical cfft2. */
    takes 1d fft through its column and selectly for its rows to produce smaller
    psf.
    if ncomp==0, only do FFT along the columns.
+
+   The 1d FFT is first done along x for all columns, then along y only for the first ncomp/2 and last ncomp/2
+   rows, which hold the low frequencies along x in FFT layout. The result is correct only in the four corners
+   that form the central ncomp*ncomp region after X(fftshift); the other rows are transformed along x only.
 
    @param[in,out] A The array.
    @param[in] ncomp Size of the region to transform along rows. Must match existing plan.
@@ -426,6 +435,10 @@ static void XR(cell_fft2plan)(XR(cell)* dc, int dir){
 }
 /**
    Do FFT based on a 2 element cell array that contains real/imaginary parts respectively.
+
+   Uses the FFTW split format, which only does forward transforms. The backward transform is obtained by
+   swapping the real and imaginary arrays, since conj(FFT(conj(a)))=IFFT(a)*n and swapping is conjugation
+   times i. No scaling is applied.
 
    @param[in,out] dc The 2 element cell array.
    @param[in] dir FFT direction: -1 for forward and 1 for inverse.

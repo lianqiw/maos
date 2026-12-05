@@ -687,7 +687,8 @@ void prop_nongrid(ARGIN_NONGRID, ARGOUT_LOC, ARG_PROP_NOWRAP){
    theta CW which means OPD is rotated CCW by theta. alpha is the scaling of
    data. displacex, displacy is the displacement of the center of the beam on
    the input grid.  scale is the cone effect. See prop_grid() for definition of
-   other parameters. The rotation is ignored if locin->iac is set.
+   other parameters. If locin->iac is set (cubic influence function), only
+   theta=0 is supported (it errors out otherwise) and prop_nongrid_cubic() is used.
 
    @param[in] theta Rotation angle (radian).
 */

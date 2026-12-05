@@ -307,6 +307,9 @@ void muv_direct_diag_prep(muv_t* A, real svd){
    Apply CBS or SVD multiply to xin to get xout. Create xout is not exist
    already.  xout = A^-1 * xin; xin and xout can be the same for in place operation.
 
+   With low rank terms, A=M-U*V' is inverted with the Woodbury identity using
+   Up and Vp from muv_direct_prep(): A^-1*x=M^-1*x-Up*(Vp'*x).
+
    @param[out] xout The output. Allocated if NULL. Can be the same as xin.
    @param[in] A The muv_t struct prepared by muv_direct_prep().
    @param[in] xin The input.

@@ -81,6 +81,14 @@ void addvec(real* restrict out, real alpha, const real* restrict in, long N, rea
 /**
    Generating matched filter from averaged short exposure images.
 
+   The image is linearized as I=i0+gx*tx+gy*ty+c*i0 (plus optional shifted
+   copies of i0 by +/-1 pixel for the constraint). The model matrix
+   i0g=[gx gy i0 (shifted i0)] is inverted with noise weighting
+   1/(rne^2+bkgrnd+i0) (QE aware) by weighted pseudo inverse, and i0m selects
+   (and for the constraint, combines) the rows that give tx and ty. The NEA is
+   mtche*diag(noise variance)*mtche'. If radgx and pixrot are set, the filter
+   and NEA are rotated from r/a to x/y.
+
    @param[out] mtche The matched filter (2*npix). Allocated if NULL. Can be NULL to skip.
    @param[out] neaout The subaperture noise equivalent angle squared (2x2). Can be NULL to skip.
    @param[in] i0 Averaged subaperture image.

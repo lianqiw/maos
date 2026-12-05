@@ -757,6 +757,14 @@ static void* X(enc_thread)(thread_t* pdata){
 /**
    Compute the enclosed energy or azimuthal average of a.
 
+   The integral of the PSF over an aperture centered on the array center is computed in the Fourier domain as
+   sum over k of OTF(k) times the Fourier transform of the aperture: for a square of side d,
+   d*sinc(kx*d)*d*sinc(ky*d); for a slit of width d along y, d*sinc(kx*d) with the PSF summed along y first; for a
+   circle of diameter d, r*J1(2*pi*k*r)/k with r=d/2; and for the azimuthal average at radius r, J0(2*pi*k*r).
+   The PSF is cropped if larger than needed, embedded into an array twice as large to avoid wrapping, and
+   fftshifted so that its center is at the origin before the FFT. The entries of dvec are distributed over
+   threads.
+
    @param[in] psf The input array.
    @param[in] dvec The diameter for enclosed energy, or radius for azimuthal average.
    @param[in] type The type. -1: azimuthal average, 0: within a square, 1: within a circle, 2: within a slit.
@@ -865,11 +873,18 @@ void X(parabolic_peak_sum)(R* grad, const X(mat)* corr, int nbox){
 }
 #endif //!defined(COMP_COMPLEX)
 /**
-   Compute the derivative using FFT method along direction specified by theta (radian).
+   Compute the derivative of a periodic image with respect to a shift of the image along direction theta, i.e.,
+   d/ds i0(x-s*cos(theta), y-s*sin(theta)) at s=0, which is the negative of the spatial gradient along theta.
+   Used as the gradient of the image with respect to the spot position (e.g., for matched filters).
 
-   @param[in] i0 The image.
-   @param[in] theta Direction of the derivative (radian).
-   @return Newly allocated derivative per pixel; the caller frees it.
+   The image is Fourier transformed (FFTW forward, zero frequency at the corner), multiplied by -i*k where
+   k=kx*cos(theta)+ky*sin(theta) is the angular frequency in radian per pixel (indices at and above n/2 are
+   negative frequencies), and inverse transformed with 1/(nx*ny) scaling. For real input only the real part
+   is returned.
+
+   @param[in] i0 The image, treated as periodic.
+   @param[in] theta Direction of the shift (radian). 0 for x, pi/2 for y.
+   @return Newly allocated derivative per pixel of shift, the same size as i0; the caller frees it.
 */
 X(mat)* X(fft_derivative)(const X(mat)* i0, R theta){
 	XC(mat)* otf=0;

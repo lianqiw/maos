@@ -188,6 +188,11 @@ __global__ void sum_do(Real* restrict res, const Real* a, const int n){
   In each block, we first do the reduction in each warp. This avoid syncthreads
   and if test. Then we copy results from each wrap to the first wrap and do the
   reduction again. *res+=sum(a); *res must be initialized by the caller.
+  Requires blockDim.x==DIM_REDUCE (REDUCE_WRAP warps of WRAP_SIZE threads) and
+  uses static shared memory. Each warp does an inclusive scan in volatile
+  shared memory (padded by WRAP_SIZE/2 zeros) relying on implicit lockstep
+  execution of the lanes, and the last element of each warp is reduced by
+  REDUCE_WRAP threads the same way.
 
   @param[in,out] res Result in device memory, accumulated into.
   @param[in] a Input array of length n.
