@@ -625,7 +625,7 @@ The end-to-end regression test runs a set of short simulations and compares
 the wavefront errors against reference values (see \ref devel-regression):
 ```
 cd bin
-$src_dir/scripts/maos_check.sh 5     #5 m telescope. Also 10 or 30.
+$src_dir/scripts/maos_check.sh 5     #5 m telescope. Also 10 (Keck, the default) or 30 (TMT).
 $src_dir/scripts/maos_check.sh 5 -g-1 #force CPU
 ```
 

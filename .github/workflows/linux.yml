@@ -80,6 +80,10 @@ jobs:
       run: |
         cd maos && python3 scripts/parms2yaml.py
         git diff --exit-code maos/parms_yaml_gen.h || { echo "Run scripts/parms2yaml.py and commit maos/parms_yaml_gen.h"; exit 1; }
+    - name: config file list is up to date #docs/34_conf.md is generated from the files in config/maos
+      run: |
+        cd maos && sh scripts/conf2doc.sh
+        git diff --exit-code docs/34_conf.md || { echo "Run scripts/conf2doc.sh and commit docs/34_conf.md"; exit 1; }
     - name: configure and make
       run: |
         mkdir build && cd build

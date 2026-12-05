@@ -109,7 +109,7 @@ maos -c mcao_lgs.conf dm_single.conf evl.moao=0 moao.dx=[1/2] # LGS LTAO with MO
 maos -c mcao_lgs.conf dm_triple.conf # LGS MCAO with 3 DMs
 ```
 
-To run simulation for sample AO systems (in `config/maos/examples`):
+To run simulation for sample AO systems (in `config/maos/systems`):
 
 ```
 maos -c keck_ngs.conf          # Keck NGS AO
@@ -335,21 +335,41 @@ include the following common `.conf` files that are independent of the
 simulation mode or geometry.
 
 - \ref sim to specify general simulation parameters such as the telescope
-  aperture (it includes `keck.conf` from `examples/`), loop gain, number of time steps, etc.,
+  aperture (it includes `keck.conf` from `systems/`), loop gain, number of time steps, etc.,
 - \ref recon to specify reconstruction parameters in closed loop,
 - \ref dbg to specify debugging, plotting, saving, and loading parameters.
 
 The following list the exclusive `.conf` files used to specify a particular
 set of configurations. Each group should only appear once.
 
-- `atm_*.conf` (in `atm/`): a preconfigured turbulence profile.
-- `dm_*.conf`: the deformable mirror configuration.
-- `fov_*.conf`: the science FoV (`evl_*.conf`) and DM fitting FoV (`fit_*.conf`).
-- `wfs_*.conf`: the set of WFS types. Each is composed of `powfs_*.conf` files.
+- `atm_*.conf` (in `atm/`): a preconfigured turbulence profile. The second
+  line of each file gives the number of layers, the site, the percentile, and
+  r0 at zenith.
+
+  | Files | Layers | Site and condition |
+  |-------|--------|--------------------|
+  | `atm_mk13n<p>p` (`p` = 5 to 95) | 7 | Mauna Kea 13N, `p` percentile |
+  | `atm_mk13n<p>p_13layer` (`p` = 25, 50, 75) | 13 | Mauna Kea 13N, `p` percentile |
+  | `atm_mk<g>pGL_<f>pFA` | 14 | Mauna Kea, `g` percentile ground layer and `f` percentile free atmosphere |
+  | `atm_arm<p>p`, `atm_orm<p>p`, `atm_spm<p>p` | 7 | Cerro Armazones, Roque de los Muchachos Observatory, San Pedro Martir |
+  | `atm_elt50p` | 35 | ELT (Cerro Armazones) median, from MORFEO |
+  | `atm_srd` | 6 | TMT NFIRAOS SRD |
+  | `atm_single` | 1 | a single layer at the ground |
+
+  `atmr_single.conf` uses a single reconstruction layer.
+- `dm_*.conf` (in `dm/`): the deformable mirror configuration.
+- `fov_*.conf` (in `fov/`): the science FoV (`evl_*.conf`) and DM fitting FoV (`fit_*.conf`).
+- `wfs_*.conf` (in `wfs/`): the set of WFS types. Each is composed of `powfs_*.conf` files.
   \ref powfs_none (included first) clears the WFS list, and each `powfs_*.conf`
-  appends one WFS type with `+=`.
-- `examples/*.conf`: telescope apertures (`keck.conf`, `tmt.conf`, `gemini.conf`, `elt.conf`) and
-  complete configurations of existing or planned AO systems.
+  appends one WFS type with `+=`. The laser launch telescope (`llt_*.conf`),
+  pyramid WFS (`pywfs.conf`), and dithering (`dither_*.conf`) options are also in `wfs/`.
+- `systems/*.conf`: telescope apertures (`keck.conf`, `tmt.conf`, `gemini.conf`, `elt.conf`, `gmt.conf`),
+  the baselines (`scao_*`, `mcao_*`, `ltao`, `glao`), and complete configurations of
+  existing or planned AO systems.
+
+The top folder `config/maos` keeps \ref default and the common files above
+(\ref sim, \ref recon, \ref dbg, and \ref changes). Files are found by name in
+any sub-folder, so `include=` and `-c` need no folder.
 
 For example, the default configuration \ref mcao_lgs includes \ref mcao_base and
 \ref wfs_lgs_ttf_tt. \ref mcao_base includes \ref sim, \ref dm_dual for a dual DM
@@ -456,8 +476,9 @@ The configuration folder is the first of the following that exists:
 
 `.conf` files and data files named in them (e.g. `aper.fnamp`) are searched in
 the folder where maos is launched (before changing into the `-o` folder),
-then in the configuration folder and its `bin`, `atm`, and `examples`
-sub-folders, then in folders added by `-p` or `path=`. An absolute path is
+then in the configuration folder and its sub-folders (e.g., `atm`, `bin`, and
+`systems`; every sub-folder is searched, so files can be grouped in new
+sub-folders), then in folders added by `-p` or `path=`. An absolute path is
 used as is.
 
 Without `-c`, the main file is `~/.aos/default.conf` if it exists, otherwise
@@ -472,7 +493,7 @@ describes it.
 
 | Group | File | Main keys |
 |-------|------|-----------|
-| `aper` | \ref sim, `examples/keck.conf` | `aper.d` (outer and inner diameter, `[11.0 2.4]` from `keck.conf`), `aper.fnamp` (pupil amplitude map), `aper.rotdeg` |
+| `aper` | \ref sim, `systems/keck.conf` | `aper.d` (outer and inner diameter, `[11.0 2.4]` from `keck.conf`), `aper.fnamp` (pupil amplitude map), `aper.rotdeg` |
 | `sim` | \ref sim | `sim.seeds`, `sim.end` (500), `sim.dt` (1/600), `sim.zadeg` (30), `sim.closeloop` (1), `sim.ephi` (0.5, high order integrator gain), `sim.alhi` (extra latency), `sim.eplo`, `sim.fcfocus`, `sim.idealtomo`, `sim.evlol`, `sim.skysim` |
 | `atm` | \ref sim, `atm/atm_*.conf` | `atm.r0z` (0.186 m in \ref atm_mk13n50p), `atm.L0` (30 m), `atm.ht`, `atm.wt`, `atm.ws`, `atm.wddeg`, `atm.frozenflow`, `atm.size`, `atm.dx` (1/64 m) |
 | `atmr` | \ref sim | `atmr.ht`, `atmr.wt` (reconstructed layers, default follow `atm`), `atmr.os` |

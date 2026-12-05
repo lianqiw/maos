@@ -108,8 +108,10 @@ cd ../optim/bin
 ../../maos/scripts/maos_check.sh 5 -g-1   #force CPU
 ```
 
-The first argument is the telescope diameter: 30 uses \c tmt.conf, 10 uses
-\c keck.conf, and other values set \c aper.d. The remaining arguments are
+The first argument is the telescope diameter (default 10): 30 uses \c tmt.conf,
+10 uses \c keck.conf, and other values set \c aper.d. The segmented apertures
+(10 and 30) also test petal and segment control (\c test_petal.conf and
+\c test_segment.conf, LTAO without turbulence). The remaining arguments are
 passed to \c maos. \c scripts/maos_check_all.sh runs it for 5, 10, and 30 m,
 on GPU and CPU (with \c maos_check.sh in \c PATH). A configuration fails
 (flag \c F) if maos fails or either result differs from the reference by more

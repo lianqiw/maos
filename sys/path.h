@@ -25,6 +25,7 @@
 */
 void addpath2(int priority, const char *format, ...) CHECK_ARG(2);
 void addpath(const char *path);
+void addpath_subdirs(int priority, const char *dir);
 void rmpath(const char *path);
 void printpath(void);
 char *search_file(const char *fn, int current);

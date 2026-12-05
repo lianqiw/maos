@@ -7,9 +7,9 @@ fi
 unset MAOS_PYWFS_DEBUG
 export MAOS_LOG_LEVEL=-1 #reduce log output
 export MAOS_MEM_DEBUG=1 #report memory leaks (checked in run_maos)
-D=30
-#Sanity check maos
-#NFIRAOS default
+D=10 #default: 10 m with the Keck aperture
+#Sanity check maos. The first argument, if a number, is the telescope diameter:
+#30 uses the TMT aperture, 10 the Keck aperture, others a circular aperture.
 shopt -s extglob
 case "$1" in
 	(+([0-9.]))
@@ -44,16 +44,16 @@ case $D in
 	REF_CPU_TT=(1082.1 20.9 24.6 23.3 19.7 26.4 19.8 26.5 26.4 491.6 389.7 20.5 60.5 56.7 36.0 45.8 26.8 48.3 64.6 77.0 59.7 60.2 59.8 60.5 60.2 67.1 0.2 1.2) #2026-12-03 hesperus D=5
 	;;
     10)
-	REF_GPU=(1494.0 110.8 110.5 126.6 117.8 128.1 115.1 190.3 201.6 924.8 759.6 121.9 146.9 136.2 141.1 142.2 128.5 117.1 156.7 170.0 159.5 159.9 158.0 146.8 158.8 162.3 1.8 21.2) #2026-12-03 hesperus D=10, with the GPU fitting, CBS, and tomography iteration fixes
-	REF_GPU_TT=(1133.8 25.0 23.5 23.2 23.4 24.5 24.8 48.9 41.7 664.6 501.1 15.7 30.4 45.5 22.5 30.9 12.0 24.4 40.3 73.6 44.1 44.0 45.1 25.0 45.3 48.1 0.9 3.3) #2026-12-03 hesperus D=10, with the GPU fitting, CBS, and tomography iteration fixes
-	REF_CPU=(1494.0 110.9 111.0 126.4 117.9 128.1 115.2 189.9 198.9 924.8 759.9 120.8 146.4 136.9 141.0 142.2 128.5 116.8 156.6 166.3 159.3 158.8 160.0 146.7 158.1 161.0 1.8 20.9) #2026-12-03 hesperus D=10
-	REF_CPU_TT=(1133.8 25.2 24.6 22.9 24.6 24.6 24.9 48.0 36.5 664.6 501.1 14.2 30.3 47.3 22.3 30.8 12.0 22.2 40.7 66.3 43.8 44.3 44.3 24.4 44.0 46.5 0.9 3.2) #2026-12-03 hesperus D=10
+	REF_GPU=(1494.0 110.8 110.5 126.6 117.8 128.1 115.1 190.3 201.6 924.8 759.6 121.9 146.9 136.2 141.1 142.2 128.5 117.1 156.7 170.0 159.5 159.9 158.0 146.8 158.8 162.3 1.8 21.2 47.3 22.0) #2026-12-03 hesperus D=10, with the GPU fitting, CBS, and tomography iteration fixes; petal and segment control (LTAO, Keck) added
+	REF_GPU_TT=(1133.8 25.0 23.5 23.2 23.4 24.5 24.8 48.9 41.7 664.6 501.1 15.7 30.4 45.5 22.5 30.9 12.0 24.4 40.3 73.6 44.1 44.0 45.1 25.0 45.3 48.1 0.9 3.3 7.8 3.5) #2026-12-03 hesperus D=10, with the GPU fitting, CBS, and tomography iteration fixes; petal and segment control (LTAO, Keck) added
+	REF_CPU=(1494.0 110.9 111.0 126.4 117.9 128.1 115.2 189.9 198.9 924.8 759.9 120.8 146.4 136.9 141.0 142.2 128.5 116.8 156.6 166.3 159.3 158.8 160.0 146.7 158.1 161.0 1.8 20.9 47.4 21.9) #2026-12-03 hesperus D=10; petal and segment control (LTAO, Keck) added
+	REF_CPU_TT=(1133.8 25.2 24.6 22.9 24.6 24.6 24.9 48.0 36.5 664.6 501.1 14.2 30.3 47.3 22.3 30.8 12.0 22.2 40.7 66.3 43.8 44.3 44.3 24.4 44.0 46.5 0.9 3.2 7.8 3.4) #2026-12-03 hesperus D=10; petal and segment control (LTAO, Keck) added
 	;;
     30)
-	REF_GPU=(1835.9 118.3 118.0 124.7 122.2 149.5 134.9 384.8 402.1 795.6 769.1 128.4 135.3 136.4 145.1 146.7 131.6 124.9 160.4 178.2 168.0 160.9 159.4 163.6 0.9 48.9 208.5 168.7) #2026-12-03 hesperus D=30, with the GPU fitting, CBS, and tomography iteration fixes
-	REF_GPU_TT=(826.4 33.7 32.3 31.6 29.6 55.1 57.5 48.6 64.5 195.3 159.0 8.0 28.5 26.4 23.7 31.3 3.2 15.6 30.0 48.4 27.4 26.1 27.0 28.9 0.4 28.8 54.1 52.8) #2026-12-03 hesperus D=30, with the GPU fitting, CBS, and tomography iteration fixes
-	REF_CPU=(1835.9 118.0 118.8 124.3 122.8 000.0 135.3 385.3 400.9 794.3 769.1 127.8 134.5 136.6 145.0 146.2 131.6 124.3 160.3 178.3 168.0 000.0 159.2 162.7 1.0 49.4 209.3 000.0) #2026-12-03 hesperus D=30
-	REF_CPU_TT=(826.4 32.0 33.5 30.0 32.0 000.0 58.2 49.3 64.0 194.1 159.1 9.2 27.9 27.1 23.7 30.7 3.2 16.2 30.5 49.2 26.3 000.0 27.3 27.4 0.4 29.5 57.5 000.0) #2026-12-03 hesperus D=30
+	REF_GPU=(1835.9 118.3 118.0 124.7 122.2 149.5 134.9 384.8 402.1 795.6 769.1 128.4 135.3 136.4 145.1 146.7 131.6 124.9 160.4 178.2 168.0 160.9 159.4 163.6 0.9 48.9 208.5 168.7 29.3 16.7) #2026-12-03 hesperus D=30, with the GPU fitting, CBS, and tomography iteration fixes; petal (recon.petalasync=0, 400 steps) and segment control added 2026-12-04; petal and segment control with LTAO
+	REF_GPU_TT=(826.4 33.7 32.3 31.6 29.6 55.1 57.5 48.6 64.5 195.3 159.0 8.0 28.5 26.4 23.7 31.3 3.2 15.6 30.0 48.4 27.4 26.1 27.0 28.9 0.4 28.8 54.1 52.8 8.1 1.8) #2026-12-03 hesperus D=30, with the GPU fitting, CBS, and tomography iteration fixes; petal (recon.petalasync=0, 400 steps) and segment control added 2026-12-04; petal and segment control with LTAO
+	REF_CPU=(1835.9 118.0 118.8 124.3 122.8 000.0 135.3 385.3 400.9 794.3 769.1 127.8 134.5 136.6 145.0 146.2 131.6 124.3 160.3 178.3 168.0 000.0 159.2 162.7 1.0 49.4 209.3 000.0 29.4 16.7) #2026-12-03 hesperus D=30; petal (recon.petalasync=0, 400 steps) and segment control added 2026-12-04; petal and segment control with LTAO
+	REF_CPU_TT=(826.4 32.0 33.5 30.0 32.0 000.0 58.2 49.3 64.0 194.1 159.1 9.2 27.9 27.1 23.7 30.7 3.2 16.2 30.5 49.2 26.3 000.0 27.3 27.4 0.4 29.5 57.5 000.0 8.1 2.1) #2026-12-03 hesperus D=30; petal (recon.petalasync=0, 400 steps) and segment control added 2026-12-04; petal and segment control with LTAO
 	;;
     *)
 	REF_GPU=()
@@ -215,9 +215,10 @@ run_maos "LGS SCAO (inte): " -cscao_lgs.conf recon.split=0
 
 run_maos "LGS SCAO (ahst): " -cscao_lgs.conf recon.split=1
 
-run_maos "LGS GLAO (inte): " -cglao.conf recon.split=0 evl.psfmean=0
+#GLAO with averaged gradients (recon.glao=1) and on axis fitting; glao.conf uses minimum variance tomography and wide field fitting
+run_maos "LGS GLAO (inte): " -ctmt_glao.conf fit_oa.conf recon.glao=1 recon.split=0 evl.psfmean=0
 
-run_maos "LGS GLAO (ahst): " -cglao.conf recon.split=1 evl.psfmean=0 tomo.ahst_idealngs=2 sim.fuseint=0 #also ideal NGS mode correction
+run_maos "LGS GLAO (ahst): " -ctmt_glao.conf fit_oa.conf recon.glao=1 recon.split=1 evl.psfmean=0 tomo.ahst_idealngs=2 sim.fuseint=0 #also ideal NGS mode correction
 
 run_maos "LGS LTAO (inte): " -cmcao_lgs.conf dm_single.conf fov_oa.conf recon.split=0 powfs.astscale=[1 0.5 0.5]
 
@@ -258,6 +259,10 @@ run_maos "LGS NCPA TWFS:  " -cmcao_lgs.conf powfs_shtwfs.conf ncpa.surf=["'rms=1
 if [ "$D" = 30 ];then
 run_maos "NFIRAOS LGS:    " -cnfiraos_lgs.conf
 run_maos_gpu "NFIRAOS PYWFS:" -cnfiraos_ngs.conf
+fi
+if [ "$D" = 30 -o "$D" = 10 ];then #segmented apertures (TMT or Keck)
+run_maos "Petal control:  " -ctest_petal.conf sim.end=400 #random petal piston corrected with recon.petal (deterministic with recon.petalasync=0), LTAO without turbulence
+run_maos "Segment control:" -ctest_segment.conf #random segment piston corrected with recon.segment, LTAO without turbulence
 fi
 
 echo "REF_${ARCH}=(${RMS[*]}) #$(date +%Y-%m-%d) $HOSTNAME D=$D" | tee -a $fnres >> $fnref
