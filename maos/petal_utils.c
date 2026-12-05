@@ -170,6 +170,70 @@ static void *wfsgrad_petal_thread(void *psimu){
 	return NULL;
 }
 /**
+   Apply the petal estimate of the last reconstruction: update the reference
+   vectors of the high order WFS and hand the DM update to filter_cl() through
+   simu->dmint_add (filter may run in parallel). The i0 accumulated so far is
+   discarded, as it was taken before the correction and would measure it again.
+
+   @param[in,out] simu The simulation struct.
+   @param[in] isim The time step.
+   @param[in] irout The step (0: TTF OIWFS, 1: TT OIWFS) whose estimate is used.
+   @param[in] rad2m Conversion of the estimate from radian to m.
+*/
+static void petal_apply(sim_t *simu, int isim, int irout, real rad2m){
+	const parms_t *parms=simu->parms;
+	//post-processing petalling results
+	dmat *petal_out=P(simu->petal_m, irout);
+	dadds(petal_out, -dmean(petal_out));//remove piston
+	dscale(petal_out, rad2m);//convert to m
+	if(parms->plot.run){
+		dmat *petal_nm=ddup(petal_out);
+		dscale(petal_nm, 1e9);
+		plot_history(&simu->petal_hist, &simu->petal_hist_isim, petal_nm, isim, parms, NULL,
+			"Petal Estimate", "Petal Piston (nm)", "Petal");
+		dfree(petal_nm);
+	}
+	int idm=parms->idmground;
+	if(!simu->petal_dm){
+		simu->petal_dm=dcellnew(parms->ndm, 1);
+	}
+	dcellzero(simu->petal_dm);//dmtmp cannot be used here as it is used by filter() which may run in parallel.
+	real gain=parms->recon.petaldtrat==1?0.5:1;//gain of 1 can be used if peltadtrat>1
+	dspmm(&P(simu->petal_dm, idm), simu->recon->apetal, petal_out, "nn", 1);
+	if(1){
+		warning_once("Remove p/t/t from dm petal offset.\n");
+		loc_remove_ptt(P(simu->petal_dm, idm), P(simu->recon->aloc, idm), NULL, NULL, 0);
+	}
+	for(int jwfs=0; jwfs<parms->nwfs; jwfs++){
+		int jpowfs=parms->wfs[jwfs].powfs;
+		if(parms->powfs[jpowfs].lo) continue;
+		const int jwfsr=parms->recon.glao?jpowfs:jwfs;//GA is indexed by reconstruction WFS
+		dcellmm(&P(simu->gradoff, jwfs), P(simu->recon->GA, jwfsr, idm), P(simu->petal_dm, idm), "nn", -gain);
+	}
+	if(parms->plot.run){
+		draw_opd("DM", P(simu->recon->aloc, idm), P(simu->petal_dm, idm),
+			(plot_opts_t){.zlim=parms->plot.opdmax, .title="DM Petal Error Signal (Hi)", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "Petal %d", idm);
+		plot_gradoff(simu, -1);
+	}
+	//dmint is used by filter_cl() which may run in parallel. filter_cl() adds dmint_add to dmint.
+	pthread_mutex_lock(&simu->dmadd_mutex);
+	dcelladd(&simu->dmint_add, 1, simu->petal_dm, gain);
+	if(simu->petal_cmd&&PN(simu->petal_cmd)==PN(petal_out)){
+		dadd(&simu->petal_cmd, 1, petal_out, gain);
+	}
+	pthread_mutex_unlock(&simu->dmadd_mutex);
+	/*Discard the i0 accumulated while the thread was running. It was taken before this
+	  correction and would measure it again, which overshoots when the thread takes many
+	  steps (e.g., with GPU). dmint_add is used by filter_cl() of this or the next step
+	  (it may run in parallel), and the WFS sees the DM one step later.*/
+	for(int ir=0; ir<2; ir++){
+		dcellzero(P(simu->petal_i0, ir, 0));
+		P(simu->petal_nacc, ir)=0;
+	}
+	simu->petal_due=0;
+	simu->petal_istart=isim+2;
+}
+/**
    Reconstruct petal modes. The function is now split into three parts:
    Part 1: accumuate i0 at every time step and mark it due once recon.petaldtrat frames are accumulated.
    Part 2: join the background thread once it has finished (or at the last step) and do
@@ -178,7 +242,9 @@ static void *wfsgrad_petal_thread(void *psimu){
    discarded, as it was taken before the correction and would measure it again.
    Part 3: launch a new background thread for the due i0 when no thread is running. If the
    previous thread is still running, i0 keeps accumulating and the launch is deferred, so the
-   main loop never waits for the reconstruction.
+   main loop never waits for the reconstruction. The step at which the result is applied then
+   depends on the speed of the simulation. With recon.petalasync=0, the reconstruction runs
+   in this step instead and its result is applied immediately, which is deterministic.
 
    @param[in,out] simu The simulation struct.
 */
@@ -219,56 +285,7 @@ void petal_recon(sim_t *simu){
 	if(simu->petal_running && (__atomic_load_n(&simu->petal_done, __ATOMIC_ACQUIRE) || isim+1==parms->sim.end)){//join previous thread and finish up
 		pthread_join(simu->petal_thread, NULL);
 		simu->petal_running=0;
-		//post-processing petalling results
-		dmat *petal_out=P(simu->petal_m, irout);
-		dadds(petal_out, -dmean(petal_out));//remove piston
-		dscale(petal_out, rad2m);//convert to m
-		if(parms->plot.run){
-			dmat *petal_nm=ddup(petal_out);
-			dscale(petal_nm, 1e9);
-			plot_history(&simu->petal_hist, &simu->petal_hist_isim, petal_nm, isim, parms, NULL,
-				"Petal Estimate", "Petal Piston (nm)", "Petal");
-			dfree(petal_nm);
-		}
-		int idm=parms->idmground;
-		if(!simu->petal_dm){
-			simu->petal_dm=dcellnew(parms->ndm, 1);
-		}
-		dcellzero(simu->petal_dm);//dmtmp cannot be used here as it is used by filter() which may run in parallel.
-		real gain=parms->recon.petaldtrat==1?0.5:1;//gain of 1 can be used if peltadtrat>1
-		dspmm(&P(simu->petal_dm, idm), simu->recon->apetal, petal_out, "nn", 1);
-		if(1){
-			warning_once("Remove p/t/t from dm petal offset.\n");
-			loc_remove_ptt(P(simu->petal_dm, idm), P(simu->recon->aloc, idm), NULL, NULL, 0);
-		}
-		for(int jwfs=0; jwfs<parms->nwfs; jwfs++){
-			int jpowfs=parms->wfs[jwfs].powfs;
-			if(parms->powfs[jpowfs].lo) continue;
-			const int jwfsr=parms->recon.glao?jpowfs:jwfs;//GA is indexed by reconstruction WFS
-			dcellmm(&P(simu->gradoff, jwfs), P(simu->recon->GA, jwfsr, idm), P(simu->petal_dm, idm), "nn", -gain);
-		}
-		if(parms->plot.run){
-			draw_opd("DM", P(simu->recon->aloc, idm), P(simu->petal_dm, idm),
-				(plot_opts_t){.zlim=parms->plot.opdmax, .title="DM Petal Error Signal (Hi)", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "Petal %d", idm);
-			plot_gradoff(simu, -1);
-		}
-		//dmint is used by filter_cl() which may run in parallel. filter_cl() adds dmint_add to dmint.
-		pthread_mutex_lock(&simu->dmadd_mutex);
-		dcelladd(&simu->dmint_add, 1, simu->petal_dm, gain);
-		if(simu->petal_cmd&&PN(simu->petal_cmd)==PN(petal_out)){
-			dadd(&simu->petal_cmd, 1, petal_out, gain);
-		}
-		pthread_mutex_unlock(&simu->dmadd_mutex);
-		/*Discard the i0 accumulated while the thread was running. It was taken before this
-		  correction and would measure it again, which overshoots when the thread takes many
-		  steps (e.g., with GPU). dmint_add is used by filter_cl() of this or the next step
-		  (it may run in parallel), and the WFS sees the DM one step later.*/
-		for(int ir=0; ir<2; ir++){
-			dcellzero(P(simu->petal_i0, ir, 0));
-			P(simu->petal_nacc, ir)=0;
-		}
-		simu->petal_due=0;
-		simu->petal_istart=isim+2;
+		petal_apply(simu, isim, irout, rad2m);
 	}
 	if(simu->petal_due && !simu->petal_running && isim+1<parms->sim.end){//launch a thread to do the task
 		for(int ir=0; ir<2; ir++){
@@ -285,7 +302,12 @@ void petal_recon(sim_t *simu){
 		simu->petal_due=0;
 		simu->petal_isim=isim;
 		simu->petal_done=0;
-		simu->petal_running=1;
-		pthread_create(&simu->petal_thread, NULL, wfsgrad_petal_thread, simu);
+		if(parms->recon.petalasync){
+			simu->petal_running=1;
+			pthread_create(&simu->petal_thread, NULL, wfsgrad_petal_thread, simu);
+		}else{//reconstruct now and apply the result in this step: deterministic
+			wfsgrad_petal_thread(simu);
+			petal_apply(simu, isim, irout, rad2m);
+		}
 	}
 }

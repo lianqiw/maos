@@ -317,8 +317,10 @@ static void cfg_prefix(void **state){
 /** Read existing .conf files (read only): include, path, changes.conf, and environment variables. */
 static void cfg_files(void **state){
 	(void)state;
+	//the sub-folders of the configuration are searched, as maos does (setup_parms)
+	addpath_subdirs(0, CONFDIR);
 	//absolute file name with include= lines
-	open_config(CONFDIR "/atmr_single.conf", 0);
+	open_config(CONFDIR "/atm/atmr_single.conf", 0);
 	dmat *ht=readcfg_dmat(0, 0, "atmr.ht");
 	assert_int_equal(PN(ht), 1);
 	assert_float_equal(P(ht, 0), 0, 0);
@@ -326,7 +328,7 @@ static void cfg_files(void **state){
 	//the file has priority 0
 	assert_int_equal(readcfg_peek_priority("atmr.wt"), 0);
 	readcfg_ignore("atmr.wt");
-	//the directory of the default config is added to the search path, so include= works.
+	//files in the sub-folders are found by name, so include= works.
 	//(A string that ends with .conf is treated as a file name.)
 	//file entries can be overriden by the command line
 	open_config("include=dm_single.conf dm.offset=[0.5]", 0);
@@ -356,7 +358,7 @@ static void cfg_files(void **state){
 	assert_string_equal(getenv("MAOS_UNITTEST_DUMMY"), "5");
 	unsetenv("MAOS_UNITTEST_DUMMY");
 	assert_int_equal(close_check(), 0);//entries from files have priority 0: unused entries are warnings
-	rmpath(CONFDIR);
+	freepath();
 }
 
 /*Clear the configuration even if a test fails.*/

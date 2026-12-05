@@ -203,6 +203,7 @@ parms_s* setup_parms(const arg_s* arg){
 	/*Setup PATH and result directory */
 	char* config_path=find_config("skyc");
 	addpath(config_path);
+	addpath_subdirs(0, config_path);
 	FREE(config_path);
 	if(arg->conf){//specified by -c
 		open_config(arg->conf, 0);

@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <limits.h>
+#include <dirent.h>
 #include "common.h"
 #include "process.h"
 #include "path.h"
@@ -86,6 +87,27 @@ void addpath2(int priority, const char *format, ...){
 		*ins=node;
 	}
 	UNLOCK(mutex_path);
+}
+/**
+   Add each subdirectory of dir (not hidden ones, and not recursively) to path, in alphabetical order. Used for
+   the folders of the configuration files, so that they are found by name wherever they are.
+   @param[in] priority Priority of the subdirectories.
+   @param[in] dir The directory.
+*/
+void addpath_subdirs(int priority, const char *dir){
+	struct dirent **list=NULL;
+	int n=dir?scandir(dir, &list, NULL, alphasort):-1;
+	for(int i=0; i<n; i++){
+		if(list[i]->d_name[0]!='.'){
+			char fn[PATH_MAX];
+			snprintf(fn, sizeof(fn), "%s/%s", dir, list[i]->d_name);
+			if(isdir(fn)){
+				addpath2(priority, "%s", fn);
+			}
+		}
+		free_default(list[i]);//allocated by scandir with the libc malloc
+	}
+	free_default(list);
 }
 /**
    Add a directory to path with default priority of 0.

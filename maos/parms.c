@@ -1805,6 +1805,7 @@ static void readcfg_recon(parms_t *parms){
 	READ_INT(recon.petalnpsf);
 	READ_INT(recon.petalnrep);
 	READ_INT(recon.petaltt);
+	READ_INT(recon.petalasync);
 	READ_INT(recon.segment);
 	{//negative: in seconds. sim.dt is already read.
 		const real dtrat=readcfg_dbl("recon.segmentdtrat");
@@ -4181,9 +4182,7 @@ parms_t *setup_parms(const char *mainconf, const char* extraconf, int override){
 	}else{
 		/*info2("Using config files found in %s\n", config_path); */
 		addpath(config_path);
-		addpath2(0, "%s/%s", config_path, "bin");
-		addpath2(0, "%s/%s", config_path, "atm");
-		addpath2(0, "%s/%s", config_path, "examples");
+		addpath_subdirs(0, config_path);//e.g., atm, bin, systems
 		free(config_path); config_path=NULL;
 	}
 	if(mainconf && strlen(mainconf)){
