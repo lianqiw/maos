@@ -296,6 +296,35 @@ static void convert_theta(real *theta, const char *name, real wvl, real dsa){
 	dbg2("Assume %s=%g is in %s. \n", name, val, tmp);
 }
 /**
+   Key of a parameter in a file of a WFS type, the laser launch telescope
+   (powfs.fnllt) or pyramid WFS (powfs.pywfs) file, e.g., powfs1.llt.d for
+   llt.d with prefix powfs1. (loaded from the file with the prefix, or set in
+   the block of the type). The key without the
+   prefix (set outside of the blocks of the WFS types) applies to the only WFS
+   type that has it, and is an error if there are several.
+
+   @param[out] buf Buffer for the key.
+   @param[in] nbuf Size of buf.
+   @param[in] prefix The prefix of the WFS type.
+   @param[in] key The key without the prefix.
+   @param[in] ntype Number of WFS types that have the parameter.
+   @return The key to read: buf or key.
+*/
+static const char *powfs_file_key(char *buf, size_t nbuf, const char *prefix, const char *key, int ntype){
+	snprintf(buf, nbuf, "%s%s", prefix, key);
+	if(readcfg_peek("%s", key)){
+		if(ntype>1){
+			error("%s is set outside of the block of a WFS type, but %d WFS types use it. Set it in the block of the type or use %s.\n", key, ntype, buf);
+		}else if(readcfg_peek_override(key, buf)){
+			readcfg_ignore("%s", buf);
+			return key;
+		}else{
+			readcfg_ignore("%s", key);
+		}
+	}
+	return buf;
+}
+/**
    Read wfs geometry. powfs stands for physical optics wfs,
    it is used to represent the types of WFS.
 
@@ -303,7 +332,9 @@ static void convert_theta(real *theta, const char *name, real wvl, real dsa){
 */
 static void readcfg_powfs(parms_t *parms){
 	int   npowfs;
-	parms->npowfs=npowfs=readcfg_peek_n("powfs.type");
+	npowfs=readcfg_peek_nblock("powfs");//number of WFS types defined in blocks (powfs.new ... powfs.end)
+	if(npowfs<0) npowfs=readcfg_peek_n("powfs.type");//WFS types defined by appending to each array
+	parms->npowfs=npowfs;
 	parms->powfs=mycalloc(parms->npowfs,powfs_cfg_t);
 	int *inttmp=NULL;
 	real *dbltmp=NULL;
@@ -498,10 +529,11 @@ static void readcfg_powfs(parms_t *parms){
 				error("powfs%d is at finity range but LLT is not specified.\n", ipowfs);
 			}
 			char prefix[60]={0};
-			snprintf(prefix, 60, "powfs%d_", ipowfs);
-#define READ_LLT(T,key) llt->key=readcfg_##T("%sllt."#key, prefix)
-#define READ_LLT_ARR(T,key) llt->key=readcfg_##T(0,0,"%sllt."#key, prefix)
-			open_config_prefix(powfsi->fnllt, prefix, "powfs.fnllt");
+			char keybuf[120];
+			snprintf(prefix, 60, "powfs%d.", ipowfs);
+#define READ_LLT(T,key) llt->key=readcfg_##T("%s", powfs_file_key(keybuf, sizeof(keybuf), prefix, "llt."#key, nllt))
+#define READ_LLT_ARR(T,key) llt->key=readcfg_##T(0,0,"%s", powfs_file_key(keybuf, sizeof(keybuf), prefix, "llt."#key, nllt))
+			open_config_prefix(powfsi->fnllt, prefix, "powfs.fnllt", ipowfs);
 			llt_cfg_t *llt=powfsi->llt=mycalloc(1, llt_cfg_t);
 			READ_LLT(dbl, d);
 			READ_LLT(dbl, widthp);
@@ -562,11 +594,12 @@ static void readcfg_powfs(parms_t *parms){
 				error("powfs%d: pywfs must and must only be supplied (%s) for Pyramid WFS.\n", ipowfs, powfsi->pywfs);
 			}
 			char prefix[60]={0};
-			snprintf(prefix, 60, "powfs%d_", ipowfs);
-			open_config_prefix(powfsi->pywfs, prefix, "powfs.pywfs");
+			char keybuf[120];
+			snprintf(prefix, 60, "powfs%d.", ipowfs);
+			open_config_prefix(powfsi->pywfs, prefix, "powfs.pywfs", ipowfs);
 			pycfg=powfsi->pycfg=mycalloc(1, pywfs_cfg_t);
-#define READ_PYWFS(T,key) pycfg->key=readcfg_##T("%spywfs."#key, prefix)
-#define READ_PYWFS_MAT(T,key) pycfg->key=readcfg_##T##mat(0,0,"%spywfs."#key, prefix)
+#define READ_PYWFS(T,key) pycfg->key=readcfg_##T("%s", powfs_file_key(keybuf, sizeof(keybuf), prefix, "pywfs."#key, npywfs))
+#define READ_PYWFS_MAT(T,key) pycfg->key=readcfg_##T##mat(0,0,"%s", powfs_file_key(keybuf, sizeof(keybuf), prefix, "pywfs."#key, npywfs))
 			READ_PYWFS(dbl, modulate);pycfg->modulate*=wvlmax/parms->aper.d;
 			READ_PYWFS(int, modulpos);
 			READ_PYWFS(int, modulring);
@@ -659,24 +692,6 @@ static void readcfg_powfs(parms_t *parms){
 			}
 		}
 
-
-		/*
-		if(powfsi->fndither){
-			open_config(powfsi->fndither, prefix, 0);
-			powfsi->dither=mycalloc(1, dither_cfg_t);
-#define READ_DITHER(type,key) powfsi->dither->key=readcfg_##type("%sdither."#key, prefix)
-			READ_DITHER(int, mode);
-			READ_DITHER(dbl, amp);
-			READ_DITHER(int, npoint);
-			READ_DITHER(int, pllskip);
-			READ_DITHER(int, pllrat);
-			READ_DITHER(dbl, gpll);
-			READ_DITHER(int, ogskip);
-			READ_DITHER(int, ograt);
-			READ_DITHER(int, ogsingle);
-			READ_DITHER(dbl, gog);
-			READ_DITHER(dbl, gdrift);
-		}*/
 	}
 
 	free(inttmp);

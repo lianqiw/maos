@@ -897,6 +897,7 @@ void *recalloc_maos(void *p0, size_t oldsize, size_t newsize){//zero out newly a
    @param[in] p Memory to free, may be NULL.
 */
 void free_maos(void *p){
+	if(!p) return;
 	size_t size=0;
 	if(memkey_len && p){
 		size=memkey_del(p);//calls free_default when marked success.

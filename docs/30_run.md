@@ -271,6 +271,40 @@ be in the form `wfs.thetax=value`.
   `[]` is an empty array; `[""]` is an array with one empty string.
 - Many per-type arrays, such as most `powfs.*` keys, accept either one value per
   element or a single value that is used for all elements.
+- The WFS types (`powfs.*` arrays, one element per type) are defined in
+  blocks, one per type:
+  ```
+  powfs.new=shngs       #starts a type (the name is used in messages)
+  powfs.dsa=0           #the value of this type
+  powfs.wvl=[0.7e-6]    #several values (powfs.nwvl) of this type
+  powfs.nwfs=1
+  wfs.thetax=[0]        #one value per WFS (powfs.nwfs) of this type
+  wfs.thetay=[0]
+  powfs.end             #ends the type, in the same file
+  ```
+  Keys not set in a block take the default of the array (a single value), which
+  `powfs_common.conf` gives and describes. A block may include another type
+  file to start from it; that file's own `powfs.new` and `powfs.end` are then
+  ignored, and later values replace earlier ones (see `powfs_shtt.conf`).
+  `powfs.reset` (in `powfs_none.conf`, included before the types) removes the
+  types defined before. An array set after the blocks, e.g., `powfs.dsa=[...]`
+  or `wfs.thetax=[...]`, replaces the values of all types. On the command line,
+  write `powfs.end=` and `powfs.reset=`. Files that define a type by appending
+  to each array (`powfs.dsa+=[...]` after `powfs_none.conf`) still work, but a
+  key cannot be set both ways. In a block, `llt.key=value` and
+  `pywfs.key=value` set the laser launch telescope (`powfs.fnllt`) and pyramid
+  WFS (`powfs.pywfs`) parameters of this type, overriding those of the file
+  (see \ref sect-sodium). Elsewhere they are given as `powfs1.llt.key=value`
+  (`powfs1_llt.key` is the old name).
+- A single element of such an array is set by putting its index (from 0) after
+  the first part of the key: `powfs1.dsa=-3` sets `powfs.dsa` of WFS type 1,
+  and `wfs6.thetax=12` sets `wfs.thetax` of WFS 6, leaving the other elements
+  as they are. It overrides the array by the same rules as setting the array
+  (see below): a level higher than the array's, or the same level and read after
+  it. An index out of range is an error (the key is not recognized). Keys whose
+  number of values per type varies, such as `powfs.wvl`, take only the whole
+  array; changing `powfs.nwfs` or `powfs.nwvl` this way also needs the
+  matching `wfs.*` or `powfs.wvl` arrays.
 
 Old key names that have been renamed are listed in \ref changes and are
 converted automatically, with a warning if the key was renamed with `=>`.
@@ -361,7 +395,7 @@ set of configurations. Each group should only appear once.
 - `fov_*.conf` (in `fov/`): the science FoV (`evl_*.conf`) and DM fitting FoV (`fit_*.conf`).
 - `wfs_*.conf` (in `wfs/`): the set of WFS types. Each is composed of `powfs_*.conf` files.
   \ref powfs_none (included first) clears the WFS list, and each `powfs_*.conf`
-  appends one WFS type with `+=`. The laser launch telescope (`llt_*.conf`),
+  defines one WFS type in a block (see \ref sect-config-syntax). The laser launch telescope (`llt_*.conf`),
   pyramid WFS (`pywfs.conf`), and dithering (`dither_*.conf`) options are also in `wfs/`.
 - `systems/*.conf`: telescope apertures (`keck.conf`, `tmt.conf`, `gemini.conf`, `elt.conf`, `gmt.conf`),
   the baselines (`scao_*`, `mcao_*`, `ltao`, `glao`), and complete configurations of
@@ -823,8 +857,13 @@ error.
 
 The sodium range variation is specified through the LLT configuration key \c
 llt.fnrange in \ref llt_CL or \ref llt_SL, which is selected by
-`powfs.fnllt`. To override it, use \c powfs0_llt.fnrange, where `0` is the index
-of the LGS powfs. The file should contain additional change (wrt fnprof) of
+`powfs.fnllt`. To override it, set \c llt.fnrange in the block of the LGS WFS
+type, or use \c powfs0.llt.fnrange, where `0` is the index of the LGS powfs.
+\c llt.fnrange outside of the blocks applies to the only LGS WFS type (an error
+if there are several). The same applies to the keys of the pyramid WFS
+(`pywfs.*`, from `powfs.pywfs`). Values set this way override those of the file,
+unless the file is selected with a higher priority (see
+\ref sect-config-override). The file should contain additional change (wrt fnprof) of
 sodium height in meters with dimension nx1 or nxnLGS where \c n can be less
 than, equal to or greater than the length of simulation and nLGS is the
 number of LGS in this powfs (6 for NFIRAOS).

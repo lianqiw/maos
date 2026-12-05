@@ -43,6 +43,8 @@ typedef struct STORE_T{
 	int priority;//Priority of the entry. -1: a replacement entry. 0: default, larger: higher priority
 	int flag;    //-1: a replacement entry. 0: not used. 1: used once. Others: error happens.
 	int prefix;  //whether this is prefix'ed entry.
+	int block;   //1: set in a block (see group_t).
+	int dflt;    //1: a default of a group at its reset, replaced (not appended to) by +=.
 }STORE_T;
 /**
    Compare two STORE_T by key for the binary tree.
@@ -62,6 +64,28 @@ static long nstore=0;
 static long nused=0;
 /**whether changes.conf has been loaded.*/
 static int changes_loaded=0;
+/**
+   A group of arrays with one element per block, e.g., the WFS types, whose
+   powfs.* arrays have one element per type. A block starts with powfs.new=name
+   and ends with powfs.end (in the same file). In block i, powfs.key=value is
+   stored as powfs<i>.key and any other key, e.g., wfs.key, as powfs<i>.wfs.key.
+   Arrays are assembled from the blocks when read (see getrecord_block()).
+*/
+typedef struct group_t{
+	char name[32];//the group, e.g., powfs
+	int n;        //number of blocks
+	char **names; //name of each block
+	int reset;    //group.reset has been used
+	int appended; //+= has been used for a key of the group (since group.reset): blocks cannot be used.
+}group_t;
+#define NGROUP_MAX 8
+static group_t groups[NGROUP_MAX];
+static int ngroup=0;
+static int blk_group=-1;//group of the open block. -1: none
+static int blk_depth=0; //depth of the file that opened the block
+static int blk_nested=0;//blocks opened by files included in the open block (ignored)
+static int cfg_depth=0; //depth of the file being read
+static int key_old_prefix(const char *var, char *out, size_t nout);
 #define STRICT 1
 
 /**
@@ -218,6 +242,156 @@ void erase_config(){
 	nstore=0;
 	changes_loaded=0;
 	free(default_config); default_config=NULL;
+	for(int ig=0; ig<ngroup; ig++){
+		free_strarr(groups[ig].names, groups[ig].n);
+	}
+	memset(groups, 0, sizeof(groups));
+	ngroup=0;
+	blk_group=-1;
+	blk_nested=0;
+	cfg_depth=0;
+}
+/**
+   Whether record a overrides record b: higher priority, or the same priority
+   and entered later.
+*/
+static int store_newer(const STORE_T *a, const STORE_T *b){
+	return a->priority>b->priority||(a->priority==b->priority&&a->index>b->index);
+}
+/**
+   Find a group by name.
+
+   @param[in] name The name, not necessarily terminated.
+   @param[in] len Length of the name.
+   @param[in] add Whether to add the group if it does not exist.
+   @return Index of the group, or -1 if not found.
+*/
+static int group_find(const char *name, size_t len, int add){
+	for(int ig=0; ig<ngroup; ig++){
+		if(strlen(groups[ig].name)==len&&!strncmp(groups[ig].name, name, len)) return ig;
+	}
+	if(!add) return -1;
+	if(ngroup==NGROUP_MAX||len>=sizeof(groups[0].name)){
+		error("Too many groups of blocks or the name %.*s is too long.\n", (int)len, name);
+		return -1;
+	}
+	memcpy(groups[ngroup].name, name, len);
+	groups[ngroup].name[len]=0;
+	return ngroup++;
+}
+static STORE_T **reset_list=NULL;//records to delete, collected by collect_block().
+static long reset_n=0;
+static const char *reset_name=NULL;
+/**
+   twalk() callback that collects records set in the blocks of group reset_name.
+*/
+static void collect_block(const void *key, VISIT which, int level){
+	(void)level;
+	if(which==leaf||which==postorder){
+		STORE_T *store=*((STORE_T **)key);
+		size_t len=strlen(reset_name);
+		if(strncmp(store->key, reset_name, len)) return;
+		if(store->block&&isdigit((unsigned char)store->key[len])){
+			reset_list=myrealloc(reset_list, reset_n+1, STORE_T *);
+			reset_list[reset_n++]=store;
+		}else if(store->key[len]=='.'&&store->flag!=-1){
+			store->dflt=1;
+		}
+	}
+}
+/**
+   Remove all blocks of a group (powfs.reset), so the following blocks start
+   again from index 0. Entries such as powfs1.dsa given directly are kept. The
+   arrays of the group, e.g., powfs.dsa, become defaults: the first += (in
+   files that define a type by appending to each array) replaces them.
+
+   @param[in] ig Index of the group.
+*/
+static void group_reset(int ig){
+	reset_name=groups[ig].name;
+	reset_n=0;
+	if(MROOT) twalk(MROOT, collect_block);
+	for(long i=0; i<reset_n; i++){
+		STORE_T *store=reset_list[i];
+		tdelete(store, &MROOT, key_cmp);
+		if(store->flag==1) nused--;
+		nstore--;
+		free(store->key);
+		free(store->data);
+		free(store);
+	}
+	free(reset_list); reset_list=NULL; reset_n=0; reset_name=NULL;
+	free_strarr(groups[ig].names, groups[ig].n);
+	groups[ig].names=NULL;
+	groups[ig].n=0;
+	groups[ig].reset=1;
+	groups[ig].appended=0;
+}
+/**
+   Handle the lines that start, end, or reset a block: group.new=name,
+   group.end, and group.reset. The latter two may also have an empty value
+   (group.end=), which is needed on the command line, where entries are
+   separated at =.
+
+   @param[in] var The key (or the whole line if there is no =).
+   @param[in] value The value.
+   @param[in] eql Whether the line has =.
+   @return 1 if the line is handled, 0 otherwise.
+*/
+static int block_marker(const char *var, const char *value, int eql){
+	const char *dot=var?strchr(var, '.'):NULL;
+	if(!dot||dot==var||strchr(dot+1, '.')) return 0;
+	const char *what=dot+1;
+	const size_t len=dot-var;
+	if(eql&&!strcmp(what, "new")){
+		if(blk_group!=-1){
+			if(group_find(var, len, 0)==blk_group&&cfg_depth>blk_depth){
+				blk_nested++;//a file included in the open block: use only its values
+			}else{
+				error("%s=%s: block %s of %s is not ended with %s.end.\n", var, value?value:"",
+					groups[blk_group].names[groups[blk_group].n-1], groups[blk_group].name, groups[blk_group].name);
+			}
+			return 1;
+		}
+		int ig=group_find(var, len, 1);
+		if(ig<0) return 1;
+		group_t *grp=&groups[ig];
+		if(grp->appended){
+			error("%s=%s: cannot be used after += for keys of %s (since %s.reset).\n", var, value?value:"", grp->name, grp->name);
+		}
+		grp->names=myrealloc(grp->names, grp->n+1, char *);
+		grp->names[grp->n]=value?strextract(value):strdup("");
+		grp->n++;
+		blk_group=ig;
+		blk_depth=cfg_depth;
+		blk_nested=0;
+		return 1;
+	}
+	//no value: group.end, or group.end= (on the command line) for a group with blocks (sim.end= is a key)
+	const int bare=!eql||((!value||!value[0])&&group_find(var, len, 0)!=-1);
+	if(bare&&!strcmp(what, "end")){
+		if(blk_group!=-1&&group_find(var, len, 0)==blk_group){
+			if(blk_nested>0&&cfg_depth>blk_depth){
+				blk_nested--;
+				return 1;
+			}else if(cfg_depth==blk_depth){
+				blk_group=-1;
+				return 1;
+			}
+		}
+		error("%s: there is no block of %.*s started in this file.\n", var, (int)len, var);
+		return 1;
+	}else if(bare&&!strcmp(what, "reset")){
+		if(blk_group!=-1){
+			error("%s: block %s of %s is not ended.\n", var, groups[blk_group].names[groups[blk_group].n-1], groups[blk_group].name);
+		}else{
+			int ig=group_find(var, len, 0);
+			if(ig<0) ig=group_find(var, len, 1);
+			if(ig>=0) group_reset(ig);
+		}
+		return 1;
+	}
+	return 0;
 }
 /**
    Save all configs to file and check for unused config options.
@@ -279,8 +453,11 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 		}
 	} else{
 		priority++;//make direct entries higher priority
-		while(config_in[0]!=0 && (config_in[0]=='/' || isspace((unsigned char)*config_in))){
+		while(isspace((unsigned char)config_in[0])){
 			config_in++;//skip leading space.
+		}
+		if(config_in[0]=='/'&&config_in[1]=='/'){//skip leading //, but keep / of an absolute file name.
+			while(config_in[0]=='/') config_in++;
 		}
 		if(config_in[0]==0) return;
 		config_file=strdup(config_in);
@@ -326,6 +503,7 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 	ssline[0]='\0';/*stores the available line. */
 	char line[MAXLN];//line concatenates to ssline if ends with /
 	char* config_line=config_file;//contains config lines
+	const int depth=++cfg_depth;
 	while(1){
 		if(fd){/*read from file*/
 			if(!fgets(line, MAXLN, fd)) break;
@@ -370,6 +548,14 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 				}*/
 				ssline[0]='\0';
 				continue;
+			}else if(!prefix&&!check_suffix(ssline, ".conf")){
+				char *line2=ssline;
+				strtrim(&line2);
+				if(!block_marker(line2, NULL, 0)){
+					error("Input (%s) is not valid.\n", ssline);
+				}
+				ssline[0]='\0';
+				continue;
 			}else if(!check_suffix(ssline, ".conf")){
 				error("Input (%s) is not valid.\n", ssline);
 			}
@@ -408,6 +594,8 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 
 		if(!var||strlen(var)==0){
 			error("Line '%s' is invalid\n", line);
+		} else if(eql&&!prefix&&!append&&!replace&&block_marker(var, value, 1)){
+			//started a block
 		} else if(!strcmp(var, "path")||!strcmp(var, "PATH")){
 			char* val2=strextract(value);
 			if(config_dir&&val2[0]!='/'&&val2[0]!='~'){//not absolute path, make it relative to config_dir
@@ -439,12 +627,39 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 				free(embeded);
 			}
 		} else{
+			char var2[512];
+			if(!prefix&&!replace&&key_old_prefix(var, var2, sizeof(var2))){
+				warning("%s is renamed to %s.\n", var, var2);
+				var=var2;
+			}
 			STORE_T* store=mycalloc(1, STORE_T);
 			if(prefix){
 				store->key=stradd(prefix, var, NULL);
 				store->prefix=1;
+			} else if(blk_group!=-1&&!replace){//in a block: key of the element
+				const group_t *grp=&groups[blk_group];
+				const size_t len=strlen(grp->name);
+				if(append){
+					error("%s: use = instead of += or -= in block %s of %s.\n", var, grp->names[grp->n-1], grp->name);
+				}
+				char key2[512];
+				if(!strncmp(var, grp->name, len)&&var[len]=='.'){//powfs.key -> powfs<i>.key
+					snprintf(key2, sizeof(key2), "%s%d%s", grp->name, grp->n-1, var+len);
+				}else{//wfs.key -> powfs<i>.wfs.key
+					snprintf(key2, sizeof(key2), "%s%d.%s", grp->name, grp->n-1, var);
+				}
+				store->key=strdup(key2);
+				store->block=1;
 			} else{
 				store->key=strdup(var);
+				const char *dot=strchr(var, '.');
+				int ig;
+				if(append&&dot&&(ig=group_find(var, dot-var, 0))!=-1){
+					if(groups[ig].n){
+						error("%s: cannot use += or -= for %s, which is set in blocks (%s.new).\n", var, groups[ig].name, groups[ig].name);
+					}
+					groups[ig].appended=1;
+				}
 			}
 
 			if(value&&strlen(value)>0){
@@ -496,9 +711,10 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 					} else if(nnewdata<2||store->data[0]!='['||store->data[nnewdata-1]!=']'){
 						error("newdata='%s' should be entirely encapsulated by [].\n", store->data?store->data:"");
 					} else{
-						if(append==1 && nolddata==0){//old value is empty: take the new value.
+						if(append==1 && (nolddata==0||oldstore->dflt)){//old value is empty or a default: take the new value.
 							free(oldstore->data);
 							oldstore->data=store->data; store->data=NULL;
+							oldstore->dflt=0;
 						}else if(append==1){//append
 							oldstore->data=myrealloc(oldstore->data, (nolddata+nnewdata), char);
 							oldstore->data[nolddata-1]=oldstore->data[nolddata-2]=='['?0:' ';
@@ -521,7 +737,7 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 				} else if(!append){//check if the values are identical
 					if(((oldstore->data==NULL||store->data==NULL)&&(oldstore->data!=store->data))||
 							((oldstore->data!=NULL&&store->data!=NULL)&&strcmp(oldstore->data, store->data))){
-						if(oldstore->priority>priority || oldstore->index>store->index){//Entry with higher priority or entered later prevails.
+						if(oldstore->priority>priority || (oldstore->priority==priority && oldstore->index>store->index)){//Entry with higher priority, or the same priority and entered later, prevails.
 							if(!fd){
 								dbg("Not overriding %-20s\t%10s by %s\n", store->key, oldstore->data, store->data);
 							}
@@ -533,6 +749,7 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 							oldstore->data=store->data; store->data=NULL;/*move pointer of new value. */
 							oldstore->priority=store->priority;
 							oldstore->index=store->index;
+							oldstore->dflt=0;
 						}
 					}
 				}
@@ -562,6 +779,12 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 		dbg("loaded %3d (%3d new) records from '%s'\n", countnew+countold, countnew, fd?config_file:"command line");
 	}*/
 	(void)countnew; (void)countold;
+	if(blk_group!=-1&&blk_depth==depth){
+		error("%s: block %s of %s is not ended with %s.end.\n", fd?config_file:"input",
+			groups[blk_group].names[groups[blk_group].n-1], groups[blk_group].name, groups[blk_group].name);
+		blk_group=-1;
+	}
+	cfg_depth--;
 	if(fd){
 		fclose(fd);
 	}
@@ -580,16 +803,56 @@ void open_config(const char *config_in, int priority){
 	open_config_full(config_in, NULL, priority, 0, 0);
 }
 /**
-   Load config_in with each key prefixed by prefix. The priority and index are
-   taken from the existing record prekey so that the new entries override in
-   the same order as prekey.
+   Load config_in, the file given by element i of the array prekey (e.g., the
+   laser launch telescope file of WFS type i in powfs.fnllt), with each key
+   prefixed by prefix (e.g., powfs1. for llt.d -> powfs1.llt.d). The entries
+   have the priority of the record that sets the element (powfs1.fnllt, e.g.,
+   from the block of the type, or powfs.fnllt) and are entered before all
+   others, so that an entry with the same key and the same or higher priority
+   overrides them (e.g., llt.d in the block of the type, or powfs1.llt.d).
 
    @param[in] config_in The .conf file to read, or a string of key=value entries.
    @param[in] prefix Prefix of each key.
-   @param[in] prekey The existing key whose priority and index are used.
+   @param[in] prekey The array that gives the file name.
+   @param[in] i The element of the array.
 */
-void open_config_prefix(const char *config_in, const char *prefix, const char *prekey){
-	open_config_full(config_in, prefix, readcfg_peek_priority("%s",prekey), readcfg_peek_index("%s",prekey), 0);
+void open_config_prefix(const char *config_in, const char *prefix, const char *prekey, int i){
+	STORE_T tmp;
+	char key[512];
+	strscpy(key, prekey, sizeof(key));
+	tmp.key=key;
+	void *found=tfind(&tmp, &MROOT, key_cmp);
+	const STORE_T *base=found?*(STORE_T **)found:NULL;
+	const char *dot=strchr(prekey, '.');
+	if(dot){
+		snprintf(key, sizeof(key), "%.*s%d%s", (int)(dot-prekey), prekey, i, dot);
+		found=tfind(&tmp, &MROOT, key_cmp);
+		const STORE_T *elem=found?*(STORE_T **)found:NULL;
+		if(elem&&(!base||store_newer(elem, base))) base=elem;
+	}
+	open_config_full(config_in, prefix, base?base->priority:0, 0, 0);
+}
+/**
+   Old keys of the files loaded with a prefix, e.g., powfs0_llt.d: give the new
+   key (powfs0.llt.d).
+
+   @param[in] var The key.
+   @param[out] out The new key.
+   @param[in] nout Size of out.
+   @return 1 if var is an old key, 0 otherwise.
+*/
+static int key_old_prefix(const char *var, char *out, size_t nout){
+	const char *p=var;
+	while(isalpha((unsigned char)p[0])) p++;
+	if(p==var||!isdigit((unsigned char)p[0])) return 0;
+	while(isdigit((unsigned char)p[0])) p++;
+	if(p[0]!='_') return 0;
+	const char *q=p+1;
+	while(isalpha((unsigned char)q[0])) q++;
+	if(q==p+1||q[0]!='.'||strlen(var)>=nout) return 0;
+	strcpy(out, var);
+	out[p-var]='.';
+	return 1;
 }
 /**
    Get the record number of a key.
@@ -643,6 +906,307 @@ static char *getrecord_data(char* key, int mark){
 	return record?record->data:0;
 }
 /**
+   Get the record that overrides element i of the array key: the index follows
+   the first component of the key, e.g., powfs1.dsa for element 1 of
+   powfs.dsa. It applies if it has higher priority than the array, or the same
+   priority and is entered later. It is marked as read either way.
+
+   @param[in] key The key of the array, already trimmed.
+   @param[in] i The element index (0 based).
+   @return Reference to the internal record, or NULL if there is none or it does not apply. Do not free.
+*/
+static const STORE_T *getrecord_elem(const char *key, int i){
+	const char *dot=strchr(key, '.');
+	char key2[512];
+	if(!dot||dot==key||snprintf(key2, sizeof(key2), "%.*s%d%s", (int)(dot-key), key, i, dot)>=(int)sizeof(key2)
+		||!getrecord(key2, 0)){
+		return NULL;
+	}
+	const STORE_T *elem=getrecord(key2, 1);
+	char key3[512];
+	strscpy(key3, key, sizeof(key3));
+	const STORE_T *base=getrecord(key3, 0);
+	if(base&&(base->priority>elem->priority||(base->priority==elem->priority&&base->index>elem->index))){
+		dbg("Not overriding element %d of %s by %s=%s\n", i, key, key2, elem->data);
+		return NULL;
+	}
+	return elem;
+}
+/**
+   Entries of an array value being assembled, separated by commas.
+*/
+typedef struct entries_t{
+	char *p;   //the entries
+	size_t n;  //length of p
+	int count; //number of entries
+}entries_t;
+/**
+   Append an entry.
+
+   @param[in,out] out The entries.
+   @param[in] s The entry.
+*/
+static void entries_add(entries_t *out, const char *s){
+	const size_t len=strlen(s);
+	out->p=(char *)realloc(out->p, out->n+len+2);
+	if(out->count) out->p[out->n++]=',';
+	memcpy(out->p+out->n, s, len+1);
+	out->n+=len;
+	out->count++;
+}
+/**
+   Whether a value is a numerical array, judged by its first entry.
+
+   @param[in] data The value. May be NULL.
+   @return 1 if it is empty or starts with a number, 0 otherwise.
+*/
+static int value_isnum(const char *data){
+	if(!data) return 1;
+	while(isspace((unsigned char)data[0])||data[0]=='[') data++;
+	if(!data[0]||data[0]==']'||isdigit((unsigned char)data[0])||strchr(".+-", data[0])) return 1;
+	return (!mystrcmp(data, "inf")||!mystrcmp(data, "nan"))&&!isalnum((unsigned char)data[3]);
+}
+/**
+   Parse a value with the parsers of the readers, as numbers or strings, and
+   append its entries to out.
+
+   @param[in,out] out The entries. NULL to only count them.
+   @param[in] key The key, for messages.
+   @param[in] data The value. May be NULL.
+   @param[in] isstr 1: strings, 0: numbers.
+   @param[in] pick Append only entry pick, or all entries if pick<0.
+   @return The number of entries of the value.
+*/
+static int value_append(entries_t *out, const char *key, const char *data, int isstr, int pick){
+	int count;
+	if(isstr){
+		char **val=NULL;
+		count=readstr_strarr(&val, 0, 0, key, data);
+		for(int i=0; i<count; i++){
+			if(out&&(pick<0||pick==i)){
+				const char *str=val[i]?val[i]:"";
+				const char quote=strchr(str, '"')?'\'':'"';
+				char *entry=(char *)malloc(strlen(str)+3);
+				sprintf(entry, "%c%s%c", quote, str, quote);
+				entries_add(out, entry);
+				free(entry);
+			}
+			free(val[i]);
+		}
+		free(val);
+	}else{
+		double *val=NULL;
+		count=readstr_numarr((void **)&val, NULL, NULL, 0, 0, M_DBL, key, data);
+		for(int i=0; i<count; i++){
+			if(out&&(pick<0||pick==i)){
+				char entry[40];
+				snprintf(entry, sizeof(entry), "%.17g", val[i]);
+				entries_add(out, entry);
+			}
+		}
+		free(val);
+	}
+	return count<0?0:count;
+}
+/**
+   Assemble the value of an array from the blocks of a group (see group_t):
+   - powfs.key: element i is powfs<i>.key if it overrides powfs.key (by
+     priority and order), and otherwise the element i of powfs.key, which has
+     one entry for each block, or a single entry used for all blocks (the
+     default).
+   - other keys set in the blocks, e.g., wfs.key: the concatenation of
+     powfs<i>.wfs.key of all blocks, or wfs.key if it overrides all of them.
+   An element may have several entries (e.g., powfs.wvl); they are concatenated.
+
+   @param[in] key The key of the array, already trimmed.
+   @param[in] mark Whether to mark the records as read.
+   @param[out] found Set to 1 if the key is a group key or set in the blocks.
+   @param[in] isstr 1: string array, 0: numerical array, -1: unknown (judged
+   from the values). The values are parsed by the parsers of the readers and
+   the entries written back, so factors and repeats (n@m) are handled.
+   A single entry of a group key that is not set in the blocks is returned as
+   is: the readers use it for all elements (see getrecord_value()).
+   @return The newly allocated value, or NULL if not found or on error.
+*/
+static char *getrecord_block(const char *key, int mark, int *found, int isstr){
+	*found=0;
+	const char *dot=strchr(key, '.');
+	if(!dot||!ngroup) return NULL;
+	char key2[512];
+	int ig=group_find(key, dot-key, 0);
+	int member=0;
+	if(ig>=0&&!groups[ig].n&&groups[ig].reset&&!groups[ig].appended){//reset and no element: empty unless set since
+		strscpy(key2, key, sizeof(key2));
+		const STORE_T *base=getrecord(key2, 0);
+		if(!base||base->dflt){
+			if(base&&mark) getrecord(key2, 1);
+			*found=1;
+			return strdup("[]");
+		}
+		return NULL;
+	}
+	if(ig<0||!groups[ig].n){
+		ig=-1;
+		member=1;
+		for(int jg=0; jg<ngroup&&ig==-1; jg++){
+			for(int i=0; i<groups[jg].n; i++){
+				snprintf(key2, sizeof(key2), "%s%d.%s", groups[jg].name, i, key);
+				if(getrecord(key2, 0)){
+					ig=jg;
+					break;
+				}
+			}
+		}
+		if(ig==-1) return NULL;
+	}
+	const group_t *grp=&groups[ig];
+	const int n=grp->n;
+	char keyb[512];
+	strscpy(keyb, key, sizeof(keyb));
+	STORE_T tmp;
+	tmp.key=keyb;
+	void *found_base=tfind(&tmp, &MROOT, key_cmp);
+	const STORE_T *base=found_base?*(STORE_T **)found_base:NULL;
+	const char *bdata=base?base->data:NULL;
+	char *bref=NULL;
+	if(bdata&&!mystrcmp(bdata, "ref:")){//the value of another key, which may also be assembled
+		char key3[512];
+		strscpy(key3, bdata+4, sizeof(key3));
+		int found3=0;
+		bref=getrecord_block(key3, 0, &found3, isstr);
+		bdata=found3?bref:getrecord_data(key3, 0);
+	}
+	const STORE_T **elem=mycalloc(n, const STORE_T *);
+	int nnewer=0;
+	for(int i=0; i<n; i++){
+		if(member){
+			snprintf(key2, sizeof(key2), "%s%d.%s", grp->name, i, key);
+		}else{
+			snprintf(key2, sizeof(key2), "%s%d%s", grp->name, i, dot);
+		}
+		elem[i]=getrecord(key2, 0);
+		if(!elem[i]) continue;
+		if(!base||store_newer(elem[i], base)){
+			nnewer++;
+			if(mark) getrecord(key2, 1);
+		}else if(mark&&elem[i]->flag<=0){//overridden by base: may be marked already (readcfg_ignore())
+			getrecord(key2, 1);
+		}
+	}
+	if(!base&&!nnewer){
+		free(elem);
+		return NULL;
+	}
+	*found=1;
+	if(base&&mark) getrecord(keyb, 1);
+	if(base&&!nnewer){//not set in the blocks, or overrides all of them
+		char *ans=strdup(bdata?bdata:"");
+		free(elem); free(bref);
+		return ans;
+	}
+	if(isstr<0){//judge from the first value with entries
+		const char *data=NULL;
+		for(int i=0; i<n&&!data; i++){
+			if(elem[i]&&elem[i]->data) data=elem[i]->data;
+		}
+		isstr=!value_isnum(data?data:bdata);
+	}
+	const int nbase=base?value_append(NULL, keyb, bdata, isstr, -1):0;
+	entries_t out={NULL, 0, 0};
+	for(int i=0; i<n; i++){
+		if(elem[i]&&(!base||store_newer(elem[i], base))){
+			if(!value_append(&out, elem[i]->key, elem[i]->data, isstr, -1)&&!member&&isstr){
+				entries_add(&out, "\"\"");//an empty string for this block
+			}
+		}else if(member){
+			error("%s is not set in block %s of %s.\n", key, grp->names[i], grp->name);
+		}else if(nbase==n||nbase==1){
+			value_append(&out, keyb, bdata, isstr, nbase==n?i:0);
+		}else if(nbase==0){
+			if(isstr) entries_add(&out, "\"\"");
+		}else{
+			error("%s=%s: needs one entry for each block of %s (%d) or a single entry, to use for block %s.\n", key, bdata, grp->name, n, grp->names[i]);
+		}
+	}
+	char *ans=(char *)malloc(out.n+3);
+	sprintf(ans, "[%s]", out.p?out.p:"");
+	free(out.p); free(elem); free(bref);
+	return ans;
+}
+/**
+   Get the value of a key: assembled from the blocks of a group (see
+   getrecord_block()), or the value of the record (see getrecord()).
+
+   @param[in,out] key The key. Trimmed in place.
+   @param[in] mark See getrecord().
+   @param[out] block Set to the assembled value, which the caller frees, or NULL.
+   @param[in,out] relax The relax parameter of the reader: set to at least 1
+   for an assembled value, so that a single entry is used for all elements.
+   May be NULL.
+   @param[in] isstr 1: string array, 0: numerical array, -1: unknown (see getrecord_block()).
+   @return The value. Do not free.
+*/
+static const char *getrecord_value(char *key, int mark, char **block, int *relax, int isstr){
+	int found=0;
+	strtrim(&key);
+	*block=getrecord_block(key, mark, &found, isstr);
+	if(found){
+		if(relax&&*relax<1) *relax=1;
+		return *block;
+	}
+	return getrecord_data(key, mark);
+}
+/**
+   Apply the overrides of single elements (see getrecord_elem()) to an array
+   of numbers read from key.
+
+   @param[in,out] ret The array of n numbers.
+   @param[in] n Number of elements.
+   @param[in] type Data type (M_INT, M_LONG, M_DBL, or M_FLT).
+   @param[in] key The key of the array.
+*/
+static void readcfg_elem_num(void *ret, int n, int type, const char *key){
+	const size_t size=type==M_INT?sizeof(int):(type==M_LONG?sizeof(long):(type==M_DBL?sizeof(double):sizeof(float)));
+	for(int i=0; i<n; i++){
+		const STORE_T *elem=getrecord_elem(key, i);
+		if(!elem) continue;
+		void *val=NULL;
+		if(readstr_numarr(&val, NULL, NULL, 0, 0, type, elem->key, elem->data)==1){
+			memcpy((char *)ret+i*size, val, size);
+		}else{
+			error("%s=%s: needs a single value for element %d of %s.\n", elem->key, elem->data?elem->data:"", i, key);
+		}
+		free(val);
+	}
+}
+/**
+   Apply the overrides of single elements (see getrecord_elem()) to an array
+   of strings read from key. An empty value sets the element to NULL.
+
+   @param[in,out] ret The array of n strings.
+   @param[in] n Number of elements.
+   @param[in] key The key of the array.
+*/
+static void readcfg_elem_str(char **ret, int n, const char *key){
+	for(int i=0; i<n; i++){
+		const STORE_T *elem=getrecord_elem(key, i);
+		if(!elem) continue;
+		char **val=NULL;
+		int count=readstr_strarr(&val, 0, 0, elem->key, elem->data);
+		if(count>1){
+			error("%s=%s: needs a single value for element %d of %s.\n", elem->key, elem->data, i, key);
+		}else{
+			free(ret[i]);
+			ret[i]=count?val[0]:NULL;
+			if(count) val[0]=NULL;
+		}
+		for(int j=0; j<count; j++){
+			free(val[j]);
+		}
+		free(val);
+	}
+}
+/**
    Check whether a have a record of a key.
 
    @param[in] format The printf style format of the key, followed by its arguments.
@@ -661,9 +1225,12 @@ int readcfg_peek(const char* format, ...){
 */
 int readcfg_peek_n(const char* format, ...){
 	format2key;
-	const STORE_T* store=getrecord(key, 0);
-	if(!store||!store->data) return 0;
-	const char* sdata=store->data;
+	char *block=NULL;
+	const char *sdata=getrecord_value(key, 0, &block, NULL, -1);
+	if(!sdata){
+		free(block);
+		return 0;
+	}
 	const char* startptr=strchr(sdata, '[');
 	const char* endptr=strchr(sdata, ']');
 	if(!startptr) startptr=sdata;
@@ -682,7 +1249,34 @@ int readcfg_peek_n(const char* format, ...){
 		count=readstr_numarr(&ret, NULL, NULL, 0, 0, M_REAL, key, sdata);
 		free(ret);
 	}
+	free(block);
 	return count;
+}
+/**
+   Whether the record of key1 overrides that of key2 (see store_newer()).
+
+   @param[in] key1 The first key.
+   @param[in] key2 The second key.
+   @return 1 if key1 exists and key2 does not or has lower priority or the same priority and is entered earlier.
+*/
+int readcfg_peek_override(const char *key1, const char *key2){
+	char k1[512], k2[512];
+	strscpy(k1, key1, sizeof(k1));
+	strscpy(k2, key2, sizeof(k2));
+	const STORE_T *s1=getrecord(k1, 0);
+	const STORE_T *s2=getrecord(k2, 0);
+	return s1&&(!s2||store_newer(s1, s2));
+}
+/**
+   Number of blocks of a group (see group_t), e.g., the WFS types (powfs).
+
+   @param[in] group The name of the group, e.g., powfs.
+   @return The number of blocks, or -1 if the group does not use blocks (and is not reset without +=).
+*/
+int readcfg_peek_nblock(const char *group){
+	int ig=group_find(group, strlen(group), 0);
+	if(ig<0||(!groups[ig].n&&(!groups[ig].reset||groups[ig].appended))) return -1;
+	return groups[ig].n;
 }
 /**
    Ignore an entry and do not warn if it does not exist.
@@ -691,7 +1285,13 @@ int readcfg_peek_n(const char* format, ...){
 */
 void readcfg_ignore(const char *format, ...){
 	format2key;
-	if(getrecord(key,0)){
+	int found=0;
+	char *block=getrecord_block(key, 0, &found, -1);
+	free(block);
+	if(found){//also marks the entries of the blocks as used
+		block=getrecord_block(key, 1, &found, -1);
+		free(block);
+	}else if(getrecord(key,0)){
 		getrecord(key, 1);//mark as used.
 	}//else: silently ignore non-existant input.
 }
@@ -757,8 +1357,9 @@ lmat *readcfg_lmat(int n, int relax, const char *format, ...){
 	format2key;
 	long* val=NULL;
 	int nx=0, ny=0;
-	char *data;
-	if(!(data=getrecord_data(key, 1))){
+	char *block=NULL;
+	const char *data=getrecord_value(key, 1, &block, &relax, 0);
+	if(!data){
 		//warning("%s not found, assume 0.\n", key);
 		return NULL;
 	}
@@ -766,7 +1367,9 @@ lmat *readcfg_lmat(int n, int relax, const char *format, ...){
 	lmat* res=NULL;
 	if(nx && ny){
 		res=lnew_do(nx, ny, val, mem_new(val));
+		if(!block && n>0 && PN(res)==n) readcfg_elem_num(P(res), n, M_LONG, key);
 	}
+	free(block);
 	return res;
 }
 /**
@@ -822,7 +1425,12 @@ dmat* readstr_dmat(int n, int relax, const char *key, const char *str){
 */
 dmat* readcfg_dmat(int n, int relax, const char* format, ...){
 	format2key;
-	return readstr_dmat(n, relax, key, getrecord_data(key, 1));
+	char *block=NULL;
+	const char *data=getrecord_value(key, 1, &block, &relax, 0);
+	dmat *res=readstr_dmat(n, relax, key, data);
+	if(!block && n>0 && PN(res)==n) readcfg_elem_num(P(res), n, M_REAL, key);
+	free(block);
+	return res;
 }
 
 /**
@@ -836,7 +1444,12 @@ dmat* readcfg_dmat(int n, int relax, const char* format, ...){
 */
 int readcfg_strarr(char*** ret, int len, int relax, const char* format, ...){
 	format2key;
-	return readstr_strarr((char ***)ret, len, relax, key, getrecord_data(key, 1));
+	char *block=NULL;
+	const char *data=getrecord_value(key, 1, &block, &relax, 1);
+	int count=readstr_strarr((char ***)ret, len, relax, key, data);
+	if(!block && len>0 && count==len) readcfg_elem_str(*ret, len, key);
+	free(block);
+	return count;
 }
 
 /**
@@ -850,7 +1463,12 @@ int readcfg_strarr(char*** ret, int len, int relax, const char* format, ...){
 */
 int readcfg_intarr(int** ret, int len, int relax, const char* format, ...){
 	format2key;
-	return readstr_numarr((void**)ret,  NULL, NULL, len, relax,  M_INT, key, getrecord_data(key, 1));
+	char *block=NULL;
+	const char *data=getrecord_value(key, 1, &block, &relax, 0);
+	int count=readstr_numarr((void**)ret,  NULL, NULL, len, relax,  M_INT, key, data);
+	if(!block && len>0 && count==len) readcfg_elem_num(*ret, len, M_INT, key);
+	free(block);
+	return count;
 
 }
 /**
@@ -864,7 +1482,12 @@ int readcfg_intarr(int** ret, int len, int relax, const char* format, ...){
 */
 int readcfg_dblarr(real **ret, int len, int relax, const char *format, ...){
 	format2key;
-	return readstr_numarr((void **)ret, NULL, NULL, len, relax, M_REAL, key, getrecord_data(key, 1));
+	char *block=NULL;
+	const char *data=getrecord_value(key, 1, &block, &relax, 0);
+	int count=readstr_numarr((void **)ret, NULL, NULL, len, relax, M_REAL, key, data);
+	if(!block && len>0 && count==len) readcfg_elem_num(*ret, len, M_REAL, key);
+	free(block);
+	return count;
 }
 /**
    Read integer value of the key specified by format. Warns and returns 0 if not found.

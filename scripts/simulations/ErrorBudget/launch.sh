@@ -21,7 +21,7 @@ step4_phy_nf_nafull="$step5_phy_ny powfs.noisy=[0]" #noise free but with elongat
 step6_split="$step5_phy_ny recon.split=1"
 step6_mvm="$step6_split recon.mvm=1 tomo.alg=1 tomo.precond=1 fit.alg=0" #MVM
 
-step7_llt="$step6_mvm powfs0_llt.focus=140"  #LLT implementation
+step7_llt="$step6_mvm powfs0.llt.focus=140"  #LLT implementation
 step7_hyst="$step7_llt  dm.hyst=[0.05]" #DM hystersis
 
 steps_oa="step0_fitonly_oa step0_fitonly_oa_singleDM step1_scao_ngs_oa" #on axis only. open loop

@@ -439,7 +439,7 @@ File name | Description
 `powfs0_srsa`         |The distance of each subaperture from the LLT
 `powfs0_sprint`       |Which subapertures to print
 `powfs0_sodium`       |The sodium layer profile
-`powfs0_focus`        |The additional LGS focus error time series due to sodium range variation (powfs0_llt.fnrange)
+`powfs0_focus`        |The additional LGS focus error time series due to sodium range variation (powfs0.llt.fnrange)
 `powfs0_dtf0_nominal` |The nominal of DTF for wavelength 0 (with save.setup>1)
 `powfs0_dtf0_si`      |The si of DTF for wavelength 0 (with save.setup>1)
 `powfs0_etfprep0`     |The elongation transfer function for wavelength 0 (with save.setup>2)

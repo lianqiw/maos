@@ -29,15 +29,19 @@
     char key[512];				\
     va_list ap;					\
     va_start(ap,format);			\
-    vsnprintf(key,sizeof(key), format, ap);	\
+    if(vsnprintf(key,sizeof(key), format, ap)>=(int)sizeof(key)){\
+		error("Key %s... is longer than %zu characters.\n", key, sizeof(key)-1);\
+	}\
     va_end(ap)
 
-void   open_config_prefix(const char*fn, const char *prefix, const char *prekey);
+void   open_config_prefix(const char*fn, const char *prefix, const char *prekey, int i);
 void   open_config(const char *fn, int priority);
 void   close_config(const char*format,...) CHECK_ARG(1);
 
 int    readcfg_peek(const char*format,...) CHECK_ARG(1);
 int    readcfg_peek_n(const char *format, ...) CHECK_ARG(1);
+int    readcfg_peek_nblock(const char *group);
+int    readcfg_peek_override(const char *key1, const char *key2);
 int    readcfg_peek_priority(const char *format, ...) CHECK_ARG(1);
 int    readcfg_peek_index(const char *format, ...) CHECK_ARG(1);
 void   readcfg_ignore(const char *format, ...) CHECK_ARG(1);
