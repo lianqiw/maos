@@ -269,8 +269,8 @@ void sodium_fit(dmat **sodium, dcell **grad, dcell **i0, dcell **gx, dcell **gy,
 			gensei(pi0tmp, pgxtmp, pgytmp, NULL, cfg->sepsf, dtf, etf_full, cfg->saa, radgx?cfg->srot:NULL,
 				cfg->siglev, cfg->wvlwts, c->grad, 0, 0);
 			toc2("gensei full"); tic;
-			mtch_cell(&mtche, NULL, NULL, NULL, *pi0tmp, *pgxtmp, *pgytmp, NULL, NULL, NULL, 0, 0, 3,
-				pixthetax, pixthetay, NULL, radgx, 1, 1);
+			const shwfs_det_t mdet={.pixthetax=pixthetax, .pixthetay=pixthetay, .rne=3};
+			mtch_cell(&mtche, NULL, NULL, NULL, *pi0tmp, *pgxtmp, *pgytmp, &mdet, radgx, 1, 1);
 			toc2("mtche create"); tic;
 
 			for(long ii0=0; ii0<ni0; ii0++){

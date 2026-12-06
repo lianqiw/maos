@@ -364,12 +364,12 @@ void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim){
 	const int wfsind=parms->powfs[ipowfs].wfsind->p[iwfs];
 	const Real hs=parms->wfs[iwfs].hs;
 	const int nsa=powfs[ipowfs].saloc->nloc;
-	const int notfx=powfs[ipowfs].notfx;/*necessary size to build detector image. */
-	const int notfy=powfs[ipowfs].notfy;
-	const int nx=powfs[ipowfs].pts->nxsa;
+	const int notfx=powfs[ipowfs].det->notfx;/*necessary size to build detector image. */
+	const int notfy=powfs[ipowfs].det->notfy;
+	const int nx=powfs[ipowfs].lenslet->pts->nxsa;
 	const int nwvf=nx*parms->powfs[ipowfs].embfac;
-	const int pixpsax=powfs[ipowfs].pixpsax;
-	const int pixpsay=powfs[ipowfs].pixpsay;
+	const int pixpsax=powfs[ipowfs].det->pixpsax;
+	const int pixpsay=powfs[ipowfs].det->pixpsay;
 	const Real pixthetax=parms->powfs[ipowfs].radpixtheta;
 	const Real pixthetay=parms->powfs[ipowfs].pixtheta;
 	const Real siglev=parms->wfs[iwfs].sigsim;
@@ -392,7 +392,7 @@ void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim){
 	if(parms->powfs[ipowfs].psfout){
 		wvfout=cuwfs[iwfs].wvfout;
 	}
-	Real norm_psf=sqrt(powfs[ipowfs].areascale)/((Real)powfs[ipowfs].pts->nxsa*nwvf);
+	Real norm_psf=sqrt(powfs[ipowfs].lenslet->areascale)/((Real)powfs[ipowfs].lenslet->pts->nxsa*nwvf);
 	Real norm_pistat=norm_psf*norm_psf/((Real)notfx*notfy);
 	Real norm_ints=siglev*norm_psf*norm_psf/((Real)notfx*notfy);
 	/* Do msa subapertures in a batch to avoid using too much memory.*/
@@ -400,8 +400,8 @@ void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim){
 	cucmat psf, wvf, psfstat, lotfc, lotfc2, lwvf;
 	curmat lltopd;
 	real wt1=0, wt2=0;
-	if(powfs[ipowfs].llt){
-		int nlx=powfs[ipowfs].llt->pts->nxsa;
+	if(powfs[ipowfs].lgs&&powfs[ipowfs].lgs->llt){
+		int nlx=powfs[ipowfs].lgs->llt->pts->nxsa;
 		lltopd=cuwfs[iwfs].lltopd;
 		if(cuwfs[iwfs].lltncpa){
 			Copy(lltopd, cuwfs[iwfs].lltncpa, stream);
@@ -437,9 +437,9 @@ void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim){
 		}
 		if(ttx!=0||tty!=0){
 			/* add tip/tilt to opd  */
-			const real dx=powfs[ipowfs].llt->pts->dx;
-			const real ox=powfs[ipowfs].llt->pts->origx[0];
-			const real oy=powfs[ipowfs].llt->pts->origy[0];
+			const real dx=powfs[ipowfs].lgs->llt->pts->dx;
+			const real ox=powfs[ipowfs].lgs->llt->pts->origx[0];
+			const real oy=powfs[ipowfs].lgs->llt->pts->origy[0];
 			add_tilt_do<<<1, dim3(16, 16), 0, stream>>>(lltopd, nlx, nlx, ox, oy, dx, ttx, tty);
 		}
 		lwvf=cuwfs[iwfs].lltwvf;
@@ -470,9 +470,9 @@ void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim){
 	/* Now begin physical optics  */
 	for(int iwvl=0; iwvl<nwvl; iwvl++){
 		Real wvl=parms->powfs[ipowfs].wvl->p[iwvl];
-		Real dtheta=wvl/(nwvf*powfs[ipowfs].pts->dx);
+		Real dtheta=wvl/(nwvf*powfs[ipowfs].lenslet->pts->dx);
 		if(lltopd){ /*First calculate LOTF */
-			int nlx=powfs[ipowfs].llt->pts->nxsa;
+			int nlx=powfs[ipowfs].lgs->llt->pts->nxsa;
 			int nlwvf=nlx*parms->powfs[ipowfs].embfac;
 			lwvf.Zero(stream);
 			//Embed OPD to complex wavefront

@@ -240,22 +240,24 @@ void mtch_simple(dmat** mtche, dmat** nea, const dmat* i0, const dmat* gx, const
    @param[in] i0s Subaperture intensities (nsa*ni0).
    @param[in] gxs Subaperture intensity gradients along x (radial). Can be NULL.
    @param[in] gys Subaperture intensity gradients along y (azimuthal). Can be NULL.
-   @param[in] qe Quantum efficiency of each pixel. Can be NULL.
-   @param[in] bkgrnd2 Background image. Can be NULL.
-   @param[in] bkgrnd2c Background correction image. Can be NULL.
-   @param[in] bkgrnd Background per pixel.
-   @param[in] bkgrndc Background correction per pixel.
-   @param[in] rne Read out noise per pixel.
-   @param[in] pixthetax Pixel size along x (radial) (radian).
-   @param[in] pixthetay Pixel size along y (azimuthal) (radian).
-   @param[in] pixrots Subaperture pixel rotation (radian). Can be NULL.
+   @param[in] det The detector: quantum efficiency, background (levels and
+   images), read out noise, pixel size, and pixel rotation (srot) of the subapertures.
    @param[in] radgx Leave gradients at radial direction.
    @param[in] mtchcr Constraint. -1: auto. See mtch() for other values.
    @param[in] sigratio Scale signal level to increase NEA. 0 is treated as 1.
 */
 void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, const dcell* i0s, const dcell* gxs,
-	const dcell* gys, const dmat* qe, const dcell* bkgrnd2, const dcell* bkgrnd2c, real bkgrnd, real bkgrndc, real rne,
-	real pixthetax, real pixthetay, const dcell* pixrots, int radgx, int mtchcr, real sigratio){
+	const dcell* gys, const shwfs_det_t *det, int radgx, int mtchcr, real sigratio){
+	if(!det) error("det is required.\n");
+	const dmat* qe=det->qe;
+	const dcell* bkgrnd2=det->bkgrnd2;
+	const dcell* bkgrnd2c=det->bkgrnd2c;
+	const real bkgrnd=det->bkgrnd;
+	const real bkgrndc=det->bkgrndc;
+	const real rne=det->rne;
+	const real pixthetax=det->pixthetax;
+	const real pixthetay=det->pixthetay;
+	const dcell* pixrots=det->srot;
 	int ni0=(int)NY(i0s);
 	const long nsa=NX(i0s);
 	if(psanea){

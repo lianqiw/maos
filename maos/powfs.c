@@ -40,24 +40,6 @@
    leaking information from the "real world (simulation)" to our knowledge (RTC).
 */
 
-#define MOVES(p,i,j) p[i]=p[j]
-#define MOVED(p,n,i,j) memcpy(p+n*i, p+n*j, sizeof(real)*n)
-#define MOVEPTS(pts,count,isa)			\
-    if(pts){					\
-	MOVES(pts->origx, count,isa);		\
-	MOVES(pts->origy, count,isa);		\
-    }
-#define MOVELOC(loc,count,isa)			\
-    if(loc){					\
-	MOVES(loc->locx,count,isa);		\
-	MOVES(loc->locy,count,isa);		\
-    }
-#define MOVEDLOC(loc,nxsa,count,isa)		\
-    if(loc){					\
-	MOVED(loc->locx,npsa,count,isa);	\
-	MOVED(loc->locy,npsa,count,isa);	\
-    }
-
 /**
    Free the powfs geometric parameters
 
@@ -66,19 +48,14 @@
 */
 static void
 free_powfs_geom(powfs_t* powfs, int ipowfs){
-	ptsfree(powfs[ipowfs].pts);
+	shwfs_lenslet_free(powfs[ipowfs].lenslet);
+	powfs[ipowfs].lenslet=NULL;
 	locfree(powfs[ipowfs].saloc);
 	locfree(powfs[ipowfs].loc);
 	dspfree(powfs[ipowfs].hpetal);
 	dspfree(powfs[ipowfs].hseg);
 	cellfree(powfs[ipowfs].loc_tel);
 	cellfree(powfs[ipowfs].loc_dm);
-	if(powfs[ipowfs].fieldstop){
-		for(int iwfs=0; iwfs<PN(powfs[ipowfs].amp); iwfs++){
-			locfft_free(powfs[ipowfs].fieldstop[iwfs]);
-		}
-		free(powfs[ipowfs].fieldstop);
-	}
 	dcellfree(powfs[ipowfs].amp);
 	dcellfree(powfs[ipowfs].saa);
 	dfree(powfs[ipowfs].sumamp);
@@ -87,6 +64,7 @@ free_powfs_geom(powfs_t* powfs, int ipowfs){
 	dfree(powfs[ipowfs].saamin);
 	dfree(powfs[ipowfs].saasum);
 }
+
 /**
    Remove subapertures with area below a threshold. Isolated subapertures with few
    valid neighbors are also removed. pts, saloc, loc, amp, saa, and loc_tel are
@@ -97,60 +75,111 @@ free_powfs_geom(powfs_t* powfs, int ipowfs){
    @param[in] saat Threshold of normalized subaperture area.
 */
 static void sa_reduce(powfs_t* powfs, int ipowfs, real saat){
-	dmat *saa=shwfs_saa_max(powfs[ipowfs].saa, 1);
-	//maximum area of all wfs for this powfs. saa is modified below.
-	if(dmax(saa)>1.01){
-		warning("The sa area maxes to %g, which should be leq 1 (misregistration can cause this).\n", dmax(saa));
-	}
-
-	shwfs_sa_isolated(powfs[ipowfs].pts, saa, saat);
-
-	int count=0;
-	const long npsa=powfs[ipowfs].pts->nxsa*powfs[ipowfs].pts->nysa;
-	for(int isa=0; isa<powfs[ipowfs].saloc->nloc; isa++){
-		if(P(saa, isa)>=saat){
-			/*Area is above threshold, keep.  Shift pts, ptsm, loc, locm, amp,
-			  ampm, saloc area is already normalized that maxes to 1. The MOVE*
-			  are defined in the beginining of this file.*/
-			if(count!=isa){
-				MOVEPTS(powfs[ipowfs].pts, count, isa);
-				MOVELOC(powfs[ipowfs].saloc, count, isa);
-				MOVEDLOC(powfs[ipowfs].loc, npsa, count, isa);
-		
-				for(int jwfs=0; jwfs<NX(powfs[ipowfs].saa); jwfs++){
-					MOVED(P(P(powfs[ipowfs].amp, jwfs)), npsa, count, isa);
-					MOVES(P(P(powfs[ipowfs].saa, jwfs)), count, isa);
-					if(powfs[ipowfs].loc_tel&&P(powfs[ipowfs].loc_tel, jwfs)){
-						MOVEDLOC(P(powfs[ipowfs].loc_tel, jwfs), npsa, count, isa);
-					}
-				}
-			}
-			count++;
-		}
-	}
-	if(count==0){
-		error("there are no subapertures above threshold.\n");
-	}
-	dfree(saa);
-	ptsresize(powfs[ipowfs].pts, count);
-	locresize(powfs[ipowfs].saloc, count);
-	locresize(powfs[ipowfs].loc, count*npsa);
+	shwfs_sa_reduce(powfs[ipowfs].lenslet->pts, powfs[ipowfs].saloc, powfs[ipowfs].loc, powfs[ipowfs].amp,
+		powfs[ipowfs].saa, powfs[ipowfs].loc_tel, saat);
 	powfs[ipowfs].saasum=dnew(PN(powfs[ipowfs].amp),1);
-		
 	for(int jwfs=0; jwfs<NX(powfs[ipowfs].saa); jwfs++){
-		dresize(P(powfs[ipowfs].amp, jwfs), count*npsa, 1);
-		dresize(P(powfs[ipowfs].saa, jwfs), count, 1);
 		P(powfs[ipowfs].saasum, jwfs)=dsum(P(powfs[ipowfs].saa, jwfs));
-		if(powfs[ipowfs].loc_tel&&P(powfs[ipowfs].loc_tel, jwfs)){
-			locresize(P(powfs[ipowfs].loc_tel, jwfs), count*npsa);
-		}
 	}
 }
 
 /**
-   setting up subaperture geometry.
+   Setup telescope to WFS pupil misregistration.
 
-   - powfs->pts: the location of the lower left grid coordinate in this subaperture >=saloc.
+   It is tricky to implement the misregistration of the deformable mirror and the WFS.
+
+   Misregistration of the deformable mirror.
+
+   Denote the grid of actuators as saloc, and with misregistration, it becomes
+   salocm.
+
+   - We should use saloc for DM fitting and pseudo open loop gradient
+   computations because we are not aware of the misregistration.
+
+   - We should use salocm for raytracing to WFS and performance evaluation
+   because this is what happens in the system, no matter whether we know the
+   misregistration or not.
+
+   Misregistration of the WFS.
+
+   Denote the grid of the WFS entry pupil as loc, and with misregistration, it
+   becomes locm. Project the telescope amplitude map onto loc, we get amp, which
+   is what we know. Project the telescope amplitude map onto locm, we get ampm,
+   which is what happens but we don't know.
+
+   - We should use loc and amp to compute the reconstructor.
+
+   - We should use locm and ampm for tracing to WFS and performance evaluation.
+
+   - We should use loc and ampm for matched filter, averaging gradient, or
+   zernike tip/tilt operator computation, since this is the process that happens
+   in the system, and the matched filter is updated through dithering to the
+   true amplitude map. We use loc because it is our model within the WFS.
+
+   - We should use ptsm->area (real area) to select subapertures for use in
+   reconstruction, because in real system, the subapertures are selected by
+   their illumination level, and is affected by the real amplitude.
+
+   @param[in,out] powfs The powfs struct array. loc_tel is set if telescope to WFS distortion is present.
+   @param[in] parms The parameter struct.
+   @param[in] ipowfs Index of the powfs.
+*/
+static void setup_powfs_misreg_tel(powfs_t* powfs, const parms_t* parms, int ipowfs){
+	//TIC;tic;
+	//An empty distortion string is treated as no distortion. Use the same test everywhere below.
+#define HAS_TEL2WFS(iwfs) (parms->distortion.tel2wfs&&parms->distortion.tel2wfs[iwfs]&&parms->distortion.tel2wfs[iwfs][0])
+	int multi=0;//Determine wheather each wfs has different amplitude
+	for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
+		int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
+		if(HAS_TEL2WFS(iwfs)){
+			multi=multi|1;
+		}
+		if(parms->wfs[iwfs].misregx||parms->wfs[iwfs].misregy){
+			multi=multi|2;
+		}
+		if(parms->wfs[iwfs].misregc){
+			multi=multi|3;
+		}
+	}
+	int nwfsp=multi?parms->powfs[ipowfs].nwfs:1;
+	/*
+		Misregistration/distortion from Telescope pupil to WFS pupil. The
+		amplitude map after misregistration/distortion will be used for
+		wavefront sensing.
+		They are not used for wavefront reconstruction
+	*/
+	if((multi & 1)){
+		powfs[ipowfs].loc_tel=(loccell*)cellnew(nwfsp, 1);
+	}
+OMP_FOR(nwfsp)
+	for(int jwfs=0; jwfs<nwfsp; jwfs++){
+		int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
+		loc_t *loc=powfs[ipowfs].loc;
+		if(HAS_TEL2WFS(iwfs) || parms->wfs[iwfs].misregc){
+			//loc_tel: account for distortion as well as rotation misregistration, but not shift in x/y which is done in loc_amp.
+			if(HAS_TEL2WFS(iwfs)){
+				P(powfs[ipowfs].loc_tel, jwfs)
+					=loc_transform(powfs[ipowfs].loc, parms->distortion.tel2wfs[iwfs]);
+			}else{//misregc is set. need to rotate grid, so duplicate it.
+				P(powfs[ipowfs].loc_tel, jwfs)=locdup(powfs[ipowfs].loc);
+			}
+			loc=P(powfs[ipowfs].loc_tel, jwfs);
+			if(parms->wfs[iwfs].misregc){
+				loc_rotate(loc, -parms->wfs[iwfs].misregc);
+			}
+		}else if(powfs[ipowfs].loc_tel){
+			//Other WFS of this powfs need loc_tel. Users of loc_tel expect every entry to be valid.
+			//Do not use locref() as sa_reduce() modifies loc_tel and loc separately.
+			P(powfs[ipowfs].loc_tel, jwfs)=locdup(powfs[ipowfs].loc);
+		}
+	}
+#undef HAS_TEL2WFS
+}
+
+/**
+   Setup the lenslet array (powfs.lenslet) and the subaperture geometry.
+
+   - powfs->lenslet->pts: the location of the lower left grid coordinate in this subaperture >=saloc.
 
    - powfs->saloc: the lower left corner of the subaperture
 
@@ -162,15 +191,19 @@ static void sa_reduce(powfs_t* powfs, int ipowfs, real saat){
    (on locm).  The subaperture selector should, however, use assumed amp
    (non-misregistered).
 
+   - powfs->lenslet->GS0, saimcc: the geometric gradient operators (average
+   gradient and zernike tilt) for the gradient types in use.
+
    @param[in,out] powfs The powfs struct array.
    @param[in] parms The parameter struct.
    @param[in] aper The telescope aperture amplitude map.
    @param[in] ipowfs Index of the powfs.
 */
 static void
-setup_shwfs_geom(powfs_t* powfs, const parms_t* parms, map_t* aper, int ipowfs){
+setup_shwfs_lenslet(powfs_t* powfs, const parms_t* parms, map_t* aper, int ipowfs){
 	//TIC;tic;
 	free_powfs_geom(powfs, ipowfs);
+	powfs[ipowfs].lenslet=mycalloc(1, shwfs_lenslet_t);
 	/*order of the system. 60 for TMT */
 	const int order=parms->powfs[ipowfs].order;
 	/*Subaperture lateral length. 0.5 for TMT. */
@@ -197,12 +230,12 @@ setup_shwfs_geom(powfs_t* powfs, const parms_t* parms, map_t* aper, int ipowfs){
 	}
 	powfs[ipowfs].saloc->ht=INFINITY;//indicate that it is subaperture corner and do not use it for ray tracing.
 	/*convert saloc to pts*/
-	powfs[ipowfs].pts=shwfs_pts(powfs[ipowfs].saloc, dsa, parms->powfs[ipowfs].dx);
-	const int nxsa=powfs[ipowfs].pts->nxsa;
+	powfs[ipowfs].lenslet->pts=shwfs_pts(powfs[ipowfs].saloc, dsa, parms->powfs[ipowfs].dx);
+	const int nxsa=powfs[ipowfs].lenslet->pts->nxsa;
 	const int npsa=nxsa*nxsa;/*Total Number of OPD points. */
 	/*Calculate the amplitude for each subaperture OPD point by ray tracing from
 	  the pupil amplitude map. Pupil distortion is accounted for.*/
-	powfs[ipowfs].loc=pts2loc(powfs[ipowfs].pts);
+	powfs[ipowfs].loc=pts2loc(powfs[ipowfs].lenslet->pts);
 	setup_powfs_misreg_tel(powfs, parms, ipowfs);
 	if(parms->powfs[ipowfs].amp){
 		powfs[ipowfs].amp=dcellread("%s", parms->powfs[ipowfs].amp);
@@ -257,7 +290,7 @@ setup_shwfs_geom(powfs_t* powfs, const parms_t* parms, map_t* aper, int ipowfs){
 	  setup_recon to scale geometric sanea.
 	*/
 
-	powfs[ipowfs].areascale=areafulli;
+	powfs[ipowfs].lenslet->areascale=areafulli;
 	if(fabs(areafulli-1)>EPS){
 		dcellscale(powfs[ipowfs].saa, areafulli);
 	}
@@ -285,9 +318,10 @@ setup_shwfs_geom(powfs_t* powfs, const parms_t* parms, map_t* aper, int ipowfs){
 		if(parms->powfs[ipowfs].nwvl>1){
 			error("Not implemented yet. need to do phase unwrap in wfsgrad.\n");
 		}
-		powfs[ipowfs].fieldstop=mycalloc(PN(powfs[ipowfs].amp), locfft_t*);
+		powfs[ipowfs].lenslet->fieldstop=mycalloc(PN(powfs[ipowfs].amp), locfft_t*);
+		powfs[ipowfs].lenslet->nfieldstop=(int)PN(powfs[ipowfs].amp);
 		for(int jwfs=0; jwfs<PN(powfs[ipowfs].amp); jwfs++){
-			powfs[ipowfs].fieldstop[jwfs]=locfft_new(powfs[ipowfs].loc, P(powfs[ipowfs].amp, jwfs),
+			powfs[ipowfs].lenslet->fieldstop[jwfs]=locfft_new(powfs[ipowfs].loc, P(powfs[ipowfs].amp, jwfs),
 				parms->powfs[ipowfs].wvl, NULL, 2,
 				parms->powfs[ipowfs].fieldstop);
 		}
@@ -295,7 +329,7 @@ setup_shwfs_geom(powfs_t* powfs, const parms_t* parms, map_t* aper, int ipowfs){
 	
 
 	if(parms->save.setup){
-		locwrite(powfs[ipowfs].pts, "powfs%d_pts", ipowfs);
+		locwrite(powfs[ipowfs].lenslet->pts, "powfs%d_pts", ipowfs);
 		locwrite(powfs[ipowfs].saloc, "powfs%d_saloc", ipowfs);
 		locwrite(powfs[ipowfs].loc, "powfs%d_loc", ipowfs);
 		writebin(powfs[ipowfs].saa, "powfs%d_saa", ipowfs);
@@ -309,100 +343,36 @@ setup_shwfs_geom(powfs_t* powfs, const parms_t* parms, map_t* aper, int ipowfs){
 			}
 		}
 	}
-	//toc2("setup_shwfs_geom");
-}
-/**
-   Setup telescope to WFS pupil misregistration.
-
-   It is tricky to implement the misregistration of the deformable mirror and the WFS.
-
-   Misregistration of the deformable mirror.
-
-   Denote the grid of actuators as saloc, and with misregistration, it becomes
-   salocm.
-
-   - We should use saloc for DM fitting and pseudo open loop gradient
-   computations because we are not aware of the misregistration.
-
-   - We should use salocm for raytracing to WFS and performance evaluation
-   because this is what happens in the system, no matter whether we know the
-   misregistration or not.
-
-   Misregistration of the WFS.
-
-   Denote the grid of the WFS entry pupil as loc, and with misregistration, it
-   becomes locm. Project the telescope amplitude map onto loc, we get amp, which
-   is what we know. Project the telescope amplitude map onto locm, we get ampm,
-   which is what happens but we don't know.
-
-   - We should use loc and amp to compute the reconstructor.
-
-   - We should use locm and ampm for tracing to WFS and performance evaluation.
-
-   - We should use loc and ampm for matched filter, averaging gradient, or
-   zernike tip/tilt operator computation, since this is the process that happens
-   in the system, and the matched filter is updated through dithering to the
-   true amplitude map. We use loc because it is our model within the WFS.
-
-   - We should use ptsm->area (real area) to select subapertures for use in
-   reconstruction, because in real system, the subapertures are selected by
-   their illumination level, and is affected by the real amplitude.
-
-   @param[in,out] powfs The powfs struct array. loc_tel is set if telescope to WFS distortion is present.
-   @param[in] parms The parameter struct.
-   @param[in] ipowfs Index of the powfs.
-*/
-void setup_powfs_misreg_tel(powfs_t* powfs, const parms_t* parms, int ipowfs){
-	//TIC;tic;
-	//An empty distortion string is treated as no distortion. Use the same test everywhere below.
-#define HAS_TEL2WFS(iwfs) (parms->distortion.tel2wfs&&parms->distortion.tel2wfs[iwfs]&&parms->distortion.tel2wfs[iwfs][0])
-	int multi=0;//Determine wheather each wfs has different amplitude
-	for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
-		int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-		if(HAS_TEL2WFS(iwfs)){
-			multi=multi|1;
-		}
-		if(parms->wfs[iwfs].misregx||parms->wfs[iwfs].misregy){
-			multi=multi|2;
-		}
-		if(parms->wfs[iwfs].misregc){
-			multi=multi|3;
-		}
-	}
-	int nwfsp=multi?parms->powfs[ipowfs].nwfs:1;
-	/*
-		Misregistration/distortion from Telescope pupil to WFS pupil. The
-		amplitude map after misregistration/distortion will be used for
-		wavefront sensing.
-		They are not used for wavefront reconstruction
-	*/
-	if((multi & 1)){
-		powfs[ipowfs].loc_tel=(loccell*)cellnew(nwfsp, 1);
-	}
-OMP_FOR(nwfsp)
-	for(int jwfs=0; jwfs<nwfsp; jwfs++){
-		int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-		loc_t *loc=powfs[ipowfs].loc;
-		if(HAS_TEL2WFS(iwfs) || parms->wfs[iwfs].misregc){
-			//loc_tel: account for distortion as well as rotation misregistration, but not shift in x/y which is done in loc_amp.
-			if(HAS_TEL2WFS(iwfs)){
-				P(powfs[ipowfs].loc_tel, jwfs)
-					=loc_transform(powfs[ipowfs].loc, parms->distortion.tel2wfs[iwfs]);
-			}else{//misregc is set. need to rotate grid, so duplicate it.
-				P(powfs[ipowfs].loc_tel, jwfs)=locdup(powfs[ipowfs].loc);
+	/*Geometric gradient operators from OPD on loc with the real (misregistered)
+	  amplitude, as in the system: the average gradient (GS0, gtilt) or the
+	  inverse of the piston/tip/tilt covariance of each subaperture (saimcc, ztilt).*/
+	if(parms->powfs[ipowfs].gtype_recon==GTYPE_G||parms->powfs[ipowfs].gtype_sim==GTYPE_G){
+		dspcellfree(powfs[ipowfs].lenslet->GS0);
+		/*Setting up every gradient tilt (g-ztilt) */
+		if(parms->load.GS0){
+			powfs[ipowfs].lenslet->GS0=dspcellread("powfs%d_GS0", ipowfs);
+			if(PN(powfs[ipowfs].amp)!=PN(powfs[ipowfs].lenslet->GS0)){
+				error("GS0 must have the same number of cell elements as amp.\n");
 			}
-			loc=P(powfs[ipowfs].loc_tel, jwfs);
-			if(parms->wfs[iwfs].misregc){
-				loc_rotate(loc, -parms->wfs[iwfs].misregc);
+		} else{
+			/*This mkg takes about 5 seconds. */
+			powfs[ipowfs].lenslet->GS0=shwfs_mkg(powfs[ipowfs].loc, powfs[ipowfs].amp, powfs[ipowfs].saloc,
+				powfs[ipowfs].saa, parms->powfs[ipowfs].saat);
+			if(parms->save.setup>1 && powfs[ipowfs].lenslet->GS0){
+				writebin(powfs[ipowfs].lenslet->GS0, "powfs%d_GS0", ipowfs);
 			}
-		}else if(powfs[ipowfs].loc_tel){
-			//Other WFS of this powfs need loc_tel. Users of loc_tel expect every entry to be valid.
-			//Do not use locref() as sa_reduce() modifies loc_tel and loc separately.
-			P(powfs[ipowfs].loc_tel, jwfs)=locdup(powfs[ipowfs].loc);
 		}
 	}
-#undef HAS_TEL2WFS
+	if(parms->powfs[ipowfs].gtype_recon==GTYPE_Z||parms->powfs[ipowfs].gtype_sim==GTYPE_Z){
+	/*setting up zernike best fit (ztilt) inv(M'*W*M). good for NGS. */
+		if(parms->powfs[ipowfs].order>4){
+			warning("Ztilt for high order powfs %d is not good\n", ipowfs);
+		}
+		cellfree(powfs[ipowfs].lenslet->saimcc);
+		powfs[ipowfs].lenslet->saimcc=shwfs_saimcc(powfs[ipowfs].lenslet->pts, powfs[ipowfs].amp);
+	}
 }
+
 /**
    Setup the WFS pupil amplitude map powfs[ipowfs].amp by sampling aper on the
    WFS grid, accounting for WFS misregistration and the aperture misregistration amisreg.
@@ -435,6 +405,7 @@ OMP_FOR(nwfsp)
 			parms->aper.d, parms->aper.din);
 	}
 }
+
 /**
    setup DM to WFS misregistration.
 
@@ -442,7 +413,7 @@ OMP_FOR(nwfsp)
    @param[in] parms The parameter struct.
    @param[in] ipowfs Index of the powfs.
 */
-void
+static void
 setup_powfs_misreg_dm(powfs_t* powfs, const parms_t* parms, int ipowfs){
 	if(parms->distortion.dm2wfs){
 		TIC;tic;
@@ -474,293 +445,227 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
 		}
 	}
 }
-/**
-   Creating geometric wavefront gradient operator GS0 and ZA0 from WFS OPD to
-   subaperture grads. Use loc, and ampm. Do not locm. locm is only used to do
-   ray tracing.  This is simulation, not RTC, so use real system distortion,
-   misregistration, etc.
 
-   @param[in,out] powfs The powfs struct array.
+/**
+   Setup pyramid WFS based on configuration.
+
+   Todo: In order to move the implementation to lib/ the following changes are needed
+   - Generate loc/amp externally and supply here.
+   - Handle misregistration externally. Different misregisration is used in simulation and reconstruction.
+   - ...
+
+   @param[in] pycfg Pyramid WFS configuration.
+   @param[in,out] powfs The powfs struct array. pywfs, saloc, saa, and sanea are set.
    @param[in] parms The parameter struct.
+   @param[in] aper The telescope aperture amplitude map.
    @param[in] ipowfs Index of the powfs.
 */
-static void
-setup_shwfs_grad(powfs_t* powfs, const parms_t* parms, int ipowfs){
-	if(parms->powfs[ipowfs].gtype_recon==GTYPE_G||parms->powfs[ipowfs].gtype_sim==GTYPE_G){
-		dspcellfree(powfs[ipowfs].GS0);
-		/*Setting up every gradient tilt (g-ztilt) */
-		if(parms->load.GS0){
-			powfs[ipowfs].GS0=dspcellread("powfs%d_GS0", ipowfs);
-			if(PN(powfs[ipowfs].amp)!=PN(powfs[ipowfs].GS0)){
-				error("GS0 must have the same number of cell elements as amp.\n");
-			}
-		} else{
-			/*This mkg takes about 5 seconds. */
-			powfs[ipowfs].GS0=shwfs_mkg(powfs[ipowfs].loc, powfs[ipowfs].amp, powfs[ipowfs].saloc,
-				powfs[ipowfs].saa, parms->powfs[ipowfs].saat);
-			if(parms->save.setup>1 && powfs[ipowfs].GS0){
-				writebin(powfs[ipowfs].GS0, "powfs%d_GS0", ipowfs);
-			}
-		}
+static void setup_pywfs(const pywfs_cfg_t *pycfg, powfs_t *powfs, const parms_t *parms, map_t *aper, int ipowfs){
+	pywfs_free(powfs[ipowfs].pywfs);
+	//map_t *map=0;
+	//map_metapupil(&map, 0, 0, parms->dirs, parms->aper.d, 0, dx, dx, 0, 0, 0, 0, 0, 0);
+	powfs[ipowfs].loc=mkannloc(parms->aper.d, 0, pycfg->dx, 0);
+	setup_powfs_misreg_tel(powfs, parms, ipowfs);
+	setup_powfs_amp(powfs, parms, aper, parms->aper.misreg, ipowfs);
+	loc_reduce(powfs[ipowfs].loc, P(powfs[ipowfs].amp,0), EPS, 0, NULL);
+	if(parms->powfs[ipowfs].nwfs>1){
+		error("Please update usage of amp if there are multiple Pyramid WFS in this powfs.\n");
 	}
-	if(parms->powfs[ipowfs].gtype_recon==GTYPE_Z||parms->powfs[ipowfs].gtype_sim==GTYPE_Z){
-	/*setting up zernike best fit (ztilt) inv(M'*W*M). good for NGS. */
-		if(parms->powfs[ipowfs].order>4){
-			warning("Ztilt for high order powfs %d is not good\n", ipowfs);
-		}
-		cellfree(powfs[ipowfs].saimcc);
-		powfs[ipowfs].saimcc=shwfs_saimcc(powfs[ipowfs].pts, powfs[ipowfs].amp);
-	}
-}
-/**
-   Setup powfs[].neasim, the Cholesky factor of NEA used in simulations, from
-   sanea, a file, or powfs.neasim.
+	pywfs_t *pywfs=powfs[ipowfs].pywfs=pywfs_new((pywfs_cfg_t*)pycfg, powfs[ipowfs].loc, P(powfs[ipowfs].amp,0), NULL);
+	pywfs->iwfs0=(int)P(parms->powfs[ipowfs].wfs, 0);
+	powfs[ipowfs].saloc=locref(pywfs->saloc);
+	powfs[ipowfs].saa=dcellnew(1,1);
+	P(powfs[ipowfs].saa,0)=dref(pywfs->saa);
+	powfs[ipowfs].saamax=dref(P(powfs[ipowfs].saa, 0));
+	powfs[ipowfs].saamin=dref(P(powfs[ipowfs].saa, 0));
 
-   @param[in] parms The parameter struct.
-   @param[in,out] powfs The powfs struct array.
-*/
-void setup_powfs_neasim(const parms_t* parms, powfs_t* powfs){
-	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
-		const long nsa=powfs[ipowfs].saloc->nloc;
-		const real saat=parms->powfs[ipowfs].saat;
-		const int ng=parms->powfs[ipowfs].ng;
-		dcell* nea=0;
-		if(powfs[ipowfs].sanea){
-			dbg2("powfs%d: use sanea to derive neasim\n", ipowfs);
-			nea=dcelldup(powfs[ipowfs].sanea);
-			for(int ii=0; ii<NX(nea); ii++){
-				nea_chol(&P(nea, ii), P(nea, ii),ng);
-			}
-		} else{
-			//neasimfile/neareconfile is saved by skyc in radian.
-			char* file=parms->powfs[ipowfs].neasimfile;
-			if(!file&&parms->powfs[ipowfs].neasim==-1){
-				file=parms->powfs[ipowfs].neareconfile;
-			}
-			if(file){
-				dbg2("powfs%d: read neasim from file %s\n", ipowfs, file);
-				nea=readwfs(file, parms, ipowfs);
-			}
-		}
-		if(nea){
-			for(int ii=0; ii<NX(nea)*NY(nea); ii++){
-				nea_check(P(nea, ii), nsa, ng);
-			}
-		} else{
-			int nnea=(int)PN(powfs[ipowfs].amp);
-			nea=dcellnew(nnea, 1);
-			dbg2("powfs%d: generate neasim from powfs.neasim.\n", ipowfs);
-			for(int jwfs=0; jwfs<nnea; jwfs++){
-				real nea_rad;
-				if(parms->powfs[ipowfs].neasim<0){
-					nea_rad=parms->powfs[ipowfs].nearecon;//in mas
-				} else{
-					nea_rad=parms->powfs[ipowfs].neasim;//in mas
-				}
-				nea_rad=nea_rad*MAS2RAD/sqrt(parms->powfs[ipowfs].dtrat*(parms->sim.dt>0?parms->sim.dt/parms->sim.dtref:1));//in rad. sim.dt=0 without frozen flow.
-				real* saa=P(P(powfs[ipowfs].saa, jwfs));
-				dmat* nea_each=P(nea, jwfs)=dnew(nsa, 3);
-				for(long isa=0; isa<nsa; isa++){
-					if(saa[isa]>saat){
-						P(nea_each, isa, 0)=P(nea_each, isa, 1)=nea_rad/sqrt(saa[isa]);
-					}
-				}
-			}
-		}
-		/*for(int wfsind=0; wfsind<NX(nea); wfsind++){
-			dmat *saa=PR(powfs[ipowfs].saa, wfsind);
-			dmat *nea_each=P(nea, wfsind);
-			for(long isa=0; isa<nsa; isa++){
-				if(P(saa,isa)<saat){
-					P(nea_each, isa, 0)=P(nea_each, isa, 1)=P(nea_each, isa, 2)=INFINITY;
-				}
-			}
-		}*/
-		powfs[ipowfs].neasim=nea; nea=0;
-		if(parms->save.setup){
-			writebin(powfs[ipowfs].neasim, "powfs%d_neasim", ipowfs);
-		}
-	}
-}
-/**
-   Prepare the parameters for physical optics setup.
-
-   For LGS, compute for each LLT the polar angle (srot) and distance (srsa) of
-   every subaperture from the launch location, and select subapertures at
-   regular distances near the radial direction toward the center (sprint) for
-   printing the NEA. Then record the number of detector pixels, determine the
-   OTF size (notfx, notfy) from powfs.notf or from the detector field of view
-   and PSF sampling at the shortest wavelength, and load and scale (by the
-   integration time) the sky background maps.
-
-   \todo Make LGS number of pixels depend on subapertue elongation in radial
-   coordinate CCD mode. Make notfx, notfy dependent on number of pixels for radial ccd.
-
-   @param[in,out] powfs The powfs struct array.
-   @param[in] parms The parameter struct.
-   @param[in] ipowfs Index of the powfs.
-*/
-static void
-setup_shwfs_prep_phy(powfs_t* powfs, const parms_t* parms, int ipowfs){
-	const real pixthetax=parms->powfs[ipowfs].radpixtheta;
-	const real pixthetay=parms->powfs[ipowfs].pixtheta;
-	const int pixpsay=parms->powfs[ipowfs].pixpsa;
-	const int radpix=parms->powfs[ipowfs].radpix;
-	const real dsa=powfs[ipowfs].pts->dsa;
-	const long nsa=powfs[ipowfs].saloc->nloc;
-	if(parms->powfs[ipowfs].llt){
-		const int nllt=parms->powfs[ipowfs].llt->nllt;
-		real rsa2, rsa2max=0;
-		dcellfree(powfs[ipowfs].srot);
-		dcellfree(powfs[ipowfs].srsa);
-		cellfree(powfs[ipowfs].sprint);
-
-		powfs[ipowfs].srot=dcellnew(nllt, 1);
-		powfs[ipowfs].srsa=dcellnew(nllt, 1);
-		powfs[ipowfs].srsamax=dnew(nllt, 1);
-		powfs[ipowfs].sprint=lcellnew(nllt, 1);
-
-		for(int illt=0;illt<nllt;illt++){
-			/*adjusted llt center because saloc->locx/y is corner */
-			real ox2=P(parms->powfs[ipowfs].llt->ox, illt)-dsa*0.5;
-			real oy2=P(parms->powfs[ipowfs].llt->oy, illt)-dsa*0.5;
-			P(powfs[ipowfs].srot, illt)=dnew(nsa, 1);
-			P(powfs[ipowfs].srsa, illt)=dnew(nsa, 1);
-
-			for(long isa=0; isa<nsa; isa++){
-				real ddx=(powfs[ipowfs].saloc->locx[isa]-ox2);
-				real ddy=(powfs[ipowfs].saloc->locy[isa]-oy2);
-				rsa2=pow(ddx, 2)+pow(ddy, 2);
-				P(P(powfs[ipowfs].srot, illt), isa)=atan2(ddy, ddx);
-				P(P(powfs[ipowfs].srsa, illt), isa)=sqrt(rsa2);
-				if(rsa2>rsa2max) rsa2max=rsa2;
-			}
-			P(powfs[ipowfs].srsamax, illt)=sqrt(rsa2max);
-			real dprint=MAX(parms->aper.d*0.1, dsa);
-			int pnsa=(int)ceil(sqrt(rsa2max)/dprint)+1;
-
-			real prot[pnsa];
-			P(powfs[ipowfs].sprint, illt)=lnew(pnsa, 1);
-			long* pp=P(P(powfs[ipowfs].sprint, illt));
-			for(int ind=0; ind<pnsa; ind++){
-				prot[ind]=INFINITY;
-				pp[ind]=-1;
-			}
-			real desrot=0;//LLT polar angle
-			if(fabs(P(parms->powfs[ipowfs].llt->ox, illt))<dsa
-				&&fabs(P(parms->powfs[ipowfs].llt->oy, illt))<dsa){
-				desrot=0;
-			} else{
-				real ddx=(0-P(parms->powfs[ipowfs].llt->ox, illt));
-				real ddy=(0-P(parms->powfs[ipowfs].llt->oy, illt));
-				desrot=atan2(ddy, ddx);
-			}
-			dmat* saa=PR(powfs[ipowfs].saa, illt);
-			for(long isa=0; isa<nsa; isa++){
-				int ind=(int)round(P(P(powfs[ipowfs].srsa, illt), isa)/dprint);
-				real irot=fabs(P(P(powfs[ipowfs].srot, illt), isa)-desrot);
-				if(ind>=pnsa){
-					error("ind=%d>=pnsa=%d\n", ind, pnsa);
-				}
-				if(irot<prot[ind]&&P(saa, isa)>0.9){
-					prot[ind]=irot;
-					pp[ind]=isa;
-				}
-			}
-		}
-		if(parms->save.setup){
-			writebin(powfs[ipowfs].sprint, "powfs%d_sprint", ipowfs);
-			writebin(powfs[ipowfs].srot, "powfs%d_srot", ipowfs);
-			writebin(powfs[ipowfs].srsa, "powfs%d_srsa", ipowfs);
-		}
-	}
-	int pixpsax=pixpsay;
-	if(radpix<0){/*determine radpix adaptively */
-	/*use rsa2max to determine radpix */
-		error("Not emplemented yet\n");
-	}
-	pixpsax=(radpix)?radpix:pixpsay;
-
-	/*record # of detector pixels. */
-	powfs[ipowfs].pixpsax=pixpsax;
-	powfs[ipowfs].pixpsay=pixpsay;
-
+	//Determine the NEA. It will be changed by powfs.gradscale as dithering converges
 	{
-	/*to avoid aliasing, fft warping. usually 2. */
-		const real embfac=parms->powfs[ipowfs].embfac;
-		real safov=MAX(pixpsax*pixthetax, pixpsay*pixthetay);
-		real wvlmin=dmin(parms->powfs[ipowfs].wvl);//shortest wavelength has the finest PSF sampling
-		real dtheta=wvlmin/(dsa*embfac);/*PSF sampling. */
+		long nsa=PN(pywfs->saa);
+		int ng=pywfs_ng(pycfg);
+		powfs[ipowfs].sanea=dcellnew(1, 1);
+		dmat *sanea=P(powfs[ipowfs].sanea, 0)=dnew(nsa, ng);
+		real rne=parms->powfs[ipowfs].rne;
+		for(long isa=0; isa<nsa; isa++){
+			real ogi=pywfs->gain*parms->powfs[ipowfs].gradscale;
+			real sig=P(pywfs->saa, isa)*parms->powfs[ipowfs].siglev;//siglev of subaperture
+			real neai=pow(ogi/sig, 2)*(sig+4*rne*rne);
+			for(int ig=0; ig<ng; ig++){
+				P(sanea, isa, ig)=neai;
+			}
+		}
+	}
+	if(parms->save.setup){
+		writebin(pywfs->loc, "powfs%d_loc", ipowfs);
+		writebin(pywfs->amp, "powfs%d_amp", ipowfs);
+		writebin(pywfs->saloc, "powfs%d_saloc", ipowfs);
+		writebin(pywfs->saa, "powfs%d_saa", ipowfs);
+		writebin(pywfs->locfft->embed, "powfs%d_embed", ipowfs);
+		writebin(pywfs->nominal, "powfs%d_nominal", ipowfs);
+		writebin(pywfs->si, "powfs%d_si", ipowfs);
+		writebin(pywfs->pupilshift, "powfs%d_pupilshift", ipowfs);
+		writebin(pywfs->si, "powfs%d_si0", ipowfs);
+		locwrite(pywfs->locfft->loc, "powfs%d_locfft", ipowfs);
+		writebin(pywfs->saloc, "powfs%d_saloc0", ipowfs);
+		writebin(pywfs->gradoff, "powfs%d_gradoff", ipowfs);
+		writebin(powfs[ipowfs].sanea, "powfs%d_sanea", ipowfs);
+		writebin(pywfs->GTT, "powfs%d_GTT", ipowfs);
+	}
+	extern int PYWFS_DEBUG;
+	if(PYWFS_DEBUG){
+		pywfs_test(powfs[ipowfs].pywfs);
+	}
+}
 
-		/*size required to form detector image. */
-		int notf;
-		const char* okind;
-		if(parms->powfs[ipowfs].notf){
-			notf=(parms->powfs[ipowfs].notf+1)/2*2;
-			okind="input";
+/**
+   Setup uplink pts, amp, and OTF of the laser launch telescope.
+
+   @param[in,out] powfs The powfs struct array. llt is set.
+   @param[in] parms The parameter struct.
+   @param[in] ipowfs Index of the powfs.
+*/
+static void setup_powfs_llt(powfs_t* powfs, const parms_t* parms, int ipowfs){
+	if(!parms->powfs[ipowfs].llt) return;
+	const int nwvl=parms->powfs[ipowfs].nwvl;
+	real wvl0=P(parms->powfs[ipowfs].wvl, 0);
+	const llt_cfg_t* lltcfg=parms->powfs[ipowfs].llt;
+	const real dx=powfs[ipowfs].lenslet->pts->dx;//so that OTF has the same sampling
+	beam_t* llt=powfs[ipowfs].lgs->llt=beam_new(lltcfg->d, powfs[ipowfs].lenslet->pts->dsa, dx);
+	const int nxsa=llt->pts->nxsa;
+	dmat *amp=NULL;
+	if(lltcfg->fnamp){
+		amp=dnew(nxsa*nxsa, 1);
+		map_t* lltamp=mapread("%s", lltcfg->fnamp);
+		prop(ADDR((propdata_t){.mapin=lltamp, .ptsout=llt->pts, .phiout=P(amp)}));
+		/*normalized so that max(otf)=1 for unclipped beam; */
+		dscale(amp, 1./(sqrt(ddot(amp, amp))));
+		mapfree(lltamp);
+	} else{
+		amp=beam_amp_gauss(llt, lltcfg->d*0.5*lltcfg->widthp, P(lltcfg->misreg, 0), P(lltcfg->misreg, 1));
+	}
+	if(lltcfg->fnsurf){
+		mapcell* ncpa=genscreen_str(lltcfg->fnsurf, ipowfs+1);
+		int nlotf=(int)(NX(ncpa)*NY(ncpa));
+		assert(nlotf==1||nlotf==parms->powfs[ipowfs].nwfs);
+		llt->opd=dcellnew(nlotf, 1);
+		for(int ilotf=0; ilotf<nlotf; ilotf++){
+			P(llt->opd, ilotf)=dnew(nxsa, nxsa);
+			prop(ADDR((propdata_t){.mapin=P(ncpa, ilotf), .ptsout=llt->pts, .phiout=P(P(llt->opd, ilotf))}));
+		}
+		cellfree(ncpa);
+	}
+	/*find negative values in amp and transfer then to surface error.*/
+	for(int i=0; i<NX(amp)*NY(amp); i++){
+		if(P(amp, i)<0){
+			if(!llt->opd){
+				llt->opd=dcellnew(1, 1);
+				P(llt->opd, 0)=dnew(nxsa, nxsa);
+			}
+			for(int ic=0; ic<NX(llt->opd); ic++){
+				if(nwvl>1) error("Please implement\n");
+				P(P(llt->opd, ic), i)+=wvl0/2;
+			}
+			P(amp, i)=-P(amp, i);
+		}
+	}
+	beam_set_amp(llt, amp);
+	dfree(amp);
+	if(lltcfg->focus){
+		if(!llt->opd){
+			llt->opd=dcellnew(1, 1);
+			P(llt->opd, 0)=dnew(nxsa, nxsa);
+		}
+		for(int ic=0; ic<PN(llt->opd); ic++){
+			loc_add_focus_rms(P(llt->opd, ic), llt->loc, llt->amp, lltcfg->focus*1e-9);
+		}
+		info("Adding focus %g nm (unweighted) to LLT ncpa\n", lltcfg->focus);
+	}
+	/*Remove tip/tilt/focus from ncpa */
+	if(llt->opd&&parms->powfs[ipowfs].llt->ttfr){
+		for(int ic=0; ic<PN(llt->opd); ic++){
+			loc_remove_pttf(P(llt->opd, ic), llt->loc, llt->amp, lltcfg->ttfr==2);
+		}
+	}
+	if(parms->save.setup){
+		locwrite(llt->loc, "powfs%d_llt_loc", ipowfs);
+		writebin(llt->amp, "powfs%d_llt_amp", ipowfs);
+		writebin(llt->imcc, "powfs%d_llt_imcc", ipowfs);
+		if(llt->opd){
+			writebin(llt->opd, "powfs%d_llt_ncpa", ipowfs);
+		}
+	}
+}
+
+/**
+   Setup the geometry of the laser guide star of powfs ipowfs (powfs.lgs): for
+   each LLT the polar angle (srot) and distance (srsa) of every subaperture
+   from the launch location, the subapertures at regular distances near the
+   radial direction toward the center (sprint) for printing the NEA, and the
+   launched beam (setup_powfs_llt()). Used in physical and geometric optics.
+
+   @param[in,out] powfs The powfs struct array. lgs and sprint are set.
+   @param[in] parms The parameter struct.
+   @param[in] ipowfs Index of the powfs.
+*/
+static void setup_shwfs_lgs_geom(powfs_t* powfs, const parms_t* parms, int ipowfs){
+	shwfs_lgs_free(powfs[ipowfs].lgs);
+	powfs[ipowfs].lgs=mycalloc(1, shwfs_lgs_t);
+	if(!parms->powfs[ipowfs].nwfs) return;
+	const real dsa=powfs[ipowfs].lenslet->pts->dsa;
+	const int nllt=parms->powfs[ipowfs].llt->nllt;
+	cellfree(powfs[ipowfs].sprint);
+
+	powfs[ipowfs].lgs->srot=dcellnew(nllt, 1);
+	powfs[ipowfs].lgs->srsa=dcellnew(nllt, 1);
+	powfs[ipowfs].lgs->srsamax=dnew(nllt, 1);
+	powfs[ipowfs].sprint=lcellnew(nllt, 1);
+
+	const real dprint=MAX(parms->aper.d*0.1, dsa);
+	for(int illt=0;illt<nllt;illt++){
+		const real ox=P(parms->powfs[ipowfs].llt->ox, illt);
+		const real oy=P(parms->powfs[ipowfs].llt->oy, illt);
+		shwfs_srot(&P(powfs[ipowfs].lgs->srot, illt), &P(powfs[ipowfs].lgs->srsa, illt), powfs[ipowfs].saloc, dsa, ox, oy);
+		P(powfs[ipowfs].lgs->srsamax, illt)=dmax(P(powfs[ipowfs].lgs->srsa, illt));
+		P(powfs[ipowfs].sprint, illt)=shwfs_sprint(P(powfs[ipowfs].lgs->srot, illt), P(powfs[ipowfs].lgs->srsa, illt),
+			PR(powfs[ipowfs].saa, illt), 0.9, dprint, ox, oy, dsa);
+	}
+	if(parms->save.setup){
+		writebin(powfs[ipowfs].sprint, "powfs%d_sprint", ipowfs);
+		writebin(powfs[ipowfs].lgs->srot, "powfs%d_srot", ipowfs);
+		writebin(powfs[ipowfs].lgs->srsa, "powfs%d_srsa", ipowfs);
+	}
+	setup_powfs_llt(powfs, parms, ipowfs);
+}
+
+/**
+   Setup the powfs struct based on parms and aper. Everything about wfs are
+   setup here.  \callgraph
+
+   @param[in] parms The parameter struct.
+   @param[in] aper The telescope aperture amplitude map.
+   @return The powfs struct array of length npowfs. Newly allocated; free it with free_powfs().
+*/
+powfs_t* setup_powfs_init(const parms_t* parms, map_t* aper){
+	TIC;tic;
+	powfs_t* powfs=mycalloc(parms->npowfs, powfs_t);
+	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+		if(parms->powfs[ipowfs].type==WFS_SH){
+			info_green("\nSetting up powfs %d geometric optics parameters\n\n", ipowfs);
+			setup_shwfs_lenslet(powfs, parms, aper, ipowfs);
+			if(parms->powfs[ipowfs].llt){
+				setup_shwfs_lgs_geom(powfs, parms, ipowfs);
+			}
+		} else if(parms->powfs[ipowfs].type==WFS_PY){
+			info_green("\nSetting up powfs %d Pyramid WFS parameters\n\n", ipowfs);
+			setup_pywfs(parms->powfs[ipowfs].pycfg, powfs, parms, aper, ipowfs);
 		} else{
-			notf=MAX(powfs[ipowfs].pts->nxsa*embfac, ceil(safov/dtheta));
-			/*
-			if(notf>8 && notf<16){
-			notf=16;
-			}else if(notf>16 && notf<32){
-			notf=32;
-			}else if(notf>64 && notf<67){
-			notf=64;
-			}else if(notf<128 && notf>120){
-			notf=128;
-			}*/
-			notf=(int)nextfftsize(notf);
-			okind="calculated";
+			error("powfs %d: invalid wfstype=%d\n", ipowfs, parms->powfs[ipowfs].type);
 		}
-		powfs[ipowfs].notfx=notf;
-		powfs[ipowfs].notfy=notf;
-		info("OTF dimension is %dx%d (%s)\n", powfs[ipowfs].notfx, powfs[ipowfs].notfy, okind);
-		if(safov>dtheta*notf){
-			warning("Subaperture PSF size (%.3f\") is smaller than detector FoV (%.3f\").\n",
-				dtheta*notf*RAD2AS, safov*RAD2AS);
-		}
-	}/*notf */
-
-
-	if(parms->powfs[ipowfs].bkgrndfn){
-		char* fn=parms->powfs[ipowfs].bkgrndfn;
-		info("Loading sky background/rayleigh backscatter from %s\n", fn);
-		dcellfree(powfs[ipowfs].bkgrnd);
-		powfs[ipowfs].bkgrnd=dcellread("%s", fn);
+		setup_powfs_misreg_dm(powfs, parms, ipowfs);
+		powfs[ipowfs].rt.phytype_sim=parms->powfs[ipowfs].phytype_sim;
 	}
-	if(parms->powfs[ipowfs].bkgrndfnc){
-		char* fn=parms->powfs[ipowfs].bkgrndfnc;
-		info("Loading sky background/rayleigh backscatter correction from %s\n", fn);
-		dcellfree(powfs[ipowfs].bkgrndc);
-		powfs[ipowfs].bkgrndc=dcellread("%s", fn);
-	}
-	if(parms->powfs[ipowfs].bkgrndfn||parms->powfs[ipowfs].bkgrndfnc){
-		real bkscale=(parms->sim.dt>0?parms->sim.dt/parms->sim.dtref:1)*parms->powfs[ipowfs].dtrat;//sim.dt=0 without frozen flow.
-		if(fabs(bkscale-1)>1.e-20){
-			dcellscale(powfs[ipowfs].bkgrnd, bkscale);
-			dcellscale(powfs[ipowfs].bkgrndc, bkscale);
-			warning("Scaling bkgrndfn by %g", bkscale);
-		}
-		if(parms->powfs[ipowfs].bkgrndfn&&
-			(NX(powfs[ipowfs].bkgrnd)!=powfs[ipowfs].saloc->nloc
-			 ||(NY(powfs[ipowfs].bkgrnd)!=1
-				&&NY(powfs[ipowfs].bkgrnd)!=parms->powfs[ipowfs].nwfs))){
-			error("powfs%d: bkgrnd is of dimension %ld x %ld, "
-				"but should be %ld x 1 or %d\n",
-				ipowfs, NX(powfs[ipowfs].bkgrnd), NY(powfs[ipowfs].bkgrnd),
-				powfs[ipowfs].saloc->nloc, parms->powfs[ipowfs].nwfs);
-		}
-		if(parms->powfs[ipowfs].bkgrndfnc&&
-			(NX(powfs[ipowfs].bkgrndc)!=powfs[ipowfs].saloc->nloc
-			 ||(NY(powfs[ipowfs].bkgrndc)!=1
-				&&NY(powfs[ipowfs].bkgrndc)!=parms->powfs[ipowfs].nwfs))){
-			error("powfs%d: bkgrndc is of dimension %ld x %ld, "
-				"but should be %ld x 1 or %d\n",
-				ipowfs, NX(powfs[ipowfs].bkgrndc), NY(powfs[ipowfs].bkgrndc),
-				powfs[ipowfs].saloc->nloc, parms->powfs[ipowfs].nwfs);
-		}
-	}
+	toc2("setup_powfs_init");
+	return powfs;
 }
 
 /**
@@ -838,55 +743,19 @@ setup_shwfs_dtf(powfs_t* powfs, const parms_t* parms, int ipowfs){
 			//both pixoff within 1 denotes constant offset in unit of pixel.
 			pixoffx=dnew(nsa, 1); dset(pixoffx, parms->powfs[ipowfs].pixoffx);
 			pixoffy=dnew(nsa, 1); dset(pixoffy, parms->powfs[ipowfs].pixoffy);
+		} else if(parms->powfs[ipowfs].pixoffx==1){
+			info("powfs%d: CCD rotation wrt lenslet @ %g pixel.\n", ipowfs, parms->powfs[ipowfs].pixoffy);
+			//pixoffx==1 denotes clocking effect with pixoffy denotes maximum amount in unit of pixel CCW.
+			real pixtheta=0.5*(parms->powfs[ipowfs].pixtheta+parms->powfs[ipowfs].radpixtheta);
+			const real dsa=powfs[ipowfs].lenslet->pts->dsa;
+			const real angle=parms->powfs[ipowfs].pixoffy*pixtheta/(parms->aper.d*0.5-dsa*0.5);
+			shwfs_pixoff_rot(&pixoffx, &pixoffy, powfs[ipowfs].saloc, dsa, angle, pixtheta, parms->powfs[ipowfs].radpix);
+		} else if(parms->powfs[ipowfs].pixoffx==2){
+			info("powfs%d: CCD global shift wrt lenslet @ %g pixel.\n", ipowfs, parms->powfs[ipowfs].pixoffy);
+			shwfs_pixoff_shift(&pixoffx, &pixoffy, nsa, parms->powfs[ipowfs].pixoffy, 0,
+				parms->powfs[ipowfs].radpix?PR(powfs[ipowfs].lgs->srot, 0, 0):NULL);
 		} else{
-			const int nwfs=1; //parms->powfs[ipowfs].nwfs;
-			pixoffx=dnew(nsa, nwfs);
-			pixoffy=dnew(nsa, nwfs);
-			if(parms->powfs[ipowfs].pixoffx==1){
-				info("powfs%d: CCD rotation wrt lenslet @ %g pixel.\n", ipowfs, parms->powfs[ipowfs].pixoffy);
-				//pixoffx==1 denotes clocking effect with pixoffy denotes maximum amount in unit of pixel CCW.
-				real pixtheta=0.5*(parms->powfs[ipowfs].pixtheta+parms->powfs[ipowfs].radpixtheta);
-				const real dsah=powfs[ipowfs].pts->dsa*0.5;
-				const real angle=parms->powfs[ipowfs].pixoffy*pixtheta/(parms->aper.d*0.5-dsah);
-				const real ct=cos(angle);
-				const real st=sin(angle);
-
-				for(int jwfs=0; jwfs<nwfs; jwfs++){
-					for(long isa=0; isa<nsa; isa++){
-						real ox=powfs[ipowfs].saloc->locx[isa]+dsah;
-						real oy=powfs[ipowfs].saloc->locy[isa]+dsah;
-						real dx=ox*ct-oy*st-ox;
-						real dy=ox*st+oy*ct-oy;
-						if(parms->powfs[ipowfs].radpix){//radial coordinate.
-							dy=sqrt(dx*dx+dy*dy);
-							dx=0;
-						}
-						P(pixoffx, isa, jwfs)=dx/pixtheta;
-						P(pixoffy, isa, jwfs)=dy/pixtheta;
-					}
-				}
-
-			} else if(parms->powfs[ipowfs].pixoffx==2){
-				info("powfs%d: CCD global shift wrt lenslet @ %g pixel.\n", ipowfs, parms->powfs[ipowfs].pixoffy);
-				for(int jwfs=0; jwfs<nwfs; jwfs++){
-					for(long isa=0; isa<nsa; isa++){
-						real gx=parms->powfs[ipowfs].pixoffy;
-						real gy=0;
-						if(parms->powfs[ipowfs].radpix){
-							real angle=PR(PR(powfs[ipowfs].srot, jwfs, 0), isa, 0);
-							real ct=cos(angle);
-							real st=sin(angle);
-							real gx2=gx*ct+gy*st;//XY->RA: CW
-							gy=-gx*st+gy*ct;
-							gx=gx2;
-						}
-						P(pixoffx, isa, jwfs)=gx;
-						P(pixoffy, isa, jwfs)=gy;
-					}
-				}
-			} else{
-				error("Invalid input in pixoffx\n");
-			}
+			error("Invalid input in pixoffx\n");
 		}
 		if(parms->save.setup>1){
 			writebin(pixoffx, "powfs%d_pixoffx", ipowfs);
@@ -894,36 +763,149 @@ setup_shwfs_dtf(powfs_t* powfs, const parms_t* parms, int ipowfs){
 		}
 	}
 
-	powfs[ipowfs].pixoffx=pixoffx;
-	powfs[ipowfs].pixoffy=pixoffy;
+	powfs[ipowfs].det->pixoffx=pixoffx;
+	powfs[ipowfs].det->pixoffy=pixoffy;
 
-	powfs[ipowfs].dtf=mkdtf(parms->powfs[ipowfs].wvl,
-		powfs[ipowfs].pts->dsa,
+	powfs[ipowfs].det->dtf=mkdtf(parms->powfs[ipowfs].wvl,
+		powfs[ipowfs].lenslet->pts->dsa,
 		parms->powfs[ipowfs].embfac,
-		powfs[ipowfs].notfx,
-		powfs[ipowfs].notfy,
-		powfs[ipowfs].pixpsax,
-		powfs[ipowfs].pixpsay,
+		powfs[ipowfs].det->notfx,
+		powfs[ipowfs].det->notfy,
+		powfs[ipowfs].det->pixpsax,
+		powfs[ipowfs].det->pixpsay,
 		parms->powfs[ipowfs].radpixtheta,
 		parms->powfs[ipowfs].pixtheta,
-		powfs[ipowfs].pixoffx,
-		powfs[ipowfs].pixoffy,
+		powfs[ipowfs].det->pixoffx,
+		powfs[ipowfs].det->pixoffy,
 		parms->powfs[ipowfs].pixblur,
-		parms->powfs[ipowfs].radpix?powfs[ipowfs].srot:NULL
+		parms->powfs[ipowfs].radpix?powfs[ipowfs].lgs->srot:NULL
 	);
 
 	int nwvl=parms->powfs[ipowfs].nwvl;
-	powfs[ipowfs].dtheta=dnew(nwvl, 1);
 	for(int iwvl=0; iwvl<nwvl; iwvl++){
-		P(powfs[ipowfs].dtheta, iwvl)=powfs[ipowfs].dtf[iwvl].dtheta;
 		if(parms->save.setup>1){
-			writebin(powfs[ipowfs].dtf[iwvl].nominal,
+			writebin(powfs[ipowfs].det->dtf[iwvl].nominal,
 				"powfs%d_dtf%d_nominal", ipowfs, iwvl);
-			writebin(powfs[ipowfs].dtf[iwvl].si,
+			writebin(powfs[ipowfs].det->dtf[iwvl].si,
 				"powfs%d_dtf%d_si", ipowfs, iwvl);
 		}
 	}
 }
+
+/**
+   Setup the detector of powfs ipowfs (powfs.det) for physical optics: the
+   number of pixels, the pixel size and rotation (srot of the LGS for radial
+   pixels), the noise and background levels per frame, the OTF size (notfx,
+   notfy) from powfs.notf or from the detector field of view and PSF sampling at
+   the shortest wavelength, the sky background maps (scaled by the integration
+   time), and the pixel offsets and detector transfer function (setup_shwfs_dtf()).
+
+   \todo Make LGS number of pixels depend on subapertue elongation in radial
+   coordinate CCD mode. Make notfx, notfy dependent on number of pixels for radial ccd.
+
+   @param[in,out] powfs The powfs struct array.
+   @param[in] parms The parameter struct.
+   @param[in] ipowfs Index of the powfs.
+*/
+static void
+setup_shwfs_det(powfs_t* powfs, const parms_t* parms, int ipowfs){
+	const real pixthetax=parms->powfs[ipowfs].radpixtheta;
+	const real pixthetay=parms->powfs[ipowfs].pixtheta;
+	const int pixpsay=parms->powfs[ipowfs].pixpsa;
+	const int radpix=parms->powfs[ipowfs].radpix;
+	const real dsa=powfs[ipowfs].lenslet->pts->dsa;
+	shwfs_det_free(powfs[ipowfs].det);
+	powfs[ipowfs].det=mycalloc(1, shwfs_det_t);
+	int pixpsax=pixpsay;
+	if(radpix<0){/*determine radpix adaptively */
+	/*use rsa2max to determine radpix */
+		error("Not emplemented yet\n");
+	}
+	pixpsax=(radpix)?radpix:pixpsay;
+
+	/*record # of detector pixels. */
+	powfs[ipowfs].det->pixpsax=pixpsax;
+	powfs[ipowfs].det->pixpsay=pixpsay;
+	{
+		shwfs_det_t *det=powfs[ipowfs].det;
+		det->pixthetax=pixthetax;
+		det->pixthetay=pixthetay;
+		det->srot=radpix?dcellref(powfs[ipowfs].lgs->srot):NULL;
+		det->embfac=parms->powfs[ipowfs].embfac;
+		det->rne=parms->powfs[ipowfs].rne;
+		det->qe=parms->powfs[ipowfs].qe?dref(parms->powfs[ipowfs].qe):NULL;
+		det->bkgrnd=parms->powfs[ipowfs].bkgrnd*parms->powfs[ipowfs].dtrat;
+		det->bkgrndc=det->bkgrnd*parms->powfs[ipowfs].bkgrndc;
+	}
+
+	{
+	/*to avoid aliasing, fft warping. usually 2. */
+		const int embfac=parms->powfs[ipowfs].embfac;
+		real safov=MAX(pixpsax*pixthetax, pixpsay*pixthetay);
+		real wvlmin=dmin(parms->powfs[ipowfs].wvl);//shortest wavelength has the finest PSF sampling
+		real dtheta=wvlmin/(dsa*embfac);/*PSF sampling. */
+
+		/*size required to form detector image. */
+		int notf;
+		const char* okind;
+		if(parms->powfs[ipowfs].notf){
+			notf=(parms->powfs[ipowfs].notf+1)/2*2;
+			okind="input";
+		} else{
+			notf=(int)shwfs_notf(powfs[ipowfs].lenslet->pts->nxsa, dsa, embfac, wvlmin, safov);
+			okind="calculated";
+		}
+		powfs[ipowfs].det->notfx=notf;
+		powfs[ipowfs].det->notfy=notf;
+		info("OTF dimension is %dx%d (%s)\n", powfs[ipowfs].det->notfx, powfs[ipowfs].det->notfy, okind);
+		if(safov>dtheta*notf){
+			warning("Subaperture PSF size (%.3f\") is smaller than detector FoV (%.3f\").\n",
+				dtheta*notf*RAD2AS, safov*RAD2AS);
+		}
+	}/*notf */
+
+
+	if(parms->powfs[ipowfs].bkgrndfn){
+		char* fn=parms->powfs[ipowfs].bkgrndfn;
+		info("Loading sky background/rayleigh backscatter from %s\n", fn);
+		dcellfree(powfs[ipowfs].det->bkgrnd2);
+		powfs[ipowfs].det->bkgrnd2=dcellread("%s", fn);
+	}
+	if(parms->powfs[ipowfs].bkgrndfnc){
+		char* fn=parms->powfs[ipowfs].bkgrndfnc;
+		info("Loading sky background/rayleigh backscatter correction from %s\n", fn);
+		dcellfree(powfs[ipowfs].det->bkgrnd2c);
+		powfs[ipowfs].det->bkgrnd2c=dcellread("%s", fn);
+	}
+	if(parms->powfs[ipowfs].bkgrndfn||parms->powfs[ipowfs].bkgrndfnc){
+		real bkscale=(parms->sim.dt>0?parms->sim.dt/parms->sim.dtref:1)*parms->powfs[ipowfs].dtrat;//sim.dt=0 without frozen flow.
+		if(fabs(bkscale-1)>1.e-20){
+			dcellscale(powfs[ipowfs].det->bkgrnd2, bkscale);
+			dcellscale(powfs[ipowfs].det->bkgrnd2c, bkscale);
+			warning("Scaling bkgrndfn by %g", bkscale);
+		}
+		if(parms->powfs[ipowfs].bkgrndfn&&
+			(NX(powfs[ipowfs].det->bkgrnd2)!=powfs[ipowfs].saloc->nloc
+			 ||(NY(powfs[ipowfs].det->bkgrnd2)!=1
+				&&NY(powfs[ipowfs].det->bkgrnd2)!=parms->powfs[ipowfs].nwfs))){
+			error("powfs%d: bkgrnd is of dimension %ld x %ld, "
+				"but should be %ld x 1 or %d\n",
+				ipowfs, NX(powfs[ipowfs].det->bkgrnd2), NY(powfs[ipowfs].det->bkgrnd2),
+				powfs[ipowfs].saloc->nloc, parms->powfs[ipowfs].nwfs);
+		}
+		if(parms->powfs[ipowfs].bkgrndfnc&&
+			(NX(powfs[ipowfs].det->bkgrnd2c)!=powfs[ipowfs].saloc->nloc
+			 ||(NY(powfs[ipowfs].det->bkgrnd2c)!=1
+				&&NY(powfs[ipowfs].det->bkgrnd2c)!=parms->powfs[ipowfs].nwfs))){
+			error("powfs%d: bkgrndc is of dimension %ld x %ld, "
+				"but should be %ld x 1 or %d\n",
+				ipowfs, NX(powfs[ipowfs].det->bkgrnd2c), NY(powfs[ipowfs].det->bkgrnd2c),
+				powfs[ipowfs].saloc->nloc, parms->powfs[ipowfs].nwfs);
+		}
+	}
+	setup_shwfs_dtf(powfs, parms, ipowfs);
+}
+
 /**
    Setup the range to sodium layer as an additional parameter. Loads the sodium
    range time series and converts it to focus.
@@ -963,7 +945,7 @@ static void setup_powfs_focus(powfs_t* powfs, const parms_t* parms, int ipowfs){
    @param[in] parms The parameter struct.
    @param[in] ipowfs Index of the powfs.
 */
-static void setup_powfs_sodium(powfs_t* powfs, const parms_t* parms, int ipowfs){
+static void setup_shwfs_sodium(powfs_t* powfs, const parms_t* parms, int ipowfs){
 	char* fnprof=parms->powfs[ipowfs].llt->fnprof;
 	dcell* Nains=dcellread("%s", fnprof);
 	int nprof=(int)PN(Nains);
@@ -973,15 +955,18 @@ static void setup_powfs_sodium(powfs_t* powfs, const parms_t* parms, int ipowfs)
 	real dxnew=0;
 	if(parms->powfs[ipowfs].llt->na_smooth){/*resampling the sodium profile by binning. */
 		/*Make new sampling: */
-		const real rsamax=dmax(powfs[ipowfs].srsamax);
-		const real dthetamin=dmin(powfs[ipowfs].dtheta);
+		const real rsamax=dmax(powfs[ipowfs].lgs->srsamax);
+		real dthetamin=INFINITY;
+		for(int iwvl=0; iwvl<parms->powfs[ipowfs].nwvl; iwvl++){
+			dthetamin=MIN(dthetamin, powfs[ipowfs].det->dtf[iwvl].dtheta);
+		}
 		/*minimum sampling required. */
 		dxnew=pow(parms->powfs[ipowfs].hs, 2)/rsamax*dthetamin;
 	}
-	powfs[ipowfs].sodium=sodium_smooth_cell(Nains, dxnew);
+	powfs[ipowfs].lgs->sodium=sodium_smooth_cell(Nains, dxnew);
 	dcellfree(Nains);
 	if(parms->save.setup){
-		writebin(powfs[ipowfs].sodium, "powfs%d_sodium", ipowfs);
+		writebin(powfs[ipowfs].lgs->sodium, "powfs%d_sodium", ipowfs);
 	}
 
 	//profile used for i0 and matched filter (if set)
@@ -992,109 +977,19 @@ static void setup_powfs_sodium(powfs_t* powfs, const parms_t* parms, int ipowfs)
 		if(nprof!=1&&nprof!=parms->powfs[ipowfs].nwfs){
 			error("The sodium profile input %s is in wrong fromat\n", fnprof);
 		}
-		powfs[ipowfs].sodiumprep=sodium_smooth_cell(Nains, dxnew);
+		powfs[ipowfs].lgs->sodiumprep=sodium_smooth_cell(Nains, dxnew);
 		dcellfree(Nains);
 
 		if(parms->save.setup){
-			writebin(powfs[ipowfs].sodiumprep, "powfs%d_sodiumprep", ipowfs);
+			writebin(powfs[ipowfs].lgs->sodiumprep, "powfs%d_sodiumprep", ipowfs);
 		}
 	}
+	//ETF for simulation at the first column. etfprep is made before i0 generation.
+	setup_shwfs_etf(powfs, parms, ipowfs, 1, parms->powfs[ipowfs].llt->colsim, 0., 0.);
+	//additional focus from the sodium range time series.
+	setup_powfs_focus(powfs, parms, ipowfs);
 }
 
-/**
-   Setup uplink pts, amp, and OTF of the laser launch telescope.
-
-   @param[in,out] powfs The powfs struct array. llt is set.
-   @param[in] parms The parameter struct.
-   @param[in] ipowfs Index of the powfs.
-*/
-static void setup_powfs_llt(powfs_t* powfs, const parms_t* parms, int ipowfs){
-	if(!parms->powfs[ipowfs].llt) return;
-	const int nwvl=parms->powfs[ipowfs].nwvl;
-	real wvl0=P(parms->powfs[ipowfs].wvl, 0);
-	const llt_cfg_t* lltcfg=parms->powfs[ipowfs].llt;
-	const real dx=powfs[ipowfs].pts->dx;//so that OTF has the same sampling
-	beam_t* llt=powfs[ipowfs].llt=beam_new(lltcfg->d, powfs[ipowfs].pts->dsa, dx);
-	const int nxsa=llt->pts->nxsa;
-	dmat *amp=NULL;
-	if(lltcfg->fnamp){
-		amp=dnew(nxsa*nxsa, 1);
-		map_t* lltamp=mapread("%s", lltcfg->fnamp);
-		prop(ADDR((propdata_t){.mapin=lltamp, .ptsout=llt->pts, .phiout=P(amp)}));
-		/*normalized so that max(otf)=1 for unclipped beam; */
-		dscale(amp, 1./(sqrt(ddot(amp, amp))));
-		mapfree(lltamp);
-	} else{
-		amp=beam_amp_gauss(llt, lltcfg->d*0.5*lltcfg->widthp, P(lltcfg->misreg, 0), P(lltcfg->misreg, 1));
-	}
-	if(lltcfg->fnsurf){
-		mapcell* ncpa=genscreen_str(lltcfg->fnsurf, ipowfs+1);
-		int nlotf=(int)(NX(ncpa)*NY(ncpa));
-		assert(nlotf==1||nlotf==parms->powfs[ipowfs].nwfs);
-		llt->opd=dcellnew(nlotf, 1);
-		for(int ilotf=0; ilotf<nlotf; ilotf++){
-			P(llt->opd, ilotf)=dnew(nxsa, nxsa);
-			prop(ADDR((propdata_t){.mapin=P(ncpa, ilotf), .ptsout=llt->pts, .phiout=P(P(llt->opd, ilotf))}));
-		}
-		cellfree(ncpa);
-	}
-	/*find negative values in amp and transfer then to surface error.*/
-	for(int i=0; i<NX(amp)*NY(amp); i++){
-		if(P(amp, i)<0){
-			if(!llt->opd){
-				llt->opd=dcellnew(1, 1);
-				P(llt->opd, 0)=dnew(nxsa, nxsa);
-			}
-			for(int ic=0; ic<NX(llt->opd); ic++){
-				if(nwvl>1) error("Please implement\n");
-				P(P(llt->opd, ic), i)+=wvl0/2;
-			}
-			P(amp, i)=-P(amp, i);
-		}
-	}
-	beam_set_amp(llt, amp);
-	dfree(amp);
-	if(lltcfg->focus){
-		if(!llt->opd){
-			llt->opd=dcellnew(1, 1);
-			P(llt->opd, 0)=dnew(nxsa, nxsa);
-		}
-		for(int ic=0; ic<PN(llt->opd); ic++){
-			loc_add_focus_rms(P(llt->opd, ic), llt->loc, llt->amp, lltcfg->focus*1e-9);
-		}
-		info("Adding focus %g nm (unweighted) to LLT ncpa\n", lltcfg->focus);
-	}
-	/*Remove tip/tilt/focus from ncpa */
-	if(llt->opd&&parms->powfs[ipowfs].llt->ttfr){
-		for(int ic=0; ic<PN(llt->opd); ic++){
-			loc_remove_pttf(P(llt->opd, ic), llt->loc, llt->amp, lltcfg->ttfr==2);
-		}
-	}
-	if(parms->save.setup){
-		locwrite(llt->loc, "powfs%d_llt_loc", ipowfs);
-		writebin(llt->amp, "powfs%d_llt_amp", ipowfs);
-		writebin(llt->imcc, "powfs%d_llt_imcc", ipowfs);
-		if(llt->opd){
-			writebin(llt->opd, "powfs%d_llt_ncpa", ipowfs);
-		}
-	}
-	if(parms->save.setup>2){
-		for(int iwvl=0; iwvl<nwvl; iwvl++){
-			if(powfs[ipowfs].etfprep&&powfs[ipowfs].etfprep[iwvl].etf){
-				writebin(powfs[ipowfs].etfprep[iwvl].etf,
-					"powfs%d_etfprep%d", ipowfs, iwvl);
-			}
-		}
-		if(powfs[ipowfs].etfsim&&powfs[ipowfs].etfsim!=powfs[ipowfs].etfprep){
-			for(int iwvl=0; iwvl<nwvl; iwvl++){
-				if(powfs[ipowfs].etfsim[iwvl].etf){
-					writebin(powfs[ipowfs].etfsim[iwvl].etf,
-						"powfs%d_etfsim%d", ipowfs, iwvl);
-				}
-			}
-		}
-	}
-}
 /**
    Setup the (matched filter or CoG) pixel processing parameters for physical optics wfs.
 
@@ -1105,59 +1000,58 @@ static void setup_powfs_llt(powfs_t* powfs, const parms_t* parms, int ipowfs){
 static void
 setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 	long nsa=powfs[ipowfs].saloc->nloc;
-	if(powfs[ipowfs].intstat){
+	if(powfs[ipowfs].model){
 		error("Should only be called once\n");
 	}
 	if(parms->powfs[ipowfs].phytype_recon==PTYPE_MF
 		||parms->powfs[ipowfs].phytype_sim==PTYPE_MF
 		||!parms->powfs[ipowfs].phyusenea
 		||(powfs[ipowfs].opdbias&&parms->powfs[ipowfs].ncpa_method==NCPA_I0)
-		||parms->powfs[ipowfs].phytype_sim==PTYPE_MAP //uses fotf
 		||parms->powfs[ipowfs].phytype_sim==PTYPE_CORR //uses i0
 		||parms->powfs[ipowfs].phytype_sim==PTYPE_CORRS //uses i0
 		||(parms->powfs[ipowfs].phytype_sim==PTYPE_COG && (parms->powfs[ipowfs].cogmask || parms->powfs[ipowfs].cogcalib))
 		){
-		intstat_t* intstat=powfs[ipowfs].intstat=mycalloc(1, intstat_t);
+		shwfs_model_t* model=powfs[ipowfs].model=mycalloc(1, shwfs_model_t);
 		if(parms->powfs[ipowfs].i0load){
 			info("Loading i0, gx, gy\n");
 			if(zfexist("%s/powfs%d_i0", parms->powfs[ipowfs].i0load, ipowfs)){
-				intstat->i0=dcellread("%s/powfs%d_i0", parms->powfs[ipowfs].i0load, ipowfs);
+				model->i0=dcellread("%s/powfs%d_i0", parms->powfs[ipowfs].i0load, ipowfs);
 			} else{
 			//convert runtime saved ints.
-				intstat->i0=dcellnew(nsa, parms->powfs[ipowfs].nwfs);
+				model->i0=dcellnew(nsa, parms->powfs[ipowfs].nwfs);
 				for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 					int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
 					dcell* i0=dcellread("%s/ints_1_wfs%d", parms->powfs[ipowfs].i0load, iwfs);
 					for(long isa=0; isa<nsa; isa++){
-						P(intstat->i0, isa, jwfs)=dref(P(i0, isa));
+						P(model->i0, isa, jwfs)=dref(P(i0, isa));
 					}
 					dcellfree(i0);
 				}
 			}
 			if((parms->powfs[ipowfs].phytype_recon==PTYPE_MF||parms->powfs[ipowfs].phytype_sim==PTYPE_MF)
 				&&!parms->powfs[ipowfs].mtchfft){
-				intstat->gx=dcellread("%s/powfs%d_gx", parms->powfs[ipowfs].i0load, ipowfs);
-				intstat->gy=dcellread("%s/powfs%d_gy", parms->powfs[ipowfs].i0load, ipowfs);
+				model->gx=dcellread("%s/powfs%d_gx", parms->powfs[ipowfs].i0load, ipowfs);
+				model->gy=dcellread("%s/powfs%d_gy", parms->powfs[ipowfs].i0load, ipowfs);
 			}
-			if(intstat->i0->keywords){
-				real dt=search_keyword_num(intstat->i0->keywords, "dt");
+			if(model->i0->keywords){
+				real dt=search_keyword_num(model->i0->keywords, "dt");
 				if(!isinf(dt)){
 					//sim.dt=0 without frozen flow: the signal level is that of sim.dtref.
 					real ratio=(parms->sim.dt>0?parms->sim.dt:parms->sim.dtref)*parms->powfs[ipowfs].dtrat/dt;
 					info("Scale loaded i0/gx/gy by %g\n", ratio);
-					dcellscale(intstat->i0, ratio);
-					dcellscale(intstat->gx, ratio);
-					dcellscale(intstat->gy, ratio);
+					dcellscale(model->i0, ratio);
+					dcellscale(model->gx, ratio);
+					dcellscale(model->gy, ratio);
 				}
 			}
 		} else{
 			if(parms->powfs[ipowfs].piinfile){
 			/*load psf. 1 for each wavefront sensor. */
 				info("Using 1 sepsf for each wfs when loading sepsf\n");
-				intstat->sepsf=dccellnew(parms->powfs[ipowfs].nwfs, 1);
+				model->sepsf=dccellnew(parms->powfs[ipowfs].nwfs, 1);
 				for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 					int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-					dcell* sepsf=P(intstat->sepsf, jwfs)=dcellread("%s_wfs%d", parms->powfs[ipowfs].piinfile, iwfs);
+					dcell* sepsf=P(model->sepsf, jwfs)=dcellread("%s_wfs%d", parms->powfs[ipowfs].piinfile, iwfs);
 					real pmax=dmax(P(sepsf, 0));
 					if(P(P(sepsf, 0), 0)>pmax*0.5){
 						error("wfs %d:  psf must have peak at center, not corner.\n", iwfs);
@@ -1174,14 +1068,14 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 				cccell* lotf=0;
 
 				dcell* opdbias=parms->powfs[ipowfs].ncpa_method==NCPA_I0?powfs[ipowfs].opdbias:0;
-				otf=genseotf(powfs[ipowfs].pts, powfs[ipowfs].amp,
+				otf=genseotf(powfs[ipowfs].lenslet->pts, powfs[ipowfs].amp,
 					opdbias, powfs[ipowfs].saa, parms->powfs[ipowfs].wvl,
 					parms->powfs[ipowfs].r0, parms->powfs[ipowfs].L0,
 					parms->powfs[ipowfs].embfac);
 				const int print_psf=2; //1: uplink 2: downlink
 				if(parms->powfs[ipowfs].llt){
-					lotf=genseotf(powfs[ipowfs].llt->pts, powfs[ipowfs].llt->amp,
-						powfs[ipowfs].llt->opd, NULL, parms->powfs[ipowfs].wvl,
+					lotf=genseotf(powfs[ipowfs].lgs->llt->pts, powfs[ipowfs].lgs->llt->amp,
+						powfs[ipowfs].lgs->llt->opd, NULL, parms->powfs[ipowfs].wvl,
 						parms->powfs[ipowfs].r0, parms->powfs[ipowfs].L0,
 						parms->powfs[ipowfs].embfac);
 
@@ -1190,7 +1084,7 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 						dccell* lltpsf=0;
 						const dmat* wvl=parms->powfs[ipowfs].wvl;
 						gensepsf(&lltpsf, lotf, NULL, NULL, wvl, 0, 0);
-						const pts_t *lpts=powfs[ipowfs].llt->pts;
+						const pts_t *lpts=powfs[ipowfs].lgs->llt->pts;
 						for(int iwvl=0; iwvl<PN(wvl); iwvl++){
 							//PSF sampling is set by the OTF grid (see genseotf)
 							const real dpsf=P(wvl, iwvl)/(lpts->nxsa*lpts->dx*parms->powfs[ipowfs].embfac)*RAD2AS;
@@ -1210,16 +1104,16 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 				/*Generating short exposure psfs for both uplink and downlink
 				turbulence effect. */
 
-				gensepsf(&intstat->sepsf, otf, lotf, powfs[ipowfs].saa,
-					parms->powfs[ipowfs].wvl, powfs[ipowfs].notfx, powfs[ipowfs].notfy);
+				gensepsf(&model->sepsf, otf, lotf, powfs[ipowfs].saa,
+					parms->powfs[ipowfs].wvl, powfs[ipowfs].det->notfx, powfs[ipowfs].det->notfy);
 				if(print_psf==2){
 					const dmat *wvl=parms->powfs[ipowfs].wvl;
-					const pts_t *pts=powfs[ipowfs].pts;
+					const pts_t *pts=powfs[ipowfs].lenslet->pts;
 					for(int iwvl=0; iwvl<PN(wvl); iwvl++){
 						//PSF sampling is set by the OTF grid (see genseotf), not the size of the PSF, which is padded to notfx.
 						const real dpsf=P(wvl, iwvl)/(pts->nxsa*pts->dx*parms->powfs[ipowfs].embfac)*RAD2AS;
-						for(int illt=0; illt<NX(intstat->sepsf); illt++){//also without LLT
-							dcell *psfs=P(intstat->sepsf, illt, iwvl);
+						for(int illt=0; illt<NX(model->sepsf); illt++){//also without LLT
+							dcell *psfs=P(model->sepsf, illt, iwvl);
 							for(int isa=0; isa<PN(psfs); isa++){
 								if(P(powfs[ipowfs].saamin, isa)>0.95){
 									dmat *psf=P(psfs, isa);
@@ -1232,8 +1126,8 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 					}
 				}
 
-				if(parms->save.setup>1&&intstat){
-					writebin(P(intstat->sepsf, 0), "powfs%d_sepsf", ipowfs);
+				if(parms->save.setup>1&&model){
+					writebin(P(model->sepsf, 0), "powfs%d_sepsf", ipowfs);
 				}
 				/*Free short exposure otf. */
 				ccellfree(lotf);
@@ -1244,19 +1138,17 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 				if(parms->powfs[ipowfs].llt){
 					setup_shwfs_etf(powfs, parms, ipowfs, 0, parms->powfs[ipowfs].llt->colprep, 0, 0);
 				}
-				cccell** pfotf=(parms->powfs[ipowfs].phytype_sim==PTYPE_MAP
-					||(parms->dbg.wfslinearity!=-1&&parms->wfs[parms->dbg.wfslinearity].powfs==ipowfs))?&intstat->fotf:0;
-				gensei(&intstat->i0, &intstat->gx, &intstat->gy, pfotf,
-					intstat->sepsf, powfs[ipowfs].dtf, powfs[ipowfs].etfprep, powfs[ipowfs].saa,
-					parms->powfs[ipowfs].radgx?powfs[ipowfs].srot:NULL,
+				gensei(&model->i0, &model->gx, &model->gy, NULL,
+					model->sepsf, powfs[ipowfs].det->dtf, powfs[ipowfs].lgs?powfs[ipowfs].lgs->etfprep:NULL, powfs[ipowfs].saa,
+					parms->powfs[ipowfs].radgx?powfs[ipowfs].lgs->srot:NULL,
 					parms->powfs[ipowfs].siglevs, parms->powfs[ipowfs].wvlwts, NULL,
 					parms->powfs[ipowfs].i0scale, parms->powfs[ipowfs].mtchstc);
 				//gensei(parms, powfs, ipowfs);
 			}
 			if(parms->save.setup){
-				writebin(intstat->i0, "powfs%d_i0", ipowfs);
-				writebin(intstat->gx, "powfs%d_gx", ipowfs);
-				writebin(intstat->gy, "powfs%d_gy", ipowfs);
+				writebin(model->i0, "powfs%d_i0", ipowfs);
+				writebin(model->gx, "powfs%d_gx", ipowfs);
+				writebin(model->gy, "powfs%d_gy", ipowfs);
 			}
 			{
 				//Test sodium fitting
@@ -1264,7 +1156,7 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 				int SODIUM_FIT=0;
 				READ_ENV_INT(SODIUM_FIT, 0, 1);
 				if(SODIUM_FIT&&parms->powfs[ipowfs].llt){
-					sodium_fit_wrap(NULL, NULL, &intstat->i0, &intstat->gx, &intstat->gy, intstat->i0, parms, powfs, ipowfs,
+					sodium_fit_wrap(NULL, NULL, &model->i0, &model->gx, &model->gy, model->i0, parms, powfs, ipowfs,
 					parms->powfs[ipowfs].r0, parms->powfs[ipowfs].L0, 1, 0, -1);
 				}
 			}
@@ -1274,20 +1166,80 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 		warning("powfs%d: i0 is not needed\n", ipowfs);
 	}
 
-	/*Generating Matched filter */
-	if(parms->powfs[ipowfs].phytype_recon==PTYPE_MF||parms->powfs[ipowfs].phytype_sim==PTYPE_MF){
-		mtch_wrap(parms, powfs, ipowfs, 0);
-		if(parms->save.setup){
-			writebin(powfs[ipowfs].intstat->mtche, "powfs%d_mtche", ipowfs);
+	//The matched filter or CoG references and the NEA from i0.
+	shwfs_model_update(parms, powfs, ipowfs, 0);
+}
+
+/**
+   Setup powfs[].neasim, the Cholesky factor of NEA used in simulations, from
+   sanea, a file, or powfs.neasim.
+
+   @param[in] parms The parameter struct.
+   @param[in,out] powfs The powfs struct array.
+   @param[in] ipowfs Index of the powfs.
+*/
+static void setup_powfs_neasim(const parms_t* parms, powfs_t* powfs, int ipowfs){
+	const long nsa=powfs[ipowfs].saloc->nloc;
+	const real saat=parms->powfs[ipowfs].saat;
+	const int ng=parms->powfs[ipowfs].ng;
+	dcell* nea=0;
+	if(powfs[ipowfs].sanea){
+		dbg2("powfs%d: use sanea to derive neasim\n", ipowfs);
+		nea=dcelldup(powfs[ipowfs].sanea);
+		for(int ii=0; ii<NX(nea); ii++){
+			nea_chol(&P(nea, ii), P(nea, ii),ng);
+		}
+	} else{
+		//neasimfile/neareconfile is saved by skyc in radian.
+		char* file=parms->powfs[ipowfs].neasimfile;
+		if(!file&&parms->powfs[ipowfs].neasim==-1){
+			file=parms->powfs[ipowfs].neareconfile;
+		}
+		if(file){
+			dbg2("powfs%d: read neasim from file %s\n", ipowfs, file);
+			nea=readwfs(file, parms, ipowfs);
 		}
 	}
-	if(parms->powfs[ipowfs].phytype_sim==PTYPE_COG&&parms->powfs[ipowfs].skip!=3){
-		cog_wrap(parms, powfs, ipowfs, 0);
+	if(nea){
+		for(int ii=0; ii<NX(nea)*NY(nea); ii++){
+			nea_check(P(nea, ii), nsa, ng);
+		}
+	} else{
+		int nnea=(int)PN(powfs[ipowfs].amp);
+		nea=dcellnew(nnea, 1);
+		dbg2("powfs%d: generate neasim from powfs.neasim.\n", ipowfs);
+		for(int jwfs=0; jwfs<nnea; jwfs++){
+			real nea_rad;
+			if(parms->powfs[ipowfs].neasim<0){
+				nea_rad=parms->powfs[ipowfs].nearecon;//in mas
+			} else{
+				nea_rad=parms->powfs[ipowfs].neasim;//in mas
+			}
+			nea_rad=nea_rad*MAS2RAD/sqrt(parms->powfs[ipowfs].dtrat*(parms->sim.dt>0?parms->sim.dt/parms->sim.dtref:1));//in rad. sim.dt=0 without frozen flow.
+			real* saa=P(P(powfs[ipowfs].saa, jwfs));
+			dmat* nea_each=P(nea, jwfs)=dnew(nsa, 3);
+			for(long isa=0; isa<nsa; isa++){
+				if(saa[isa]>saat){
+					P(nea_each, isa, 0)=P(nea_each, isa, 1)=nea_rad/sqrt(saa[isa]);
+				}
+			}
+		}
 	}
+	/*for(int wfsind=0; wfsind<NX(nea); wfsind++){
+		dmat *saa=PR(powfs[ipowfs].saa, wfsind);
+		dmat *nea_each=P(nea, wfsind);
+		for(long isa=0; isa<nsa; isa++){
+			if(P(saa,isa)<saat){
+				P(nea_each, isa, 0)=P(nea_each, isa, 1)=P(nea_each, isa, 2)=INFINITY;
+			}
+		}
+	}*/
+	powfs[ipowfs].neasim=nea; nea=0;
 	if(parms->save.setup){
-		writebin(powfs[ipowfs].sanea, "powfs%d_sanea", ipowfs);
+		writebin(powfs[ipowfs].neasim, "powfs%d_neasim", ipowfs);
 	}
 }
+
 /**
    Setup gradient offset for calibration. opdadd is the wavefront aberration in
    WFS due to optics, without DM correction. opdbias is the wavefront aberration
@@ -1295,181 +1247,89 @@ setup_shwfs_phygrad(powfs_t* powfs, const parms_t* parms, int ipowfs){
 
    @param[in] parms The parameter struct.
    @param[in,out] powfs The powfs struct array. gradoff is computed or added to.
-*/
-void setup_powfs_calib(const parms_t* parms, powfs_t* powfs){
-	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
-		//opdbias contains real NCPA effects. No CPA is included.
-		dcell *opdbias=powfs[ipowfs].opdbias;
-		if(opdbias){
-			//Always compute gradoff. May not use it in CMF non updated case.
-			if(!powfs[ipowfs].gradoff){
-				powfs[ipowfs].gradoff=dcellnew(parms->powfs[ipowfs].nwfs, 1);
-			} else{
-				warning("powfs%d: will add to existing gradoff.\n", ipowfs);
-			}
-			for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
-				int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-				if(P(opdbias, jwfs)){
-					real* amp=P(PR(powfs[ipowfs].amp, jwfs));
-					if(parms->powfs[ipowfs].type==WFS_PY){//pywfs
-						dmat* ints=0;
-						pywfs_ints(&ints, powfs[ipowfs].pywfs, P(opdbias, jwfs), parms->wfs[iwfs].siglev);
-						//writebin(P(opdbias,jwfs), "opdbias\n");exit(0);
-						pywfs_grad(&P(powfs[ipowfs].gradoff, jwfs), powfs[ipowfs].pywfs, ints);
-						dfree(ints);
-					} else if(parms->powfs[ipowfs].gtype_sim==GTYPE_Z){//Ztilt
-						pts_ztilt(&P(powfs[ipowfs].gradoff, jwfs), powfs[ipowfs].pts,
-							PR(powfs[ipowfs].saimcc, jwfs, 0),
-							amp, P(P(opdbias, jwfs)));
-					} else{//Gtilt
-						if(parms->powfs[ipowfs].ncpa_method==NCPA_G
-							|| (parms->powfs[ipowfs].ncpa_method==NCPA_I0&&parms->powfs[ipowfs].dither)){//GS0*opd
-							dspmm(&P(powfs[ipowfs].gradoff, jwfs), PR(powfs[ipowfs].GS0, jwfs, 0),
-								P(opdbias, jwfs), "nn", 1);
-							//MF drift control moved to wfsgrad.c
-							//need gradoff for sodium profile fit.
-						}
-					}
-				}
-			}
-		}
-		if(powfs[ipowfs].pixoffx){
-			if(!powfs[ipowfs].gradoff){
-				powfs[ipowfs].gradoff=dcellnew(parms->powfs[ipowfs].nwfs, 1);
-			}
-			for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
-				long nsa=powfs[ipowfs].saloc->nloc;
-				if(!P(powfs[ipowfs].gradoff, jwfs)){
-					P(powfs[ipowfs].gradoff, jwfs)=dnew(nsa*2, 1);
-				}
-
-				real pixthetax=parms->powfs[ipowfs].radpixtheta;
-				real pixthetay=parms->powfs[ipowfs].pixtheta;
-				for(int isa=0; isa<nsa; isa++){
-					real gx=pixthetax*PR(powfs[ipowfs].pixoffx, isa, jwfs);
-					real gy=pixthetay*PR(powfs[ipowfs].pixoffy, isa, jwfs);
-					if(parms->powfs[ipowfs].radpix){
-						real angle=PR(PR(powfs[ipowfs].srot, jwfs, 0), isa, 1);
-						real ct=cos(angle);
-						real st=sin(angle);
-						real gx2=gx*ct-gy*st;//RA->XY; CCW
-						gy=gx*st+gy*ct;
-						gx=gx2;
-					}
-					P(P(powfs[ipowfs].gradoff, jwfs), isa)+=gx;
-					P(P(powfs[ipowfs].gradoff, jwfs), isa+nsa)+=gy;
-				}
-			}
-		}
-		if(parms->save.setup){
-			writebin(powfs[ipowfs].gradoff, "powfs%d_gradoff", ipowfs);
-		}
-	}
-}
-/**
-   Setup pyramid WFS based on configuration.
-
-   Todo: In order to move the implementation to lib/ the following changes are needed
-   - Generate loc/amp externally and supply here.
-   - Handle misregistration externally. Different misregisration is used in simulation and reconstruction.
-   - ...
-
-   @param[in] pycfg Pyramid WFS configuration.
-   @param[in,out] powfs The powfs struct array. pywfs, saloc, saa, and sanea are set.
-   @param[in] parms The parameter struct.
-   @param[in] aper The telescope aperture amplitude map.
    @param[in] ipowfs Index of the powfs.
 */
-void setup_pywfs(const pywfs_cfg_t *pycfg, powfs_t *powfs, const parms_t *parms, map_t *aper, int ipowfs){
-	pywfs_free(powfs[ipowfs].pywfs);
-	//map_t *map=0;
-	//map_metapupil(&map, 0, 0, parms->dirs, parms->aper.d, 0, dx, dx, 0, 0, 0, 0, 0, 0);
-	powfs[ipowfs].loc=mkannloc(parms->aper.d, 0, pycfg->dx, 0);
-	setup_powfs_misreg_tel(powfs, parms, ipowfs);
-	setup_powfs_amp(powfs, parms, aper, parms->aper.misreg, ipowfs);
-	loc_reduce(powfs[ipowfs].loc, P(powfs[ipowfs].amp,0), EPS, 0, NULL);
-	if(parms->powfs[ipowfs].nwfs>1){
-		error("Please update usage of amp if there are multiple Pyramid WFS in this powfs.\n");
+static void setup_powfs_calib(const parms_t* parms, powfs_t* powfs, int ipowfs){
+	//opdbias contains real NCPA effects. No CPA is included.
+	dcell *opdbias=powfs[ipowfs].opdbias;
+	if(opdbias){
+		//Always compute gradoff. May not use it in CMF non updated case.
+		if(!powfs[ipowfs].gradoff){
+			powfs[ipowfs].gradoff=dcellnew(parms->powfs[ipowfs].nwfs, 1);
+		} else{
+			warning("powfs%d: will add to existing gradoff.\n", ipowfs);
+		}
+		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
+			int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
+			if(P(opdbias, jwfs)){
+				real* amp=P(PR(powfs[ipowfs].amp, jwfs));
+				if(parms->powfs[ipowfs].type==WFS_PY){//pywfs
+					dmat* ints=0;
+					pywfs_ints(&ints, powfs[ipowfs].pywfs, P(opdbias, jwfs), parms->wfs[iwfs].siglev);
+					//writebin(P(opdbias,jwfs), "opdbias\n");exit(0);
+					pywfs_grad(&P(powfs[ipowfs].gradoff, jwfs), powfs[ipowfs].pywfs, ints);
+					dfree(ints);
+				} else if(parms->powfs[ipowfs].gtype_sim==GTYPE_Z){//Ztilt
+					pts_ztilt(&P(powfs[ipowfs].gradoff, jwfs), powfs[ipowfs].lenslet->pts,
+						PR(powfs[ipowfs].lenslet->saimcc, jwfs, 0),
+						amp, P(P(opdbias, jwfs)));
+				} else{//Gtilt
+					if(parms->powfs[ipowfs].ncpa_method==NCPA_G
+						|| (parms->powfs[ipowfs].ncpa_method==NCPA_I0&&parms->powfs[ipowfs].dither)){//GS0*opd
+						dspmm(&P(powfs[ipowfs].gradoff, jwfs), PR(powfs[ipowfs].lenslet->GS0, jwfs, 0),
+							P(opdbias, jwfs), "nn", 1);
+						//MF drift control moved to wfsgrad.c
+						//need gradoff for sodium profile fit.
+					}
+				}
+			}
+		}
 	}
-	pywfs_t *pywfs=powfs[ipowfs].pywfs=pywfs_new((pywfs_cfg_t*)pycfg, powfs[ipowfs].loc, P(powfs[ipowfs].amp,0), NULL);
-	pywfs->iwfs0=(int)P(parms->powfs[ipowfs].wfs, 0);
-	powfs[ipowfs].saloc=locref(pywfs->saloc);
-	powfs[ipowfs].saa=dcellnew(1,1);
-	P(powfs[ipowfs].saa,0)=dref(pywfs->saa);
-	powfs[ipowfs].saamax=dref(P(powfs[ipowfs].saa, 0));
-	powfs[ipowfs].saamin=dref(P(powfs[ipowfs].saa, 0));
+	if(powfs[ipowfs].det&&powfs[ipowfs].det->pixoffx){
+		if(!powfs[ipowfs].gradoff){
+			powfs[ipowfs].gradoff=dcellnew(parms->powfs[ipowfs].nwfs, 1);
+		}
+		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
+			long nsa=powfs[ipowfs].saloc->nloc;
+			if(!P(powfs[ipowfs].gradoff, jwfs)){
+				P(powfs[ipowfs].gradoff, jwfs)=dnew(nsa*2, 1);
+			}
 
-	//Determine the NEA. It will be changed by powfs.gradscale as dithering converges
-	{
-		long nsa=PN(pywfs->saa);
-		int ng=pywfs_ng(pycfg);
-		powfs[ipowfs].sanea=dcellnew(1, 1);
-		dmat *sanea=P(powfs[ipowfs].sanea, 0)=dnew(nsa, ng);
-		real rne=parms->powfs[ipowfs].rne;
-		for(long isa=0; isa<nsa; isa++){
-			real ogi=pywfs->gain*parms->powfs[ipowfs].gradscale;
-			real sig=P(pywfs->saa, isa)*parms->powfs[ipowfs].siglev;//siglev of subaperture
-			real neai=pow(ogi/sig, 2)*(sig+4*rne*rne);
-			for(int ig=0; ig<ng; ig++){
-				P(sanea, isa, ig)=neai;
+			real pixthetax=parms->powfs[ipowfs].radpixtheta;
+			real pixthetay=parms->powfs[ipowfs].pixtheta;
+			for(int isa=0; isa<nsa; isa++){
+				real gx=pixthetax*PR(powfs[ipowfs].det->pixoffx, isa, jwfs);
+				real gy=pixthetay*PR(powfs[ipowfs].det->pixoffy, isa, jwfs);
+				if(parms->powfs[ipowfs].radpix){
+					real angle=PR(PR(powfs[ipowfs].lgs->srot, jwfs, 0), isa, 1);
+					real ct=cos(angle);
+					real st=sin(angle);
+					real gx2=gx*ct-gy*st;//RA->XY; CCW
+					gy=gx*st+gy*ct;
+					gx=gx2;
+				}
+				P(P(powfs[ipowfs].gradoff, jwfs), isa)+=gx;
+				P(P(powfs[ipowfs].gradoff, jwfs), isa+nsa)+=gy;
 			}
 		}
 	}
 	if(parms->save.setup){
-		writebin(pywfs->loc, "powfs%d_loc", ipowfs);
-		writebin(pywfs->amp, "powfs%d_amp", ipowfs);
-		writebin(pywfs->saloc, "powfs%d_saloc", ipowfs);
-		writebin(pywfs->saa, "powfs%d_saa", ipowfs);
-		writebin(pywfs->locfft->embed, "powfs%d_embed", ipowfs);
-		writebin(pywfs->nominal, "powfs%d_nominal", ipowfs);
-		writebin(pywfs->si, "powfs%d_si", ipowfs);
-		writebin(pywfs->pupilshift, "powfs%d_pupilshift", ipowfs);
-		writebin(pywfs->si, "powfs%d_si0", ipowfs);
-		locwrite(pywfs->locfft->loc, "powfs%d_locfft", ipowfs);
-		writebin(pywfs->saloc, "powfs%d_saloc0", ipowfs);
-		writebin(pywfs->gradoff, "powfs%d_gradoff", ipowfs);
-		writebin(powfs[ipowfs].sanea, "powfs%d_sanea", ipowfs);
-		writebin(pywfs->GTT, "powfs%d_GTT", ipowfs);
-	}
-	extern int PYWFS_DEBUG;
-	if(PYWFS_DEBUG){
-		pywfs_test(powfs[ipowfs].pywfs);
+		writebin(powfs[ipowfs].gradoff, "powfs%d_gradoff", ipowfs);
 	}
 }
-/**
-   Setup the powfs struct based on parms and aper. Everything about wfs are
-   setup here.  \callgraph
 
-   @param[in] parms The parameter struct.
-   @param[in] aper The telescope aperture amplitude map.
-   @return The powfs struct array of length npowfs. Newly allocated; free it with free_powfs().
-*/
-powfs_t* setup_powfs_init(const parms_t* parms, map_t* aper){
-	TIC;tic;
-	powfs_t* powfs=mycalloc(parms->npowfs, powfs_t);
-	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
-		if(parms->powfs[ipowfs].type==WFS_SH){
-			info_green("\nSetting up powfs %d geometric optics parameters\n\n", ipowfs);
-			setup_shwfs_geom(powfs, parms, aper, ipowfs);
-			setup_shwfs_grad(powfs, parms, ipowfs);
-		} else if(parms->powfs[ipowfs].type==WFS_PY){
-			info_green("\nSetting up powfs %d Pyramid WFS parameters\n\n", ipowfs);
-			setup_pywfs(parms->powfs[ipowfs].pycfg, powfs, parms, aper, ipowfs);
-		} else{
-			error("powfs %d: invalid wfstype=%d\n", ipowfs, parms->powfs[ipowfs].type);
-		}
-		setup_powfs_misreg_dm(powfs, parms, ipowfs);
-	}
-	toc2("setup_powfs_init");
-	return powfs;
-}
 /**
-   Setup physical optics parameters for SHWFS, such as DTF, ETF, LLT, pixel processing.
+   Setup what needs the NCPA and DM flat from setup_surf(): for each SHWFS type
+   with physical optics, the detector (setup_shwfs_det()), the sodium profile
+   and ETF of the LGS (setup_shwfs_sodium()), and the model of the images with
+   the pixel processing references and NEA (setup_shwfs_phygrad()); then for
+   every WFS type the NEA used in simulation (setup_powfs_neasim()) and the
+   gradient offset of the NCPA (setup_powfs_calib()).
 
    @param[in] parms The parameter struct.
    @param[in,out] powfs The powfs struct array.
 */
-void setup_shwfs_phy(const parms_t* parms, powfs_t* powfs){
+void setup_powfs_phy(const parms_t* parms, powfs_t* powfs){
 	TIC;tic;
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 		if(parms->powfs[ipowfs].nwfs&&parms->powfs[ipowfs].type==WFS_SH
@@ -1478,28 +1338,18 @@ void setup_shwfs_phy(const parms_t* parms, powfs_t* powfs){
 			   ||parms->powfs[ipowfs].pistatout
 			   ||parms->powfs[ipowfs].neaphy)){
 			info_green("\nSetting up powfs %d physical optics parameters\n\n", ipowfs);
-			/*We have physical optics. setup necessary struct */
-			setup_shwfs_prep_phy(powfs, parms, ipowfs);
-			setup_shwfs_dtf(powfs, parms, ipowfs);
+			setup_shwfs_det(powfs, parms, ipowfs);
 			if(parms->powfs[ipowfs].llt){
-				//load and smooth sodium profile
-				setup_powfs_sodium(powfs, parms, ipowfs);/*read sodium profile and smooth it */
-				//etf for first time step. etfprep is moved to before i0 generation
-				setup_shwfs_etf(powfs, parms, ipowfs, 1, parms->powfs[ipowfs].llt->colsim, 0., 0.);
-				//uplink geometry
-				setup_powfs_llt(powfs, parms, ipowfs);
-				//extra focus term if needed.
-				setup_powfs_focus(powfs, parms, ipowfs);
+				setup_shwfs_sodium(powfs, parms, ipowfs);
 			}
 			if(parms->powfs[ipowfs].usephy||parms->powfs[ipowfs].neaphy){
 				setup_shwfs_phygrad(powfs, parms, ipowfs);
 			}
-		}else if(parms->powfs[ipowfs].nwfs&&parms->powfs[ipowfs].type==WFS_SH&&parms->powfs[ipowfs].llt){
-			//geometric optics only: the uplink tip/tilt is applied as in physical optics (see wfsgrad_lltopd()).
-			setup_powfs_llt(powfs, parms, ipowfs);
 		}
-	}/*ipowfs */
-	toc2("setup_shwfs_phy");
+		setup_powfs_neasim(parms, powfs, ipowfs);
+		setup_powfs_calib(parms, powfs, ipowfs);
+	}
+	toc2("setup_powfs_phy");
 }
 
 /**
@@ -1510,105 +1360,18 @@ void setup_shwfs_phy(const parms_t* parms, powfs_t* powfs){
 */
 void free_powfs_unused(const parms_t* parms, powfs_t* powfs){
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
-		if(powfs[ipowfs].intstat){
-			cellfree(powfs[ipowfs].intstat->sepsf);
-			cellfree(powfs[ipowfs].intstat->gx);
-			cellfree(powfs[ipowfs].intstat->gy);
+		if(powfs[ipowfs].model){
+			cellfree(powfs[ipowfs].model->sepsf);
+			cellfree(powfs[ipowfs].model->gx);
+			cellfree(powfs[ipowfs].model->gy);
 		}
-		if(!parms->powfs[ipowfs].needGS0&&powfs[ipowfs].GS0){
-			dspcellfree(powfs[ipowfs].GS0);
-			powfs[ipowfs].GS0=NULL;
+		if(!parms->powfs[ipowfs].needGS0&&powfs[ipowfs].lenslet&&powfs[ipowfs].lenslet->GS0){
+			dspcellfree(powfs[ipowfs].lenslet->GS0);
+			powfs[ipowfs].lenslet->GS0=NULL;
 		}
 	}
 }
 
-/**
-   Free intstat and all its data.
-
-   @param[in] intstat The intstat to free. May be NULL.
-*/
-static void intstat_free(intstat_t* intstat){
-	if(!intstat) return;
-	cellfree(intstat->fotf);
-	cellfree(intstat->sepsf);
-	cellfree(intstat->i0);
-	cellfree(intstat->gx);
-	cellfree(intstat->gy);
-	dfree(intstat->i0sum);
-	dfree(intstat->i0sumsum);
-	cellfree(intstat->mtche);
-	dcellfree(intstat->cogmask);
-	dfree(intstat->cogsum);
-	free(intstat);
-}
-/**
-   Replace the intstat fields that dither_post() modifies during simulation (i0,
-   gx, gy, mtche, i0sum, i0sumsum, cogmask, cogsum) by copies of those of another
-   intstat.
-
-   @param[in,out] out The intstat to update.
-   @param[in] in The intstat to copy from.
-*/
-static void intstat_copy_runtime(intstat_t* out, const intstat_t* in){
-	cellfree(out->i0); out->i0=dcelldup(in->i0);
-	cellfree(out->gx); out->gx=dcelldup(in->gx);
-	cellfree(out->gy); out->gy=dcelldup(in->gy);
-	cellfree(out->mtche); out->mtche=dcelldup(in->mtche);
-	dcellfree(out->cogmask); out->cogmask=dcelldup(in->cogmask);
-	dfree(out->i0sum); out->i0sum=ddup(in->i0sum);
-	dfree(out->i0sumsum); out->i0sumsum=ddup(in->i0sumsum);
-	dfree(out->cogsum); out->cogsum=ddup(in->cogsum);
-}
-/**
-   Keep a copy of the data of powfs ipowfs that dither_post() modifies during
-   simulation (intstat i0, gx, gy, mtche, i0sum, i0sumsum, cogmask, cogsum, and
-   sanea) before its first modification, so that powfs_runtime_restore() can
-   restore it at the start of the next seed, and mark the data as modified. Does
-   nothing in the last seed.
-
-   @param[in] parms The parameter struct.
-   @param[in,out] powfs The powfs struct array. intstat_setup and sanea_setup are set.
-   @param[in] ipowfs Index of the powfs.
-   @param[in] iseed Index of the current seed.
-*/
-void powfs_runtime_save(const parms_t* parms, powfs_t* powfs, int ipowfs, int iseed){
-	powfs_t* p=powfs+ipowfs;
-	if(iseed+1>=parms->sim.nseed) return;
-	if(!p->setup_saved){
-		if(p->intstat){
-			p->intstat_setup=mycalloc(1, intstat_t);
-			intstat_copy_runtime(p->intstat_setup, p->intstat);
-		}
-		p->sanea_setup=dcelldup(p->sanea);
-		p->setup_saved=1;
-	}
-	p->runtime_modified=1;
-}
-/**
-   Restore the data of powfs ipowfs saved by powfs_runtime_save() if it was
-   modified in the previous seed. The sodium fitting cache, which keeps the
-   result of the previous fitting, is also dropped.
-
-   @param[in,out] powfs The powfs struct array.
-   @param[in] ipowfs Index of the powfs.
-   @return 1 if the data is restored, 0 if it was not modified.
-*/
-int powfs_runtime_restore(powfs_t* powfs, int ipowfs){
-	powfs_t* p=powfs+ipowfs;
-	if(!p->runtime_modified) return 0;
-	if(p->intstat_setup){
-		intstat_copy_runtime(p->intstat, p->intstat_setup);
-	}else{//intstat was created during simulation
-		intstat_free(p->intstat);
-		p->intstat=NULL;
-	}
-	dcellfree(p->sanea);
-	p->sanea=dcelldup(p->sanea_setup);
-	sodium_fit_cache_free(p->sodium_cache);
-	p->sodium_cache=NULL;
-	p->runtime_modified=0;
-	return 1;
-}
 /**
    Free the SHWFS specific data of a powfs.
 
@@ -1616,38 +1379,22 @@ int powfs_runtime_restore(powfs_t* powfs, int ipowfs){
    @param[in] ipowfs Index of the powfs.
 */
 static void free_powfs_shwfs(powfs_t* powfs, int ipowfs){
-	dtf_free(powfs[ipowfs].dtf);
-	dspcellfree(powfs[ipowfs].GS0);
+	powfs_runtime_reset(NULL, powfs, ipowfs);
+	shwfs_det_free(powfs[ipowfs].det);
+	powfs[ipowfs].det=NULL;
+	shwfs_model_free(powfs[ipowfs].model);
+	powfs[ipowfs].model=NULL;
+	shwfs_lgs_free(powfs[ipowfs].lgs);
+	powfs[ipowfs].lgs=NULL;
 	dcellfree(powfs[ipowfs].neasim);
 	dcellfree(powfs[ipowfs].sanea);
-	intstat_free(powfs[ipowfs].intstat);
-	powfs[ipowfs].intstat=NULL;
-	intstat_free(powfs[ipowfs].intstat_setup);
-	powfs[ipowfs].intstat_setup=NULL;
-	dcellfree(powfs[ipowfs].sanea_setup);
-
-	dcellfree(powfs[ipowfs].srot);
-	dcellfree(powfs[ipowfs].srsa);
-	dfree(powfs[ipowfs].srsamax);
 	cellfree(powfs[ipowfs].sprint);
-	dfree(powfs[ipowfs].pixoffx);
-	dfree(powfs[ipowfs].pixoffy);
-
-	cellfree(powfs[ipowfs].saimcc);
-	beam_free(powfs[ipowfs].llt);
 	dfree(powfs[ipowfs].focus);
-	dcellfree(powfs[ipowfs].sodium);
-	dcellfree(powfs[ipowfs].sodiumprep);
-	etf_release(&powfs[ipowfs], &powfs[ipowfs].etfprep);
-	etf_release(&powfs[ipowfs], &powfs[ipowfs].etfsim);
-	etf_release(&powfs[ipowfs], &powfs[ipowfs].etfsim2);
 	dcellfree(powfs[ipowfs].opdadd);
 	dcellfree(powfs[ipowfs].opdbias);
 	dcellfree(powfs[ipowfs].gradoff);
-	dcellfree(powfs[ipowfs].bkgrnd);
-	dcellfree(powfs[ipowfs].bkgrndc);
-	dfree(powfs[ipowfs].dtheta);
 }
+
 /**
    Free all parameters of powfs at the end of simulation.
 
@@ -1662,8 +1409,6 @@ void free_powfs(const parms_t* parms, powfs_t* powfs){
 		free_powfs_geom(powfs, ipowfs);
 		free_powfs_shwfs(powfs, ipowfs);
 		pywfs_free(powfs[ipowfs].pywfs);
-		cellfree(powfs[ipowfs].sodium_sepsf);
-		sodium_fit_cache_free(powfs[ipowfs].sodium_cache);
 	}
 	free(powfs);
 }

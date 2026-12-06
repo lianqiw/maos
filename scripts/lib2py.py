@@ -177,7 +177,9 @@ def handle_type(argtype, argname, leading, isconst=False):
     if pytype is None and argtype in opaque and isref and not isout: #opaque handle from C
         py2c=argname
     elif pytype is None: #represent as a struct
-        if structs.get(argtype,None) :
+        if structs.get(argtype,None) and isout==1: #struct**: C may read and set the pointer (e.g., a struct field)
+            return (f'{argname}_c', argtype, f'    {argname},{argname}_c=py2structpp({argname},{argtype})\n', '', argname, '')
+        elif structs.get(argtype,None) :
             #prep_type=argtype+'=make_class(\''+argtype+'\''+','+json.dumps(structs.get(argtype,None))+')'
             prep_type=argtype
             #py2c='pointer(dict_to_struct('+argname+', struct='+argtype+'))'

@@ -16,8 +16,10 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /*
-  Test the Shack-Hartmann WFS subaperture geometry, geometric gradients, and
-  CoG (lib/shwfs.c) and launched beams such as the laser launch telescope (lib/beam.c).
+  Test the Shack-Hartmann WFS subaperture geometry and selection, geometric
+  gradients, polar coordinate from the launch location, OTF size, pixel
+  offsets, CoG, and pixel noise (lib/shwfs.c) and launched beams such as the
+  laser launch telescope (lib/beam.c).
 */
 #include "unittest.h"
 
@@ -353,7 +355,8 @@ static void shwfs_cog_test(void **state){
 	
 	const real pixtheta=1e-6;
 	dmat *gradoff=dnew(nsa*2, 1);
-	shwfs_cog_gradoff(gradoff, P(i0), NULL, nsa, 0, 0, pixtheta, 2*pixtheta);
+	shwfs_det_t det={.pixthetax=pixtheta, .pixthetay=2*pixtheta};
+	shwfs_cog_gradoff(gradoff, P(i0), NULL, nsa, 0, 0, &det);
 	for(long isa=0; isa<nsa; isa++){
 		real g[2];
 		dcog(g, P(i0, isa), 0, 0, 0, 0, 0, NULL);
@@ -362,19 +365,22 @@ static void shwfs_cog_test(void **state){
 	}
 	assert_float_equal(P(gradoff, nsa+0), 0, 1e-5*TEPS);//no shift along y
 	assert_true(P(gradoff, 1)>P(gradoff, 0));//the second spot is shifted along x
-	shwfs_cog_gradoff(gradoff, P(i0), P(mask), nsa, 0, 0, pixtheta, 2*pixtheta);//accumulates
+	shwfs_cog_gradoff(gradoff, P(i0), P(mask), nsa, 0, 0, &det);//accumulates
 	assert_true(P(gradoff, 1)>0);
 	dfree(gradoff);
 
 	rand_t rstat;
 	seed_rand(&rstat, 1);
-	dmat *nea=shwfs_cog_nea(P(i0), NULL, NULL, NULL, NULL, nsa, 0, 0, 200, &rstat, 10, 0, 3, pixtheta, pixtheta);
+	shwfs_det_t ndet={.pixthetax=pixtheta, .pixthetay=pixtheta, .rne=3, .bkgrnd=10};
+	dmat *nea=shwfs_cog_nea(P(i0), NULL, &ndet, 0, nsa, 0, 0, 200, &rstat);
 	assert_int_equal(NX(nea), nsa);
 	assert_int_equal(NY(nea), 3);
 	assert_true(P(nea, 0, 0)>0 && P(nea, 0, 1)>0);
-	real srot[2]={M_PI/2, M_PI/2};
+	dcell *srot=dcellnew(1, 1); P(srot, 0)=dnew(nsa, 1); dset(P(srot, 0), M_PI/2);
+	ndet.srot=srot;
 	seed_rand(&rstat, 1);//same noise, rotated by 90 degree: xx and yy are swapped
-	dmat *nea2=shwfs_cog_nea(P(i0), NULL, NULL, NULL, srot, nsa, 0, 0, 200, &rstat, 10, 0, 3, pixtheta, pixtheta);
+	dmat *nea2=shwfs_cog_nea(P(i0), NULL, &ndet, 0, nsa, 0, 0, 200, &rstat);
+	dcellfree(srot);
 	for(long isa=0; isa<nsa; isa++){
 		assert_float_equal(P(nea2, isa, 0), P(nea, isa, 1), 1e-12*P(nea, isa, 1));
 		assert_float_equal(P(nea2, isa, 1), P(nea, isa, 0), 1e-12*P(nea, isa, 0));
@@ -383,6 +389,198 @@ static void shwfs_cog_test(void **state){
 	dfree(nea2);
 	dcellfree(mask);
 	dcellfree(i0);
+}
+
+/** Subapertures below the area threshold (the maximum over the WFS) are removed and the rest keep their order. */
+static void shwfs_sa_reduce_test(void **state){
+	(void)state;
+	const real dsa=0.5;
+	loc_t *saloc=shwfs_saloc(4, dsa, 0, 0, 0);//4x4
+	pts_t *pts=shwfs_pts(saloc, dsa, dsa/4);
+	loc_t *loc=pts2loc(pts);
+	const long nsa=saloc->nloc;
+	const long npsa=pts->nxsa*pts->nysa;
+	dcell *amp=dcellnew(2, 1);
+	dcell *saa=dcellnew(2, 1);
+	for(int jwfs=0; jwfs<2; jwfs++){
+		P(amp, jwfs)=dnew(loc->nloc, 1);
+		for(long i=0; i<loc->nloc; i++){
+			P(P(amp, jwfs), i)=i+1000*jwfs;
+		}
+		P(saa, jwfs)=dnew(nsa, 1);
+		dset(P(saa, jwfs), 1);
+		P(P(saa, jwfs), 3)=0;//removed: zero in both
+		P(P(saa, jwfs), 12)=0;
+	}
+	P(P(saa, 1), 0)=0;//kept: the maximum is 1
+	loccell *loc_tel=(loccell *)cellnew(2, 1);
+	P(loc_tel, 0)=locdup(loc);//loc_tel[1] is NULL
+	loc_t *loc0=locdup(loc);
+	loc_t *saloc0=locdup(saloc);
+	dmat *origy0=dnew(nsa, 1);
+	for(long isa=0; isa<nsa; isa++) P(origy0, isa)=pts->origy[isa];
+	long count=shwfs_sa_reduce(pts, saloc, loc, amp, saa, loc_tel, 0.5);
+	assert_int_equal(count, nsa-2);
+	assert_int_equal(saloc->nloc, count);
+	assert_int_equal(pts->nsa, count);
+	assert_int_equal(loc->nloc, count*npsa);
+	assert_int_equal(P(loc_tel, 0)->nloc, count*npsa);
+	assert_null(P(loc_tel, 1));
+	for(long isa=0; isa<count; isa++){
+		const long jsa=isa+(isa>=3)+(isa>=11);//original index
+		assert_float_equal(saloc->locx[isa], saloc0->locx[jsa], 0);
+		assert_float_equal(pts->origy[isa], P(origy0, jsa), 0);
+		for(long k=0; k<npsa; k++){
+			assert_float_equal(P(P(amp, 1), isa*npsa+k), jsa*npsa+k+1000, 0);
+			assert_float_equal(loc->locx[isa*npsa+k], loc0->locx[jsa*npsa+k], 0);
+			assert_float_equal(P(loc_tel, 0)->locy[isa*npsa+k], loc0->locy[jsa*npsa+k], 0);
+		}
+	}
+	assert_int_equal(NX(P(saa, 1)), count);
+	assert_float_equal(P(P(saa, 1), 0), 0, 0);//the area of each WFS is kept
+	assert_float_equal(P(P(saa, 0), 0), 1, 0);
+	locfree(loc0); locfree(saloc0); dfree(origy0);
+	cellfree(loc_tel); dcellfree(amp); dcellfree(saa);
+	locfree(loc); ptsfree(pts); locfree(saloc);
+}
+
+/** Polar coordinate of the subapertures from a point and the selection along the direction to the center. */
+static void shwfs_srot_test(void **state){
+	(void)state;
+	const real dsa=0.5;
+	loc_t *saloc=shwfs_saloc(4, dsa, 0, 0, 0);
+	const long nsa=saloc->nloc;
+	dmat *saa=dnew(nsa, 1); dset(saa, 1);
+	P(saa, 5)=0.5;
+	const real oxs[]={0, 2, 0.1};
+	const real oys[]={0, 0, -3};
+	for(int ic=0; ic<3; ic++){
+		const real ox=oxs[ic], oy=oys[ic];
+		dmat *srot=NULL, *srsa=NULL;
+		shwfs_srot(&srot, &srsa, saloc, dsa, ox, oy);
+		for(long isa=0; isa<nsa; isa++){
+			real dx=saloc->locx[isa]+dsa*0.5-ox;
+			real dy=saloc->locy[isa]+dsa*0.5-oy;
+			assert_float_equal(P(srot, isa), atan2(dy, dx), 1e-12);
+			assert_float_equal(P(srsa, isa), sqrt(dx*dx+dy*dy), 1e-12);
+		}
+		const real dprint=0.5;
+		lmat *sprint=shwfs_sprint(srot, srsa, saa, 0.9, dprint, ox, oy, dsa);
+		const real desrot=ic==0?0:atan2(0-oy, 0-ox);//+0 for oy=0
+		assert_int_equal(NX(sprint), (long)ceil(dmax(srsa)/dprint)+1);
+		long nsel=0;
+		for(long ind=0; ind<NX(sprint); ind++){
+			//brute force: the subaperture at this distance closest to the direction
+			long best=-1; real bestrot=INFINITY;
+			for(long isa=0; isa<nsa; isa++){
+				if((long)round(P(srsa, isa)/dprint)==ind&&P(saa, isa)>0.9&&fabs(P(srot, isa)-desrot)<bestrot){
+					bestrot=fabs(P(srot, isa)-desrot);
+					best=isa;
+				}
+			}
+			assert_int_equal(P(sprint, ind), best);
+			if(best>=0) nsel++;
+		}
+		assert_true(nsel>0);
+		assert_true(P(sprint, 0)!=5||ic>0);
+		lfree(sprint);
+		dfree(srot); dfree(srsa);
+	}
+	dfree(saa);
+	locfree(saloc);
+}
+
+/** OTF size and pixel offsets of a detector rotation or shift. */
+static void shwfs_notf_pixoff_test(void **state){
+	(void)state;
+	/*OTF size: at least nxsa*embfac, covers the field of view, FFT friendly*/
+	assert_int_equal(shwfs_notf(8, 0.5, 2, 1e-6, 4e-6), 16);
+	long notf=shwfs_notf(8, 0.5, 2, 1e-6, 40.5e-6);//dtheta is 1e-6
+	assert_true(notf>=41);
+	assert_int_equal(nextfftsize(notf), notf);
+	/*rotation*/
+	const real dsa=0.5, pixtheta=1e-6, angle=1e-6;
+	loc_t *saloc=shwfs_saloc(4, dsa, 0, 0, 0);
+	const long nsa=saloc->nloc;
+	dmat *pox=NULL, *poy=NULL;
+	shwfs_pixoff_rot(&pox, &poy, saloc, dsa, angle, pixtheta, 0);
+	for(long isa=0; isa<nsa; isa++){
+		real cx=saloc->locx[isa]+dsa*0.5, cy=saloc->locy[isa]+dsa*0.5;
+		assert_float_equal(P(pox, isa), (cx*cos(angle)-cy*sin(angle)-cx)/pixtheta, 1e-9);
+		assert_float_equal(P(poy, isa), (cx*sin(angle)+cy*cos(angle)-cy)/pixtheta, 1e-9);
+	}
+	dmat *rox=NULL, *roy=NULL;//radial pixels: the magnitude along y
+	shwfs_pixoff_rot(&rox, &roy, saloc, dsa, angle, pixtheta, 1);
+	for(long isa=0; isa<nsa; isa++){
+		assert_float_equal(P(rox, isa), 0, 0);
+		assert_float_equal(P(roy, isa), sqrt(pow(P(pox, isa), 2)+pow(P(poy, isa), 2)), 1e-9);
+	}
+	/*shift: the same for all with x/y pixels, rotated into r/a with srot*/
+	dmat *sox=NULL, *soy=NULL;
+	shwfs_pixoff_shift(&sox, &soy, nsa, 0.3, -0.1, NULL);
+	assert_float_equal(dmin(sox), 0.3, 0); assert_float_equal(dmax(sox), 0.3, 0);
+	assert_float_equal(dmin(soy), -0.1, 0); assert_float_equal(dmax(soy), -0.1, 0);
+	dmat *srot=dnew(nsa, 1); dset(srot, M_PI/2);
+	shwfs_pixoff_shift(&sox, &soy, nsa, 0.3, 0, srot);//reuses the arrays
+	assert_float_equal(P(sox, 0), 0, 1e-15);
+	assert_float_equal(P(soy, 0), -0.3, 1e-15);
+	dfree(srot); dfree(sox); dfree(soy); dfree(rox); dfree(roy); dfree(pox); dfree(poy);
+	locfree(saloc);
+}
+
+/** CoG denominator with residual background, and noise added to pixel intensities. */
+static void shwfs_cog_sum_noise_test(void **state){
+	(void)state;
+	const long nsa=2, npix=8;
+	dcell *i0=dcellnew_same(nsa, 1, npix, npix);
+	for(long isa=0; isa<nsa; isa++){
+		for(long iy=0; iy<npix; iy++){
+			for(long ix=0; ix<npix; ix++){
+				real rx=ix-3.5-isa, ry=iy-3.5;
+				P(P(i0, isa), ix, iy)=100*exp(-(rx*rx+ry*ry)/2);
+			}
+		}
+	}
+	real cogsum[2];
+	shwfs_det_t det={.bkgrnd=5, .bkgrndc=5};
+	shwfs_cog_sum(cogsum, P(i0), NULL, &det, 0, nsa, 0, 0);//background calibrated out
+	for(long isa=0; isa<nsa; isa++){
+		assert_float_equal(cogsum[isa], dsum(P(i0, isa)), 1e-10);
+	}
+	det.bkgrndc=0;
+	shwfs_cog_sum(cogsum, P(i0), NULL, &det, 0, nsa, 0, 0);//residual background
+	assert_float_equal(cogsum[0], dsum(P(i0, 0))+5*npix*npix, 1e-10);
+	dcell *bk=dcellnew_same(nsa, 1, npix, npix);
+	dcellset(bk, 1);
+	det.bkgrnd=0; det.bkgrnd2=bk;
+	shwfs_cog_sum(cogsum, P(i0), NULL, &det, 0, nsa, 0, 0);//background image
+	det.bkgrnd2=NULL;
+	assert_float_equal(cogsum[1], dsum(P(i0, 1))+npix*npix, 1e-10);
+	dcell *mask=dcellnew_same(nsa, 1, npix, npix);
+	dcellset(mask, 1);
+	shwfs_cog_sum(cogsum, P(i0), P(mask), &det, 0, nsa, 1e9, 0);//threshold not used with a mask
+	assert_float_equal(cogsum[0], dsum(P(i0, 0)), 1e-10);
+	shwfs_cog_sum(cogsum, P(i0), NULL, &det, 0, nsa, 50, 0);//threshold
+	assert_true(cogsum[0]<dsum(P(i0, 0)));
+	/*noise: photon noise on 100+10 with 10 calibrated out averages to 100*/
+	dcell *ints=dcellnew_same(nsa, 1, npix, npix);
+	dcellset(ints, 100);
+	rand_t rstat;
+	seed_rand(&rstat, 1);
+	shwfs_ints_noise(ints, &rstat, 10, 10, NULL, NULL, NULL, 0, 1);
+	for(long isa=0; isa<nsa; isa++){
+		assert_float_equal(dsum(P(ints, isa))/(npix*npix), 100, 4);
+		assert_true(dmax(P(ints, isa))>dmin(P(ints, isa)));
+	}
+	dcellset(ints, 100);//background images: added and removed
+	shwfs_ints_noise(ints, &rstat, 0, 0, P(bk), P(bk), NULL, 0, 1);
+	assert_float_equal(dsum(P(ints, 1))/(npix*npix), 100, 4);
+	dcellset(ints, 100);//read out noise only, without photons
+	dcellset(i0, 0);
+	shwfs_ints_noise(i0, &rstat, 0, 0, NULL, NULL, NULL, 3, 1);
+	assert_float_equal(dsum(P(i0, 0))/(npix*npix), 0, 4.*3/npix);
+	assert_true(dmax(P(i0, 0))>0);
+	dcellfree(ints); dcellfree(mask); dcellfree(bk); dcellfree(i0);
 }
 
 UNITTEST_MAIN(
@@ -394,4 +592,8 @@ UNITTEST_MAIN(
 	cmocka_unit_test(shwfs_grad_test),
 	cmocka_unit_test(beam_test),
 	cmocka_unit_test(shwfs_cog_test),
+	cmocka_unit_test(shwfs_sa_reduce_test),
+	cmocka_unit_test(shwfs_srot_test),
+	cmocka_unit_test(shwfs_notf_pixoff_test),
+	cmocka_unit_test(shwfs_cog_sum_noise_test),
 )

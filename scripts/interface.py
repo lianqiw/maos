@@ -281,6 +281,24 @@ def py2ref(obj):
     '''Reference (pointer) to a converted C object, or None (NULL).'''
     return None if obj is None else byref(obj)
 
+def field_ref(ptr, name):
+    '''Reference to the field name of the struct that ptr (a ctypes pointer)
+    points to, e.g., field_ref(lgs, 'etfprep') for &lgs->etfprep in C (a
+    struct** argument that C may set).'''
+    obj=ptr.contents
+    return byref(obj, getattr(type(obj), name).offset)
+
+def py2structpp(arg, struct):
+    '''A struct** argument, which C may read and set: (pointer, argument). A
+    reference to a struct pointer (field_ref(), byref()) is passed as is; a
+    struct pointer (POINTER(struct)) by reference, so C sets it; None as a new
+    NULL pointer, which C may set and the wrapper returns.'''
+    if arg is None:
+        arg=POINTER(struct)()
+    if isinstance(arg, POINTER(struct)):
+        return arg, byref(arg)
+    return arg, arg
+
 def writeback(obj):
     '''Call obj.writeback() if obj has it (cell from py2cell()), see cell.writeback().'''
     if hasattr(obj, 'writeback'):

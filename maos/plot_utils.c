@@ -17,6 +17,7 @@
 */
 #include "common.h"
 #include "plot_utils.h"
+#include "powfs_utils.h"
 #include "ahst.h"
 #include "utils.h"
 /*
@@ -304,16 +305,17 @@ void plot_setup(const parms_t* parms, const powfs_t* powfs,
 					parms->plot.grad2opd, parms->powfs[ipowfs].trs,
 						(plot_opts_t){.title="WFS Offset", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "Gncpa %d", iwfs);
 			}
-			if(powfs[ipowfs].intstat&&powfs[ipowfs].intstat->cogmask){
-				draw_ints("Gmask", powfs[ipowfs].saloc, powfs[ipowfs].intstat->cogmask,
+			if(powfs_model(&powfs[ipowfs])&&powfs_model(&powfs[ipowfs])->cogmask){
+				draw_ints("Gmask", powfs[ipowfs].saloc, powfs_model(&powfs[ipowfs])->cogmask,
 					(plot_opts_t){.title="WFS CoG Mask", .xlabel="x", .ylabel="y", .always=1}, "WFS %2d", iwfs);
 			}
 		}
-		if(powfs[ipowfs].sanea){
+		const dcell* sanea=powfs_sanea(&powfs[ipowfs]);
+		if(sanea){
 			//const real neathres=0.33*(parms->powfs[ipowfs].type==WFS_SH?parms->powfs[ipowfs].pixtheta:parms->powfs[ipowfs].fieldstop);
-			for(int jwfs=0; jwfs<PN(powfs[ipowfs].sanea); jwfs++){
+			for(int jwfs=0; jwfs<PN(sanea); jwfs++){
 				int iwfs=(int)P(parms->powfs[ipowfs].wfs,jwfs);
-				draw_grad("Gnea", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, jwfs), P(powfs[ipowfs].sanea, jwfs),
+				draw_grad("Gnea", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, jwfs), P(sanea, jwfs),
 					0, 0,
 						(plot_opts_t){.zlim=0 /*neathres*neathres*/, .title="WFS Subaperture Noise Equivalent Angle (rad^2)", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "Gnea %d", iwfs);
 			}

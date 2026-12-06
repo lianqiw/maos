@@ -20,16 +20,8 @@
 #include "common.h"
 #include "powfs_utils.h"
 powfs_t * setup_powfs_init(const parms_t *parms, map_t *aper);
-void setup_powfs_misreg_tel(powfs_t* powfs, const parms_t* parms, int ipowfs);
+void setup_powfs_phy(const parms_t *parms, powfs_t *powfs);
 void setup_powfs_amp(powfs_t *powfs, const parms_t *parms, const map_t *aper, const dmat *misreg, int ipowfs);
-void setup_powfs_misreg_dm(powfs_t *powfs, const parms_t *parms, int ipowfs);
-void setup_shwfs_phy(const parms_t *parms,  powfs_t *powfs);
-void setup_powfs_neasim(const parms_t *parms,  powfs_t *powfs);
-void setup_powfs_calib(const parms_t *parms, powfs_t *powfs);
 void free_powfs_unused(const parms_t *parms, powfs_t *powfs);
-void powfs_runtime_save(const parms_t *parms, powfs_t *powfs, int ipowfs, int iseed);
-int powfs_runtime_restore(powfs_t *powfs, int ipowfs);
 void free_powfs(const parms_t *parms, powfs_t *powfs);
-//void test_powfs(const parms_t *parms, powfs_t *powfs);
-void setup_pywfs(const pywfs_cfg_t *pycfg, powfs_t *powfs, const parms_t *parms, map_t *aper, int ipowfs);
 #endif

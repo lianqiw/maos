@@ -239,6 +239,66 @@ void shwfs_sa_isolated(pts_t* pts, dmat* saa, real saat){
 	loc_free_map(ptsloc);
 }
 /**
+   Remove the subapertures whose area, the maximum over the WFS, is below a
+   threshold, after turning off isolated subapertures (shwfs_sa_isolated()).
+   The remaining subapertures keep their order.
+
+   @param[in,out] pts The subapertures.
+   @param[in,out] saloc Lower left corner of each subaperture.
+   @param[in,out] loc The points of all subapertures (pts2loc()).
+   @param[in,out] amp The amplitude on loc of each WFS.
+   @param[in,out] saa Normalized area of each subaperture of each WFS (same dimension as amp).
+   @param[in,out] loc_tel The points of each WFS mapped onto the pupil (same order as loc). May be NULL or have NULL entries.
+   @param[in] saat Threshold of the normalized area.
+   @return The number of remaining subapertures. It is an error if none remains.
+*/
+long shwfs_sa_reduce(pts_t *pts, loc_t *saloc, loc_t *loc, dcell *amp, dcell *saa, loccell *loc_tel, real saat){
+	dmat *saamax=shwfs_saa_max(saa, 1);//maximum area of all wfs. modified below.
+	if(dmax(saamax)>1.01){
+		warning("The sa area maxes to %g, which should be leq 1 (misregistration can cause this).\n", dmax(saamax));
+	}
+	if(PN(saa)==1){//shwfs_saa_max() returns a reference
+		dmat *tmp=ddup(saamax); dfree(saamax); saamax=tmp;
+	}
+	shwfs_sa_isolated(pts, saamax, saat);
+	const long npsa=pts->nxsa*pts->nysa;
+	const long nsa=saloc->nloc;
+	long count=0;
+#define MOVE(p, n) memmove((p)+(n)*count, (p)+(n)*isa, sizeof(*(p))*(n))
+	for(long isa=0; isa<nsa; isa++){
+		if(P(saamax, isa)<saat) continue;
+		if(count!=isa){
+			MOVE(pts->origx, 1); MOVE(pts->origy, 1);
+			MOVE(saloc->locx, 1); MOVE(saloc->locy, 1);
+			MOVE(loc->locx, npsa); MOVE(loc->locy, npsa);
+			for(long jwfs=0; jwfs<NX(saa); jwfs++){
+				MOVE(P(P(amp, jwfs)), npsa);
+				MOVE(P(P(saa, jwfs)), 1);
+				if(loc_tel&&P(loc_tel, jwfs)){
+					MOVE(P(loc_tel, jwfs)->locx, npsa); MOVE(P(loc_tel, jwfs)->locy, npsa);
+				}
+			}
+		}
+		count++;
+	}
+#undef MOVE
+	dfree(saamax);
+	if(count==0){
+		error("there are no subapertures above threshold.\n");
+	}
+	ptsresize(pts, count);
+	locresize(saloc, count);
+	locresize(loc, count*npsa);
+	for(long jwfs=0; jwfs<NX(saa); jwfs++){
+		dresize(P(amp, jwfs), count*npsa, 1);
+		dresize(P(saa, jwfs), count, 1);
+		if(loc_tel&&P(loc_tel, jwfs)){
+			locresize(P(loc_tel, jwfs), count*npsa);
+		}
+	}
+	return count;
+}
+/**
    Create the geometric gradient operator (average gradient over each
    subaperture) from OPD on loc to the gradients of the subapertures for each WFS.
 
@@ -295,6 +355,146 @@ void shwfs_grad_geom(dmat** grad, const pts_t* pts, const dmat* opd, const dmat*
 	}
 }
 /**
+   Compute the polar angle and distance of the center of each subaperture from
+   a point, such as the laser launch location for the elongation of the
+   laser guide star or the radial direction of radial pixels.
+
+   @param[out] srot The polar angle (radian) of each subaperture. Allocated if NULL.
+   @param[out] srsa The distance (m) of each subaperture. Allocated if NULL.
+   @param[in] saloc Lower left corner of each subaperture.
+   @param[in] dsa Subaperture size (m).
+   @param[in] ox The point (m) along x.
+   @param[in] oy The point (m) along y.
+*/
+void shwfs_srot(dmat **srot, dmat **srsa, const loc_t *saloc, real dsa, real ox, real oy){
+	const long nsa=saloc->nloc;
+	dinit(srot, nsa, 1);
+	dinit(srsa, nsa, 1);
+	/*the point relative to the corner of the subapertures*/
+	const real ox2=ox-dsa*0.5;
+	const real oy2=oy-dsa*0.5;
+	for(long isa=0; isa<nsa; isa++){
+		real ddx=(saloc->locx[isa]-ox2);
+		real ddy=(saloc->locy[isa]-oy2);
+		P(*srot, isa)=atan2(ddy, ddx);
+		P(*srsa, isa)=sqrt(pow(ddx, 2)+pow(ddy, 2));
+	}
+}
+/**
+   Select the subapertures at regular distances from a point (such as the laser
+   launch location) closest to the direction from the point to the center, for
+   example to print the NEA of the elongated spots.
+
+   @param[in] srot The polar angle of each subaperture from the point (shwfs_srot()).
+   @param[in] srsa The distance of each subaperture from the point (shwfs_srot()).
+   @param[in] saa Normalized area of each subaperture.
+   @param[in] saamin Only subapertures with saa above saamin are selected.
+   @param[in] dprint Spacing (m) of the distances.
+   @param[in] ox The point (m) along x. Within a subaperture of the center, the direction is +x.
+   @param[in] oy The point (m) along y.
+   @param[in] dsa Subaperture size (m).
+   @return The subaperture at each distance (index into saloc), -1 if none. Newly allocated; the caller frees it.
+*/
+lmat *shwfs_sprint(const dmat *srot, const dmat *srsa, const dmat *saa, real saamin, real dprint, real ox, real oy, real dsa){
+	const long nsa=PN(srsa);
+	const long pnsa=(long)ceil(dmax(srsa)/dprint)+1;
+	lmat *sprint=lnew(pnsa, 1);
+	lset(sprint, -1);
+	real prot[pnsa];
+	for(long ind=0; ind<pnsa; ind++){
+		prot[ind]=INFINITY;
+	}
+	real desrot=0;//polar angle of the direction to the center
+	if(fabs(ox)>=dsa||fabs(oy)>=dsa){
+		desrot=atan2(0-oy, 0-ox);//not -oy: atan2(-0., -1) is -pi
+	}
+	for(long isa=0; isa<nsa; isa++){
+		long ind=(long)round(P(srsa, isa)/dprint);
+		real irot=fabs(P(srot, isa)-desrot);
+		if(irot<prot[ind]&&P(saa, isa)>saamin){
+			prot[ind]=irot;
+			P(sprint, ind)=isa;
+		}
+	}
+	return sprint;
+}
+/**
+   Determine the size of the OTF (PSF) of a subaperture: at least the embedded
+   wavefront, and large enough for the PSF, sampled at the shortest wavelength,
+   to cover the detector field of view. Rounded up to an FFT friendly size.
+
+   @param[in] nxsa Number of points across the wavefront of a subaperture.
+   @param[in] dsa Subaperture size (m).
+   @param[in] embfac Embedding factor of the wavefront.
+   @param[in] wvlmin Shortest wavelength (m).
+   @param[in] fov Field of view (radian) of the detector.
+   @return The size of the OTF along each dimension.
+*/
+long shwfs_notf(long nxsa, real dsa, int embfac, real wvlmin, real fov){
+	const real dtheta=wvlmin/(dsa*embfac);/*PSF sampling. */
+	return nextfftsize((long)MAX(nxsa*embfac, ceil(fov/dtheta)));
+}
+/**
+   Offset (pixel) of the image of each subaperture caused by a rotation of the
+   detector with respect to the lenslet array around the center.
+
+   @param[out] pixoffx Offset along x (0 for radial pixels) of each subaperture. Allocated if NULL.
+   @param[out] pixoffy Offset along y (or the magnitude for radial pixels) of each subaperture. Allocated if NULL.
+   @param[in] saloc Lower left corner of each subaperture.
+   @param[in] dsa Subaperture size (m).
+   @param[in] angle The rotation (radian, counter clockwise).
+   @param[in] pixtheta Pixel size (radian).
+   @param[in] radpix Radial pixels.
+*/
+void shwfs_pixoff_rot(dmat **pixoffx, dmat **pixoffy, const loc_t *saloc, real dsa, real angle, real pixtheta, int radpix){
+	const long nsa=saloc->nloc;
+	dinit(pixoffx, nsa, 1);
+	dinit(pixoffy, nsa, 1);
+	const real dsah=dsa*0.5;
+	const real ct=cos(angle);
+	const real st=sin(angle);
+	for(long isa=0; isa<nsa; isa++){
+		real ox=saloc->locx[isa]+dsah;
+		real oy=saloc->locy[isa]+dsah;
+		real dx=ox*ct-oy*st-ox;
+		real dy=ox*st+oy*ct-oy;
+		if(radpix){//radial coordinate.
+			dy=sqrt(dx*dx+dy*dy);
+			dx=0;
+		}
+		P(*pixoffx, isa)=dx/pixtheta;
+		P(*pixoffy, isa)=dy/pixtheta;
+	}
+}
+/**
+   Offset (pixel) of the image of each subaperture caused by a global shift of
+   the detector with respect to the lenslet array, in the pixel coordinate of
+   each subaperture.
+
+   @param[out] pixoffx Offset along x (or radial) of each subaperture. Allocated if NULL.
+   @param[out] pixoffy Offset along y (or azimuthal) of each subaperture. Allocated if NULL.
+   @param[in] nsa Number of subapertures.
+   @param[in] gx The shift (pixel) along x.
+   @param[in] gy The shift (pixel) along y.
+   @param[in] srot Angle of the radial direction of each subaperture for radial pixels. NULL: x/y pixels.
+*/
+void shwfs_pixoff_shift(dmat **pixoffx, dmat **pixoffy, long nsa, real gx, real gy, const dmat *srot){
+	dinit(pixoffx, nsa, 1);
+	dinit(pixoffy, nsa, 1);
+	for(long isa=0; isa<nsa; isa++){
+		real gxi=gx;
+		real gyi=gy;
+		if(srot){
+			real ct=cos(P(srot, isa));
+			real st=sin(P(srot, isa));
+			gxi=gx*ct+gy*st;//XY->RA: CW
+			gyi=-gx*st+gy*ct;
+		}
+		P(*pixoffx, isa)=gxi;
+		P(*pixoffy, isa)=gyi;
+	}
+}
+/**
    Create the mask (weighting) for the CoG of each subaperture image: the
    image normalized by thres and clipped to [0, 1]. A measured (averaged) image
    has negative pixels from noise after background removal, which must not get
@@ -326,30 +526,30 @@ dcell* shwfs_cog_mask(const dcell* i0, real thres){
 
    @param[in] i0 Subaperture images of the WFS (nsa).
    @param[in] cogmask Mask for the CoG of each subaperture (nsa). May be NULL.
-   @param[in] bkgrnd2 Background image of each subaperture (nsa). May be NULL.
-   @param[in] bkgrnd2c Background image removed by calibration of each subaperture (nsa). May be NULL.
-   @param[in] srot Angle to rotate the NEA of each subaperture (for radial pixels). May be NULL.
+   @param[in] det The detector: background, read out noise, pixel size, and the
+   rotation (srot) of the NEA of each subaperture for radial pixels.
+   @param[in] icol The column of the background images and srot of det for this WFS.
    @param[in] nsa Number of subapertures.
    @param[in] cogthres Threshold of the CoG (see dcog()).
    @param[in] cogoff Offset subtracted in the CoG (see dcog()).
    @param[in] ntry Number of Monte Carlo trials.
    @param[in,out] rstat Random number generator.
-   @param[in] bkgrnd Background level per pixel.
-   @param[in] bkgrndc Background level per pixel removed by calibration.
-   @param[in] rne Read out noise.
-   @param[in] pixthetax Pixel size along x (or radial) in radian.
-   @param[in] pixthetay Pixel size along y (or azimuthal) in radian.
    @return nsa x 3 matrix with the xx, yy, and xy NEA (radian^2) of each subaperture. Newly allocated; the caller frees it.
 */
-dmat* shwfs_cog_nea(dmat** i0, dmat** cogmask, dmat** bkgrnd2, dmat** bkgrnd2c, const real* srot, long nsa,
-	real cogthres, real cogoff, int ntry, rand_t* rstat, real bkgrnd, real bkgrndc, real rne, real pixthetax, real pixthetay){
+dmat* shwfs_cog_nea(dmat** i0, dmat** cogmask, const shwfs_det_t *det, int icol, long nsa,
+	real cogthres, real cogoff, int ntry, rand_t* rstat){
+	dmat *const *bkgrnd2=det->bkgrnd2?PCOLR(det->bkgrnd2, icol):NULL;
+	dmat *const *bkgrnd2c=det->bkgrnd2c?PCOLR(det->bkgrnd2c, icol):NULL;
+	const real *srot=det->srot?P(PR(det->srot, icol, 0)):NULL;
+	const real pixthetax=det->pixthetax;
+	const real pixthetay=det->pixthetay;
 	dmat* psanea=dnew(nsa, 3);
 	dmat* nea=dnew(2, 2);
 	for(long isa=0; isa<nsa; isa++){
 		dmat* bkgrnd2i=bkgrnd2?bkgrnd2[isa]:NULL;
 		dmat* bkgrnd2ic=bkgrnd2c?bkgrnd2c[isa]:NULL;
 		dzero(nea);
-		shwfs_cog_nea_sa(P(nea), i0[isa], cogmask?cogmask[isa]:NULL, cogthres, cogoff, ntry, rstat, bkgrnd, bkgrndc, bkgrnd2i, bkgrnd2ic, rne);
+		shwfs_cog_nea_sa(P(nea), i0[isa], cogmask?cogmask[isa]:NULL, cogthres, cogoff, ntry, rstat, det->bkgrnd, det->bkgrndc, bkgrnd2i, bkgrnd2ic, det->rne);
 		P(nea, 0)=P(nea, 0)*pixthetax*pixthetax;
 		P(nea, 3)=P(nea, 3)*pixthetay*pixthetay;
 		P(nea, 1)=P(nea, 1)*pixthetax*pixthetay;
@@ -377,10 +577,11 @@ dmat* shwfs_cog_nea(dmat** i0, dmat** cogmask, dmat** bkgrnd2, dmat** bkgrnd2c, 
    @param[in] nsa Number of subapertures.
    @param[in] cogthres Threshold of the CoG (see dcog()).
    @param[in] cogoff Offset subtracted in the CoG (see dcog()).
-   @param[in] pixthetax Pixel size along x in radian.
-   @param[in] pixthetay Pixel size along y in radian.
+   @param[in] det The detector (pixel size).
 */
-void shwfs_cog_gradoff(dmat* gradoff, dmat** i0, dmat** cogmask, long nsa, real cogthres, real cogoff, real pixthetax, real pixthetay){
+void shwfs_cog_gradoff(dmat* gradoff, dmat** i0, dmat** cogmask, long nsa, real cogthres, real cogoff, const shwfs_det_t *det){
+	const real pixthetax=det->pixthetax;
+	const real pixthetay=det->pixthetay;
 	for(long isa=0; isa<nsa; isa++){
 		real grad[2];
 		dcog(grad, i0[isa], 0, 0, cogthres, cogoff, 0, cogmask?cogmask[isa]:NULL);
@@ -389,43 +590,75 @@ void shwfs_cog_gradoff(dmat* gradoff, dmat** i0, dmat** cogmask, long nsa, real 
 	}
 }
 /**
+   Compute the expected sum of the pixels included in the CoG of each
+   subaperture image of a WFS with the residual background, to be used as the
+   denominator of the CoG (shwfs_grad_cfg_t.cogsum) so that the threshold or the
+   mask does not change the gain.
+
+   @param[out] cogsum The sum of each subaperture (nsa).
+   @param[in] i0 Subaperture images of the WFS (nsa).
+   @param[in] cogmask Mask for the CoG of each subaperture (nsa). May be NULL, otherwise cogthres is not used.
+   @param[in] det The detector (background levels and images).
+   @param[in] icol The column of the background images of det for this WFS.
+   @param[in] nsa Number of subapertures.
+   @param[in] cogthres Threshold of the CoG (see dcog()).
+   @param[in] cogoff Offset subtracted in the CoG (see dcog()).
+*/
+void shwfs_cog_sum(real *cogsum, dmat **i0, dmat **cogmask, const shwfs_det_t *det, int icol, long nsa,
+	real cogthres, real cogoff){
+	dmat *const *bkgrnd2=det->bkgrnd2?PCOLR(det->bkgrnd2, icol):NULL;
+	dmat *const *bkgrnd2c=det->bkgrnd2c?PCOLR(det->bkgrnd2c, icol):NULL;
+	dmat *im=NULL;
+	for(long isa=0; isa<nsa; isa++){
+		dcp(&im, i0[isa]);
+		dadds(im, det->bkgrnd-det->bkgrndc);
+		if(bkgrnd2) dadd(&im, 1, bkgrnd2[isa], 1);
+		if(bkgrnd2c) dadd(&im, 1, bkgrnd2c[isa], -1);
+		real gtmp[2];
+		cogsum[isa]=dcog(gtmp, im, 0, 0, cogmask?0:cogthres, cogoff, 0, cogmask?cogmask[isa]:NULL);
+	}
+	dfree(im);
+}
+/**
    Check the input of shwfs_grad().
 */
 static void shwfs_grad_check(const dcell *ints, const shwfs_grad_cfg_t *cfg){
-	if(!cfg||!cfg->saa||!(cfg->pixthetax>0)||!(cfg->pixthetay>0)){
-		error("saa, pixthetax, and pixthetay of cfg are required.\n");
+	if(!cfg||!cfg->saa||!cfg->det||!(cfg->det->pixthetax>0)||!(cfg->det->pixthetay>0)){
+		error("saa and det (with pixthetax and pixthetay) of cfg are required.\n");
 	}
+	const shwfs_model_t model0={0};
+	const shwfs_model_t *model=cfg->model?cfg->model:&model0;
 	const long nsa=PN(cfg->saa);
 #define CHECK_COL(A) if((A)&&(NX(A)!=nsa||(NY(A)>1&&cfg->icol>=NY(A)))){\
 		error(#A " is %ldx%ld, but there are %ld subapertures and icol=%d.\n", NX(A), NY(A), nsa, cfg->icol);}
 	if(!ints) error("ints is required.\n");
 	CHECK_COL(ints);
-	CHECK_COL(cfg->mtche);
-	CHECK_COL(cfg->i0sum);
-	CHECK_COL(cfg->cogmask);
-	CHECK_COL(cfg->cogsum);
-	CHECK_COL(cfg->i0);
+	CHECK_COL(model->mtche);
+	CHECK_COL(model->i0sum);
+	CHECK_COL(model->cogmask);
+	CHECK_COL(model->cogsum);
+	CHECK_COL(model->i0);
 #undef CHECK_COL
-	if(cfg->srot&&PN(cfg->srot)!=nsa){
-		error("srot has %ld elements, but there are %ld subapertures.\n", PN(cfg->srot), nsa);
+	if(cfg->det->srot&&PN(PR(cfg->det->srot, cfg->icol, 0))!=nsa){
+		error("srot has %ld elements, but there are %ld subapertures.\n", PN(PR(cfg->det->srot, cfg->icol, 0)), nsa);
 	}
 	switch(cfg->type){
 	case PTYPE_MF:
-		if(!cfg->mtche){
+		if(!model->mtche){
 			error("mtche is required for the matched filter.\n");
 		}
-		if((cfg->sigmatch==1&&!cfg->i0sum)||(cfg->sigmatch==2&&!cfg->i0sumsum)){
+		if((cfg->sigmatch==1&&!model->i0sum)||(cfg->sigmatch==2&&!model->i0sumsum)){
 			error("i0sum (sigmatch=1) or i0sumsum (sigmatch=2) is required for the matched filter.\n");
 		}
 		break;
 	case PTYPE_COG:
-		if(cfg->sigmatch==0&&!cfg->i0sum&&!cfg->cogsum&&!(cfg->siglev>0)){
+		if(cfg->sigmatch==0&&!model->i0sum&&!model->cogsum&&!(cfg->siglev>0)){
 			error("i0sum, cogsum, or siglev is required for CoG with sigmatch=0.\n");
 		}
 		break;
 	case PTYPE_CORR:
 	case PTYPE_CORRS:
-		if(!cfg->i0){
+		if(!model->i0){
 			error("i0 is required for correlation.\n");
 		}
 		break;
@@ -450,14 +683,16 @@ void shwfs_grad(dmat **pgrad, const dcell *ints_in, const shwfs_grad_cfg_t *cfg)
 	const int icol=cfg->icol;
 	const dmat *saa=cfg->saa;
 	const long nsa=PN(saa);
-	const real pixthetax=cfg->pixthetax;
-	const real pixthetay=cfg->pixthetay;
-	const real *srot=cfg->srot?P(cfg->srot):NULL;
+	const real pixthetax=cfg->det->pixthetax;
+	const real pixthetay=cfg->det->pixthetay;
+	const real *srot=cfg->det->srot?P(PR(cfg->det->srot, icol, 0)):NULL;
+	const shwfs_model_t model0={0};
+	const shwfs_model_t *model=cfg->model?cfg->model:&model0;
 	dmat *const *ints=PCOLR(ints_in, icol);
-	dmat *const *mtche=cfg->mtche?PCOLR(cfg->mtche, icol):NULL;
-	dmat *const *cogmask=(type==PTYPE_COG&&cfg->cogmask)?PCOLR(cfg->cogmask, icol):NULL;
-	dmat *const *i0=cfg->i0?PCOLR(cfg->i0, icol):NULL;
-	const dmat *i0sumc=(type==PTYPE_COG&&cfg->cogsum)?cfg->cogsum:cfg->i0sum;
+	dmat *const *mtche=model->mtche?PCOLR(model->mtche, icol):NULL;
+	dmat *const *cogmask=(type==PTYPE_COG&&model->cogmask)?PCOLR(model->cogmask, icol):NULL;
+	dmat *const *i0=model->i0?PCOLR(model->i0, icol):NULL;
+	const dmat *i0sumc=(type==PTYPE_COG&&model->cogsum)?model->cogsum:model->i0sum;
 	const real *i0sum=i0sumc?PCOLR(i0sumc, icol):NULL;
 	if(!*pgrad){
 		*pgrad=dnew(nsa*2, 1);
@@ -506,7 +741,7 @@ void shwfs_grad(dmat **pgrad, const dcell *ints_in, const shwfs_grad_cfg_t *cfg)
 				if(scale<=0||scale>10||!isfinite(scale)) scale=1;
 				break;
 			case 2://match globally.
-				scale=PR(cfg->i0sumsum, icol)/i1sum;
+				scale=PR(model->i0sumsum, icol)/i1sum;
 				break;
 			}
 			dmulvec(geach, mtche[isa], P(ints[isa]), scale);
@@ -607,4 +842,108 @@ void shwfs_cog_nea_sa(real* nea, const dmat* ints, const dmat* cogmask, real cog
 	nea[3]=nea[3]*stry;
 	nea[1]=nea[1]*stry;
 	nea[2]=nea[1];
+}
+/**
+   Add photon and read out noise (addnoise()) to the image of each subaperture
+   of a WFS, with the background removed by calibration subtracted.
+
+   @param[in,out] ints The image of each subaperture (nsa).
+   @param[in,out] rstat Random number generator.
+   @param[in] bkgrnd Background level per pixel.
+   @param[in] bkgrndc Background level per pixel removed by calibration.
+   @param[in] bkgrnd2 Background image of each subaperture (nsa). May be NULL.
+   @param[in] bkgrnd2c Background image removed by calibration of each subaperture (nsa). May be NULL.
+   @param[in] qe Quantum efficiency of each pixel. May be NULL.
+   @param[in] rne Read out noise per pixel.
+   @param[in] excess Excess noise factor (see addnoise()).
+*/
+void shwfs_ints_noise(dcell *ints, rand_t *rstat, real bkgrnd, real bkgrndc, dmat *const *bkgrnd2, dmat *const *bkgrnd2c,
+	const dmat *qe, real rne, real excess){
+	for(long isa=0; isa<NX(ints); isa++){
+		addnoise(P(ints, isa), rstat, bkgrnd, bkgrndc, bkgrnd2?bkgrnd2[isa]:NULL, bkgrnd2c?bkgrnd2c[isa]:NULL, qe, rne, excess);
+	}
+}
+/**
+   Free the lenslet array data and the struct.
+
+   @param[in] lenslet The lenslet array. May be NULL.
+*/
+void shwfs_lenslet_free(shwfs_lenslet_t *lenslet){
+	if(!lenslet) return;
+	ptsfree(lenslet->pts);
+	dspcellfree(lenslet->GS0);
+	cellfree(lenslet->saimcc);
+	if(lenslet->fieldstop){
+		for(int i=0; i<lenslet->nfieldstop; i++){
+			locfft_free(lenslet->fieldstop[i]);
+		}
+		free(lenslet->fieldstop);
+	}
+	free(lenslet);
+}
+/**
+   Free the detector data and the struct.
+
+   @param[in] det The detector. May be NULL.
+*/
+void shwfs_det_free(shwfs_det_t *det){
+	if(!det) return;
+	dfree(det->pixoffx);
+	dfree(det->pixoffy);
+	dtf_free(det->dtf);
+	dcellfree(det->srot);
+	dfree(det->qe);
+	dcellfree(det->bkgrnd2);
+	dcellfree(det->bkgrnd2c);
+	free(det);
+}
+/**
+   Free the model of the subaperture images and the struct.
+
+   @param[in] model The model. May be NULL.
+*/
+void shwfs_model_free(shwfs_model_t *model){
+	if(!model) return;
+	cellfree(model->sepsf);
+	cellfree(model->i0);
+	cellfree(model->gx);
+	cellfree(model->gy);
+	dfree(model->i0sum);
+	dfree(model->i0sumsum);
+	cellfree(model->mtche);
+	dcellfree(model->cogmask);
+	dfree(model->cogsum);
+	free(model);
+}
+/**
+   Clear one of the elongation transfer functions of the laser guide star
+   (etfprep or etfsim) and free it unless the other one shares it.
+
+   @param[in,out] lgs The laser guide star.
+   @param[in,out] petf Pointer to one of the ETF members of lgs. Set to NULL.
+*/
+void shwfs_lgs_etf_release(shwfs_lgs_t *lgs, etf_t **petf){
+	etf_t *etf=*petf;
+	*petf=NULL;
+	if(etf&&etf!=lgs->etfprep&&etf!=lgs->etfsim){
+		etf_free_do(etf);
+	}
+}
+/**
+   Free the laser guide star data and the struct.
+
+   @param[in] lgs The laser guide star. May be NULL.
+*/
+void shwfs_lgs_free(shwfs_lgs_t *lgs){
+	if(!lgs) return;
+	beam_free(lgs->llt);
+	dcellfree(lgs->srot);
+	dcellfree(lgs->srsa);
+	dfree(lgs->srsamax);
+	dcellfree(lgs->sodium);
+	dcellfree(lgs->sodiumprep);
+	shwfs_lgs_etf_release(lgs, &lgs->etfprep);
+	shwfs_lgs_etf_release(lgs, &lgs->etfsim);
+	cellfree(lgs->sodium_sepsf);
+	free(lgs);
 }

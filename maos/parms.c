@@ -654,6 +654,9 @@ static void readcfg_powfs(parms_t *parms){
 			if(powfsi->phytype_sim2==-1){
 				powfsi->phytype_sim2=powfsi->phytype_sim;
 			}
+			if(powfsi->phytype_recon==PTYPE_MAP||powfsi->phytype_sim==PTYPE_MAP||powfsi->phytype_sim2==PTYPE_MAP){
+				error("powfs%d: phytype=3 (MAP) is no longer supported in maos. It is available as shwfs_map() in lib/shwfs_utils.h.\n", ipowfs);
+			}
 			if(powfsi->phyusenea==-1){
 				if(powfsi->phytype_recon==PTYPE_COG){
 					powfsi->phyusenea=1;//COG use NEA by default
@@ -1994,7 +1997,6 @@ static void readcfg_dbg(parms_t *parms){
 	READ_INT(dbg.ecovxx);
 	READ_INT(dbg.useopdr);
 	READ_INT(dbg.cmpgpu);
-	READ_INT(dbg.wfslinearity);
 	READ_INT(dbg.nocgwarm);
 	if(readcfg_peek("dbg.test")){
 		READ_INT(dbg.test);
@@ -3931,7 +3933,7 @@ static void print_parms(const parms_t *parms){
 	"Skip",
 	"matched filter",
 	"CoG",
-	"Maximum a posteriori tracing (MAP)",
+	"Maximum a posteriori tracing (MAP, not supported)",
 	"correlation (peak first)",
 	"correlation (sum first)",
 	"Invalid"

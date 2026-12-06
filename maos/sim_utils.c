@@ -312,34 +312,8 @@ static void sodium_state(real* col, real* dh, const sim_t* simu, int ipowfs, int
    @return The weight of etfsim2 (0 to 1). 0 if not interpolating.
 */
 real sim_etf2wt(const sim_t* simu, int ipowfs, int isim){
-	const powfs_state_t* ps=simu->powfsstate+ipowfs;
+	const powfs_runtime_t* ps=&simu->powfs[ipowfs].rt;
 	return ps->etf_nstep>0?(real)(isim-ps->etf_isim0)/(real)ps->etf_nstep:0;
-}
-/**
-   Restore the simulation ETF to the first sodium profile column (llt.colsim)
-   without range offset at the start of a seed, so that the ETF updated by
-   sim_update_sodium() in the previous seed does not carry over. No-op for the
-   first seed.
-
-   @param[in,out] simu Simulation data.
-*/
-void sim_reset_sodium(sim_t* simu){
-	const parms_t* parms=simu->parms;
-	powfs_t* powfs=simu->powfs;
-	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
-		if(!parms->powfs[ipowfs].llt||!powfs[ipowfs].etfsim) continue;
-		const etf_t* etfsim=powfs[ipowfs].etfsim;
-		setup_shwfs_etf(powfs, parms, ipowfs, 1, parms->powfs[ipowfs].llt->colsim, 0, 0);
-		const int changed=powfs[ipowfs].etfsim!=etfsim||powfs[ipowfs].etfsim2;
-		etf_release(&powfs[ipowfs], &powfs[ipowfs].etfsim2);
-#if USE_CUDA
-		if(changed&&parms->gpu.wfs){
-			gpu_wfsgrad_update_etf(parms, powfs, ipowfs);
-		}
-#else
-		(void)changed;
-#endif
-	}
 }
 /**
    Evolving the Sodium layer by updating the elongation transfer function.
@@ -431,20 +405,21 @@ void sim_update_sodium(sim_t* simu){
 			real col0, dh0, col1, dh1;
 			sodium_state(&col0, &dh0, simu, ipowfs, isim, isim);
 			sodium_state(&col1, &dh1, simu, ipowfs, isim, isim1);
-			powfs_state_t* ps=simu->powfsstate+ipowfs;
-			if(col0!=floor(col0)&&ps->etf_nstep&&ps->etf_col==col0&&ps->etf_dh==dh0&&powfs[ipowfs].etfsim2){
-				//The interval starts where the previous one ended. setup_shwfs_etf() can only match integer columns.
-				etf_release(&powfs[ipowfs], &powfs[ipowfs].etfsim);
-				powfs[ipowfs].etfsim=powfs[ipowfs].etfsim2;
+			powfs_t* p=&powfs[ipowfs];
+			powfs_runtime_t* ps=&p->rt;
+			if(col0!=floor(col0)&&ps->etf_nstep&&ps->etf_col==col0&&ps->etf_dh==dh0&&ps->etfsim2){
+				//The interval starts where the previous one ended. powfs_runtime_etf() can only match integer columns.
+				powfs_runtime_etf_release(p, &ps->etfsim);
+				ps->etfsim=ps->etfsim2;
 			}else{
-				setup_shwfs_etf(powfs, parms, ipowfs, 1, col0, dh0, 0);
+				powfs_runtime_etf(powfs, parms, ipowfs, 0, col0, dh0);
 			}
 			if(col1!=col0 || dh1!=dh0){
-				setup_shwfs_etf(powfs, parms, ipowfs, 2, col1, dh1, 0);
-			}else if(powfs[ipowfs].etfsim2&&powfs[ipowfs].etfsim2!=powfs[ipowfs].etfsim){
+				powfs_runtime_etf(powfs, parms, ipowfs, 1, col1, dh1);
+			}else if(ps->etfsim2&&ps->etfsim2!=powfs_etfsim(p)){
 				//No change during the interval. Do not interpolate toward an old etfsim2.
-				etf_release(&powfs[ipowfs], &powfs[ipowfs].etfsim2);
-				powfs[ipowfs].etfsim2=powfs[ipowfs].etfsim;
+				powfs_runtime_etf_release(p, &ps->etfsim2);
+				ps->etfsim2=powfs_etfsim(p);
 			}
 			ps->etf_isim0=isim;
 			ps->etf_nstep=isim1-isim;
@@ -894,11 +869,6 @@ static void init_simu_wfs(sim_t* simu){
 		}
 		simu->gradlastol=dcellnew_dims(parms->nwfsr, 1, nnx, NULL);
 	}
-	simu->powfsstate=mycalloc(parms->npowfs, powfs_state_t);
-	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
-		simu->powfsstate[ipowfs].phytype_sim=parms->powfs[ipowfs].phytype_sim;
-	}
-	sim_reset_sodium(simu);
 	simu->gradacc=dcellnew(nwfs, 1);/*wfsgrad internal */
 	simu->gradcalc=dcellnew(nwfs, 1);
 	simu->gradoff=dcellnew(nwfs, 1);
@@ -912,13 +882,13 @@ static void init_simu_wfs(sim_t* simu){
 		P(simu->wfsopd, iwfs)=dnew(powfs[ipowfs].loc->nloc, 1);
 		if(parms->powfs[ipowfs].usephy){
 			if(parms->powfs[ipowfs].type==WFS_SH){
-				P(simu->ints, iwfs)=dcellnew_same(nsa, 1, powfs[ipowfs].pixpsax, powfs[ipowfs].pixpsay);
+				P(simu->ints, iwfs)=dcellnew_same(nsa, 1, powfs[ipowfs].det->pixpsax, powfs[ipowfs].det->pixpsay);
 			} else{
 				P(simu->ints, iwfs)=dcellnew_same(1, 1, powfs[ipowfs].saloc->nloc, powfs[ipowfs].pywfs->cfg->nside);
 			}
 		}
-		if(powfs[ipowfs].llt){//set up for LGS WFS in physical and geometric optics (see setup_shwfs_phy())
-			P(simu->lltopd, iwfs)=dnew(powfs[ipowfs].llt->pts->nxsa, powfs[ipowfs].llt->pts->nysa);
+		if(powfs[ipowfs].lgs&&powfs[ipowfs].lgs->llt){//set up for LGS WFS in physical and geometric optics (see setup_shwfs_phy())
+			P(simu->lltopd, iwfs)=dnew(powfs[ipowfs].lgs->llt->pts->nxsa, powfs[ipowfs].lgs->llt->pts->nysa);
 		}
 		if(parms->powfs[ipowfs].phystep!=0||P(parms->save.gradgeom, iwfs)||parms->powfs[ipowfs].pistatout){
 			P(simu->gradacc, iwfs)=dnew(nsa*ng, 1);
@@ -1000,8 +970,8 @@ static void init_simu_wfs(sim_t* simu){
 	/* For sky coverage telemetry output */
 	for(int iwfs=0; iwfs<nwfs; iwfs++){
 		int ipowfs=parms->wfs[iwfs].powfs;
-		long notfx=powfs[ipowfs].notfx;
-		long notfy=powfs[ipowfs].notfy;
+		long notfx=powfs[ipowfs].det?powfs[ipowfs].det->notfx:0;
+		long notfy=powfs[ipowfs].det?powfs[ipowfs].det->notfy:0;
 		long notf=MAX(notfx, notfy);
 		if(parms->powfs[ipowfs].psfout){
 			const long nsa=powfs[ipowfs].saloc->nloc;
@@ -1044,7 +1014,7 @@ static void init_simu_wfs(sim_t* simu){
 			}
 			save->wfsopd[iwfs]=zfarr_init(nstep, 1, "wfs%d_opd_%d.bin", iwfs, seed);
 			save->wfsopdol[iwfs]=zfarr_init(nstep, 1, "wfs%d_opdol_%d.bin", iwfs, seed);
-			if(powfs[ipowfs].llt){
+			if(powfs[ipowfs].lgs&&powfs[ipowfs].lgs->llt){
 				save->wfslltopd[iwfs]=zfarr_init(nstep, 1, "wfs%d_lltopd_%d.bin", iwfs, seed);
 			}
 		}
@@ -1124,7 +1094,7 @@ static void init_simu_wfs(sim_t* simu){
 				data->locout=powfs[ipowfs].loc;
 				tot=data->locout->nloc;
 			} else{
-				data->ptsout=powfs[ipowfs].pts;
+				data->ptsout=powfs[ipowfs].lenslet->pts;
 				tot=data->ptsout->nsa;
 			}
 			int nthread=isinf(data->hs)?2:8;//use more threads for LGS as ray tracing is slow due to cone coordinate.
@@ -1158,7 +1128,7 @@ static void init_simu_wfs(sim_t* simu){
 				data->locout=powfs[ipowfs].loc;
 				tot=data->locout->nloc;
 			} else{
-				data->ptsout=powfs[ipowfs].pts;
+				data->ptsout=powfs[ipowfs].lenslet->pts;
 				tot=data->ptsout->nsa;
 			}
 			int nthread=isinf(data->hs)?2:4;//use more threads for LGS as ray tracing is slow due to cone coordinate.
@@ -1547,11 +1517,13 @@ static void init_simu_moao(sim_t* simu){
 }
 
 /**
-   Restore the WFS references, NEA, and reconstructor modified by dither_post()
-   in the previous seed (matched filter or CoG update and the tomography update
-   with the new NEA) or by the Cn2 estimation (tomography regularization), so
-   that each seed starts from the setup-time state as simu->powfsstate does.
-   The Cn2 estimation accumulation is reset. No-op for the first seed.
+   Start each seed from the setup state: discard the WFS data changed during
+   the previous seed (powfs.rt: the model, references, and NEA updated by
+   dither_post(), the ETF of the evolving sodium profile, the sodium fitting
+   cache, and the gradient type in use; see powfs_runtime_reset()), and restore
+   the reconstructor modified by dither_post() (tomography update with the new
+   NEA) or by the Cn2 estimation (tomography regularization). The Cn2
+   estimation accumulation is reset. No-op for the first seed.
 
    @param[in,out] simu Simulation data.
 */
@@ -1560,14 +1532,20 @@ static void sim_restore_setup(sim_t* simu){
 	powfs_t* powfs=simu->powfs;
 	if(!powfs) return;
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
-		if(powfs_runtime_restore(powfs, ipowfs)){
-			info("powfs %d: restore the setup-time i0, references, and NEA.\n", ipowfs);
+		const int changed=powfs_runtime_reset(parms, powfs, ipowfs);
+		if(changed&1){
+			info("powfs %d: use the setup i0, references, and NEA again.\n", ipowfs);
+		}
 #if USE_CUDA
-			if(parms->gpu.wfs){
+		if(parms->gpu.wfs){
+			if(changed&1){
 				gpu_wfsgrad_update_ref(parms, powfs, ipowfs, parms->powfs[ipowfs].phytype_sim);
 			}
-#endif
+			if(changed&2){
+				gpu_wfsgrad_update_etf(parms, powfs, ipowfs);
+			}
 		}
+#endif
 	}
 	recon_t* recon=simu->recon;
 	if(!recon) return;
@@ -1995,7 +1973,6 @@ void sim_free(sim_t* simu){
 	dcellfree(simu->ltpm_real);
 	dcellfree(save->ltpm_real);
 	free(simu->wfsflags);
-	free(simu->powfsstate);
 	dfree(simu->winddir);
 	free(simu->save);
 	free(simu);
@@ -2298,8 +2275,9 @@ void save_skyc(powfs_t* powfs, recon_t* recon, const parms_t* parms){
 	fprintf(fp, "]\n");
 	fprintf(fp, "maos.ncomp=[");
 	for(int ipowfs=0; ipowfs<npowfs_ngs; ipowfs++){
-		fprintf(fp, "%d ", powfs[powfs_ngs[ipowfs]].notfx);
-		if(powfs[powfs_ngs[ipowfs]].notfx!=powfs[powfs_ngs[ipowfs]].notfy){
+		const shwfs_det_t *det=powfs[powfs_ngs[ipowfs]].det;
+		fprintf(fp, "%d ", det?det->notfx:0);
+		if(det&&det->notfx!=det->notfy){
 			error("Invalid\n");
 		}
 	}

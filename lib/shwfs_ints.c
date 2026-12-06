@@ -106,12 +106,14 @@ static cmat *work_get(shwfs_ints_work_t *work, int iw, long nx, long ny){
    Check the input of shwfs_ints().
 */
 static void shwfs_ints_check(const shwfs_ints_cfg_t *cfg, const dcell *ints, const dcell *pistat, long isa0, long isa1){
-	if(!cfg||!cfg->pts||!cfg->amp||!cfg->dtf||!cfg->opd||!cfg->wvlwts){
-		error("pts, amp, dtf, opd, and wvlwts of cfg are required.\n");
+	if(!cfg||!cfg->lenslet||!cfg->lenslet->pts||!cfg->amp||!cfg->det||!cfg->det->dtf||!cfg->opd||!cfg->wvlwts){
+		error("lenslet (with pts), amp, det (with dtf), opd, and wvlwts of cfg are required.\n");
 	}
-	const long nsa=cfg->pts->nsa;
-	const long npsa=cfg->pts->nxsa*cfg->pts->nxsa;
-	const int nwvl=cfg->dtf[0].nwvl;
+	const pts_t *pts=cfg->lenslet->pts;
+	const dtf_t *dtf=cfg->det->dtf;
+	const long nsa=pts->nsa;
+	const long npsa=pts->nxsa*pts->nxsa;
+	const int nwvl=dtf[0].nwvl;
 	if(PN(cfg->opd)!=nsa*npsa||PN(cfg->amp)!=nsa*npsa){
 		error("opd (%ld) and amp (%ld) should have %ld points (nsa*nxsa*nxsa).\n", PN(cfg->opd), PN(cfg->amp), nsa*npsa);
 	}
@@ -121,9 +123,9 @@ static void shwfs_ints_check(const shwfs_ints_cfg_t *cfg, const dcell *ints, con
 	if(isa0<0||isa1>nsa||isa0>isa1){
 		error("The subaperture range [%ld, %ld) is outside of [0, %ld).\n", isa0, isa1, nsa);
 	}
-	const int embfac=cfg->embfac>0?cfg->embfac:2;
-	const real dsa=cfg->pts->nxsa*cfg->pts->dx;
-	if(fabs(cfg->dtf[0].dtheta*dsa*embfac/cfg->dtf[0].wvl-1)>1e-6){
+	const int embfac=cfg->det->embfac>0?cfg->det->embfac:2;
+	const real dsa=pts->nxsa*pts->dx;
+	if(fabs(dtf[0].dtheta*dsa*embfac/dtf[0].wvl-1)>1e-6){
 		error("dtf is made with a different embfac or subaperture size than embfac=%d and pts.\n", embfac);
 	}
 	if(cfg->uplink_opd&&(!cfg->uplink||PN(cfg->uplink_opd)!=cfg->uplink->loc->nloc)){
@@ -169,12 +171,12 @@ static void shwfs_ints_check(const shwfs_ints_cfg_t *cfg, const dcell *ints, con
 void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_t *cfg,
 	long isa0, long isa1, shwfs_ints_work_t *work){
 	shwfs_ints_check(cfg, ints, pistat, isa0, isa1);
-	const pts_t *pts=cfg->pts;
-	const dtf_t *dtf=cfg->dtf;
+	const pts_t *pts=cfg->lenslet->pts;
+	const dtf_t *dtf=cfg->det->dtf;
 	const dmat *opd=cfg->opd;
 	const dmat *lltopd=cfg->uplink_opd;
 	const dmat *wvlwts=cfg->wvlwts;
-	const int embfac=cfg->embfac>0?cfg->embfac:2;
+	const int embfac=cfg->det->embfac>0?cfg->det->embfac:2;
 	const int illt=cfg->illt;
 	const int hasetf=cfg->etf!=NULL;
 	const long nsa=pts->nsa;
@@ -193,7 +195,7 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 	cmat *lwvf=NULL;
 	//this coefficient normalize the complex psf so its abs2 sum to 1.
 	//nopd scales the amplitude map, nwvf canceling the scaling of FFT.
-	real norm_psf=sqrt(cfg->areascale>0?cfg->areascale:1)/(real)(nopd*nwvf);
+	real norm_psf=sqrt(cfg->lenslet->areascale>0?cfg->lenslet->areascale:1)/(real)(nopd*nwvf);
 	/*normalized pistat. notf is due to a pair of FFT on psf. */
 	real norm_pistat=norm_psf*norm_psf/((real)notfx*notfy);
 	/*this notfx*notfy is due to cfft2 after cwm and detector transfer function. */
