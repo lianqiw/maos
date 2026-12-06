@@ -116,8 +116,10 @@ passed to \c maos. \c scripts/maos_check_all.sh runs it for 5, 10, and 30 m,
 on GPU and CPU (with \c maos_check.sh in \c PATH). A configuration fails
 (flag \c F) if maos fails or either result differs from the reference by more
 than about 10%, and is marked \c ? if it differs by more than 3%. The script
-runs maos with \c MAOS_MEM_DEBUG=1: a configuration also fails if more than
-64 kB is not freed (\c L), while smaller leaks are only reported (\c l). The
+runs maos with \c MAOS_MEM_DEBUG=2 (address only accounting; set
+\c MAOS_MEM_DEBUG=1 to also print where leaked memory was allocated): a
+configuration also fails if more than 64 kB is not freed (\c L), while smaller
+leaks are only reported (\c l). The
 number of warnings is shown as well. The script exits with the number of
 failures. The reference values are the \c REF_GPU and \c REF_CPU arrays (wavefront
 error) and \c REF_GPU_TT and \c REF_CPU_TT (tip/tilt) in the script, one set per
@@ -163,7 +165,7 @@ saved to \c maos_check_*.* files.
 
 The routines in \c lib and the type generic math routines in \c math are
 exported to Python and MATLAB from their declarations, so the format of the doc
-comments and struct definitions in the parsed headers matters.
+comments and struct definitions in the parsed headers matters. \ref page41_python describes their use from Python.
 
 - \c lib/*.h: each function is exported under its name, except that functions
   named \c aolib_X in \c lib/aolib.h (wrappers in \c lib/aolib.c of

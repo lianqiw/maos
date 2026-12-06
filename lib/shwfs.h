@@ -74,6 +74,31 @@ typedef struct shwfs_det_t{
 }shwfs_det_t;
 void shwfs_det_free(shwfs_det_t *det);
 /**
+   Configuration of shwfs_det_new(). The arrays are referenced (not copied) by
+   the detector.
+*/
+typedef struct shwfs_det_cfg_t{
+	const pts_t *pts;      /**<The subapertures (dsa and nxsa). Required.*/
+	const dmat *wvl;       /**<Wavelength (m) of each DTF. Required.*/
+	int pixpsax;           /**<Number of pixels along x (or radial) of each subaperture. Required.*/
+	int pixpsay;           /**<Number of pixels along y (or azimuthal) of each subaperture. Required.*/
+	real pixthetax;        /**<Pixel size (radian) along x, or radial for radial pixels. Required.*/
+	real pixthetay;        /**<Pixel size (radian) along y, or azimuthal for radial pixels. Required.*/
+	const dcell *srot;     /**<Angle (radian) of the radial direction of each subaperture for radial pixels. NULL: x/y pixels.*/
+	int embfac;            /**<Embedding factor of the wavefront for the FFT. Default (0): 2.*/
+	int notf;              /**<Size of the OTF (rounded up to even). 0: from the field of view of the detector (shwfs_notf()).*/
+	const dmat *pixoffx;   /**<Offset (pixel) of the image along x (or radial) of each subaperture. May be NULL.*/
+	const dmat *pixoffy;   /**<Offset (pixel) of the image along y (or azimuthal) of each subaperture. May be NULL.*/
+	real pixblur;          /**<Blurring of the pixels (charge diffusion), as a fraction of the pixel size.*/
+	real rne;              /**<Read out noise (electron) per pixel per frame.*/
+	const dmat *qe;        /**<Quantum efficiency of each pixel. May be NULL.*/
+	real bkgrnd;           /**<Background (photon) per pixel per frame.*/
+	real bkgrndc;          /**<Background (photon) per pixel per frame removed by calibration.*/
+	const dcell *bkgrnd2;  /**<Background image of each subaperture (nsa*1 or nsa*nwfs) per frame. May be NULL.*/
+	const dcell *bkgrnd2c; /**<Background image removed by calibration of each subaperture. May be NULL.*/
+}shwfs_det_cfg_t;
+shwfs_det_t *shwfs_det_new(const shwfs_det_cfg_t *cfg);
+/**
    The model of the subaperture images of a type of Shack-Hartmann WFS used for
    pixel processing (matched filter, CoG, correlation). The arrays have a column
    for each WFS, or a single column shared by all.

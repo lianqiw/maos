@@ -898,6 +898,62 @@ void shwfs_det_free(shwfs_det_t *det){
 	free(det);
 }
 /**
+   Make the detector of a Shack-Hartmann WFS: the pixels, noise, and
+   background from cfg, the size of the OTF (cfg->notf, or large enough for
+   the field of view of the detector at the PSF sampling of the shortest
+   wavelength), and the detector transfer function of each wavelength
+   (mkdtf()).
+
+   @param[in] cfg The configuration.
+   @return The detector, to be freed by shwfs_det_free().
+*/
+shwfs_det_t *shwfs_det_new(const shwfs_det_cfg_t *cfg){
+	if(!cfg||!cfg->pts||!cfg->wvl||cfg->pixpsax<=0||cfg->pixpsay<=0||!(cfg->pixthetax>0)||!(cfg->pixthetay>0)){
+		error("Invalid configuration: pts, wvl, pixpsax, pixpsay, pixthetax, pixthetay are required.\n");
+		return NULL;
+	}
+	shwfs_det_t *det=mycalloc(1, shwfs_det_t);
+	det->pixpsax=cfg->pixpsax;
+	det->pixpsay=cfg->pixpsay;
+	det->pixthetax=cfg->pixthetax;
+	det->pixthetay=cfg->pixthetay;
+	det->srot=dcellref(cfg->srot);
+	det->embfac=cfg->embfac?cfg->embfac:2;
+	det->rne=cfg->rne;
+	det->qe=dref(cfg->qe);
+	det->bkgrnd=cfg->bkgrnd;
+	det->bkgrndc=cfg->bkgrndc;
+	det->bkgrnd2=dcellref(cfg->bkgrnd2);
+	det->bkgrnd2c=dcellref(cfg->bkgrnd2c);
+	det->pixoffx=dref(cfg->pixoffx);
+	det->pixoffy=dref(cfg->pixoffy);
+	const real dsa=cfg->pts->dsa;
+	/*to avoid aliasing, fft warping. usually 2. */
+	const real safov=MAX(det->pixpsax*det->pixthetax, det->pixpsay*det->pixthetay);
+	const real wvlmin=dmin(cfg->wvl);//shortest wavelength has the finest PSF sampling
+	const real dtheta=wvlmin/(dsa*det->embfac);/*PSF sampling. */
+	/*size required to form detector image. */
+	int notf;
+	const char *okind;
+	if(cfg->notf){
+		notf=(cfg->notf+1)/2*2;
+		okind="input";
+	} else{
+		notf=(int)shwfs_notf(cfg->pts->nxsa, dsa, det->embfac, wvlmin, safov);
+		okind="calculated";
+	}
+	det->notfx=notf;
+	det->notfy=notf;
+	info("OTF dimension is %dx%d (%s)\n", det->notfx, det->notfy, okind);
+	if(safov>dtheta*notf){
+		warning("Subaperture PSF size (%.3f\") is smaller than detector FoV (%.3f\").\n",
+			dtheta*notf*RAD2AS, safov*RAD2AS);
+	}
+	det->dtf=mkdtf(cfg->wvl, dsa, det->embfac, det->notfx, det->notfy, det->pixpsax, det->pixpsay,
+		det->pixthetax, det->pixthetay, det->pixoffx, det->pixoffy, cfg->pixblur, det->srot);
+	return det;
+}
+/**
    Free the model of the subaperture images and the struct.
 
    @param[in] model The model. May be NULL.

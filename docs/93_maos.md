@@ -31,8 +31,11 @@ layers above it (this is also the \c SUBDIRS build order in \c Makefile.am):
    basic types, not \c maos structs. \c lib/aolib.c builds \c bin/aolib.so,
    which is used by the Python (\c scripts/libaos.py) and Matlab interfaces.
 4. \c cuda/: GPU versions of the simulation and reconstruction, organized as
-   \c cuda/math, \c cuda/recon, and \c cuda/sim. They mirror the CPU code
-   paths and are compiled only when CUDA is found (\c USE_CUDA).
+   \c cuda/math, \c cuda/lib, \c cuda/sim, and \c cuda/recon. They mirror
+   the CPU code paths and are compiled only when CUDA is found (\c USE_CUDA).
+   \c cuda/lib mirrors \c lib/: generic GPU routines and classes made from the
+   \c lib structs (such as \c cupywfs_t for the pyramid WFS) that own their
+   GPU data and do not depend on \c maos; \c cuda/sim is the \c maos glue.
 5. \c maos/: the simulator.
 6. \c skyc/: sky coverage post processing, a separate executable with its own
    parameters (see \ref skycoverage).
@@ -226,8 +229,9 @@ tasks can be scheduled.
 \c sys/mem.h replaces \c malloc, \c calloc, \c realloc, and \c free (in C code)
 with wrappers that record every allocation when memory debugging is enabled.
 It is enabled by default in debug builds (\c --enable-debug) and can be set
-with the environment variable \c MAOS_MEM_DEBUG=1 or 0. At exit, the
-unreleased memory is printed together with the backtrace of its allocation.
+with the environment variable \c MAOS_MEM_DEBUG (0: off, 1: on, 2: on without
+the call location). At exit, the unreleased memory is printed together with
+the backtrace of its allocation (with 1).
 \c MAOS_MEM_VERBOSE=1 prints every allocation and free. Use \c mycalloc(n,
 type) and \c mymalloc(n, type) to allocate typed memory. See
 \ref page95_profiling.

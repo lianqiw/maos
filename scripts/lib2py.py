@@ -206,8 +206,8 @@ def handle_type(argtype, argname, leading, isconst=False):
     else:
         py2c=pytype+'('+argname+')'
         if isref: #pointer input
-            if pytype=='loc':
-                py2c='byref('+py2c+')'
+            if pytype=='loc': #None is NULL
+                py2c='py2locref('+argname+')'
             elif pytype in ('c_double', 'c_float', 'c_real') and isout: #scalar output
                 py2c='byref('+argname+')'
             elif pytype=='c_double' or pytype=='c_float': #array input

@@ -46,13 +46,13 @@ const int TT_NBX=128;
    decomposition: cc={sum(amp*phi*phi), sum(amp*phi), sum(amp*phi*x),
    sum(amp*phi*y)}. Requires blockDim.x==TT_NBX.
 
-   @param[in,out] cc Coefficients (4 elements), accumulated into. Must be zeroed by the caller.
+   @param[out] part Partial sums: gridDim.x for each of the 4 coefficients, added in a fixed order by calc_ptt().
    @param[in] loc Location of points.
    @param[in] nloc Number of points.
    @param[in] phi Phase at every point.
    @param[in] amp Amplitude at every point.
 */
-__global__ static void calc_ptt_do(Real* cc, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
+__global__ static void calc_ptt_do(double* part, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
 	const Real* restrict amp){
 	__shared__ double ccb[4][TT_NBX];//accumulate in double to avoid round off
 
@@ -77,7 +77,7 @@ __global__ static void calc_ptt_do(Real* cc, const Real(*restrict loc)[2], const
 	}
 	__syncthreads();
 	if(threadIdx.x<4){
-		atomicAdd(&cc[threadIdx.x], (Real)ccb[threadIdx.x][0]);
+		part[threadIdx.x*gridDim.x+blockIdx.x]=ccb[threadIdx.x][0];
 	}
 }
 /**
@@ -93,8 +93,12 @@ __global__ static void calc_ptt_do(Real* cc, const Real(*restrict loc)[2], const
 static void calc_ptt(Real* cc, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
 	const Real* restrict amp, stream_t& stream){
 	DO(cudaMemsetAsync(cc, 0, 4*sizeof(Real), stream));
-	calc_ptt_do<<<DIM(nloc, TT_NBX), 0, stream>>>
-		(cc, loc, nloc, phi, amp);
+	//deterministic: the partial sums of the blocks are added in a fixed order
+	const int nblock=MIN((nloc+TT_NBX-1)/TT_NBX, NG1D);
+	double* part=reduce_part_new(4*nblock, stream);
+	calc_ptt_do<<<nblock, MIN(nloc, TT_NBX), 0, stream>>>
+		(part, loc, nloc, phi, amp);
+	reduce_part_add(cc, part, nblock, 4, stream);
 }
 /**
    Let M be the modal matrix of pistion/tip/tilt. From ccb, which contains
@@ -137,13 +141,13 @@ static int calc_ptt_post(real* rmsout, real* coeffout, const real ipcc, const dm
    sum(amp*phi*y), sum(amp*phi*x*x), sum(amp*phi*y*y), sum(amp*phi*x*y)}.
    Requires blockDim.x==TT_NBX.
 
-   @param[in,out] cc Coefficients (7 elements), accumulated into. Must be zeroed by the caller.
+   @param[out] part Partial sums: gridDim.x for each of the 7 coefficients, added in a fixed order by calc_ngsmod().
    @param[in] loc Location of points.
    @param[in] nloc Number of points.
    @param[in] phi Phase at every point.
    @param[in] amp Amplitude at every point.
 */
-__global__ static void calc_ngsmod_do(Real* cc, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
+__global__ static void calc_ngsmod_do(double* part, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
 	const Real* restrict amp){
 	__shared__ double ccb[7][TT_NBX];//accumulate in double to avoid round off
 
@@ -175,7 +179,7 @@ __global__ static void calc_ngsmod_do(Real* cc, const Real(*restrict loc)[2], co
 	__syncthreads();
 
 	if(threadIdx.x<7){
-		atomicAdd(&cc[threadIdx.x], (Real)ccb[threadIdx.x][0]);
+		part[threadIdx.x*gridDim.x+blockIdx.x]=ccb[threadIdx.x][0];
 	}
 }
 /**
@@ -191,13 +195,19 @@ __global__ static void calc_ngsmod_do(Real* cc, const Real(*restrict loc)[2], co
 static void calc_ngsmod(Real* cc, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
 	const Real* restrict amp, stream_t& stream){
 	DO(cudaMemsetAsync(cc, 0, 7*sizeof(Real), stream));
-	calc_ngsmod_do<<<DIM(nloc, TT_NBX), 0, stream>>>
-		(cc, loc, nloc, phi, amp);
+	//deterministic: the partial sums of the blocks are added in a fixed order
+	const int nblock=MIN((nloc+TT_NBX-1)/TT_NBX, NG1D);
+	double* part=reduce_part_new(7*nblock, stream);
+	calc_ngsmod_do<<<nblock, MIN(nloc, TT_NBX), 0, stream>>>
+		(part, loc, nloc, phi, amp);
+	reduce_part_add(cc, part, nblock, 7, stream);
 }
 
 /**
-   Accumulate the complex sum of amp*exp(i*kk*opd), whose squared magnitude is
-   the peak of the PSF (Strehl). Requires 2*blockDim.x Real shared memory.
+   Partial sums of the complex sum of amp*exp(i*kk*opd), whose squared
+   magnitude is the peak of the PSF (Strehl): the real part of each block in
+   part[blockIdx.x] and the imaginary part in part[gridDim.x+blockIdx.x], added
+   in a fixed order by strehlcomp(). Requires 2*blockDim.x Real shared memory.
 
    @param[in,out] strehlc Complex result, accumulated into. Nothing is saved if NULL.
    @param[in] opd OPD at every point.
@@ -206,7 +216,7 @@ static void calc_ngsmod(Real* cc, const Real(*restrict loc)[2], const int nloc, 
    @param[in] kk Wave number 2*pi/wavelength.
 */
 __global__ static void
-strehlcomp_do(Comp* strehlc,
+strehlcomp_do(double* part,
 	const Real* opd, const Real* amp, const int nloc, const Real kk){
 	extern __shared__ Real sbx[];
 	Real* sby=sbx+blockDim.x;
@@ -226,12 +236,27 @@ strehlcomp_do(Comp* strehlc,
 		}
 	}
 	if(threadIdx.x==0){
-		if(strehlc){
-			atomicAdd((Real*)strehlc, sbx[0]);
-			atomicAdd((Real*)strehlc+1, sby[0]);
-		}
+		part[blockIdx.x]=sbx[0];
+		part[gridDim.x+blockIdx.x]=sby[0];
 		//donot try to accumuate x*x+y*y. that is not correct because of many blocks.
 	}
+}
+/**
+   Accumulate the complex sum of amp*exp(i*kk*opd) into strehlc, adding the
+   partial sums of the blocks in a fixed order (deterministic).
+
+   @param[in,out] strehlc Complex sum in device memory, accumulated into.
+   @param[in] opd OPD at every point.
+   @param[in] amp Amplitude at every point.
+   @param[in] nloc Number of points.
+   @param[in] kk Wave number 2*pi/wavelength.
+   @param[in] stream CUDA stream.
+*/
+static void strehlcomp(Comp* strehlc, const Real* opd, const Real* amp, const int nloc, const Real kk, cudaStream_t stream){
+	const int nblock=reduce_nblock(nloc);
+	double* part=reduce_part_new(2*nblock, stream);
+	strehlcomp_do<<<nblock, DIM_REDUCE, DIM_REDUCE*sizeof(Real)*2, stream>>>(part, opd, amp, nloc, kk);
+	reduce_part_add((Real*)strehlc, part, nblock, 2, stream);
 }
 /**
    Compute complex PSF for each wavelength.
@@ -251,8 +276,7 @@ static void psfcomp(cuccell psfs, const curmat& iopdevl, int nwvl, int ievl, int
 			psf=cucmat(cuglobal->perf.psfsize[iwvl], cuglobal->perf.psfsize[iwvl]);
 		}
 		if(cuglobal->perf.psfsize[iwvl]==1){
-			strehlcomp_do<<<REDUCE(nloc), DIM_REDUCE*sizeof(Comp), stream>>>
-				(psf(), iopdevl(), cudata->perf.amp, nloc, 2.*M_PI/cuglobal->perf.wvls[iwvl]);
+			strehlcomp(psf(), iopdevl(), cudata->perf.amp, nloc, 2.*M_PI/cuglobal->perf.wvls[iwvl], stream);
 		} else{
 			if(wvf.Nx()!=cuglobal->perf.nembed[iwvl]){
 				wvf=cucmat(cuglobal->perf.nembed[iwvl], cuglobal->perf.nembed[iwvl]);
@@ -290,8 +314,7 @@ static void psfcomp_r(curmat* psf, const curmat& iopdevl, int nwvl, int ievl, in
 		}
 		if(!psf[iwvl]) psf[iwvl]=curmat(cuglobal->perf.psfsize[iwvl], cuglobal->perf.psfsize[iwvl]);
 		if(cuglobal->perf.psfsize[iwvl]==1){
-			strehlcomp_do<<<REDUCE(nloc), DIM_REDUCE*sizeof(Real)*2, stream>>>
-				(wvf(), iopdevl(), cudata->perf.amp, nloc, 2.*M_PI/cuglobal->perf.wvls[iwvl]);
+			strehlcomp(wvf(), iopdevl(), cudata->perf.amp, nloc, 2.*M_PI/cuglobal->perf.wvls[iwvl], stream);
 				//do abs2.
 			addcabs2_do<<<1, 1, 0, stream>>>(psf[iwvl](), 1.f, wvf(), 1.f, 1);
 		} else{

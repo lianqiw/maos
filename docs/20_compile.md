@@ -288,32 +288,18 @@ can be viewed remotely.
 
 ### Python scripts {#compile-python}
 
-The `scripts` folder contains Python routines. Add it to the module search
-path, e.g., `export PYTHONPATH=$src_dir/scripts`. They need `numpy` and
-`scipy`; `draw.py` also needs `matplotlib`.
-
-- `readbin.py`: `readbin(filename)` reads `.bin` and `.fits` files (also
-  gzip compressed). The arrays carry the header in `.header`, and its
-  key=value entries in `.keys` and as attributes (e.g., `psf.wvl`).
-- `maos_result.py`: `maos_res()` and related functions read and average the
-  wavefront error results in result folders (see \ref page40_results).
-- `draw.py`: `draw(loc, opd)` plots an OPD defined on coordinates `loc`;
-  `draw(map)` plots a 2-d array.
-- `libaos.py`: wraps the `lib` routines and the math routines (those that
-  numpy and scipy do not provide, e.g., `pinv` with weighting and thresholds,
-  `svd_pow`, `embed`, `cog`, `gauss_fit`, `enc`) in `bin/aolib.so` with
-  `ctypes` (through `interface.py`). A math routine is available for each type
-  (`dpinv`, `spinv`, `cpinv`, `zpinv`) and without the prefix (`pinv`), which
-  selects it by the dtype of the data. It includes `read()` and `write()` for
-  `.bin` and `.fits` files. Set the environment variable `MAOS_AOLIB` to the full
-  path of `aolib.so`, e.g., `export MAOS_AOLIB=~/work/maos/optim/bin/aolib.so`.
-  `libaos.py` is not in the repository; the build generates it from the
-  headers (with `python3`); see \ref devel-bindings.
-- `maos_client.py`: an interface to a running `maos`, see
-  \ref compile-maos-client.
-
-Readers for other languages are also provided: `readbin.m` (MATLAB),
-`readbin.pro` (IDL), and `readbin.jl` (Julia).
+The `scripts` folder contains Python modules: `readbin.py` and
+`maos_result.py` read and average the results, `libaos.py` calls the C
+routines of `lib` and `math` in `bin/aolib.so`, `maos_wfs.py` simulates
+Shack-Hartmann and pyramid wavefront sensors on CPU or GPU, `draw.py` plots,
+and `maos_client.py` talks to a running `maos` (\ref compile-maos-client).
+They need `numpy` and `scipy`. Set up the environment with
+```
+export PYTHONPATH=$src_dir/scripts
+export MAOS_AOLIB=~/work/maos/optim/bin/aolib.so
+```
+\ref page41_python describes their use. Readers for other languages are also
+provided: `readbin.m` (MATLAB), `readbin.pro` (IDL), and `readbin.jl` (Julia).
 
 ## Troubleshooting {#compile-trouble}
 

@@ -528,6 +528,44 @@ static void shwfs_notf_pixoff_test(void **state){
 	locfree(saloc);
 }
 
+/** Detector: fields from the configuration, OTF size, and the DTF of mkdtf(). */
+static void shwfs_det_new_test(void **state){
+	(void)state;
+	const real dsa=0.5, pixtheta=1e-6;
+	loc_t *saloc=shwfs_saloc(4, dsa, 0, 0, 0);
+	pts_t *pts=shwfs_pts(saloc, dsa, dsa/8);
+	dmat *wvl=dnew(2, 1); P(wvl, 0)=1e-6; P(wvl, 1)=0.8e-6;
+	dmat *pixoffx=dnew(saloc->nloc, 1); dset(pixoffx, 0.2);
+	shwfs_det_cfg_t cfg={.pts=pts, .wvl=wvl, .pixpsax=6, .pixpsay=4, .pixthetax=pixtheta, .pixthetay=pixtheta,
+		.pixoffx=pixoffx, .pixblur=0.3, .rne=3, .bkgrnd=10, .bkgrndc=9};
+	shwfs_det_t *det=shwfs_det_new(&cfg);
+	assert_int_equal(det->pixpsax, 6);
+	assert_int_equal(det->pixpsay, 4);
+	assert_int_equal(det->embfac, 2);//default
+	assert_float_equal(det->rne, 3, 0);
+	assert_float_equal(det->bkgrndc, 9, 0);
+	assert_ptr_equal(P(det->pixoffx), P(pixoffx));//referenced
+	assert_null(det->pixoffy);
+	assert_int_equal(det->notfx, shwfs_notf(pts->nxsa, dsa, 2, 0.8e-6, 6*pixtheta));
+	assert_int_equal(det->notfy, det->notfx);
+	dtf_t *dtf=mkdtf(wvl, dsa, 2, det->notfx, det->notfy, 6, 4, pixtheta, pixtheta, pixoffx, NULL, 0.3, NULL);
+	for(int iwvl=0; iwvl<2; iwvl++){
+		assert_float_equal(det->dtf[iwvl].wvl, P(wvl, iwvl), 0);
+		dmat *a=P(det->dtf[iwvl].nominal, 0), *b=P(dtf[iwvl].nominal, 0);
+		assert_int_equal(PN(a), PN(b));
+		for(long i=0; i<PN(a); i++){
+			assert_float_equal(P(a, i), P(b, i), 0);
+		}
+	}
+	dtf_free(dtf);
+	shwfs_det_free(det);
+	cfg.notf=33;//rounded up to even
+	det=shwfs_det_new(&cfg);
+	assert_int_equal(det->notfx, 34);
+	shwfs_det_free(det);
+	dfree(pixoffx); dfree(wvl); ptsfree(pts); locfree(saloc);
+}
+
 /** CoG denominator with residual background, and noise added to pixel intensities. */
 static void shwfs_cog_sum_noise_test(void **state){
 	(void)state;
@@ -595,5 +633,6 @@ UNITTEST_MAIN(
 	cmocka_unit_test(shwfs_sa_reduce_test),
 	cmocka_unit_test(shwfs_srot_test),
 	cmocka_unit_test(shwfs_notf_pixoff_test),
+	cmocka_unit_test(shwfs_det_new_test),
 	cmocka_unit_test(shwfs_cog_sum_noise_test),
 )

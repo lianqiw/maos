@@ -571,7 +571,7 @@ them in the shell.
 | `MAOS_NO_RECON` | 0 | Set to 1 to skip reconstruction calls. |
 | `MAOS_KEEP_MEM` | 0 | Set to 1 to keep some temporary memory between time steps. |
 | `MAOS_TOMOSCALE` | 1e-12 | Scaling applied to the turbulence regularization terms in tomography to keep numbers in range, needed for single precision. |
-| `MAOS_MEM_DEBUG` | 0 (1 in debug builds) | Set to 1 to enable malloc/free accounting, which reports memory leaks at exit. |
+| `MAOS_MEM_DEBUG` | 0 (1 in debug builds) | Set to 1 to enable malloc/free accounting, which reports memory leaks at exit with the backtrace of their allocation, or 2 to record only the address and size (faster, less memory). |
 | `MAOS_MEM_VERBOSE` | 0 | Set to 1 or 2 to print every malloc/free call. |
 | `MAOS_MEM_FUNTRACE` | 0 | Set to 1 to record the allocating function name instead of a backtrace in memory accounting. |
 | `MAOS_GPU_DISABLE_<i>` | (unset) | Set to a nonzero value to exclude GPU `<i>` (nvidia-smi index). |

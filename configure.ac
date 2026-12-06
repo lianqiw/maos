@@ -353,6 +353,7 @@ AC_CONFIG_FILES( [Makefile
 	math/Makefile
 	lib/Makefile
 	cuda/math/Makefile
+	cuda/lib/Makefile
 	cuda/sim/Makefile
 	cuda/recon/Makefile
 	cuda/test/Makefile

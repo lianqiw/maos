@@ -1,0 +1,258 @@
+/*
+  Copyright 2009-2026 Lianqi Wang
+  
+  This file is part of Multithreaded Adaptive Optics Simulator (MAOS).
+
+  MAOS is free software: you can redistribute it and/or modify it under the
+  terms of the GNU General Public License as published by the Free Software
+  Foundation, either version 3 of the License, or (at your option) any later
+  version.
+
+  MAOS is distributed in the hope that it will be useful, but WITHOUT ANY
+  WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+  A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License along with
+  MAOS.  If not, see <http://www.gnu.org/licenses/>.
+*/
+/**
+   \file gpu_wfs_test.c
+
+   Compare the GPU WFS of lib/wfs_gpu.h (cuda/lib) with the CPU versions.
+   Returns 77 (skipped) if no GPU is available.
+*/
+#include "../../lib/aos.h"
+/**
+   Maximum absolute difference of a and b relative to the maximum absolute
+   value of a.
+*/
+static real reldiff(const dmat *a, const dmat *b){
+	if(!a||!b||PN(a)!=PN(b)) return INFINITY;
+	real dmax=0, amax=0;
+	for(long i=0; i<PN(a); i++){
+		dmax=MAX(dmax, fabs(P(a, i)-P(b, i)));
+		amax=MAX(amax, fabs(P(a, i)));
+	}
+	return amax>0?dmax/amax:dmax;
+}
+/**
+   Pyramid WFS: intensities and gradients of several frames, and the
+   interaction matrix of a few modes.
+*/
+static int test_pywfs(void){
+	const real tol=1e-4;//the GPU uses single precision
+	pywfs_cfg_t *pycfg=mycalloc(1, pywfs_cfg_t);
+	pycfg->order=16;
+	pycfg->siglev=1000;
+	pycfg->D=2;
+	pycfg->dx=1./32.;
+	pycfg->wvl=dnew(1, 1); P(pycfg->wvl, 0)=0.7e-6;
+	pywfs_t *pywfs=pywfs_new(pycfg, NULL, NULL, NULL);
+	cupywfs_t *cupywfs=cupywfs_new(pywfs, 0);
+	if(!cupywfs){
+		pywfs_free(pywfs);
+		pywfs_cfg_free(pycfg);
+		return 77;
+	}
+	const loc_t *loc=pywfs->locfft->loc;
+	const int nframe=3;
+	dmat *opd=dnew(loc->nloc, nframe);
+	for(long i=0; i<loc->nloc; i++){
+		const real x=loc->locx[i], y=loc->locy[i];
+		P(opd, i, 0)=50e-9*x;
+		P(opd, i, 1)=30e-9*(x*x-y*y)+20e-9*y;
+		P(opd, i, 2)=40e-9*(2*(x*x+y*y)-1)-10e-9*x*y;
+	}
+	dmat *ints_gpu=NULL, *grad_gpu=NULL;
+	cupywfs_ints(&ints_gpu, cupywfs, opd, pycfg->siglev);
+	cupywfs_grad(&grad_gpu, cupywfs, ints_gpu);
+	const long nsa=NX(ints_gpu);
+	const int nside=pycfg->nside;
+	const long ng=NX(grad_gpu);
+	int nfail=0;
+	for(int iframe=0; iframe<nframe; iframe++){
+		dmat *opdi=drefcols(opd, iframe, 1);
+		dmat *ints=NULL, *grad=NULL;
+		pywfs_ints(&ints, pywfs, opdi, pycfg->siglev);
+		pywfs_grad(&grad, pywfs, ints);
+		dmat *intsi=drefcols(ints_gpu, iframe*nside, nside);
+		dmat *gradi=drefcols(grad_gpu, iframe, 1);
+		real eints=reldiff(ints, intsi);
+		real egrad=reldiff(grad, gradi);
+		info("pywfs frame %d: ints %ldx%ld error %.2e, grad %ld error %.2e\n", iframe, nsa, NY(ints), eints, ng, egrad);
+		if(!(eints<tol&&egrad<tol)) nfail++;
+		dfree(opdi); dfree(ints); dfree(grad); dfree(intsi); dfree(gradi);
+	}
+	/*Interaction matrix of tip, tilt, and astigmatism defined on an actuator
+	  grid that extends beyond the pupil, as in maos. The CPU reference is
+	  computed here as in pywfs_mkg(), which caches its result in a file.*/
+	loc_t *aloc=mkannloc(2.5, 0, 0.125, 0);
+	dmat *mod=dnew(aloc->nloc, 3);
+	for(long i=0; i<aloc->nloc; i++){
+		P(mod, i, 0)=aloc->locx[i];
+		P(mod, i, 1)=aloc->locy[i];
+		P(mod, i, 2)=aloc->locx[i]*aloc->locy[i];
+	}
+	dmat *gg_gpu=cupywfs_mkg(cupywfs, aloc, mod, 0, 0);
+	dmat *gg=dnew(nsa*2, NY(mod));
+	{
+		dmat *opd0=dnew(loc->nloc, 1);
+		dmat *ints=NULL, *grad0=NULL;
+		pywfs_ints(&ints, pywfs, opd0, pycfg->siglev);
+		pywfs_grad(&grad0, pywfs, ints);
+		for(int imod=0; imod<NY(mod); imod++){
+			dmat *modi=drefcols(mod, imod, 1);
+			real tmax, tmin;
+			dmaxmin(modi, &tmax, &tmin);
+			const real poke=pycfg->poke/(tmax-tmin);
+			dmat *opdi=dnew(loc->nloc, 1);
+			prop(ADDR((propdata_t){.locin=aloc, .phiin=P(modi), .locout=loc, .phiout=P(opdi), .alpha=poke, .hs=pycfg->hs}));
+			dzero(ints);
+			pywfs_ints(&ints, pywfs, opdi, pycfg->siglev);
+			dmat *gradi=drefcols(gg, imod, 1);
+			pywfs_grad(&gradi, pywfs, ints);
+			dadd(&gradi, 1, grad0, -1);
+			dscale(gradi, 1./poke);
+			dfree(gradi); dfree(opdi); dfree(modi);
+		}
+		dfree(opd0); dfree(ints); dfree(grad0);
+	}
+	real emkg=reldiff(gg, gg_gpu);
+	info("pywfs mkg: %ldx%ld error %.2e\n", NX(gg), NY(gg), emkg);
+	if(!(emkg<1e-3)) nfail++;//finite difference of single precision gradients
+	dfree(gg); dfree(gg_gpu); dfree(mod); locfree(aloc);
+	dfree(opd); dfree(ints_gpu); dfree(grad_gpu);
+	cupywfs_free(cupywfs);
+	pywfs_free(pywfs);
+	pywfs_cfg_free(pycfg);
+	return nfail;
+}
+/**
+   Maximum relative difference of two cells of the same layout.
+*/
+static real reldiffcell(const dcell *a, const dcell *b){
+	if(!a||!b||PN(a)!=PN(b)) return INFINITY;
+	real dmax=0, amax=0;
+	for(long i=0; i<PN(a); i++){
+		const dmat *ai=P(a, i), *bi=P(b, i);
+		if(!ai||!bi||PN(ai)!=PN(bi)) return INFINITY;
+		for(long j=0; j<PN(ai); j++){
+			dmax=MAX(dmax, fabs(P(ai, j)-P(bi, j)));
+			amax=MAX(amax, fabs(P(ai, j)));
+		}
+	}
+	return amax>0?dmax/amax:dmax;
+}
+/**
+   CPU images of one frame (OPD column iframe of opd).
+*/
+static dcell *shwfs_ints_cpu(const shwfs_ints_cfg_t *cfg0, const dmat *opd, int iframe, shwfs_ints_work_t *work){
+	shwfs_ints_cfg_t cfg=*cfg0;
+	dmat *opdi=drefcols(opd, iframe, 1);
+	cfg.opd=opdi;
+	const long nsa=cfg.lenslet->pts->nsa;
+	dcell *ints=dcellnew_same(nsa, 1, cfg.det->pixpsax, cfg.det->pixpsay);
+	shwfs_ints(ints, NULL, NULL, &cfg, 0, nsa, work);
+	dfree(opdi);
+	return ints;
+}
+/**
+   Shack-Hartmann WFS: images of two frames, and CoG and matched filter
+   gradients.
+*/
+static int test_shwfs(void){
+	const real tol=1e-4;//the GPU uses single precision
+	const real dsa=0.5, pixtheta=0.5/206265.;
+	loc_t *saloc=shwfs_saloc(8, dsa, 0, 0, 0);
+	shwfs_lenslet_t lenslet={.pts=shwfs_pts(saloc, dsa, dsa/16), .areascale=1};
+	const pts_t *pts=lenslet.pts;
+	const long nsa=pts->nsa, nopd=nsa*pts->nxsa*pts->nxsa;
+	dmat *amp=dnew(nopd, 1); dset(amp, 1);
+	dmat *wvl=dnew(1, 1); P(wvl, 0)=0.7e-6;
+	dmat *wvlwts=dnew(1, 1); P(wvlwts, 0)=1;
+	shwfs_det_cfg_t detcfg={.pts=pts, .wvl=wvl, .pixpsax=8, .pixpsay=8, .pixthetax=pixtheta, .pixthetay=pixtheta, .pixblur=0.3};
+	shwfs_det_t *det=shwfs_det_new(&detcfg);
+	cushwfs_t *cushwfs=cushwfs_new(&lenslet, det, NULL, amp, 0, 0);
+	if(!cushwfs){
+		shwfs_det_free(det); ptsfree(lenslet.pts); locfree(saloc); dfree(amp); dfree(wvl); dfree(wvlwts);
+		return 77;
+	}
+	const real siglev=1000;
+	/*OPD: two frames with tip/tilt and astigmatism; three more for the derivatives of i0*/
+	dmat *opd=dnew(nopd, 5);
+	const real dtt=0.1*pixtheta;
+	for(long isa=0; isa<nsa; isa++){
+		for(long iy=0; iy<pts->nxsa; iy++){
+			for(long ix=0; ix<pts->nxsa; ix++){
+				const long i=(isa*pts->nxsa+iy)*pts->nxsa+ix;
+				const real x=pts->origx[isa]+ix*pts->dx, y=pts->origy[isa]+iy*pts->dx;
+				P(opd, i, 0)=0.3*pixtheta*x-0.2*pixtheta*y;
+				P(opd, i, 1)=50e-9*(x*x-y*y)+0.1*pixtheta*y;
+				P(opd, i, 3)=dtt*x;
+				P(opd, i, 4)=dtt*y;
+			}
+		}
+	}
+	dcell *ints_gpu=NULL;
+	cushwfs_ints(&ints_gpu, cushwfs, opd, NULL, 0, siglev, wvlwts);
+	shwfs_ints_cfg_t cfg={.lenslet=&lenslet, .amp=amp, .det=det, .siglev=siglev, .wvlwts=wvlwts};
+	shwfs_ints_work_t *work=shwfs_ints_work_new();
+	int nfail=0;
+	dcell *ints_cpu[5];
+	for(int iframe=0; iframe<5; iframe++){
+		ints_cpu[iframe]=shwfs_ints_cpu(&cfg, opd, iframe, work);
+		dcell *gpui=dcellnew(nsa, 1);
+		for(long isa=0; isa<nsa; isa++) P(gpui, isa)=dref(P(ints_gpu, isa, iframe));
+		const real eints=reldiffcell(ints_cpu[iframe], gpui);
+		info("shwfs frame %d: ints error %.2e\n", iframe, eints);
+		if(!(eints<tol)) nfail++;
+		dcellfree(gpui);
+	}
+	/*model for the matched filter: i0 and its derivatives along x and y*/
+	dcell *gx=dcelldup(ints_cpu[3]), *gy=dcelldup(ints_cpu[4]);
+	dcelladd(&gx, 1./dtt, ints_cpu[2], -1./dtt);
+	dcelladd(&gy, 1./dtt, ints_cpu[2], -1./dtt);
+	shwfs_model_t model={0};
+	mtch_cell(&model.mtche, NULL, &model.i0sum, &model.i0sumsum, ints_cpu[2], gx, gy, det, 1, 0, 1);
+	dmat *saa=shwfs_saa(amp, pts->nxsa*pts->nxsa);
+	const int types[2]={PTYPE_COG, PTYPE_MF};
+	for(int it=0; it<2; it++){
+		shwfs_grad_cfg_t gcfg={.type=types[it], .saa=saa, .det=det, .model=&model, .sigmatch=1, .siglev=siglev};
+		dmat *grad_gpu=NULL;
+		cushwfs_grad(&grad_gpu, cushwfs, ints_gpu, &gcfg);
+		for(int iframe=0; iframe<2; iframe++){
+			dcell *gpui=dcellnew(nsa, 1);
+			for(long isa=0; isa<nsa; isa++) P(gpui, isa)=dref(P(ints_gpu, isa, iframe));
+			dmat *grad=NULL;
+			shwfs_grad(&grad, gpui, &gcfg);
+			dmat *gradi=drefcols(grad_gpu, iframe, 1);
+			const real egrad=reldiff(grad, gradi);
+			info("shwfs %s frame %d: grad error %.2e\n", it?"mtche":"cog", iframe, egrad);
+			if(!(egrad<tol)) nfail++;
+			dfree(grad); dfree(gradi); dcellfree(gpui);
+		}
+		dfree(grad_gpu);
+	}
+	cellfree(model.mtche); dfree(model.i0sum); dfree(model.i0sumsum);
+	dcellfree(gx); dcellfree(gy); dfree(saa);
+	for(int iframe=0; iframe<5; iframe++) dcellfree(ints_cpu[iframe]);
+	shwfs_ints_work_free(work);
+	dcellfree(ints_gpu); dfree(opd);
+	cushwfs_free(cushwfs);
+	shwfs_det_free(det); ptsfree(lenslet.pts); locfree(saloc); dfree(amp); dfree(wvl); dfree(wvlwts);
+	return nfail;
+}
+/**
+   Run the tests.
+
+   @return 0 if all passed, 77 if no GPU is available, otherwise 1.
+*/
+int main(void){
+	int ans=test_pywfs();
+	if(ans==77){
+		info("No GPU is available. Skipped.\n");
+		return 77;
+	}
+	ans+=test_shwfs();
+	return ans?1:0;
+}

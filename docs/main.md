@@ -11,7 +11,7 @@ written in C, runs on multi-core CPUs, and can optionally use Nvidia GPUs.
 
 - \ref page10_intro &ndash; what MAOS models and how it is organized.
 - \ref page20_compile &ndash; basic: prerequisites, download, build, update, the
-  job monitor, plotting, and the Python scripts; advanced: configure options,
+  job monitor, plotting, and the Python setup; advanced: configure options,
   external libraries and offline builds, GPU and MATLAB support, and
   monitoring several machines.
 - \ref page30_run &ndash; basic: the first simulation, command line, sample
@@ -22,6 +22,8 @@ written in C, runs on multi-core CPUs, and can optionally use Nvidia GPUs.
   configurations.
 - \ref page34_conf &ndash; the complete list of configuration files.
 - \ref page40_results &ndash; the output files and how to read and plot them.
+- \ref page41_python &ndash; reading results, calling the MAOS C routines, and
+  simulating wavefront sensors on CPU or GPU from Python.
 - \ref page43_nfiraos &ndash; performance of the TMT NFIRAOS baseline.
 - \ref algorithm &ndash; notes on DM influence functions, DM hysteresis, and physical
   optics beam propagation.

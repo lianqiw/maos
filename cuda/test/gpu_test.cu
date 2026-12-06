@@ -29,7 +29,6 @@
 
 void test_sum(){
 	TIC;tic;
-	const int BS=128;
 	int N=120*120*6000;
 	X(mat)* As=X(new)(N, 1);
 	//rand_t srand;
@@ -49,7 +48,7 @@ void test_sum(){
 	DO(cudaMemcpyAsync(res, res_gpu, sizeof(Real), D2H, stream));
 	CUDA_SYNC_STREAM;
 	toc2("sum_wrap");tic;
-	sum_do<<<DIM_REDUCE, BS, DIM_REDUCE*sizeof(Real), stream>>>(res_gpu, Ap, N);
+	sum_wrap(res_gpu, Ap, N, stream);
 	DO(cudaMemcpyAsync(res+1, res_gpu, sizeof(Real), D2H,stream));
 	CUDA_SYNC_STREAM;
 	real tim=toc3*1024*1024*1024;
@@ -58,7 +57,7 @@ void test_sum(){
 	DO(cudaMemcpyAsync(res+2, res_gpu, sizeof(Real), D2H, stream));
 	CUDA_SYNC_STREAM;
 	toc2("sum2_wrap");tic;
-	sum2_do<<<DIM_REDUCE, BS, 0, stream>>>(res_gpu, Ap, N);
+	sum2_wrap(res_gpu, Ap, N, stream);
 	//sum2_wrap(res_gpu, Ap, N, stream);
 	DO(cudaMemcpyAsync(res+3, res_gpu, sizeof(Real), D2H, stream));
 	CUDA_SYNC_STREAM;

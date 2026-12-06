@@ -728,12 +728,14 @@ powfs_t* setup_powfs_init(const parms_t* parms, map_t* aper){
 
    - If pixoffx==2: There is a global offset along x and y of pixoffy (pixel) that accounts for PCCCD geometry
 
-   @param[in,out] powfs The powfs struct array. dtf is set.
+   @param[out] ppixoffx The pixel offset along x (or radial). NULL if there is none.
+   @param[out] ppixoffy The pixel offset along y (or azimuthal). NULL if there is none.
+   @param[in] powfs The powfs struct array.
    @param[in] parms The parameter struct.
    @param[in] ipowfs Index of the powfs.
 */
 static void
-setup_shwfs_dtf(powfs_t* powfs, const parms_t* parms, int ipowfs){
+setup_shwfs_pixoff(dmat** ppixoffx, dmat** ppixoffy, const powfs_t* powfs, const parms_t* parms, int ipowfs){
 	dmat* pixoffx=0;
 	dmat* pixoffy=0;
 	if(parms->powfs[ipowfs].pixoffx||parms->powfs[ipowfs].pixoffy){
@@ -763,33 +765,8 @@ setup_shwfs_dtf(powfs_t* powfs, const parms_t* parms, int ipowfs){
 		}
 	}
 
-	powfs[ipowfs].det->pixoffx=pixoffx;
-	powfs[ipowfs].det->pixoffy=pixoffy;
-
-	powfs[ipowfs].det->dtf=mkdtf(parms->powfs[ipowfs].wvl,
-		powfs[ipowfs].lenslet->pts->dsa,
-		parms->powfs[ipowfs].embfac,
-		powfs[ipowfs].det->notfx,
-		powfs[ipowfs].det->notfy,
-		powfs[ipowfs].det->pixpsax,
-		powfs[ipowfs].det->pixpsay,
-		parms->powfs[ipowfs].radpixtheta,
-		parms->powfs[ipowfs].pixtheta,
-		powfs[ipowfs].det->pixoffx,
-		powfs[ipowfs].det->pixoffy,
-		parms->powfs[ipowfs].pixblur,
-		parms->powfs[ipowfs].radpix?powfs[ipowfs].lgs->srot:NULL
-	);
-
-	int nwvl=parms->powfs[ipowfs].nwvl;
-	for(int iwvl=0; iwvl<nwvl; iwvl++){
-		if(parms->save.setup>1){
-			writebin(powfs[ipowfs].det->dtf[iwvl].nominal,
-				"powfs%d_dtf%d_nominal", ipowfs, iwvl);
-			writebin(powfs[ipowfs].det->dtf[iwvl].si,
-				"powfs%d_dtf%d_si", ipowfs, iwvl);
-		}
-	}
+	*ppixoffx=pixoffx;
+	*ppixoffy=pixoffy;
 }
 
 /**
@@ -798,7 +775,8 @@ setup_shwfs_dtf(powfs_t* powfs, const parms_t* parms, int ipowfs){
    pixels), the noise and background levels per frame, the OTF size (notfx,
    notfy) from powfs.notf or from the detector field of view and PSF sampling at
    the shortest wavelength, the sky background maps (scaled by the integration
-   time), and the pixel offsets and detector transfer function (setup_shwfs_dtf()).
+   time), and the pixel offsets (setup_shwfs_pixoff()), and makes the detector
+   with its transfer function by shwfs_det_new().
 
    \todo Make LGS number of pixels depend on subapertue elongation in radial
    coordinate CCD mode. Make notfx, notfy dependent on number of pixels for radial ccd.
@@ -809,101 +787,85 @@ setup_shwfs_dtf(powfs_t* powfs, const parms_t* parms, int ipowfs){
 */
 static void
 setup_shwfs_det(powfs_t* powfs, const parms_t* parms, int ipowfs){
-	const real pixthetax=parms->powfs[ipowfs].radpixtheta;
-	const real pixthetay=parms->powfs[ipowfs].pixtheta;
 	const int pixpsay=parms->powfs[ipowfs].pixpsa;
 	const int radpix=parms->powfs[ipowfs].radpix;
-	const real dsa=powfs[ipowfs].lenslet->pts->dsa;
 	shwfs_det_free(powfs[ipowfs].det);
-	powfs[ipowfs].det=mycalloc(1, shwfs_det_t);
-	int pixpsax=pixpsay;
+	powfs[ipowfs].det=NULL;
 	if(radpix<0){/*determine radpix adaptively */
 	/*use rsa2max to determine radpix */
 		error("Not emplemented yet\n");
 	}
-	pixpsax=(radpix)?radpix:pixpsay;
-
-	/*record # of detector pixels. */
-	powfs[ipowfs].det->pixpsax=pixpsax;
-	powfs[ipowfs].det->pixpsay=pixpsay;
-	{
-		shwfs_det_t *det=powfs[ipowfs].det;
-		det->pixthetax=pixthetax;
-		det->pixthetay=pixthetay;
-		det->srot=radpix?dcellref(powfs[ipowfs].lgs->srot):NULL;
-		det->embfac=parms->powfs[ipowfs].embfac;
-		det->rne=parms->powfs[ipowfs].rne;
-		det->qe=parms->powfs[ipowfs].qe?dref(parms->powfs[ipowfs].qe):NULL;
-		det->bkgrnd=parms->powfs[ipowfs].bkgrnd*parms->powfs[ipowfs].dtrat;
-		det->bkgrndc=det->bkgrnd*parms->powfs[ipowfs].bkgrndc;
-	}
-
-	{
-	/*to avoid aliasing, fft warping. usually 2. */
-		const int embfac=parms->powfs[ipowfs].embfac;
-		real safov=MAX(pixpsax*pixthetax, pixpsay*pixthetay);
-		real wvlmin=dmin(parms->powfs[ipowfs].wvl);//shortest wavelength has the finest PSF sampling
-		real dtheta=wvlmin/(dsa*embfac);/*PSF sampling. */
-
-		/*size required to form detector image. */
-		int notf;
-		const char* okind;
-		if(parms->powfs[ipowfs].notf){
-			notf=(parms->powfs[ipowfs].notf+1)/2*2;
-			okind="input";
-		} else{
-			notf=(int)shwfs_notf(powfs[ipowfs].lenslet->pts->nxsa, dsa, embfac, wvlmin, safov);
-			okind="calculated";
-		}
-		powfs[ipowfs].det->notfx=notf;
-		powfs[ipowfs].det->notfy=notf;
-		info("OTF dimension is %dx%d (%s)\n", powfs[ipowfs].det->notfx, powfs[ipowfs].det->notfy, okind);
-		if(safov>dtheta*notf){
-			warning("Subaperture PSF size (%.3f\") is smaller than detector FoV (%.3f\").\n",
-				dtheta*notf*RAD2AS, safov*RAD2AS);
-		}
-	}/*notf */
-
-
+	dcell *bkgrnd2=NULL, *bkgrnd2c=NULL;
 	if(parms->powfs[ipowfs].bkgrndfn){
 		char* fn=parms->powfs[ipowfs].bkgrndfn;
 		info("Loading sky background/rayleigh backscatter from %s\n", fn);
-		dcellfree(powfs[ipowfs].det->bkgrnd2);
-		powfs[ipowfs].det->bkgrnd2=dcellread("%s", fn);
+				bkgrnd2=dcellread("%s", fn);
 	}
 	if(parms->powfs[ipowfs].bkgrndfnc){
 		char* fn=parms->powfs[ipowfs].bkgrndfnc;
 		info("Loading sky background/rayleigh backscatter correction from %s\n", fn);
-		dcellfree(powfs[ipowfs].det->bkgrnd2c);
-		powfs[ipowfs].det->bkgrnd2c=dcellread("%s", fn);
+				bkgrnd2c=dcellread("%s", fn);
 	}
 	if(parms->powfs[ipowfs].bkgrndfn||parms->powfs[ipowfs].bkgrndfnc){
 		real bkscale=(parms->sim.dt>0?parms->sim.dt/parms->sim.dtref:1)*parms->powfs[ipowfs].dtrat;//sim.dt=0 without frozen flow.
 		if(fabs(bkscale-1)>1.e-20){
-			dcellscale(powfs[ipowfs].det->bkgrnd2, bkscale);
-			dcellscale(powfs[ipowfs].det->bkgrnd2c, bkscale);
+			dcellscale(bkgrnd2, bkscale);
+			dcellscale(bkgrnd2c, bkscale);
 			warning("Scaling bkgrndfn by %g", bkscale);
 		}
 		if(parms->powfs[ipowfs].bkgrndfn&&
-			(NX(powfs[ipowfs].det->bkgrnd2)!=powfs[ipowfs].saloc->nloc
-			 ||(NY(powfs[ipowfs].det->bkgrnd2)!=1
-				&&NY(powfs[ipowfs].det->bkgrnd2)!=parms->powfs[ipowfs].nwfs))){
+			(NX(bkgrnd2)!=powfs[ipowfs].saloc->nloc
+			 ||(NY(bkgrnd2)!=1
+				&&NY(bkgrnd2)!=parms->powfs[ipowfs].nwfs))){
 			error("powfs%d: bkgrnd is of dimension %ld x %ld, "
 				"but should be %ld x 1 or %d\n",
-				ipowfs, NX(powfs[ipowfs].det->bkgrnd2), NY(powfs[ipowfs].det->bkgrnd2),
+				ipowfs, NX(bkgrnd2), NY(bkgrnd2),
 				powfs[ipowfs].saloc->nloc, parms->powfs[ipowfs].nwfs);
 		}
 		if(parms->powfs[ipowfs].bkgrndfnc&&
-			(NX(powfs[ipowfs].det->bkgrnd2c)!=powfs[ipowfs].saloc->nloc
-			 ||(NY(powfs[ipowfs].det->bkgrnd2c)!=1
-				&&NY(powfs[ipowfs].det->bkgrnd2c)!=parms->powfs[ipowfs].nwfs))){
+			(NX(bkgrnd2c)!=powfs[ipowfs].saloc->nloc
+			 ||(NY(bkgrnd2c)!=1
+				&&NY(bkgrnd2c)!=parms->powfs[ipowfs].nwfs))){
 			error("powfs%d: bkgrndc is of dimension %ld x %ld, "
 				"but should be %ld x 1 or %d\n",
-				ipowfs, NX(powfs[ipowfs].det->bkgrnd2c), NY(powfs[ipowfs].det->bkgrnd2c),
+				ipowfs, NX(bkgrnd2c), NY(bkgrnd2c),
 				powfs[ipowfs].saloc->nloc, parms->powfs[ipowfs].nwfs);
 		}
 	}
-	setup_shwfs_dtf(powfs, parms, ipowfs);
+	dmat *pixoffx=NULL, *pixoffy=NULL;
+	setup_shwfs_pixoff(&pixoffx, &pixoffy, powfs, parms, ipowfs);
+	const real bkgrnd=parms->powfs[ipowfs].bkgrnd*parms->powfs[ipowfs].dtrat;
+	const shwfs_det_cfg_t detcfg={
+		.pts=powfs[ipowfs].lenslet->pts,
+		.wvl=parms->powfs[ipowfs].wvl,
+		.pixpsax=radpix?radpix:pixpsay,
+		.pixpsay=pixpsay,
+		.pixthetax=parms->powfs[ipowfs].radpixtheta,
+		.pixthetay=parms->powfs[ipowfs].pixtheta,
+		.srot=radpix?powfs[ipowfs].lgs->srot:NULL,
+		.embfac=parms->powfs[ipowfs].embfac,
+		.notf=parms->powfs[ipowfs].notf,
+		.pixoffx=pixoffx,
+		.pixoffy=pixoffy,
+		.pixblur=parms->powfs[ipowfs].pixblur,
+		.rne=parms->powfs[ipowfs].rne,
+		.qe=parms->powfs[ipowfs].qe,
+		.bkgrnd=bkgrnd,
+		.bkgrndc=bkgrnd*parms->powfs[ipowfs].bkgrndc,
+		.bkgrnd2=bkgrnd2,
+		.bkgrnd2c=bkgrnd2c,
+	};
+	powfs[ipowfs].det=shwfs_det_new(&detcfg);
+	dfree(pixoffx);
+	dfree(pixoffy);
+	dcellfree(bkgrnd2);
+	dcellfree(bkgrnd2c);
+	if(parms->save.setup>1){
+		for(int iwvl=0; iwvl<parms->powfs[ipowfs].nwvl; iwvl++){
+			writebin(powfs[ipowfs].det->dtf[iwvl].nominal, "powfs%d_dtf%d_nominal", ipowfs, iwvl);
+			writebin(powfs[ipowfs].det->dtf[iwvl].si, "powfs%d_dtf%d_si", ipowfs, iwvl);
+		}
+	}
 }
 
 /**

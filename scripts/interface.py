@@ -244,12 +244,16 @@ def py2cell(arr, tid=0):
 
 def py2voidp(arr):
     '''Convert to a void* argument: a C object (ctypes pointer or structure)
-    is passed as is (by reference for a structure), a numpy array by its data,
-    and None as NULL.'''
+    is passed as is (by reference for a structure), a GPU array (with
+    __cuda_array_interface__, e.g., CuPy or PyTorch) by its device pointer, a
+    numpy array by its data, and None as NULL.'''
     if arr is None or isinstance(arr, (ctypes._Pointer, c_void_p)):
         return arr
     if isinstance(arr, Structure):
         return byref(arr)
+    cai=getattr(arr, '__cuda_array_interface__', None)
+    if cai is not None:
+        return c_void_p(cai['data'][0])
     return np.ascontiguousarray(arr).ctypes.data_as(c_void_p)
 
 def py2loccell(arr):
@@ -276,6 +280,10 @@ def py2loccellref(arr):
     '''Reference (pointer) to the loccell of py2loccell(), or None.'''
     arr=py2loccell(arr)
     return None if arr is None else byref(arr)
+
+def py2locref(arr):
+    '''Reference (pointer) to arr converted to loc_t (see loc), or None (NULL) if arr is None.'''
+    return None if arr is None else byref(loc(arr))
 
 def py2ref(obj):
     '''Reference (pointer) to a converted C object, or None (NULL).'''
@@ -767,8 +775,9 @@ def convert_fields(fields):
     '''Convert a dict of {field name: C type string} to a ctypes _fields_ list.
 
     Pointers to mat/cell types become POINTER(cell), loc_t* becomes
-    POINTER(loc), other pointers c_void_p. Returns None if any field has an
-    unsupported type (e.g., pointer to pointer, char, or function pointer).
+    POINTER(loc), other pointers (including pointers to pointers) c_void_p.
+    Returns None if any field has an unsupported type (e.g., char or function
+    pointer).
     '''
     val2type={
         '*':c_void_p,
@@ -784,10 +793,9 @@ def convert_fields(fields):
             newfields.append((key, POINTER(cell)))
             continue
         if val[-1]=='*':
-            if val[-2]=='*':
-                print('Please handle pointer to pointer')
-                return None
-            if val.find('mat')!=-1 or val.find('cell')!=-1:
+            if val[-2]=='*': #pointer to pointer: kept as an opaque pointer
+                val=c_void_p
+            elif val.find('mat')!=-1 or val.find('cell')!=-1:
                 val=POINTER(cell)
             elif val.find('loc_t')!=-1:
                 val=POINTER(loc)

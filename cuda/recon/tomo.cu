@@ -429,14 +429,15 @@ __global__ void gpu_laplacian_do(lap_t* datai, Real* const* outall, const Real* 
    @param[in] data Per WFS GP data.
    @param[in,out] gout Per WFS gradients. Written if wfsopd is set (for
    matrix-free GP), otherwise read.
-   @param[in,out] ttfout Tip/tilt/focus coefficients, nttf per WFS, accumulated
-   into. Must be zeroed by the caller.
+   @param[out] ttfpart Partial tip/tilt/focus coefficients: gridDim.x for each
+   of the nttf of each WFS, added in a fixed order by reduce_part_add(). Must
+   be zeroed by the caller.
    @param[in] wfsopd Per WFS OPD, or NULL.
    @param[in] nttf Number of modes to project: 0 for none, 1 for focus only,
    2 or 3 for tip/tilt and optionally focus.
    @param[in] lhs If set, use the left hand side modes (PLHS) instead of PTTF.
 */
-__global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, Real* ttfout, Real* const* wfsopd, int nttf, int lhs){
+__global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, double* ttfpart, Real* const* wfsopd, int nttf, int lhs){
 	__shared__ Real ggf[3][DIM_GP];
 	//__shared__ Real gy[DIM_GP];
 	//__shared__ Real gf[DIM_GP];
@@ -523,7 +524,7 @@ __global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, Real* ttfout
 		}
 		if(threadIdx.x==0){
 			for(int im=0; im<nttf; im++){
-				atomicAdd(&ttfout[iwfs*nttf+im], -ggf[im][0]);
+				ttfpart[(iwfs*nttf+im)*gridDim.x+blockIdx.x]=-ggf[im][0];
 			}
 		}
 	}
@@ -646,8 +647,17 @@ void cutomo_grid::do_gp(curcell& _grad, const curcell& _opdwfs, int ptt2, int lh
 		}
 	}
 	cuzero(ttf, stream);
-	gpu_gp_do<<<dim3(24, 1, nwfs), dim3(DIM_GP, 1), 0, stream>>> //_opdwfs is initialized in the kernel.
-		(gpdata(), _grad.pm(), ttf(), _opdwfs?_opdwfs.pm():NULL, ptt2, lhs);
+	const int nblock=24;
+	double* ttfpart=NULL;
+	if(ptt2){//partial sums of the blocks, added in a fixed order (deterministic, unlike atomicAdd)
+		ttfpart=reduce_part_new((long)nblock*nwfs*ptt2, stream);
+		DO(cudaMemsetAsync(ttfpart, 0, sizeof(double)*nblock*nwfs*ptt2, stream));
+	}
+	gpu_gp_do<<<dim3(nblock, 1, nwfs), dim3(DIM_GP, 1), 0, stream>>> //_opdwfs is initialized in the kernel.
+		(gpdata(), _grad.pm(), ttfpart, _opdwfs?_opdwfs.pm():NULL, ptt2, lhs);
+	if(ptt2){
+		reduce_part_add(ttf(), ttfpart, nblock, nwfs*ptt2, stream);
+	}
 }
 /**
    Apply NEA^-1 to _grad after removing the ptt2 tip/tilt/focus modes in ttf,
