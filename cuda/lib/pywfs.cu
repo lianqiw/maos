@@ -17,19 +17,8 @@
 */
 #define TIMING 0
 
-#include "../math/cumath.h"
+#include "pywfs.h"
 #include "accphi.h"
-#include <curand_kernel.h>
-#include "wfs.h"
-#include "cudata.h"
-
-#if !USE_CPP
-extern "C"{
-#endif
-#include "../../maos/sim.h"
-#if !USE_CPP
-}
-#endif
 #define triscalex 0.866025403784439 //sqrt(3.)/2;
 #define PYWFS4_GRAD_CALC\
     grad[i]=(ints[i]-ints[i+nsa]+ints[nsa*2+i]-ints[nsa*3+i])*alpha-goff[i]; \
@@ -184,21 +173,78 @@ pywfsr_grad_do(Real *grad, const Real *ints, const Real *saa, const Real siglev,
 }
 
 /**
+   Copy the data of a pyramid WFS to the current GPU and make the work arrays
+   and FFT plans.
+
+   @param[in] pywfs_ The CPU pyramid WFS. Kept (not copied) for the
+   configuration and the optical gain; must outlive this object.
+   @param[in] amp_ Amplitude map on pywfs->locfft->loc. NULL to use pywfs->amp.
+   @param[in] saa_ Subaperture normalized area. NULL to use pywfs->saa.
+   @param[in] stream_ Stream to use. NULL to make one.
+*/
+cupywfs_t::cupywfs_t(const pywfs_t* pywfs_, const dmat* amp_, const dmat* saa_, stream_t* stream_)
+	:pywfs(pywfs_), igpu(0), stream_own(NULL), pstream(stream_), plan_otf(0), plot(0){
+	DO(cudaGetDevice(&igpu));
+	if(!pstream){
+		stream_own=new stream_t;
+		pstream=stream_own;
+	}
+	const locfft_t* locfft=pywfs->locfft;
+	cp2gpu(amp, amp_?amp_:pywfs->amp);
+	cp2gpu(saa, saa_?saa_:pywfs->saa);
+	cp2gpu(gradoff, pywfs->gradoff);
+	saloc=culoc_t(pywfs->saloc);
+	if(pywfs->msaloc){
+		msaloc.init(NX(pywfs->msaloc), 1);
+		for(int i=0; i<NX(pywfs->msaloc); i++){
+			msaloc[i]=culoc_t(P(pywfs->msaloc, i));
+		}
+	}
+	const int nwvl=NX(locfft->wvl);
+	embed.init(nwvl, 1);
+	nembed.init(nwvl, 1);
+	wvf=cuccell(nwvl, 1);
+	plan_wvf.init(nwvl, 1);
+	for(int iwvl=0; iwvl<nwvl; iwvl++){
+		cp2gpu(embed[iwvl], P(P(locfft->embed, iwvl)), locfft->loc->nloc, 1);
+		nembed[iwvl]=P(locfft->nembed, iwvl);
+		wvf[iwvl]=cucmat(nembed[iwvl], nembed[iwvl]);
+		DO(cufftPlan2d(&plan_wvf[iwvl], nembed[iwvl], nembed[iwvl], FFT_T_C2C));
+		DO(cufftSetStream(plan_wvf[iwvl], *pstream));
+	}
+	cp2gpu(pyramid, pywfs->pyramid);
+	cp2gpu(nominal, pywfs->nominal);
+	const int nxotf=pyramid[0].Nx();
+	const int nyotf=pyramid[0].Ny();
+	otf=cucmat(nxotf, nyotf);
+	psf=curmat(nxotf, nyotf);
+	DO(cufftPlan2d(&plan_otf, nyotf, nxotf, FFT_T_C2C));
+	DO(cufftSetStream(plan_otf, *pstream));
+	isum=curmat(1, 1);
+}
+/**
+   Destroy the FFT plans and the stream made here. Call with the device of the
+   data current.
+*/
+cupywfs_t::~cupywfs_t(){
+	for(int iwvl=0; iwvl<plan_wvf.N(); iwvl++){
+		cufftDestroy(plan_wvf[iwvl]);
+	}
+	if(plan_otf) cufftDestroy(plan_otf);
+	delete stream_own;
+}
+/**
    Compute pyramid WFS gradients from the sub-pupil intensities. Uses raw
    intensities if cfg->raw is set or nside<3; otherwise normalizes according to
    cfg->sigmatch: 0: by the expected siglev, 1: by each subaperture's
-   intensity, 2: by the total intensity (stored in isum). Asynchronous on stream.
+   intensity, 2: by the total intensity (stored in isum). Asynchronous on the stream of the WFS.
 
    @param[out] grad Gradients.
    @param[in] ints Intensity of each sub-pupil, nsa*nside.
-   @param[in] saa Subaperture normalized area.
-   @param[out] isum Sum intensity. Only computed when sigmatch is 2.
-   @param[in] goff Gradient of flat wavefront.
-   @param[in] pywfs Pyramid WFS configuration.
-   @param[in] stream CUDA stream.
 */
-void pywfs_grad(curmat& grad, const curmat& ints, const curmat& saa, curmat& isum, const curmat& goff,
-	const pywfs_t* pywfs, cudaStream_t stream){
+void cupywfs_t::grad(curmat& grad, const curmat& ints){
+	cudaStream_t stream=*pstream;
+	const curmat& goff=gradoff;
 	const pywfs_cfg_t *pycfg=pywfs->cfg;
 	const int ng=pywfs_ng(pycfg);
 	if(pycfg->raw || pycfg->nside<3){
@@ -251,22 +297,17 @@ void pywfs_grad(curmat& grad, const curmat& ints, const curmat& saa, curmat& isu
 
    @param[in,out] ints Sub-pupil intensities, nsa*nside, accumulated into.
    @param[in] phiout OPD on the pupil (locfft->loc).
-   @param[in,out] cuwfs GPU WFS data. Its stream, FFT plans, and work buffers
-   (pywvf, pyotf, pypsf) are used.
    @param[in] siglev Signal level per subaperture.
 */
-void pywfs_ints(curmat& ints, curmat& phiout, cuwfs_t& cuwfs, Real siglev){
-	//Pyramid WFS
-	cupowfs_t* cupowfs=cuwfs.powfs;
-	stream_t& stream=cuwfs.stream;
-	pywfs_t* pywfs=cupowfs->pywfs;
+void cupywfs_t::ints(curmat& ints, const curmat& phiout, Real siglev){
+	stream_t& stream=*pstream;
 	const pywfs_cfg_t *pycfg=pywfs->cfg;
-	cuzero(cuwfs.pypsf, stream);
+	cuzero(psf, stream);
 	locfft_t* locfft=pywfs->locfft;
 	const int nwvl=locfft->wvl->nx;
 	const Real dx=locfft->loc->dx;
-	const long nembed=locfft->nembed->p[0];
-	const long nembed2=nembed/2;
+	const long nembed0=locfft->nembed->p[0];
+	const long nembed2=nembed0/2;
 	const long ncomp=pywfs->nominal->nx;
 	const long ncomp2=ncomp/2;
 	const Real pos_r=pycfg->modulate;
@@ -277,28 +318,27 @@ void pywfs_ints(curmat& ints, curmat& phiout, cuwfs_t& cuwfs, Real siglev){
 	for(int ir=0; ir<pos_nr; ir++){
 		pos_ntot+=pos_n*(ir+1)/pos_nr;
 	}
-	cucmat& otf=cuwfs.pyotf;
 	ctoc_init(20);
 	for(int iwvl=0; iwvl<nwvl; iwvl++){
-		cucmat& wvf=cuwfs.pywvf[iwvl];
+		cucmat& wvfi=wvf[iwvl];
 		const Real wvl=locfft->wvl->p[iwvl];
-		cuzero(wvf, stream);
+		cuzero(wvfi, stream);
 		embed_wvf_do<<<DIM(phiout.Nx(), 256), 0, stream>>>
-			(wvf, phiout, cuwfs.amp, cupowfs->embed[iwvl], phiout.Nx(), wvl);
+			(wvfi, phiout, amp, embed[iwvl], phiout.Nx(), wvl);
 		ctoc("embed");
-		CUFFT(cuwfs.plan_fs, wvf, CUFFT_FORWARD);
+		CUFFT(plan_wvf[iwvl], wvfi, CUFFT_FORWARD);
 		ctoc("fft");
 		fftshift_do<<<DIM2(wvf.Nx(), wvf.Ny(), 16), 0, stream>>>
-			(wvf, wvf.Nx(), wvf.Ny());
+			(wvfi, wvfi.Nx(), wvfi.Ny());
 		ctoc("shift");
 		const Real otfnorm=1./(sqrt(locfft->ampnorm)*locfft->nembed->p[iwvl]);
-		Scale(wvf, otfnorm, stream);
+		Scale(wvfi, otfnorm, stream);
 		ctoc("scale");
-		if(global->setupdone && global->parms->plot.run){
-			cucdraw_gpu("Ints", wvf, 1, stream, 1, "PWFS PSF", "x", "y", "wfs %d focus", pywfs->iwfs0);
+		if(plot){
+			cucdraw_gpu("Ints", wvfi, 1, stream, 1, "PWFS PSF", "x", "y", "wfs %d focus", pywfs->iwfs0);
 		}
-		//cuwrite(wvf, stream, "gpu_wvf0");
-		const Real dtheta=locfft->wvl->p[iwvl]/(dx*nembed);
+		//cuwrite(wvfi, stream, "gpu_wvf0");
+		const Real dtheta=locfft->wvl->p[iwvl]/(dx*nembed0);
 		for(int ir=0; ir<pos_nr; ir++){
 			real pos_ri=pos_r*(ir+1)/pos_nr;
 			//Scale number of points by ring size to have even surface brightness
@@ -311,66 +351,61 @@ void pywfs_ints(curmat& ints, curmat& phiout, cuwfs_t& cuwfs, Real siglev){
 				const long offy=(long)round(posy/dtheta);//offset of center
 				const long offy2=nembed2+offy-ncomp2;//offset of corner
 				const long iy0=MAX(-offy2, 0);
-				const long ny2=MIN(ncomp, nembed-offy2)-iy0;
+				const long ny2=MIN(ncomp, nembed0-offy2)-iy0;
 
 				const long offx=(long)round(posx/dtheta);
-				const long offx2=nembed/2+offx-ncomp2;
+				const long offx2=nembed0/2+offx-ncomp2;
 				const long ix0=MAX(-offx2, 0);
-				const long nx2=MIN(ncomp, nembed-offx2)-ix0;
+				const long nx2=MIN(ncomp, nembed0-offx2)-ix0;
 
 				cuzero(otf, stream);
 				cwm_do<<<DIM2(nx2, ny2, 16), 0, stream>>>
 					(otf()+ix0+iy0*ncomp,
-						cupowfs->pyramid[iwvl]()+ix0+iy0*ncomp,
-						wvf()+ix0+offx2+(iy0+offy2)*nembed,
-						ncomp, nembed, nx2, ny2);
+						pyramid[iwvl]()+ix0+iy0*ncomp,
+						wvfi()+ix0+offx2+(iy0+offy2)*nembed0,
+						ncomp, nembed0, nx2, ny2);
 				   //cuwrite(otf, stream, "gpu_wvf1_%d", ipos);
-				CUFFT(cuwfs.plan_py, otf, CUFFT_INVERSE);
+				CUFFT(plan_otf, otf, CUFFT_INVERSE);
 				//cuwrite(otf, stream, "gpu_wvf2_%d", ipos);
-				curaddcabs2(cuwfs.pypsf, otf, alpha, stream);
-				//cuwrite(cuwfs.pypsf, stream, "gpu_wvf3_%d", ipos);
+				curaddcabs2(psf, otf, alpha, stream);
+				//cuwrite(psf, stream, "gpu_wvf3_%d", ipos);
 			}//iposr: points along a ring.
 		}//ir: ring of dithering
-		if(global->setupdone&&global->parms->plot.run){
-			curdraw_gpu("Ints", cuwfs.pypsf, 1, stream, 1, "PWFS Pupil", "x", "y", "wfs %d pupil", pywfs->iwfs0);
+		if(plot){
+			curdraw_gpu("Ints", psf, 1, stream, 1, "PWFS Pupil", "x", "y", "wfs %d pupil", pywfs->iwfs0);
 		}
 		ctoc("modul");
-	}//for iwvl. pypsf accumulates all wavelengths; detector sampling is done once, as in the CPU version.
+	}//for iwvl. psf accumulates all wavelengths; detector sampling is done once, as in the CPU version.
 	embed_do<<<DIM(ncomp*ncomp, 256), 0, stream>>>
-		(otf, cuwfs.pypsf, ncomp*ncomp);
+		(otf, psf, ncomp*ncomp);
 	ctoc("embed");
 	//cuwrite(otf, stream, "gpu_wvf4");
-	CUFFT(cuwfs.plan_py, otf, CUFFT_FORWARD);//otf contains the OTF
+	CUFFT(plan_otf, otf, CUFFT_FORWARD);//otf contains the OTF
 	ctoc("fft");
 	//cuwrite(otf, stream, "gpu_wvf5");
 	cwm_do<<<DIM(ncomp*ncomp, 256), 0, stream>>>
-		(otf(), cupowfs->pynominal(), ncomp*ncomp);//applying DTF and then FFT
+		(otf(), nominal(), ncomp*ncomp);//applying DTF and then FFT
 	ctoc("cwm");
-	CUFFT(cuwfs.plan_py, otf, CUFFT_INVERSE);
+	CUFFT(plan_otf, otf, CUFFT_INVERSE);
 	ctoc("ifft");
 	//cuwrite(otf, stream, "gpu_wvf6");
 	//Use ray tracing for si
-	const Real dx2=dx*nembed/ncomp;
-	const int nsa=cupowfs->saloc.Nloc();
+	const Real dx2=dx*nembed0/ncomp;
+	const int nsa=saloc.Nloc();
 	const Real alpha=(Real)nsa*siglev/(Real)(ncomp*ncomp);
 	for(int ind=0; ind<pycfg->nside; ind++){
 		Real shx=0, shy=0;
-		culoc_t saloc;
-		if(cupowfs->msaloc){
-			saloc=cupowfs->msaloc[ind];
-		} else{
-			saloc=cupowfs->saloc;
-		}
+		const culoc_t& saloci=msaloc?msaloc[ind]:saloc;
 		if(pywfs->pupilshift){
-			shx=P(pywfs->pupilshift, ind, 0)*saloc.Dx();
-			shy=P(pywfs->pupilshift, ind, 1)*saloc.Dy();
+			shx=P(pywfs->pupilshift, ind, 0)*saloci.Dx();
+			shy=P(pywfs->pupilshift, ind, 1)*saloci.Dy();
 		}
 		Real* pout=ints()+ind*nsa;
 		Real offx=P(pywfs->sioff, ind, 0);
 		Real offy=P(pywfs->sioff, ind, 1);
 		map2loc_linear<<<DIM(nsa, 256), 0, stream>>>
 			(pout, otf, otf.Nx(), otf.Ny(),
-				saloc(), saloc.Nloc(),
+				saloci(), saloci.Nloc(),
 				1./dx2, 1./dx2,
 				(offx*ncomp2)-(-ncomp2+0.5)+shx,
 				(offy*ncomp2)-(-ncomp2+0.5)+shy, alpha);
@@ -384,7 +419,6 @@ void pywfs_ints(curmat& ints, curmat& phiout, cuwfs_t& cuwfs, Real siglev){
    mode in mod (or each point of locin if mod is NULL) and differencing against
    the gradient of the unpoked (opdadd) wavefront. GPU version of pywfs_mkg.
 
-   @param[in] pywfs Pyramid WFS data.
    @param[in] locin Locations (with map) where the modes are defined.
    @param[in] locfft Pupil locations of the WFS.
    @param[in] mod Modes to poke, one per column. NULL to poke each point of locin.
@@ -392,12 +426,9 @@ void pywfs_ints(curmat& ints, curmat& phiout, cuwfs_t& cuwfs, Real siglev){
    @param[in] displacey Displacement along y of locin from locfft (m), as in pywfs_mkg.
    @return Newly allocated nsa*ng x nmod interaction matrix; the caller frees it.
 */
-dmat* gpu_pywfs_mkg(const pywfs_t* pywfs, const loc_t* locin, const loc_t* locfft, const dmat* mod, real displacex, real displacey){
-	gpu_set(cuglobal->wfsgpu[pywfs->iwfs0]);
+dmat* cupywfs_t::mkg(const loc_t* locin, const loc_t* locfft, const dmat* mod, real displacex, real displacey){
 	const pywfs_cfg_t *pycfg=pywfs->cfg;
-	cuwfs_t& cuwfs=cuglobal->wfs[pywfs->iwfs0];
-	cupowfs_t* cupowfs=cuwfs.powfs;
-	stream_t& stream=cuwfs.stream;
+	stream_t& stream=*pstream;
 	mapcell* mapinsq=(mapcell*)cellnew(1, 1);
 	dcell* opdin=dcellnew(1, 1);
 	const Real siglev=100;//irrelevant in noise free case.
@@ -413,15 +444,15 @@ dmat* gpu_pywfs_mkg(const pywfs_t* pywfs, const loc_t* locin, const loc_t* locff
 		cp2gpu(phiout0, pywfs->opdadd);
 	}
 	culoc_t culocout(locfft);
-	const int nsa=cupowfs->saloc.Nloc();
+	const int nsa=saloc.Nloc();
 	curmat ints(nsa, pycfg->nside);
 	const int ng=pywfs_ng(pycfg);
-	curmat grad(nsa*ng, 1);
+	curmat gradi(nsa*ng, 1);
 	curmat grad0(nsa*ng, 1);
 	cuzero(ints, stream);
 	Add(phiout, (Real)1, phiout0, (Real)1, stream);
-	pywfs_ints(ints, phiout, cuwfs, siglev);
-	pywfs_grad(grad0, ints, cupowfs->saa(0), cuwfs.isum, cupowfs->pyoff, pywfs, stream);
+	this->ints(ints, phiout, siglev);
+	grad(grad0, ints);
 	TIC;tic;
 	//cuwrite(grad0, stream, "grad0_gpu");
 	//cuwrite(ints, stream, "ints0_gpu");
@@ -456,13 +487,13 @@ dmat* gpu_pywfs_mkg(const pywfs_t* pywfs, const loc_t* locin, const loc_t* locff
 		//cuwrite(cumapin[0].p, stream, "gpu_cumapin_%d", imod);
 		//cuwrite(phiout, stream, "gpu_phiout_%d", imod);
 		cuzero(ints, stream);
-		pywfs_ints(ints, phiout, cuwfs, siglev);
+		this->ints(ints, phiout, siglev);
 		//cuwrite(ints, stream, "gpu_ints_%d", imod);
-		pywfs_grad(grad, ints, cupowfs->saa(0), cuwfs.isum, cupowfs->pyoff, pywfs, stream);
-		Add(grad, (Real)1, grad0, (Real)-1, stream);
-		Scale(grad, (Real)1./poke, stream);
+		grad(gradi, ints);
+		Add(gradi, (Real)1, grad0, (Real)-1, stream);
+		Scale(gradi, (Real)1./poke, stream);
 		dmat* gradc=drefcols(ggd, imod, 1);
-		cp2cpu(&gradc, grad, stream);
+		cp2cpu(&gradc, gradi, stream);
 		if(imod%((nmod+9)/10)==0){
 			Real ts=myclockd()-tk;
 			info("%d of %d. %.2f of %.2f seconds. std(grad)=%g.\n", imod, nmod, ts, ts/(imod+1)*nmod, dstd(gradc));

@@ -96,7 +96,7 @@ static void print_usage(int junk){
 		"MAOS_NO_EVL=0        Set to 1 to disable evaluation calls\n"
 		"MAOS_NO_RECON=0      Set to 1 to disable reconstruction calls\n"
 		"MAOS_KEEP_MEM=0      Set to 1 to keep temporary memory between steps\n"
-		"MAOS_MEM_DEBUG=0     Set to 1 to enable malloc/free accounting\n"
+		"MAOS_MEM_DEBUG=0     Set to 1 to enable malloc/free accounting (2: without backtrace)\n"
 		"MAOS_MEM_VERBOSE=0   Set to 1 to print detailed malloc/free info\n"
 		"MAOS_PERMISSIVE=0    Set to 1 to only warn about unknown or duplicate keys\n"
 		"MAOS_LOG_LEVEL=0     Set logging level. -4: nothing, -3: errors and warnings, -2: essential info,\n"

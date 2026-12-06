@@ -6,7 +6,12 @@ fi
 
 unset MAOS_PYWFS_DEBUG
 export MAOS_LOG_LEVEL=-1 #reduce log output
-export MAOS_MEM_DEBUG=1 #report memory leaks (checked in run_maos)
+#Report memory leaks (checked in run_maos) with the address only accounting
+#(MAOS_MEM_DEBUG=2), which is faster and uses less memory. Run with
+#MAOS_MEM_DEBUG=1 to also print where the leaked memory was allocated.
+if [ "$MAOS_MEM_DEBUG" != 1 ];then
+	export MAOS_MEM_DEBUG=2
+fi
 D=10 #default: 10 m with the Keck aperture
 #Sanity check maos. The first argument, if a number, is the telescope diameter:
 #30 uses the TMT aperture, 10 the Keck aperture, others a circular aperture.
@@ -44,8 +49,8 @@ case $D in
 	REF_CPU_TT=(1082.1 19.9 23.8 23.9 19.0 24.5 16.8 28.1 27.2 509.9 385.1 20.0 63.6 56.2 36.3 45.2 27.0 50.4 66.1 79.1 61.0 60.8 60.3 57.7 60.9 67.4 0.2 1.2) #2026-12-05 hesperus D=5, mean from the quarter of the simulation after convergence
 	;;
     10)
-	REF_GPU=(1494.0 111.4 111.2 126.2 117.6 127.1 114.9 193.2 197.7 922.9 769.1 122.0 149.1 136.3 140.8 141.7 127.9 117.7 156.6 168.4 158.9 157.8 157.4 146.6 157.9 160.5 1.9 21.2 46.7 20.1) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
-	REF_GPU_TT=(1133.8 26.6 27.5 22.2 22.9 24.0 23.6 52.9 38.2 662.4 514.7 16.0 30.4 43.9 23.8 30.2 12.5 25.1 40.2 70.5 41.5 40.6 41.6 25.6 42.2 45.2 1.0 3.3 7.6 3.1) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
+	REF_GPU=(1494.0 111.4 111.2 126.2 117.6 127.1 114.9 193.2 197.7 922.9 769.1 122.0 149.1 136.3 140.8 141.7 127.9 117.7 156.6 168.4 158.9 157.8 157.4 146.6 157.4 160.5 1.9 21.2 46.7 20.1) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
+	REF_GPU_TT=(1133.8 26.6 27.5 22.2 22.9 24.0 23.6 52.9 38.2 662.4 514.7 16.0 30.4 43.9 23.8 30.2 12.5 25.1 40.2 70.5 41.5 40.6 41.6 25.6 41.0 45.2 1.0 3.3 7.6 3.1) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
 	REF_CPU=(1494.0 111.2 111.1 126.4 117.5 127.2 114.9 191.6 198.4 922.5 769.8 120.9 150.3 135.7 140.6 141.6 127.9 116.8 155.9 163.2 159.3 157.7 158.9 146.1 157.9 160.1 1.8 20.9 46.8 20.0) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
 	REF_CPU_TT=(1133.8 25.9 25.7 24.9 23.0 23.8 23.9 51.3 39.9 662.0 514.7 14.4 32.0 43.0 23.4 30.3 12.6 22.1 38.8 57.2 41.6 40.5 40.9 23.6 41.0 43.9 0.9 3.2 7.6 3.0) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
 	;;
@@ -131,7 +136,7 @@ function run_maos(){
 		t=000.0
 		flag+=F
 	fi
-	#memory leak reported by MAOS_MEM_DEBUG=1, e.g., "6 (312 B) allocated memory not freed."
+	#memory leak reported by MAOS_MEM_DEBUG, e.g., "6 (312 B) allocated memory not freed."
 	leak=$(cat $fnlog $fnerr | sed -n 's/.*(\([0-9,]*\) B) allocated memory not freed.*/\1/p' | tr -d , | sort -n | tail -n1)
 	if [ -n "$leak" ];then
 		if [ $leak -gt 65536 ];then

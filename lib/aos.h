@@ -67,5 +67,6 @@
 #include "dmfit.h"
 #include "dmclip.h"
 #include "turbreg.h"
+#include "wfs_gpu.h"
 #include "aolib.h"
 #endif

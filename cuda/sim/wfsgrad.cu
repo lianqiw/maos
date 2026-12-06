@@ -107,10 +107,10 @@ cuztilt_do(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, c
 	__syncthreads();
 	if(threadIdx.x<2&&threadIdx.y==0){
 		Real(*restrict A)[3]=(Real(*)[3])(imcc+isa*9);
-		atomicAdd(&g[isa+threadIdx.x*nsa],
-			alpha*(+a[0][0]*A[0][threadIdx.x+1]
+		//only this block writes the gradients of subaperture isa: no atomic operation needed
+		g[isa+threadIdx.x*nsa]+=alpha*(+a[0][0]*A[0][threadIdx.x+1]
 				   +a[1][0]*A[1][threadIdx.x+1]
-				   +a[2][0]*A[2][threadIdx.x+1]));
+				   +a[2][0]*A[2][threadIdx.x+1]);
 
 	}
 }
@@ -135,241 +135,7 @@ void cuztilt(Real* restrict g, Real* restrict opd, const int nsa, const Real dx,
 	cuztilt_do<<<nsa, dim3(tx, tx), tx* tx*3*sizeof(Real), stream>>>
 		(g, opd, nsa, dx, nx, imcc, orig, amp, alpha);
 }
-/**
-   Apply matched filter. One thread block per subaperture. Requires
-   3*blockDim.x Real shared memory. \todo this implementation relies on shared variable. It
-   is probably causing competition.
 
-   @param[out] grad Gradients. x at grad[isa] and y at grad[isa+nsa].
-   @param[in] mtches Matched filter, 2 values (x, y) per pixel.
-   @param[in] ints Subaperture images, pixpsa per subaperture.
-   @param[in] sigmatch Signal level normalization: 0: none, 1: per subaperture
-   by i0sum, 2: global by scale.
-   @param[in] i0sum Sum of i0 per subaperture. Used if sigmatch is 1.
-   @param[in] scale Global scaling factor. Used if sigmatch is 2.
-   @param[in] pixpsa Number of pixels per subaperture.
-   @param[in] nsa Total number of subapertures (stride between x and y).
-*/
-__global__ static void
-mtche_do(Real* restrict grad, Real(*mtches)[2], const Real* restrict ints,
-	int sigmatch, const Real* restrict i0sum, Real scale, int pixpsa, int nsa){
-	extern __shared__ Real g0[];
-	Real* g[3];
-	for(int i=0; i<3; i++){
-		g[i]=g0+blockDim.x*i;
-		g[i][threadIdx.x]=0;
-	}
-	int isa=blockIdx.x;
-	ints+=isa*pixpsa;
-	const Real(* const restrict mtche)[2]=mtches+pixpsa*isa;
-
-	for(int ipix=threadIdx.x; ipix<pixpsa; ipix+=blockDim.x){
-		g[0][threadIdx.x]+=mtche[ipix][0]*ints[ipix];
-		g[1][threadIdx.x]+=mtche[ipix][1]*ints[ipix];
-		g[2][threadIdx.x]+=ints[ipix];
-	}
-	for(int step=(blockDim.x)>>1;step>0;step>>=1){
-		__syncthreads();
-		if(threadIdx.x<step){
-			for(int i=0; i<3; i++){
-				g[i][threadIdx.x]+=g[i][threadIdx.x+step];
-			}
-		}
-	}
-	__syncthreads();
-	if(threadIdx.x<2){
-		if(sigmatch==1){/*normalize gradients according to siglev.*/
-			Real scale_isa=i0sum[isa]/g[2][0];
-			if(!(scale_isa<10 && scale_isa > 0)) scale_isa=1;
-			g[threadIdx.x][0]*=scale_isa;
-		} else if(sigmatch==2){/*normalize gradients according to subaperture averaged siglev.*/
-			g[threadIdx.x][0]*=scale;
-		}//else: do not normalize
-		grad[isa+nsa*threadIdx.x]=g[threadIdx.x][0];
-	}
-}
-
-/**
-   Apply matched filter by launching mtche_do in batches of msa subapertures.
-
-   @param[out] grad Gradients. x at grad[isa] and y at grad[isa+nsa].
-   @param[in] mtches Matched filter, 2 values (x, y) per pixel.
-   @param[in] ints Subaperture images, pixpsa per subaperture.
-   @param[in] sigmatch Signal level normalization: 0: none, 1: per subaperture
-   by i0sum, 2: global by scale.
-   @param[in] i0sum Sum of i0 per subaperture. Used if sigmatch is 1.
-   @param[in] scale Global scaling factor. Used if sigmatch is 2.
-   @param[in] pixpsa Number of pixels per subaperture.
-   @param[in] nsa Total number of subapertures (stride between x and y).
-   @param[in] msa Maximum number of subapertures per kernel launch.
-   @param[in] stream CUDA stream.
-*/
-static void
-mtche(Real* restrict grad, Real(*mtches)[2], const Real* restrict ints, int sigmatch, const Real* restrict i0sum,
-	Real scale, int pixpsa, int nsa, int msa, cudaStream_t stream){
-	for(int isa=0; isa<nsa; isa+=msa){
-		int ksa=MIN(msa, nsa-isa);
-		mtche_do<<<ksa, 16, 16*3*sizeof(Real), stream>>>
-			(grad+isa, mtches+pixpsa*isa, ints+pixpsa*isa, sigmatch, i0sum?i0sum+isa:0, scale, pixpsa, nsa);
-	}
-}
-/**
-   Apply windowed CoG. One thread block per subaperture. /todo: replace atomicAdd by reduction.
-
-   @param[out] grad Gradients. x at grad[isa] and y at grad[isa+nsa].
-   @param[in] ints Subaperture images, nx*ny per subaperture.
-   @param[in] scale1 Common scaling of the denominator. Used if scale2 is set.
-   @param[in] scale2 If not NULL, the denominator is replaced by scale1*scale2[isa].
-   @param[in] nx Number of pixels along x.
-   @param[in] ny Number of pixels along y.
-   @param[in] pixthetax Pixel size along x (rad).
-   @param[in] pixthetay Pixel size along y (rad).
-   @param[in] nsa Number of subapertures.
-   @param[in] cogmask Pixel weighting mask, nx*ny per subaperture.
-   @param[in] bkgrnd Background to subtract from each pixel.
-   @param[in] srot If not NULL, rotation angle of each subaperture (radial pixels).
-*/
-__global__ static void
-wcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2, 
-	int nx, int ny, Real pixthetax, Real pixthetay, int nsa, Real* cogmask, Real bkgrnd, Real* srot){
-	__shared__ Real sum[3];
-	if(threadIdx.x==0&&threadIdx.y==0){//blockDim.x may be less than 3 (quad cell)
-		sum[0]=sum[1]=sum[2]=0.f;
-	}
-	__syncthreads();
-	int isa=blockIdx.x;
-	ints+=isa*nx*ny;
-	cogmask+=isa*nx*ny;
-	const Real cx=(nx-1)*0.5f;//moments about the center: replacing sum[0] by scale only scales the result.
-	const Real cy=(ny-1)*0.5f;
-	//loop can be replaced if block dimension matches nx, ny exactly.
-	for(int iy=threadIdx.y; iy<ny; iy+=blockDim.y){
-		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
-			Real im=(ints[ix+iy*nx]-bkgrnd)*cogmask[ix+iy*nx];
-			atomicAdd(&sum[0], im);
-			atomicAdd(&sum[1], im*(ix-cx));
-			atomicAdd(&sum[2], im*(iy-cy));
-		}
-	}
-	__syncthreads();
-	if(threadIdx.x==0&&threadIdx.y==0){
-		if(scale2){
-			Real sum2=scale1*scale2[isa];
-			sum[0]=sum2; //replace intensity by constant.
-		}
-		if(sum[0]>0){
-			Real gx=sum[1]/sum[0]*pixthetax;
-			Real gy=sum[2]/sum[0]*pixthetay;
-			if(srot){
-				Real s, c;
-				Z(sincos)(srot[isa], &s, &c);
-				Real tmp=gx*c-gy*s;
-				gy=gx*s+gy*c;
-				gx=tmp;
-			}
-			grad[isa]=gx;
-			grad[isa+nsa]=gy;
-		} else{
-			grad[isa]=0;
-			grad[isa+nsa]=0;
-		}
-	}
-}
-/**
-   Accumulate the sum of the pixels that are included in CoG (above the threshold
-   or weighted by the mask, after background subtraction) of all subapertures.
-   One thread block per subaperture.
-
-   @param[in,out] res Result in device memory, accumulated into.
-   @param[in] ints Subaperture images, nx*ny per subaperture.
-   @param[in] nxy Number of pixels per subaperture.
-   @param[in] cogmask Pixel weighting mask, nxy per subaperture. If set, thres is ignored.
-   @param[in] thres Pixels not exceeding thres after background subtraction are excluded.
-   @param[in] bkgrnd Background to subtract from each pixel.
-*/
-__global__ static void
-cogsum_do(Real* res, const Real* restrict ints, int nxy, const Real* cogmask, Real thres, Real bkgrnd){
-	__shared__ Real sum;
-	if(threadIdx.x==0&&threadIdx.y==0) sum=0.f;
-	__syncthreads();
-	ints+=blockIdx.x*nxy;
-	if(cogmask) cogmask+=blockIdx.x*nxy;
-	for(int i=threadIdx.x+threadIdx.y*blockDim.x; i<nxy; i+=blockDim.x*blockDim.y){
-		Real im=ints[i]-bkgrnd;
-		if(cogmask){
-			atomicAdd(&sum, im*cogmask[i]);
-		}else if(im>thres){
-			atomicAdd(&sum, im);
-		}
-	}
-	__syncthreads();
-	if(threadIdx.x==0&&threadIdx.y==0){
-		atomicAdd(res, sum);
-	}
-}
-/**
-   Apply thresholded CoG. One thread block per subaperture. /todo: replace atomicAdd by reduction.
-
-   @param[out] grad Gradients. x at grad[isa] and y at grad[isa+nsa].
-   @param[in] ints Subaperture images, nx*ny per subaperture.
-   @param[in] scale1 Common scaling of the denominator. Used if scale2 is set.
-   @param[in] scale2 If not NULL, the denominator is replaced by scale1*scale2[isa].
-   @param[in] nx Number of pixels along x.
-   @param[in] ny Number of pixels along y.
-   @param[in] pixthetax Pixel size along x (rad).
-   @param[in] pixthetay Pixel size along y (rad).
-   @param[in] nsa Number of subapertures.
-   @param[in] thres Pixels not exceeding thres after background subtraction are excluded.
-   @param[in] bkgrnd Background to subtract from each pixel.
-   @param[in] srot If not NULL, rotation angle of each subaperture (radial pixels).
-*/
-__global__ static void
-tcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2, 
-	int nx, int ny, Real pixthetax, Real pixthetay, int nsa, Real thres, Real bkgrnd, Real* srot){
-	__shared__ Real sum[3];
-	if(threadIdx.x==0&&threadIdx.y==0){//blockDim.x may be less than 3 (quad cell)
-		sum[0]=sum[1]=sum[2]=0.f;
-	}
-	__syncthreads();
-	int isa=blockIdx.x;
-	ints+=isa*nx*ny;
-	const Real cx=(nx-1)*0.5f;//moments about the center: replacing sum[0] by scale only scales the result.
-	const Real cy=(ny-1)*0.5f;
-	//loop can be replaced if block dimension matches nx, ny exactly.
-	for(int iy=threadIdx.y; iy<ny; iy+=blockDim.y){
-		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
-			Real im=ints[ix+iy*nx]-bkgrnd;
-			if(im>thres){
-				atomicAdd(&sum[0], im);
-				atomicAdd(&sum[1], im*(ix-cx));
-				atomicAdd(&sum[2], im*(iy-cy));
-			}
-		}
-	}
-	__syncthreads();
-	if(threadIdx.x==0&&threadIdx.y==0){
-		if(scale2){
-			Real sum2=scale1*scale2[isa];
-			sum[0]=sum2; //replace intensity by constant.
-		}
-		if(sum[0]>thres){
-			Real gx=sum[1]/sum[0]*pixthetax;
-			Real gy=sum[2]/sum[0]*pixthetay;
-			if(srot){
-				Real s, c;
-				Z(sincos)(srot[isa], &s, &c);
-				Real tmp=gx*c-gy*s;
-				gy=gx*s+gy*c;
-				gx=tmp;
-			}
-			grad[isa]=gx;
-			grad[isa+nsa]=gy;
-		} else{
-			grad[isa]=0;
-			grad[isa+nsa]=0;
-		}
-	}
-}
 /**
    Draw a Poisson random number with mean xm. Uses a normal approximation for xm>200.
 
@@ -599,23 +365,6 @@ static void wfsgrad_callback(cudaStream_t stream, cudaError_t status, void *data
 	free(data);
 }*/
 /**
-   Zero the gradients of subapertures whose normalized area is below saat.
-
-   @param[in,out] grad Gradients. x at grad[isa] and y at grad[isa+nsa].
-   @param[in] saa Normalized subaperture area.
-   @param[in] saat Threshold of the normalized area.
-   @param[in] nsa Number of subapertures.
-*/
-__global__ static void
-zero_vignetted_do(Real* grad, const Real* saa, Real saat, int nsa){
-	for(int isa=blockIdx.x*blockDim.x+threadIdx.x; isa<nsa; isa+=blockDim.x*gridDim.x){
-		if(saa[isa]<saat){
-			grad[isa]=0;
-			grad[isa+nsa]=0;
-		}
-	}
-}
-/**
    Calculate SHWFS gradients from subaperture images using matched filter or
    CoG according to phytype_sim. Other types are handled by the CPU version,
    with output in simu->gradcl. Gradients of subapertures with saa<saat are zero.
@@ -623,99 +372,24 @@ zero_vignetted_do(Real* grad, const Real* saa, Real saat, int nsa){
    @param[out] gradcalc Gradients.
    @param[in] ints Subaperture images.
    @param[in] cuwfs GPU WFS data.
-   @param[in] cupowfs GPU WFS type data.
    @param[in] parms Simulation parameters.
    @param[in] powfs WFS type data.
    @param[in,out] simu Simulation data. ints and gradcl are updated for the CPU version.
    @param[in] iwfs WFS index.
    @param[in] ipowfs WFS type index.
-   @param[in] stream CUDA stream.
 */
-static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>& cuwfs, Array<cupowfs_t>& cupowfs,
-	const parms_t* parms, const powfs_t* powfs, sim_t* simu, int iwfs, int ipowfs, stream_t& stream){
-	const int nsa=powfs[ipowfs].saloc->nloc;
+static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>& cuwfs,
+	const parms_t* parms, const powfs_t* powfs, sim_t* simu, int iwfs, int ipowfs){
 	const int wfsind=parms->powfs[ipowfs].wfsind->p[iwfs];
-	CUDA_CHECK_ERROR;
-	//gradcalc.Zero(stream);//(no need, mtche, tcog_do does not accumulate.)
-	const int totpix=powfs[ipowfs].det->pixpsax*powfs[ipowfs].det->pixpsay;
-	//static int last_phytype=-1;
-	const Real cogthres=parms->powfs[ipowfs].cogthres;
-	const Real cogoff=parms->powfs[ipowfs].cogoff;
-	switch(powfs[ipowfs].rt.phytype_sim){
-	case 0:
-		break; //no-op
-	case PTYPE_MF://Matched filter
-	{
-		Real sigratio=parms->powfs[ipowfs].sigmatch==2?(cuwfs[iwfs].i0sumsum/cursum(ints.M(), stream)):0;
-		mtche(gradcalc, (Real(*)[2])(cuwfs[iwfs].mtche()), ints.M(),
-			parms->powfs[ipowfs].sigmatch, cuwfs[iwfs].i0sum(), sigratio,
-			totpix, nsa, cuwfs[iwfs].msa, stream);
-	}
-	break;
-	case PTYPE_COG:
-	{//CoG
-		Real pixthetax=(Real)parms->powfs[ipowfs].radpixtheta;
-		Real pixthetay=(Real)parms->powfs[ipowfs].pixtheta;
-		int pixpsax=powfs[ipowfs].det->pixpsax;
-		int pixpsay=powfs[ipowfs].det->pixpsay;
-		Real scale1=0;
-		Real* scale2=0;
-		Real* cogmask=cuwfs[iwfs].cogmask();
-		//the kernels loop over pixels: limit the block to 32x32 (1024) threads.
-		const dim3 cogthread(MIN(pixpsax, 32), MIN(pixpsay, 32));
-		switch(parms->powfs[ipowfs].sigmatch){
-		case 0://No signal level match. Use sum(i0) as denominator. Linear.
-			if(cuwfs[iwfs].i0sum){
-				scale1=1.f;
-				scale2=cuwfs[iwfs].i0sum();
-			}else{//use the expected signal level as in CPU code.
-				scale1=parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat;
-				scale2=cupowfs[ipowfs].saa.R(wfsind)();
-			}
-			break;
-		case 1://Use instantaneous intensity of each sa
-			break;
-		case 2:{//Use averaged instantaneous intensity of pixels included in CoG.
-			Real cogsum;
-			curmat res(1, 1);
-			cogsum_do<<<nsa, cogthread, 0, stream>>>
-				(res, ints[0], pixpsax*pixpsay, cogmask, cogthres, cogoff);
-			DO(cudaMemcpyAsync(&cogsum, res(), sizeof(Real), D2H, stream));
-			CUDA_SYNC_STREAM;
-			scale1=cogsum/PR(powfs[ipowfs].saasum, wfsind);
-			scale2=cupowfs[ipowfs].saa.R(wfsind)();
-		}
-			break;
-		default:
-			error("Invalid sigmatch\n");
-		}
-		Real* srot=parms->powfs[ipowfs].radpix?cuwfs[iwfs].srot():NULL;
-		if(cogmask){
-			wcog_do<<<nsa, cogthread, 0, stream>>>
-			(gradcalc, ints[0], scale1, scale2,
-				pixpsax, pixpsay, pixthetax, pixthetay, nsa,
-				cogmask, cogoff, srot);
-		}else{
-			tcog_do<<<nsa, cogthread, 0, stream>>>
-			(gradcalc, ints[0], scale1, scale2,
-				pixpsax, pixpsay, pixthetax, pixthetay, nsa,
-				cogthres, cogoff, srot);
-		}
-	}
-	break;
-	default://Use CPU version
-		cp2cpu(&simu->ints->p[iwfs], ints, stream);//this already syncs stream.
-		info_once("Calling shwfs_grad CPU version for phytype %d\n", powfs[ipowfs].rt.phytype_sim);
-		shwfs_grad_wrap(&simu->gradcl->p[iwfs], simu->ints->p[iwfs],
-			parms, powfs, iwfs, powfs[ipowfs].rt.phytype_sim);
-	}
 	const int phytype=powfs[ipowfs].rt.phytype_sim;
-	if((phytype==PTYPE_MF||phytype==PTYPE_COG)&&parms->powfs[ipowfs].saat>0){
-		//vignetted subapertures are not measured (as in the CPU version shwfs_grad)
-		zero_vignetted_do<<<DIM(nsa, 256), 0, stream>>>
-			(gradcalc, cupowfs[ipowfs].saa.R(wfsind)(), parms->powfs[ipowfs].saat, nsa);
-	}
 	CUDA_CHECK_ERROR;
+	if(cuwfs[iwfs].shwfs->grad(gradcalc, ints, phytype, parms->powfs[ipowfs].sigmatch,
+		parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat, parms->powfs[ipowfs].cogthres, parms->powfs[ipowfs].cogoff,
+		parms->powfs[ipowfs].saat, PR(powfs[ipowfs].saasum, wfsind))){//Use CPU version
+		cp2cpu(&simu->ints->p[iwfs], ints, cuwfs[iwfs].stream);//this already syncs stream.
+		info_once("Calling shwfs_grad CPU version for phytype %d\n", phytype);
+		shwfs_grad_wrap(&simu->gradcl->p[iwfs], simu->ints->p[iwfs], parms, powfs, iwfs, phytype);
+	}
 }
 /**
    Ray tracing and gradient computation for WFS. \todo Expand to do gradients in GPU without transfering
@@ -873,7 +547,8 @@ void *gpu_wfsgrad_queue(thread_t* info){
 			if(parms->powfs[ipowfs].type==WFS_PY){
 				if(nhs>1) error("Please implement\n");
 				CUDA_CHECK_ERROR;
-				pywfs_ints(cuwfs[iwfs].ints[0], phiout, cuwfs[iwfs], parms->wfs[iwfs].sigsim);
+				cuwfs[iwfs].pywfs->plot=parms->plot.run;
+				cuwfs[iwfs].pywfs->ints(cuwfs[iwfs].ints[0], phiout, parms->wfs[iwfs].sigsim);
 				ctoc("pywfs");
 				CUDA_CHECK_ERROR;
 			} else{
@@ -947,10 +622,9 @@ void *gpu_wfsgrad_queue(thread_t* info){
 					if(noisy){
 						if(parms->save.gradnf->p[iwfs]){
 							if(parms->powfs[ipowfs].type==WFS_PY){//PWFS
-								pywfs_grad(gradcalc, cuwfs[iwfs].ints[0], cupowfs[ipowfs].saa.R(wfsind),
-									cuwfs[iwfs].isum, cupowfs[ipowfs].pyoff, powfs[ipowfs].pywfs, stream);
+								cuwfs[iwfs].pywfs->grad(gradcalc, cuwfs[iwfs].ints[0]);
 							} else{
-								shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, cupowfs, parms, powfs, simu, iwfs, ipowfs, stream);
+								shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, parms, powfs, simu, iwfs, ipowfs);
 							}
 							if(powfs[ipowfs].rt.phytype_sim<3){
 								zfarr_push_scale(simu->save->gradnf[iwfs], isim, gradcalc, 1, stream);
@@ -989,11 +663,10 @@ void *gpu_wfsgrad_queue(thread_t* info){
 					}
 
 					if(parms->powfs[ipowfs].type==WFS_PY){
-						pywfs_grad(gradcalc, cuwfs[iwfs].ints[0], cupowfs[ipowfs].saa.R(wfsind),
-							cuwfs[iwfs].isum, cupowfs[ipowfs].pyoff, powfs[ipowfs].pywfs, stream);
+						cuwfs[iwfs].pywfs->grad(gradcalc, cuwfs[iwfs].ints[0]);
 						//cuwrite(gradcalc, stream, "gradcalc"); exit(0);
 					} else{
-						shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, cupowfs, parms, powfs, simu, iwfs, ipowfs, stream);
+						shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, parms, powfs, simu, iwfs, ipowfs);
 					}
 					ctoc("grad");
 

@@ -84,13 +84,17 @@ static size_t memalloc=0, memfree=0;
 typedef struct{
 	void *p;
 	size_t size;
+}memkey_t;
+/**Call location of an allocation, at the same index as in memkey_all.*/
+typedef struct{
 	int nfunc;
 	union{
 		char funtrace[funtrace_len];//new way of recording initial call location (not yet used)
 		void *func[DT];
 	};
-}memkey_t;
+}memtrace_t;
 memkey_t *memkey_all=NULL;
+memtrace_t *memtrace_all=NULL;//only with MEM_DEBUG=1
 unsigned int memkey_len=0; //should be all 1 at lower bits
 unsigned int memkey_thres =0;
 unsigned int memkey_maxadd=0;
@@ -100,7 +104,10 @@ unsigned int memkey_notfound=0;
    Enable or disable MEM_DEBUG. Prints the outstanding allocations if it was
    already enabled.
 
-   @param[in] enabled Nonzero to allocate the memory key table and enable MEM_DEBUG; zero to free it and disable.
+   @param[in] enabled 1: record the address, size, and call location
+   (backtrace or funtrace) of each allocation; 2: record only the address and
+   size, which is faster and uses less memory; 0: free the tables and
+   disable.
 */
 static void memkey_init(int enabled){
 	if(memkey_len){
@@ -115,6 +122,9 @@ static void memkey_init(int enabled){
 		const unsigned int len=0x1FFFFFF;
 		dbg("initializing memkey_all for %u of %lu bytes\n", len, sizeof(memkey_t));
 		memkey_all=(memkey_t*)calloc_default(len+1, sizeof(memkey_t));
+		if(enabled==1){
+			memtrace_all=(memtrace_t*)calloc_default(len+1, sizeof(memtrace_t));
+		}
 		memkey_thres=len>>1;
 		//publish memkey_len only after the table is ready as it enables memkey_add/del in other threads.
 		__atomic_store_n(&memkey_len, len, __ATOMIC_RELEASE);
@@ -126,6 +136,8 @@ static void memkey_init(int enabled){
 		memkey_thres=0;
 		free(memkey_all);
 		memkey_all=0;
+		free(memtrace_all);
+		memtrace_all=0;
 	}
 	
 }
@@ -149,8 +161,9 @@ static unsigned int addr2ind(void*p){
 
    memkey_all is an open addressing hash table with linear probing. Starting
    from addr2ind(p), the first empty slot is claimed with compare and swap of
-   its p field, so that it is lock free among threads. The size and the call
-   location (funtrace if set, otherwise the backtrace) are then recorded.
+   its p field, so that it is lock free among threads. The size and, with
+   MEM_DEBUG=1, the call location (funtrace if set, otherwise the backtrace)
+   are then recorded.
    memkey_maxadd tracks the longest probe, which bounds the search in
    memkey_del().
 
@@ -170,15 +183,18 @@ static void memkey_add(void *p, size_t size){
 			//try to occupy slot using CAS
 			if(atomic_compare_exchange_n(&memkey_all[ind].p, &dummy, p)){//success
 				memkey_all[ind].size=size;
-				memkey_all[ind].nfunc=0;//the slot may be reused
-				if(funtrace[0]){
-					memcpy(memkey_all[ind].funtrace, funtrace, funtrace_len);
-				} else{
+				if(memtrace_all){
+					memtrace_t *trace=&memtrace_all[ind];
+					trace->nfunc=0;//the slot may be reused
+					if(funtrace[0]){
+						memcpy(trace->funtrace, funtrace, funtrace_len);
+					} else{
 #ifndef __CYGWIN__
-					memkey_all[ind].nfunc=backtrace(memkey_all[ind].func, DT);
+						trace->nfunc=backtrace(trace->func, DT);
 #else
-					memkey_all[ind].funtrace[0]=0;
+						trace->funtrace[0]=0;
 #endif
+					}
 				}
 				/*raise memkey_maxadd atomically: a plain update by two threads
 				  can lower it below a probe already used, so that memkey_del
@@ -235,7 +251,7 @@ static size_t memkey_del(void *p){
 }
 /**
    Print memory that has been allocated but not freed (up to 50 records) along
-   with their backtrace. Used when MEM_DEBUG is enabled.
+   with their backtrace (with MEM_DEBUG=1). Used when MEM_DEBUG is enabled.
 */
 static void print_mem_debug(){
 	if(!memkey_len){
@@ -260,13 +276,16 @@ static void print_mem_debug(){
 				if(counter<50){
 					counter++;
 					info3("%p %9zuB", memkey_all[i].p, memkey_all[i].size);
-					if(memkey_all[i].nfunc){
-						int offset=memkey_all[i].nfunc>8?1:0;
-						if(ans||(ans=print_backtrace_symbol(memkey_all[i].func, memkey_all[i].nfunc-offset))){
+					const memtrace_t *trace=memtrace_all?&memtrace_all[i]:NULL;
+					if(trace&&trace->nfunc){
+						int offset=trace->nfunc>8?1:0;
+						if(ans||(ans=print_backtrace_symbol(trace->func, trace->nfunc-offset))){
 							info3(" %p\n", memkey_all[i].p);
 						}
-					}else if(memkey_all[i].funtrace[0]){
-						info3(" %s\n", memkey_all[i].funtrace);
+					}else if(trace&&trace->funtrace[0]){
+						info3(" %s\n", trace->funtrace);
+					}else{
+						info3("\n");
 					}
 				}else{
 					info3("Stop after %u prints\n", counter);
@@ -938,7 +957,7 @@ void free_maos(void *p){
    MAOS_MEM_FUNTRACE, and MAOS_LOG_LEVEL.
 */
 void read_sys_env(){
-	READ_ENV_INT(MEM_DEBUG, 0, 1);//enable memory accounting
+	READ_ENV_INT(MEM_DEBUG, 0, 2);//enable memory accounting. 1: with call location; 2: address only
 	READ_ENV_INT(MEM_VERBOSE, 0, 2);//enable verbose memory operation
 	READ_ENV_INT(MEM_FUNTRACE, 0, 1);//enable use funtrace instead of backtrace
 	READ_ENV_INT(LOG_LEVEL, -5, 5);

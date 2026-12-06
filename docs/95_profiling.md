@@ -30,7 +30,12 @@ Set the environment variable \c MAOS_MEM_DEBUG=1 before launching \c maos to
 track memory allocation and free. Unreleased memory is printed at exit
 together with the backtrace of its allocation, which helps to find memory
 leaks. Memory accounting is enabled by default in debug builds; set
-\c MAOS_MEM_DEBUG=0 to disable it. Related options:
+\c MAOS_MEM_DEBUG=0 to disable it. \c MAOS_MEM_DEBUG=2 records only the
+address and size of each allocation, without the backtrace: it reports the
+amount of unreleased memory at a smaller cost in time and memory (the table of
+backtraces takes about 4 GB of virtual memory), and is used by
+\c scripts/maos_check.sh; rerun with 1 to find where the memory was allocated.
+Related options:
 
 - \c MAOS_MEM_VERBOSE=1 prints every allocation and free.
 - \c MAOS_MEM_FUNTRACE=1 records the file, line, and function of the

@@ -78,16 +78,17 @@ w01_t::w01_t(const dsp* R_W0, const dmat* R_W1, int R_nxx){
 	}
 }
 /**
-   res_vec[i]+=sum_j(as[i][j]*b[j]); i is blockIdx.y. Shared memory of
-   blockDim.x Real is required.
+   Partial sums of res_vec[i]=sum_j(as[i][j]*b[j]); i is blockIdx.y:
+   part[i*gridDim.x+blockIdx.x], added in a fixed order by reduce_part_add().
+   Shared memory of blockDim.x Real is required.
 
-   @param[in,out] res_vec Output vector to accumulate into.
+   @param[out] part Partial sums of each block.
    @param[in] as Input vectors, each of length n, stored consecutively.
    @param[in] b Input vector of length n.
    @param[in] n Length of each vector.
 */
 __global__ void
-inn_multi_do(Real* res_vec, const Real* as, const Real* b, const int n){
+inn_multi_do(double* part, const Real* as, const Real* b, const int n){
 	extern __shared__ Real sb[];
 	sb[threadIdx.x]=0;
 	const Real* a=as+n*blockIdx.y;
@@ -101,7 +102,7 @@ inn_multi_do(Real* res_vec, const Real* as, const Real* b, const int n){
 		}
 	}
 	if(threadIdx.x==0){
-		atomicAdd(&res_vec[blockIdx.y], sb[0]);
+		part[blockIdx.y*gridDim.x+blockIdx.x]=sb[0];
 	}
 }
 /**
@@ -164,8 +165,13 @@ void w01_t::apply(curcell& xout, const curcell& xin, stream_t& stream) const{
 		pis.Zero(stream);
 	}
 	//Apply W1: Piston removal
-	inn_multi_do<<<dim3(32, ndir), dim3(DIM_REDUCE), DIM_REDUCE*sizeof(Real), stream>>>
-		(pis(), xin.M()(), W1(), W1.Nx());
+	{//deterministic: the partial sums of the blocks are added in a fixed order
+		const int nblock=32;
+		double* part=reduce_part_new((long)nblock*ndir, stream);
+		inn_multi_do<<<dim3(nblock, ndir), dim3(DIM_REDUCE), DIM_REDUCE*sizeof(Real), stream>>>
+			(part, xin.M()(), W1(), W1.Nx());
+		reduce_part_add(pis(), part, nblock, ndir, stream);
+	}
 	assign_multi_do<<<dim3(32, ndir), dim3(256), 0, stream>>>
 		(xout.M()(), W1(), pis(), -1, W1.Nx());
 	//Apply W0: bilinar-weighting

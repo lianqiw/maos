@@ -156,15 +156,17 @@ __global__ void addcabs2_do(Real *restrict a,
 /*reduction routines*/
 
 /**
-   Reduction: *res+=sum(a), accumulated in double precision. *res must be
-   initialized by the caller. Needs blockDim.x*sizeof(double) dynamic shared
-   memory with blockDim.x a power of 2; see sum_wrap().
+   Partial reduction: part[blockIdx.x]=sum of the elements of a handled by
+   the block, in double precision. reduce_add_do() adds the partials in a fixed
+   order, so that the result does not change between runs (unlike atomicAdd).
+   Needs blockDim.x*sizeof(double) dynamic shared memory with blockDim.x a
+   power of 2; see sum_wrap().
 
-   @param[in,out] res Result in device memory, accumulated into.
+   @param[out] part Partial sum of each block in device memory.
    @param[in] a Input array of length n.
    @param[in] n Number of elements.
 */
-__global__ void sum_do(Real* restrict res, const Real* a, const int n){
+__global__ void sum_do(double* restrict part, const Real* a, const int n){
 	extern __shared__ double sbd[];
 	sbd[threadIdx.x]=0;
 	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
@@ -181,21 +183,21 @@ __global__ void sum_do(Real* restrict res, const Real* a, const int n){
 		}
 	}
 	if(threadIdx.x==0){
-		atomicAdd(res, sbd[0]);
+		part[blockIdx.x]=sbd[0];
 	}
 }
 /**
-  Reduction: *res+=sum(a), accumulated in double precision. *res must be
-  initialized by the caller. Each warp reduces with warp shuffle, then the
-  first warp reduces the partial sums of the warps. Requires blockDim.x to be
-  a multiple of WRAP_SIZE and at most WRAP_SIZE*WRAP_SIZE (DIM_REDUCE is
-  used by sum2_wrap()). Uses static shared memory.
+  Partial reduction as sum_do(), in double precision with warp shuffle: each
+  warp reduces with warp shuffle, then the first warp reduces the partial sums
+  of the warps. Requires blockDim.x to be a multiple of WRAP_SIZE and at most
+  WRAP_SIZE*WRAP_SIZE (DIM_REDUCE is used by sum2_wrap()). Uses static shared
+  memory.
 
-  @param[in,out] res Result in device memory, accumulated into.
+  @param[out] part Partial sum of each block in device memory.
   @param[in] a Input array of length n.
   @param[in] n Number of elements.
 */
-__global__ void sum2_do(Real* restrict res, const Real* a, const int n){
+__global__ void sum2_do(double* restrict part, const Real* a, const int n){
 	typedef double sumtype;//use double to reduce truncation errors
 	__shared__ sumtype ssb[WRAP_SIZE];
 	const int idx=threadIdx.x;
@@ -221,7 +223,7 @@ __global__ void sum2_do(Real* restrict res, const Real* a, const int n){
 			sum+=__shfl_down_sync(0xffffffffu, sum, offset);
 		}
 		if(jdx==0){
-			atomicAdd(res, (Real)sum);
+			part[blockIdx.x]=sum;
 		}
 	}
 }
@@ -283,16 +285,17 @@ __global__ void maxabs_do(Real* restrict res, const Real* a, const int n){
 	}
 }
 /**
-   Reduction: *res_add+=sum(a.*b), accumulated in double precision. Needs
+   Partial reduction: part[blockIdx.x]=sum of a.*b over the elements handled
+   by the block, in double precision; see sum_do() and inn_wrap(). Needs
    blockDim.x*sizeof(double) dynamic shared memory with blockDim.x a power of
-   2; see inn_wrap().
+   2.
 
-   @param[in,out] res_add Result in device memory, accumulated into.
+   @param[out] part Partial sum of each block in device memory.
    @param[in] a First array of length n.
    @param[in] b Second array of length n.
    @param[in] n Number of elements.
 */
-__global__ void inn_do(Real* res_add, const Real* a, const Real* b, const int n){
+__global__ void inn_do(double* part, const Real* a, const Real* b, const int n){
 	extern __shared__ double sbd[];
 	sbd[threadIdx.x]=0;
 	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
@@ -305,7 +308,36 @@ __global__ void inn_do(Real* res_add, const Real* a, const Real* b, const int n)
 		}
 	}
 	if(threadIdx.x==0){
-		atomicAdd(res_add, sbd[0]);
+		part[blockIdx.x]=sbd[0];
+	}
+}
+/**
+   Add the partial sums of blocks in a fixed order: res[k]+=sum_j part[k*npart+j]
+   for k=blockIdx.x (nv blocks), in double precision. Each thread adds a fixed
+   subset in order, then a tree reduction combines the threads, so that the
+   result does not change between runs. Needs blockDim.x*sizeof(double) dynamic
+   shared memory with blockDim.x a power of 2.
+
+   @param[in,out] res Results (nv elements) in device memory, accumulated into.
+   @param[in] part Partial sums, npart for each result.
+   @param[in] npart Number of partial sums of each result.
+*/
+__global__ void reduce_add_do(Real* res, const double* part, int npart){
+	extern __shared__ double sbd[];
+	const double* p=part+blockIdx.x*npart;
+	double s=0;
+	for(int j=threadIdx.x; j<npart; j+=blockDim.x){
+		s+=p[j];
+	}
+	sbd[threadIdx.x]=s;
+	for(int step=(blockDim.x>>1);step>0;step>>=1){
+		__syncthreads();
+		if(threadIdx.x<step){
+			sbd[threadIdx.x]+=sbd[threadIdx.x+step];
+		}
+	}
+	if(threadIdx.x==0){
+		res[blockIdx.x]+=(Real)sbd[0];
 	}
 }
 /**
