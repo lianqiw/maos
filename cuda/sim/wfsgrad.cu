@@ -567,7 +567,7 @@ static void wfsgrad_callback(cudaStream_t stream, cudaError_t status, void *data
 	const int do_phy=(parms->powfs[ipowfs].usephy&&isim>=parms->powfs[ipowfs].phystep);
 	const int dtrat=parms->powfs[ipowfs].dtrat;
 	const int dtrat_output=((isim+1)%dtrat==0);
-	const int phytype=simu->powfsstate[ipowfs].phytype_sim;
+	const int phytype=powfs[ipowfs].rt.phytype_sim;
 	info("wfsgrad_callback runs with op=%d, iwfs=%d\n", data->op, data->iwfs);
 	CUDA_CHECK_ERROR;
 	switch(data->op){
@@ -637,11 +637,11 @@ static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>
 	const int wfsind=parms->powfs[ipowfs].wfsind->p[iwfs];
 	CUDA_CHECK_ERROR;
 	//gradcalc.Zero(stream);//(no need, mtche, tcog_do does not accumulate.)
-	const int totpix=powfs[ipowfs].pixpsax*powfs[ipowfs].pixpsay;
+	const int totpix=powfs[ipowfs].det->pixpsax*powfs[ipowfs].det->pixpsay;
 	//static int last_phytype=-1;
 	const Real cogthres=parms->powfs[ipowfs].cogthres;
 	const Real cogoff=parms->powfs[ipowfs].cogoff;
-	switch(simu->powfsstate[ipowfs].phytype_sim){
+	switch(powfs[ipowfs].rt.phytype_sim){
 	case 0:
 		break; //no-op
 	case PTYPE_MF://Matched filter
@@ -656,8 +656,8 @@ static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>
 	{//CoG
 		Real pixthetax=(Real)parms->powfs[ipowfs].radpixtheta;
 		Real pixthetay=(Real)parms->powfs[ipowfs].pixtheta;
-		int pixpsax=powfs[ipowfs].pixpsax;
-		int pixpsay=powfs[ipowfs].pixpsay;
+		int pixpsax=powfs[ipowfs].det->pixpsax;
+		int pixpsay=powfs[ipowfs].det->pixpsay;
 		Real scale1=0;
 		Real* scale2=0;
 		Real* cogmask=cuwfs[iwfs].cogmask();
@@ -705,11 +705,11 @@ static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>
 	break;
 	default://Use CPU version
 		cp2cpu(&simu->ints->p[iwfs], ints, stream);//this already syncs stream.
-		info_once("Calling shwfs_grad CPU version for phytype %d\n", simu->powfsstate[ipowfs].phytype_sim);
+		info_once("Calling shwfs_grad CPU version for phytype %d\n", powfs[ipowfs].rt.phytype_sim);
 		shwfs_grad_wrap(&simu->gradcl->p[iwfs], simu->ints->p[iwfs],
-			parms, powfs, iwfs, simu->powfsstate[ipowfs].phytype_sim);
+			parms, powfs, iwfs, powfs[ipowfs].rt.phytype_sim);
 	}
-	const int phytype=simu->powfsstate[ipowfs].phytype_sim;
+	const int phytype=powfs[ipowfs].rt.phytype_sim;
 	if((phytype==PTYPE_MF||phytype==PTYPE_COG)&&parms->powfs[ipowfs].saat>0){
 		//vignetted subapertures are not measured (as in the CPU version shwfs_grad)
 		zero_vignetted_do<<<DIM(nsa, 256), 0, stream>>>
@@ -912,7 +912,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 					ctoc("shwfs");
 				}/*do phy */
 			}
-			if(powfs[ipowfs].llt&&!do_phy&&do_geom){
+			if(powfs[ipowfs].lgs&&powfs[ipowfs].lgs->llt&&!do_phy&&do_geom){
 				/*In geometric optics, the uplink tip/tilt shifts the spot as in
 				  physical optics. Same as the CPU code in wfsgrad_iwfs(). gradacc
 				  is already scaled by 1/(dtrat*nhs).*/
@@ -921,7 +921,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 					zfarr_push(simu->save->wfslltopd[iwfs], isim, lltopd);
 				}
 				real ttx=0, tty=0;
-				beam_tt(&ttx, &tty, powfs[ipowfs].llt, lltopd);
+				beam_tt(&ttx, &tty, powfs[ipowfs].lgs->llt, lltopd);
 				const dmat* saa=PR(powfs[ipowfs].saa, wfsind);
 				const real scale=1./(dtrat*nhs);
 				dmat* gtt=dnew(nsa*2, 1);
@@ -952,7 +952,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 							} else{
 								shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, cupowfs, parms, powfs, simu, iwfs, ipowfs, stream);
 							}
-							if(simu->powfsstate[ipowfs].phytype_sim<3){
+							if(powfs[ipowfs].rt.phytype_sim<3){
 								zfarr_push_scale(simu->save->gradnf[iwfs], isim, gradcalc, 1, stream);
 							} else{//CPU version
 								zfarr_push(simu->save->gradnf[iwfs], isim, simu->gradcl->p[iwfs]);
@@ -1038,7 +1038,7 @@ void gpu_wfsgrad_sync(sim_t* simu, int iwfs){
 		const int save_gradgeom=parms->save.gradgeom->p[iwfs];
 		const int do_phy=(parms->powfs[ipowfs].usephy&&isim>=parms->powfs[ipowfs].phystep);
 		if(do_phy){
-			if(simu->powfsstate[ipowfs].phytype_sim<3){//3 is handled in cpu.
+			if(simu->powfs[ipowfs].rt.phytype_sim<3){//3 is handled in cpu.
 				cp2cpu(&simu->gradcl->p[iwfs], cuwfs[iwfs].gradcalc, stream);
 			}
 			if(save_gradgeom){//also do geom grad during phy grad sims

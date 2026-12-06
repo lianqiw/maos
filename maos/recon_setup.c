@@ -53,13 +53,14 @@
    powfs.nearecon or neareconfile.
 
    @param[in] parms The parameter struct.
-   @param[in] powfsstate Runtime state of each powfs. NULL at setup.
+   @param[in] powfs The powfs struct array, whose powfs.rt.nea_update tells
+   whether the NEA was updated during simulation. NULL at setup.
    @param[in] ipowfs The powfs index.
    @return 1 if powfs.sanea is used.
 */
-int nea_from_powfs(const parms_t* parms, const powfs_state_t* powfsstate, int ipowfs){
+int nea_from_powfs(const parms_t* parms, const powfs_t* powfs, int ipowfs){
 	return ((parms->powfs[ipowfs].usephy||parms->powfs[ipowfs].neaphy)&&!parms->powfs[ipowfs].phyusenea)
-		||(powfsstate&&powfsstate[ipowfs].nea_update);
+		||(powfs&&powfs[ipowfs].rt.nea_update);
 }
 /**
    Setup the matrix of the inverse of gradient measurement noise equivalent
@@ -69,11 +70,12 @@ int nea_from_powfs(const parms_t* parms, const powfs_state_t* powfsstate, int ip
    @param[in,out] recon The reconstruction struct. recon->sanea, saneai, saneal, and neam are set.
    @param[in] parms The parameter struct.
    @param[in] powfs The powfs struct array.
-   @param[in] powfsstate Runtime state of each powfs. powfs.sanea is used for a powfs
-   whose NEA was computed from the measured i0 during simulation (nea_update), regardless
-   of powfs.phyusenea or neareconfile. NULL at setup.
+   @param[in] runtime 1: during simulation, the NEA in use (powfs_sanea()) is used for
+   a powfs whose NEA was updated from the measured i0 (powfs.rt.nea_update),
+   regardless of powfs.phyusenea or neareconfile. 0: the setup NEA, and the
+   result is saved with save.setup.
 */
-void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* powfs, const powfs_state_t* powfsstate){
+void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* powfs, int runtime){
 	const int nwfs=parms->nwfsr;
 	dspcellfree(recon->sanea);
 	dspcellfree(recon->saneai);
@@ -111,20 +113,20 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 		
 		const real neathres=0.33*(parms->powfs[ipowfs].type==WFS_SH?parms->powfs[ipowfs].pixtheta:parms->powfs[ipowfs].fieldstop);
 		dcell* saneac=0;//in unit of rad^2.
-
-		if(nea_from_powfs(parms, powfsstate, ipowfs)){
-			/*Physical optics use nea from intstat*/
-			if(parms->recon.glao && PN(powfs[ipowfs].sanea)>1){//average sanea 
+		const dcell* sanea_powfs=runtime?powfs_sanea(&powfs[ipowfs]):powfs[ipowfs].sanea;
+		if(nea_from_powfs(parms, runtime?powfs:NULL, ipowfs)){
+			/*Physical optics use nea from model*/
+			if(parms->recon.glao && PN(sanea_powfs)>1){//average sanea 
 				info("Averaging saneaxy of different WFS for GLAO mode\n");
 				saneac=dcellnew(1,1);
-				int ni0=(int)PN(powfs[ipowfs].sanea);
+				int ni0=(int)PN(sanea_powfs);
 				P(saneac,0)=dnew(nsa, 2);
 				for(long isa=0; isa<nsa; isa++){
 					real saneaix=0, saneaiy=0;
 					for(int ii0=0; ii0<ni0; ii0++){
-						if(P(P(powfs[ipowfs].sanea, ii0), isa, 0) && P(P(powfs[ipowfs].sanea, ii0), isa, 1)){
-							saneaix+=1./P(P(powfs[ipowfs].sanea, ii0), isa, 0);
-							saneaiy+=1./P(P(powfs[ipowfs].sanea, ii0), isa, 1);
+						if(P(P(sanea_powfs, ii0), isa, 0) && P(P(sanea_powfs, ii0), isa, 1)){
+							saneaix+=1./P(P(sanea_powfs, ii0), isa, 0);
+							saneaiy+=1./P(P(sanea_powfs, ii0), isa, 1);
 						}
 					}
 					if(saneaix && saneaiy){
@@ -138,7 +140,7 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 							(plot_opts_t){.zlim=neathres*neathres, .title="WFS Subaperture Noise", .xlabel="x (m)", .ylabel="y (m)"}, "Gnea glao%d", ipowfs);
 				}
 			}else{
-				saneac=dcelldup(powfs[ipowfs].sanea);
+				saneac=dcelldup(sanea_powfs);
 			}
 			for(int jwfs=0; jwfs<PN(saneac); jwfs++){
 				real saat=parms->powfs[ipowfs].saat; if(!saat) saat=0.3;
@@ -277,8 +279,8 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 			int iwfs=(int)P(parms->powfs[ipowfs].wfsr,jwfs);
 			const char* neatype;
 
-			if(nea_from_powfs(parms, powfsstate, ipowfs)){
-				const int phytype=(powfsstate&&powfsstate[ipowfs].nea_update)?powfsstate[ipowfs].phytype_sim:parms->powfs[ipowfs].phytype_recon;
+			if(nea_from_powfs(parms, runtime?powfs:NULL, ipowfs)){
+				const int phytype=(runtime&&powfs[ipowfs].rt.nea_update)?powfs[ipowfs].rt.phytype_sim:parms->powfs[ipowfs].phytype_recon;
 				switch(phytype){
 				case 1:
 					neatype=parms->powfs[ipowfs].mtchcr?"cmf":"mf"; break;
@@ -301,7 +303,7 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 	}
 	recon->neamhi=sqrt(neam_hi/count_hi);
 	info2(" mas\n");
-	if(parms->save.setup&&!powfsstate){
+	if(parms->save.setup&&!runtime){
 		//writebin(recon->sanea, "sanea");//used for mvst
 		writebin(recon->saneai, "saneai");//used for reconstruction
 		//writebin(recon->saneal, "saneal");//used for ecnn

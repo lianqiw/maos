@@ -701,7 +701,6 @@ typedef struct dbg_cfg_t{
     int ecovxx;      /**<save the xx used to calculate ecov in psfr.*/
     int useopdr;     /**<use opdr in psf reconstruction*/
     int cmpgpu;      /**<1: cpu code follows GPU implementation (no sim.cachedm, tomo.square=1).*/
-    int wfslinearity;/**<Study the linearity of this wfs*/
     int nocgwarm;    /**<Disable warm restart in CG*/
     int test;        /**<Temporary any testing purpose*/
     int dmfullfov;   /**<1: let DM cover full FoV (sim.fov). 2: also fit over full FoV*/

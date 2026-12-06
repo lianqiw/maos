@@ -22,6 +22,7 @@
 #ifndef AOS_LIB_MTCH_H
 #define AOS_LIB_MTCH_H
 #include "../math/mathdef.h"
+#include "shwfs.h"
 
 void mtch(dmat **mtche,   /**<[out] the matched filter*/
 	  dmat **neaout,  /**<[out] the subaperture noise equivalent angle*/
@@ -49,15 +50,7 @@ void mtch_cell(
 	const dcell* i0s, /**<Subaperture intensities*/
 	const dcell* gxs, /**<Subaperture intensity gradients along x (radial)*/
 	const dcell* gys, /**<Subaperture intensity gradients along y (azimuthal)*/
-	const dmat* qe, /**<Quantum efficiency of each pixel*/
-	const dcell* bkgrnd2, /**<bkgrnd image*/
-	const dcell* bkgrnd2c,/**<bkgrnd correction image*/
-	real bkgrnd,  /**<bkgrnd per pixel*/
-	real bkgrndc, /**<bkgrnd correction per pixel*/
-	real rne,     /**<Read out noise per pixel*/
-	real pixthetax, /**<Pixel size along x (radial)*/
-	real pixthetay, /**<Pixel size along y (azimuthal)*/
-	const dcell* pixrots,/**<subaperture rotation*/
+	const shwfs_det_t *det, /**<The detector (noise, background, pixel size and rotation)*/
 	int radgx,     /**<Leave gradients at radial direction */
 	int mtchcr,     /**<constraint. -1: auto*/
 	real sigratio  /**<scale signal level to increase NEA (testing)*/

@@ -54,6 +54,7 @@
 #include "phase.h"
 #include "pywfs.h"
 #include "shwfs.h"
+#include "shwfs_utils.h"
 #include "beam.h"
 #include "nea.h"
 #include "dither.h"

@@ -153,8 +153,8 @@ dmat* wfsgrad_lltopd(sim_t* simu, int iwfs, int isim, real hs){
 	const real atmscale=(simu->atmscale&&!parms->atm.dtrat)?P(simu->atmscale, isim):1;
 	const real dt=parms->sim.dt;
 	dmat* lltopd=P(simu->lltopd, iwfs);
-	if(powfs[ipowfs].llt->opd){//start with NCPA
-		dadd(&lltopd, 0, PR(powfs[ipowfs].llt->opd, wfsind, 0), 1);
+	if(powfs[ipowfs].lgs->llt->opd){//start with NCPA
+		dadd(&lltopd, 0, PR(powfs[ipowfs].lgs->llt->opd, wfsind, 0), 1);
 	}else{//start with zero.
 		dzero(lltopd);
 	}
@@ -181,7 +181,7 @@ dmat* wfsgrad_lltopd(sim_t* simu, int iwfs, int isim, real hs){
 				atmi=P(atm, ips);
 			}
 		
-			prop(ADDR((propdata_t){.mapin=atmi, .ptsout=powfs[ipowfs].llt->pts,
+			prop(ADDR((propdata_t){.mapin=atmi, .ptsout=powfs[ipowfs].lgs->llt->pts,
 				.phiout=P(lltopd), .alpha=atmscale*wt, .hs=hs, 
 				.thetax=thetax, .thetay=thetay,
 				.shiftx=ox-vx*isim*dt, .shifty=oy-vy*isim*dt,
@@ -192,22 +192,58 @@ dmat* wfsgrad_lltopd(sim_t* simu, int iwfs, int isim, real hs){
 		/* remove tip/tilt completely */
 		dmat* lltg=P(simu->fsmreal, iwfs);
 		dzero(lltg);
-		pts_ztilt(&lltg, powfs[ipowfs].llt->pts,
-			powfs[ipowfs].llt->imcc,
-			P(powfs[ipowfs].llt->amp),
+		pts_ztilt(&lltg, powfs[ipowfs].lgs->llt->pts,
+			powfs[ipowfs].lgs->llt->imcc,
+			P(powfs[ipowfs].lgs->llt->amp),
 			P(lltopd));
 		dscale(lltg, -1);
 		real ptt[3]={0, P(P(simu->fsmreal, iwfs), 0), P(P(simu->fsmreal, iwfs), 1)};
-		loc_add_ptt(lltopd, ptt, powfs[ipowfs].llt->loc);
+		loc_add_ptt(lltopd, ptt, powfs[ipowfs].lgs->llt->loc);
 	}else{
 		real ttx=0, tty=0;//uplink jitter and correction
 		wfsgrad_llt_tt(&ttx, &tty, simu, iwfs, isim);
 		if(ttx!=0||tty!=0){ /* add tip/tilt to llt opd */
 			real ptt[3]={0, ttx, tty};
-			loc_add_ptt(lltopd, ptt, powfs[ipowfs].llt->loc);
+			loc_add_ptt(lltopd, ptt, powfs[ipowfs].lgs->llt->loc);
 		}
 	}
 	return lltopd;
+}
+/**
+   Compute the physical optics images of a Shack-Hartmann WFS with
+   shwfs_ints() for the subapertures of a thread partition.
+
+   @param[in,out] thread_data Thread data; data is a wfsints_t whose ints and pistatout are accumulated for
+   subapertures from start to end.
+   @return NULL.
+*/
+void* wfsints(thread_t* thread_data){
+	wfsints_t* data=(wfsints_t*)thread_data->data;
+	const parms_t* parms=global->parms;
+	const powfs_t* powfs=global->powfs;
+	const int iwfs=data->iwfs;
+	const int ipowfs=parms->wfs[iwfs].powfs;
+	const int wfsind=(int)P(parms->powfs[ipowfs].wfsind, iwfs);
+	const llt_cfg_t* lltcfg=parms->powfs[ipowfs].llt;
+	const real etf2wt=(lltcfg&&powfs[ipowfs].rt.etfsim2)?data->etf2wt:0;
+	const shwfs_ints_cfg_t cfg={
+		.lenslet=powfs[ipowfs].lenslet,
+		.amp=PR(powfs[ipowfs].amp, wfsind),
+		.det=powfs[ipowfs].det,
+		.etf=lltcfg?powfs_etfsim(&powfs[ipowfs]):NULL,
+		.etf2=lltcfg?powfs[ipowfs].rt.etfsim2:NULL,
+		.etf2wt=etf2wt,
+		.illt=lltcfg?(int)P(lltcfg->i, wfsind):0,
+		.uplink=powfs[ipowfs].lgs?powfs[ipowfs].lgs->llt:NULL,
+		.uplink_opd=data->lltopd,
+		.opd=data->opd,
+		.siglev=parms->wfs[iwfs].sigsim,
+		.wvlwts=parms->wfs[iwfs].wvlwts,
+		.gradref=data->gradref,
+	};
+	shwfs_ints(data->ints, data->psfout, data->pistatout, &cfg, thread_data->start, thread_data->end,
+		data->work[thread_data->ithread]);
+	return NULL;
 }
 /**
    computes close loop and pseudo open loop gradidents for both gometric and
@@ -237,7 +273,7 @@ void* wfsgrad_iwfs(thread_t* info){
 	if(isim<parms->powfs[ipowfs].step) return NULL;
 	assert(iwfs<parms->nwfs);
 	/*
-	  simu->gradcl is CL grad output (also for warm-restart of maxapriori
+	  simu->gradcl is CL grad output.
 	  simu->gradacc is internal, to accumulate geometric grads.
 	  do not accumulate opd. accumate ints for phy, g for GS
 	*/
@@ -374,13 +410,13 @@ void* wfsgrad_iwfs(thread_t* info){
 				/* No need to do mis registration here since the MOAO DM is attached
 				to close to the WFS.*/
 				prop(ADDR((propdata_t){.locin=P(recon->moao[imoao].aloc, 0), .phiin=P(dmwfs[iwfs]),
-					.ptsout=powfs[ipowfs].pts, .phiout=P(opd), .alpha=-1}));
+					.ptsout=powfs[ipowfs].lenslet?powfs[ipowfs].lenslet->pts:NULL, .phiout=P(opd), .alpha=-1}));
 			}
 		}
 
 		if(parms->powfs[ipowfs].fieldstop>0&&parms->powfs[ipowfs].type==WFS_SH){
 			int jwfs=PN(powfs[ipowfs].amp)>1?wfsind:0;
-			locfft_fieldstop(powfs[ipowfs].fieldstop[jwfs], opd, parms->wfs[iwfs].wvlwts);
+			locfft_fieldstop(powfs[ipowfs].lenslet->fieldstop[jwfs], opd, parms->wfs[iwfs].wvlwts);
 		}
 
 		if(save_opd){
@@ -391,7 +427,7 @@ void* wfsgrad_iwfs(thread_t* info){
 				(plot_opts_t){.zlim=parms->plot.opdmax, .title="WFS OPD", .xlabel="x (m)", .ylabel="y (m)"}, "WFS %2d", iwfs);
 		}
 		dmat* lltopd=NULL;
-		if(powfs[ipowfs].llt){//If there is LLT, apply FSM onto LLT
+		if(powfs[ipowfs].lgs&&powfs[ipowfs].lgs->llt){//If there is LLT, apply FSM onto LLT
 			lltopd=wfsgrad_lltopd(simu, iwfs, isim, hs);
 			if(save_opd){
 				zfarr_push(simu->save->wfslltopd[iwfs], isim, lltopd);
@@ -412,9 +448,9 @@ void* wfsgrad_iwfs(thread_t* info){
 				dzero(*gradcalc);
 			}
 			if(parms->powfs[ipowfs].gtype_sim==GTYPE_Z){ /*compute ztilt. */
-				shwfs_grad_geom(gradcalc, powfs[ipowfs].pts, opd, amp, NULL, PR(powfs[ipowfs].saimcc, wfsind, 0));
+				shwfs_grad_geom(gradcalc, powfs[ipowfs].lenslet->pts, opd, amp, NULL, PR(powfs[ipowfs].lenslet->saimcc, wfsind, 0));
 			} else{/*G tilt */
-				shwfs_grad_geom(gradcalc, powfs[ipowfs].pts, opd, amp, PR(powfs[ipowfs].GS0, wfsind, 0), NULL);
+				shwfs_grad_geom(gradcalc, powfs[ipowfs].lenslet->pts, opd, amp, PR(powfs[ipowfs].lenslet->GS0, wfsind, 0), NULL);
 			}
 			if(gradcalc!=gradacc){
 				dadd(gradacc, 1, *gradcalc, 1);
@@ -463,7 +499,7 @@ void* wfsgrad_iwfs(thread_t* info){
 			  the conjugate of the uplink OTF. It is added after wfsints(), which
 			  uses lltopd directly and gradcalc as the tip/tilt reference.*/
 			real ttx=0, tty=0;
-			beam_tt(&ttx, &tty, powfs[ipowfs].llt, lltopd);
+			beam_tt(&ttx, &tty, powfs[ipowfs].lgs->llt, lltopd);
 			const long nsa=NX(*gradacc)/2;
 			const dmat* saa=PR(powfs[ipowfs].saa, wfsind);
 			for(long isa=0; isa<nsa; isa++){
@@ -488,29 +524,17 @@ void* wfsgrad_iwfs(thread_t* info){
 				if(noisy){/*add noise */
 					if(P(parms->save.gradnf, iwfs)){//save noise free gradients
 						if(parms->powfs[ipowfs].type==WFS_SH){
-							shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, simu->powfsstate[ipowfs].phytype_sim);
+							shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, powfs[ipowfs].rt.phytype_sim);
 						} else{
 							pywfs_grad(gradout, powfs[ipowfs].pywfs, P(ints, 0));
 						}
 						zfarr_push(simu->save->gradnf[iwfs], isim, *gradout);
 					}
-					const real rne=parms->powfs[ipowfs].rne;
 					const real bkgrnd=parms->powfs[ipowfs].bkgrnd*dtrat;
-					const real bkgrndc=bkgrnd*parms->powfs[ipowfs].bkgrndc;
-					dmat** bkgrnd2=NULL;
-					dmat** bkgrnd2c=NULL;
-					if(powfs[ipowfs].bkgrnd){
-						bkgrnd2=PCOLR(powfs[ipowfs].bkgrnd, wfsind);
-					}
-					if(powfs[ipowfs].bkgrndc){
-						bkgrnd2c=PCOLR(powfs[ipowfs].bkgrndc, wfsind);
-					}
-					for(int isa=0; isa<NX(ints); isa++){
-						dmat* bkgrnd2i=(bkgrnd2)?bkgrnd2[isa]:NULL;
-						dmat* bkgrnd2ic=(bkgrnd2c)?bkgrnd2c[isa]:NULL;
-						addnoise(P(ints, isa), &simu->wfs_rand[iwfs],
-							bkgrnd, bkgrndc, bkgrnd2i, bkgrnd2ic, parms->powfs[ipowfs].qe, rne, 1.);
-					}
+					shwfs_ints_noise(ints, &simu->wfs_rand[iwfs], bkgrnd, bkgrnd*parms->powfs[ipowfs].bkgrndc,
+						(powfs[ipowfs].det&&powfs[ipowfs].det->bkgrnd2)?PCOLR(powfs[ipowfs].det->bkgrnd2, wfsind):NULL,
+						(powfs[ipowfs].det&&powfs[ipowfs].det->bkgrnd2c)?PCOLR(powfs[ipowfs].det->bkgrnd2c, wfsind):NULL,
+						parms->powfs[ipowfs].qe, parms->powfs[ipowfs].rne, 1.);
 					if(save_ints){
 						zfarr_push(simu->save->intsny[iwfs], isim, ints);
 					}
@@ -525,7 +549,7 @@ void* wfsgrad_iwfs(thread_t* info){
 				}
 
 				if(parms->powfs[ipowfs].type==WFS_SH){
-					shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, simu->powfsstate[ipowfs].phytype_sim);
+					shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, powfs[ipowfs].rt.phytype_sim);
 				} else{
 					pywfs_grad(gradout, powfs[ipowfs].pywfs, P(ints, 0));
 				}

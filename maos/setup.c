@@ -124,12 +124,8 @@ void maos_setup(const parms_t* parms){
 		//setting up M1/M2/M3, Instrument, Lenslet surface OPD. DM Calibration, WFS bias.
 		setup_surf(parms, aper, powfs, recon);
 		print_mem("After setup_surf");
-		//set up physical optics powfs data. It needs dmncpa and wfsadd from setup_surf()
-		setup_shwfs_phy(parms, powfs);
-		//setup gradient noise during simulation.
-		setup_powfs_neasim(parms, powfs);
-		//calibrate gradient offset of NCPA
-		setup_powfs_calib(parms, powfs);
+		//physical optics, NEA for simulation, and gradient offset of NCPA. It needs dmncpa and wfsadd from setup_surf()
+		setup_powfs_phy(parms, powfs);
 #if USE_CUDA
 		if(parms->gpu.wfs&&powfs&&has_pywfs){
 			gpu_wfsgrad_init(parms, powfs);//needed by pywfs_mkg
@@ -147,7 +143,7 @@ void maos_setup(const parms_t* parms){
 		}
 		//assemble subaperture noise equivalent angle (SANEA) from powfs information
 		//The following solvers needs SANEA
-		setup_recon_saneai(recon, parms, powfs, NULL);
+		setup_recon_saneai(recon, parms, powfs, 0);
 		setup_recon_dither_dm(recon, powfs, parms);//depends on saneai
 		if(!NO_RECON){
 			setup_recon_control(recon, parms, powfs);
@@ -160,13 +156,6 @@ void maos_setup(const parms_t* parms){
 		}
 		print_mem("After setup_recon");
 		{//testing
-			if(parms->dbg.wfslinearity!=-1){//testing wfs linearity
-				int iwfs=parms->dbg.wfslinearity;
-				assert(iwfs>-1&&iwfs<parms->nwfs);
-				info2("Studying wfslineariy for WFS %d\n", iwfs);
-				wfslinearity(parms, powfs, iwfs);
-				((parms_t*)parms)->sim.end=parms->sim.start;//indicate no simulation
-			}
 			int LGS_SPH_PSD=-1;
 			READ_ENV_INT(LGS_SPH_PSD, -1, INFINITY);
 			if(LGS_SPH_PSD>-1){

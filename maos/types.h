@@ -49,27 +49,34 @@ typedef struct aper_t{
 }aper_t;
 
 /**
-   contains the intensity statistics assiciated with a certain powfs for
-physical optics wfs. */
-typedef struct intstat_t{
-    cccell *fotf;       /**<The final optf before fft and multiply with si to get i0. Used for MAP tracking and wfslinearity.*/
-    dccell *sepsf;      /**<short expsoure PSF.*/
-    dcell *i0;          /**<short exposure image. nsa x nllt*/
-    dcell *gx;          /**<gradient of i0 along x*/
-    dcell *gy;          /**<gradient of i0 along y*/
-    dmat *i0sum;        /**<sum of i0 for each subaperture*/
-    dmat *i0sumsum;     /**<sum of i0sum for all subapertures*/
-    dcell *mtche;       /**<mtched filter operator along x/y, even if radpix=1*/
-	dcell *cogmask;     /**<mask for cog calculation*/
-	dmat *cogsum;       /**<sum of i0 pixels included in CoG (threshold or mask) for each subaperture. Used by CoG with sigmatch=0.*/
-}intstat_t;
+   Data of a type of WFS that change during simulation (dither_post(),
+   sim_update_sodium()). The setup data in powfs_t are not modified during
+   simulation: an updated model, NEA, or ETF is kept here and used instead of
+   the setup one when not NULL (powfs_model(), powfs_sanea(), powfs_etfsim()).
+   Reset at the start of each seed by powfs_runtime_reset(), so that nothing
+   carries over to the next seed.
+*/
+typedef struct powfs_runtime_t{
+    shwfs_model_t *model;/**<The model of the images updated from the measured i0 (copy of powfs.model when it is first modified).*/
+    dcell *sanea;       /**<The NEA updated from the measured i0 or scaled by the optical gain.*/
+    etf_t *etfsim;      /**<The ETF of the evolving sodium profile and range. May share an ETF of powfs.lgs or etfsim2.*/
+    etf_t *etfsim2;     /**<The ETF at the end of the interpolation interval. May share etfsim or an ETF of powfs.lgs.*/
+    sodium_fit_cache_t *sodium_cache;/**<Data kept by sodium_fit() for the next fitting.*/
+    int phytype_sim;    /**<Physical optics gradient type in use. Starts as powfs.phytype_sim; set to powfs.phytype_sim2 by dither_post() once i0 is measured.*/
+    int nea_update;     /**<sanea was updated by dither_post(); the reconstructor then uses it regardless of powfs.phyusenea or neareconfile (setup_recon_saneai()).*/
+    int etf_isim0;      /**<Step at which sim_update_sodium() last updated etfsim and etfsim2: start of the ETF interpolation interval.*/
+    int etf_nstep;      /**<Length of the ETF interpolation interval: etfsim2 is for step etf_isim0+etf_nstep. 0: not interpolated (see sim_etf2wt()).*/
+    real etf_col;       /**<Sodium profile column (fractional) of etfsim2.*/
+    real etf_dh;        /**<Sodium range offset (m) of etfsim2.*/
+    int modified;       /**<model or sanea was modified, so the GPU references need an update at the reset.*/
+}powfs_runtime_t;
 /**
    contains the data associated with a certain type of WFS. not
-necessarily physical optics WFS.x */
+necessarily physical optics WFS. The data of a Shack-Hartmann WFS are in the
+lib structs lenslet, det, model, and lgs (see shwfs.h); the pyramid WFS in pywfs.*/
 typedef struct powfs_t{
     /*Parameters about subapertures. */
     loc_t *saloc;       /**<lower left corner of the subaperture*/
-    pts_t *pts;         /**<records lower left-most point of each sa in a regular grid.*/
 	loc_t *loc;         /**<concatenated points for all subapertures.*/
 	loccell *loc_dm;    /**<distorted loc mapped onto DM. size: (nwfs, ndm)*/
 	loccell *loc_tel;   /**<distorted loc mapped onto pupil. size: (nwfs, 1). used for loc_amp and ray trace. do not use in mkg*/
@@ -81,58 +88,26 @@ typedef struct powfs_t{
     dmat* saasum;       /**<sum of saa*/
 	dmat* saamax;		/**<Max of subaperture area across all wfs in this powfs. */
 	dmat *saamin;       /**<Min of subaperture area across all wfs in this powfs. */
-    real areascale;   /**<1./max(area noramlized by dsa*dsa)*/
     /*NCPA */
     dcell *opdadd;      /**<Actual OPD along the common and WFS path.*/
     dsp *hpetal;        /**<Mapping from petal piston to OPD on loc. See aper_t.hpetal.*/
     dsp *hseg;          /**<Mapping from segment piston/tip/tilt to OPD on loc. See aper_t.hseg.*/
     dcell *opdbias;     /**<Calibrated OPD to compute WFS gradient bias. Usually includes opdadd and NCPA offset (if ncpa.calib=1).*/
     dcell *gradoff;    /**<Offset to grads due to ncpa, sodium profile, etc. Copied to simu->gradoff for runtime update*/
-    /*Physical optics */
-    dtf_t *dtf;         /**<array of dtf for each wvl*/
-    /*LGS Physical Optics */
-    dcell *sodium;      /**<Loaded and downsampled sodium profile from the file for simulation.*/
-    dcell* sodiumprep;  /**<Loaded and downsampled sodium profile from the file for i0 if not NULL.*/
-    etf_t *etfprep;     /**<ETF for computing short exposure matched filter.*/
-    etf_t *etfsim;      /**<ETF for simulation.*/
-    etf_t *etfsim2;     /**<Second ETF for interpolation during simulation.*/
+    /*Shack-Hartmann WFS*/
+    shwfs_lenslet_t *lenslet;/**<The lenslet array (SHWFS only).*/
+    shwfs_det_t *det;   /**<The detector (SHWFS with physical optics only).*/
+    shwfs_model_t *model;/**<The model of the subaperture images (i0) for pixel processing. NULL if not needed.*/
+    shwfs_lgs_t *lgs;   /**<The laser guide star (SHWFS with LLT only).*/
     dmat *focus;        /**<additional focus error. (llt->fnrange)*/
-    beam_t *llt;        /**<The laser launch telescope (uplink).*/
-    dccell *saimcc;     /**<inverse of p/t/t model cross coupling matrix for each subaps to compute ztilt.*/
-    dcell *srot;        /**<subaperture rotation wrt LLT*/
-    dcell *srsa;        /**<subaperture distance wrt LLT*/
-    dmat *srsamax;      /**<max of srsa for each llt.*/
-    dmat *pixoffx;      /**<Actual pixel offset wrt lenslet. Along r/a if radpix is true.*/
-    dmat *pixoffy;      /**<Actual pixel offset wrt lenslet*/
-    /*Geometric gradient */
-    dspcell *GS0;        /**<gtilt (average gradient) on ampm*/
     dcell *neasim;      /**<LL' decomposition of nea covariance matrix, with
 			   unit in radian, at dtrat, to be used in simulation
 			   for geometric wfs model.*/
-    /*Matched filter */
     lcell *sprint;      /**<indices of subapertures to print sanea*/
-    intstat_t *intstat; /**<matched filter i0 and its derivative.*/
-    dccell *sodium_sepsf;/**<short exposure PSF kept for sodium profile fitting (sodium_fit_wrap()).*/
-    sodium_fit_cache_t *sodium_cache;/**<data kept by sodium_fit() for the next fitting.*/
-    dmat *dtheta;       /**<sampling of the imaging fft grid. wvl/(embfac*dxsa);*/
-    dcell *bkgrnd;      /**<wfs background image. from parms->powfs[ipowfs].bkgrndfn.*/
-    dcell *bkgrndc;     /**<wfs background image calibration. from parms->powfs[ipowfs].bkgrndfnc.*/
     //subaperture noise equivalent angles.
     dcell *sanea;       /**<computed sanea (nsa*3) for each WFS. (rad^2)*/
-    /*Copy of the data that dither_post() modifies during the simulation, kept
-      when sim.nseed>1 to restore at the start of the next seed (powfs_runtime_save()).*/
-    intstat_t *intstat_setup;/**<i0, gx, gy, mtche, i0sum, i0sumsum, cogmask, cogsum at the end of setup.*/
-    dcell *sanea_setup; /**<sanea at the end of setup.*/
-    int setup_saved;    /**<intstat_setup and sanea_setup are saved (intstat_setup is NULL if intstat was).*/
-    int runtime_modified;/**<intstat, sanea, or sodium_cache was modified in this seed.*/
-    //int namp;         /**<number of amplitude maps*/
-    int pixpsax;        /**<number of detector pixels along x*/
-    int pixpsay;        /**<number of detector pixels along y*/
-    int notfx;          /**<PSF is extended to this side before computing OTF*/
-    int notfy;          /**<PSF is extended to this side before computing OTF*/
-
-    locfft_t **fieldstop;/**<For computing field stop (aka focal plane mask, spatial filter)*/
     struct pywfs_t *pywfs;/**<For pyramid WFS*/
+    powfs_runtime_t rt; /**<Data that change during simulation, reset at the start of each seed.*/
     dmfit_t **fit;      /**<Fit turbulence to lenslet grid of each WFS. For aliasing computation.*/
 }powfs_t;
 
@@ -453,19 +428,6 @@ typedef struct {
 	//int zoomout;  /**<Trombone zoom output*/
 }wfsflags_t;
 /**
-   Per powfs WFS state that changes during simulation. Initialized from parms
-   in sim_init() at the start of each seed, so that it does not carry over to
-   the next seed. parms is not modified during simulation.
-*/
-typedef struct powfs_state_t{
-    int phytype_sim; /**<Physical optics gradient type in use. Starts as powfs.phytype_sim; set to powfs.phytype_sim2 by dither_post() once i0 is measured.*/
-    int nea_update;  /**<powfs.sanea was computed from the measured i0 by dither_post(); the reconstructor then uses it regardless of powfs.phyusenea or neareconfile (setup_recon_saneai()).*/
-    int etf_isim0;   /**<Step at which sim_update_sodium() last updated etfsim and etfsim2: start of the ETF interpolation interval.*/
-    int etf_nstep;   /**<Length of the ETF interpolation interval: etfsim2 is for step etf_isim0+etf_nstep. 0: not interpolated (see sim_etf2wt()).*/
-    real etf_col;    /**<Sodium profile column (fractional) of etfsim2.*/
-    real etf_dh;     /**<Sodium range offset (m) of etfsim2.*/
-}powfs_state_t;
-/**
    contains all the run time data struct.
 */
 /**
@@ -700,7 +662,7 @@ typedef struct sim_t{
     thread_t **evl_prop_atm;
     thread_t **evl_prop_dm;
 
-    wfsints_t *wfs_intsdata;  /**<wrap of data for wfsints.c*/
+    wfsints_t *wfs_intsdata;  /**<wrap of data for wfsints()*/
     thread_t **wfs_ints;     /**<wrap of wfs_intsdata for threaded processing*/
 
     thread_t *wfsgrad_pre;  /**to call wfsgrad_iwfs or gpu_wfsgrad_queue in threads.*/
@@ -729,7 +691,6 @@ typedef struct sim_t{
     int reconisim;     /**<The time step for the gradlast data struct. =isim for OL, =isim-1 for CL*/
     long nclip_max;    /**<Maximum number of DM actuators clipped by stroke so far, for printing.*/
     wfsflags_t *wfsflags;/**<Runtime flags for each wfs*/
-    powfs_state_t *powfsstate;/**<Runtime state of each powfs*/
     /*maintain pointer of other structs for use in thread functions.*/
     const parms_t *parms; /**<pointer to parms*/
     const aper_t *aper;/**<pointer to aper*/

@@ -127,7 +127,7 @@ void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs
 			continue;
 		}
 		real nembed=2;
-		real dsa=powfs[ipowfs].pts->dsa;
+		real dsa=powfs[ipowfs].lenslet->pts->dsa;
 		real dtheta=parms->powfs[ipowfs].wvlmean/(nembed*dsa);
 		real pdtheta=parms->powfs[ipowfs].pixtheta/dtheta;
 		dbg("powfs[%d].pdtheta=%g\n", ipowfs, pdtheta);
@@ -137,7 +137,7 @@ void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs
 		//only withtt only for t/t oiwfs unless petaltt>1. 
 		//enable it for TTF OIWFS sometimes results in a clocking gradient pattern.
 		int withtt=(parms->powfs[ipowfs].order==1||parms->recon.petaltt>1)?parms->recon.petaltt:0;
-		recon->petal[ir]=petal_new(powfs[ipowfs].pts->loc, powfs[ipowfs].loc->dx, P(powfs[ipowfs].amp, 0),
+		recon->petal[ir]=petal_new(powfs[ipowfs].lenslet->pts->loc, powfs[ipowfs].loc->dx, P(powfs[ipowfs].amp, 0),
 			pdtheta, parms->powfs[ipowfs].pixblur, parms->aper.npetal, parms->aper.petaltheta, parms->recon.petalnpsf, withtt);
 		if(parms->save.setup){
 			petal_save(recon->petal[ir], "petal_%d", ir);

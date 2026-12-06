@@ -21,8 +21,8 @@
 void free_recon_cxx(recon_t* recon);
 recon_t *setup_recon_prep(const parms_t *parms, const map_t *aper, const powfs_t *powfs);
 void setup_recon_wt(recon_t *recon, const parms_t *parms);
-int nea_from_powfs(const parms_t *parms, const powfs_state_t *powfsstate, int ipowfs);
-void setup_recon_saneai(recon_t *recon, const parms_t *parms, const powfs_t *powfs, const powfs_state_t *powfsstate);
+int nea_from_powfs(const parms_t *parms, const powfs_t *powfs, int ipowfs);
+void setup_recon_saneai(recon_t *recon, const parms_t *parms, const powfs_t *powfs, int runtime);
 void setup_recon_fit(recon_t *recon, const parms_t *parms);
 void setup_powfs_fit(powfs_t *powfs, const recon_t *recon, const parms_t *parms);
 void free_powfs_fit(powfs_t *powfs, const parms_t *parms);

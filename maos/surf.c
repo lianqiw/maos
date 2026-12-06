@@ -465,7 +465,7 @@ static void lenslet_saspherical(const parms_t* parms, powfs_t* powfs, int ipowfs
 			a=(R4-b*N)/R2;
 
 		*/
-		const long nxsa=powfs[ipowfs].pts->nxsa;
+		const long nxsa=powfs[ipowfs].lenslet->pts->nxsa;
 		//Can be upgraded to actual amplitude for fill factor, but need to use a full subaperture.
 		dmat* ampw=dnew(nxsa, nxsa);
 		for(int ix=0; ix<nxsa*nxsa; ix++){
@@ -537,7 +537,7 @@ static void lenslet_safocuspv(const parms_t* parms, powfs_t* powfs, int ipowfs){
 		}
 		real pv=parms->powfs[ipowfs].safocuspv*1e-9;
 		info2("powfs %d: Put in focus p/v value of %g to subaperture\n", ipowfs, pv*1e9);
-		const long nxsa=powfs[ipowfs].pts->nxsa;
+		const long nxsa=powfs[ipowfs].lenslet->pts->nxsa;
 		const long npsa=nxsa*nxsa;
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 			real nx2=(nxsa-1)*0.5;

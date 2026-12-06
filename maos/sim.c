@@ -154,7 +154,7 @@ void prepare_isim(sim_t *simu){
    CPU and GPU.
 
    @param[in,out] simu Simulation data.
-   @param[in] runtime 1: use the NEA updated during simulation (simu->powfsstate, see
+   @param[in] runtime 1: use the NEA updated during simulation (powfs.rt, see
    dither_post()). 0: restore the setup-time reconstructor at the start of a seed
    (the caller resets recon->wt, r0, and L0 with setup_recon_wt()).
 
@@ -167,7 +167,7 @@ void prepare_isim(sim_t *simu){
 void sim_update_recon_nea(sim_t *simu, int runtime){
 	const parms_t *parms=simu->parms;
 	recon_t *recon=simu->recon;
-	setup_recon_saneai(recon, parms, simu->powfs, runtime?simu->powfsstate:NULL);
+	setup_recon_saneai(recon, parms, simu->powfs, runtime);
 	setup_recon_dither_dm(recon, simu->powfs, parms);//depends on saneai
 	setup_recon_control(recon, parms, simu->powfs);
 	recon->nea_update=runtime;

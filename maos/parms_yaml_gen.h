@@ -617,7 +617,6 @@ static void yaml_dbg_cfg_t(FILE *fp, int indent, const parms_t *parms, const dbg
 	yaml_key(fp, indent, "tomo_hxw");yaml_int(fp, p->tomo_hxw);
 	yaml_key(fp, indent, "useopdr");yaml_int(fp, p->useopdr);
 	yaml_key(fp, indent, "wfs_iac");yaml_real(fp, p->wfs_iac);
-	yaml_key(fp, indent, "wfslinearity");yaml_int(fp, p->wfslinearity);
 }
 static void yaml_gpu_cfg_t(FILE *fp, int indent, const parms_t *parms, const gpu_cfg_t *p){
 	(void)parms;

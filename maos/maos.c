@@ -48,6 +48,8 @@ static void* find_var(const char* name){
 //recon and powfs are NULL in evlol mode.
 #define VAR_GET(STRUCT,FIELD) {#STRUCT "." #FIELD, global->STRUCT?(void*)global->STRUCT->FIELD:NULL}
 #define VAR_GET_2(STRUCT,FIELD,NUM) {#STRUCT "[" #NUM "]." #FIELD, global->STRUCT?(void*)global->STRUCT[NUM].FIELD:NULL}
+//FIELD of the GROUP struct pointer of STRUCT[NUM], named as STRUCT[NUM].FIELD
+#define VAR_GET_3(STRUCT,GROUP,FIELD,NUM) {#STRUCT "[" #NUM "]." #FIELD, (global->STRUCT&&global->STRUCT[NUM].GROUP)?(void*)global->STRUCT[NUM].GROUP->FIELD:NULL}
 	struct VAR_MAP simu_map[]={
 	//VAR_GET(simu,atm),//skip this, too big
 	VAR_GET(simu,wfsopd),
@@ -140,12 +142,12 @@ static void* find_var(const char* name){
 	};
 	struct VAR_MAP powfs_map[]={
 	VAR_GET_2(powfs,saloc,0),
-	VAR_GET_2(powfs,pts,0),
+	VAR_GET_3(powfs,lenslet,pts,0),
 	VAR_GET_2(powfs,saa,0),
 	VAR_GET_2(powfs,loc,0),
 	VAR_GET_2(powfs,amp,0),
-	VAR_GET_2(powfs,srot,0),
-	VAR_GET_2(powfs,srsa,0),
+	VAR_GET_3(powfs,lgs,srot,0),
+	VAR_GET_3(powfs,lgs,srsa,0),
 
 	VAR_GET_2(powfs,neasim,0),
 	VAR_GET_2(powfs,opdadd,0),

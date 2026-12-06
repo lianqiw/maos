@@ -1,6 +1,6 @@
 /*
   Copyright 2009-2026 Lianqi Wang
-  
+
   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).
 
   MAOS is free software: you can redistribute it and/or modify it under the
@@ -25,8 +25,6 @@
 
 #include "common.h"
 #include "powfs_utils.h"
-
-
 
 /**
    Print the noise equivalent angle (NEA) in mas of selected subapertures.
@@ -72,23 +70,23 @@ static void print_nea(const dcell* sanea, const lcell* sprint, const loc_t* salo
 		}/*isa  */
 	}
 }
+
 /**
    Generate matched filter and noise equivalent angle for powfs ipowfs from the
-   i0, gx, gy in intstat, and print NEA if srsa is set.
+   i0, gx, gy in model, and print NEA if srsa is set.
 
    @param[in] parms The parameter struct.
-   @param[in,out] powfs The powfs struct array. intstat->mtche, intstat->i0sum, intstat->i0sumsum, and sanea are set.
+   @param[in,out] powfs The powfs struct array. model->mtche, model->i0sum, model->i0sumsum, and sanea are set
+   (those of powfs.rt with update).
    @param[in] ipowfs Index of the powfs.
-   @param[in] update 0: at setup with the modeled i0. 1: i0 is measured during simulation, with gx, gy along x/y (powfs.radgx is not used).
+   @param[in] update 0: at setup with the modeled i0. 1: i0 is measured during simulation (in powfs.rt.model), with gx, gy along x/y (powfs.radgx is not used).
 */
-void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs, int update){
+static void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs, int update){
 	info("Generating matched filter for powfs %d\n", ipowfs);
-	const real bkgrnd=parms->powfs[ipowfs].bkgrnd*parms->powfs[ipowfs].dtrat;
-	const real bkgrndc=bkgrnd*parms->powfs[ipowfs].bkgrndc;
-
-	intstat_t* intstat=powfs[ipowfs].intstat;
-	const dcell* gxs=parms->powfs[ipowfs].mtchfft?0:intstat->gx;
-	const dcell* gys=parms->powfs[ipowfs].mtchfft?0:intstat->gy;
+	shwfs_model_t* model=update?powfs_model_rt(&powfs[ipowfs]):powfs[ipowfs].model;
+	dcell** psanea=update?&powfs[ipowfs].rt.sanea:&powfs[ipowfs].sanea;
+	const dcell* gxs=parms->powfs[ipowfs].mtchfft?0:model->gx;
+	const dcell* gys=parms->powfs[ipowfs].mtchfft?0:model->gy;
 	real sigrecon=parms->powfs[ipowfs].sigrecon;
 	if(sigrecon<=0){
 		if(parms->powfs[ipowfs].siglev>1200){
@@ -101,251 +99,98 @@ void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs, int updat
 	real sigratio=sigrecon/parms->powfs[ipowfs].siglev;
 	const int mtchadp=parms->powfs[ipowfs].mtchadp;
 	int mtchcr=mtchadp?-1:parms->powfs[ipowfs].mtchcr;
-	mtch_cell(&intstat->mtche, &powfs[ipowfs].sanea, &intstat->i0sum, &intstat->i0sumsum,
-		intstat->i0, gxs, gys, parms->powfs[ipowfs].qe,
-		powfs[ipowfs].bkgrnd, powfs[ipowfs].bkgrndc, bkgrnd, bkgrndc,
-		parms->powfs[ipowfs].rne, parms->powfs[ipowfs].radpixtheta, parms->powfs[ipowfs].pixtheta,
-		parms->powfs[ipowfs].radpix?powfs[ipowfs].srot:NULL, update?0:parms->powfs[ipowfs].radgx, mtchcr, sigratio
-	);
-	if(powfs[ipowfs].srsa){
-		print_nea(powfs[ipowfs].sanea, powfs[ipowfs].sprint, powfs[ipowfs].saloc);
+	mtch_cell(&model->mtche, psanea, &model->i0sum, &model->i0sumsum,
+		model->i0, gxs, gys, powfs[ipowfs].det, update?0:parms->powfs[ipowfs].radgx, mtchcr, sigratio);
+	if(powfs[ipowfs].lgs&&powfs[ipowfs].lgs->srsa){
+		print_nea(*psanea, powfs[ipowfs].sprint, powfs[ipowfs].saloc);
 	}
 }
-/**
-   Creates WFS pupil mask that is composed of the meta pupil of high order WFS at height hmax*0.7.
-   Not finished: not yet used.
 
-   @param[in] parms The parameter struct.
-   @param[in] loc The WFS grid.
-   @param[in,out] amp Amplitude map on loc. Points outside of the mask are set to 0.
-   @param[in] iwfs Index of the WFS.
-*/
-void wfspupmask(const parms_t* parms, loc_t* loc, dmat* amp, int iwfs){
-	long nloc=loc->nloc;
-	dmat* ampmask=dnew(nloc, 1);
-	real hsi=parms->wfs[iwfs].hs;
-	for(int jwfs=0; jwfs<parms->nwfs; jwfs++){
-		int jpowfs=parms->wfs[jwfs].powfs;
-		if(parms->powfs[jpowfs].lo) continue;
-		real hsj=parms->wfs[jwfs].hs;
-		real ht=parms->atm.hmax*0.7-parms->wfs[jwfs].hc;
-		real r=parms->aper.d*0.5*(1.-ht/hsj)/(1.-ht/hsi);
-		real sx=(parms->wfs[jwfs].thetax-parms->wfs[iwfs].thetax)*ht/(1-ht/hsi);
-		real sy=(parms->wfs[jwfs].thetay-parms->wfs[iwfs].thetay)*ht/(1-ht/hsi);
-		loc_circle_add(ampmask, loc, sx, sy, r, 0, 1);
-	}
-	for(int i=0; i<nloc; i++){
-		if(P(ampmask, i)<0.5) P(amp, i)=0;
-	}
-	dfree(ampmask);
-}
-/**
-   Check whether an existing ETF matches the sodium profile column and range.
-
-   @param[in] etf The ETF. May be NULL.
-   @param[in] col Column of the sodium profile. A fractional column never matches.
-   @param[in] hs Range to the sodium layer (m).
-   @param[in] thresh Tolerance of the range (m). 0 for exact match.
-   @return 1 if etf is not NULL and matches, 0 otherwise.
-*/
-static int etf_match(etf_t* etf, real col, real hs, real thresh){
-	return (etf&&etf->icol==col&&fabs(etf->hs-hs)<=thresh);
-}
-/**
-   Clear one of etfprep, etfsim, etfsim2 and free it if no other one shares it.
-
-   @param[in,out] powfs The powfs struct of this powfs.
-   @param[in,out] petf Pointer to one of the etf members of powfs. Set to NULL.
-*/
-void etf_release(powfs_t* powfs, etf_t** petf){
-	etf_t* etf=*petf;
-	*petf=NULL;
-	if(etf&&etf!=powfs->etfprep&&etf!=powfs->etfsim&&etf!=powfs->etfsim2){
-		etf_free_do(etf);
-	}
-}
-/**
-   Compute Elongation Transfer function. An existing ETF is reused if it matches.
-
-   @param[in,out] powfs The powfs struct array. etfprep, etfsim, or etfsim2 is updated.
-   @param[in] parms The parameter struct.
-   @param[in] ipowfs Index of the powfs.
-   @param[in] mode 0: for preparation of matched filter (etfprep). 1: for simulation (etfsim). 2: for simulation, next profile for linear interpolation (etfsim2).
-   @param[in] col Column of the sodium profile to use. If fractional, the
-   ETF is interpolated linearly between the two neighboring columns (the ETF is
-   linear in the sodium profile) and not reused (etf_t.icol is set to INT_MIN).
-   @param[in] deltah Offset of the sodium layer range (m).
-   @param[in] thresh Tolerance of the range (m) to reuse an existing ETF. 0 for exact match.
-*/
-void setup_shwfs_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int mode, real col, real deltah, real thresh){
-	if(!parms->powfs[ipowfs].llt) return;
-    etf_t** petf=0;
-	const dcell* sodium=powfs[ipowfs].sodium;
-	if(mode==0){/*preparation. */
-		etf_release(&powfs[ipowfs], &powfs[ipowfs].etfprep);
-		if(powfs[ipowfs].sodiumprep){
-			dbg("Using sodiumprep for etfprep\n");
-			sodium=powfs[ipowfs].sodiumprep;
-			petf=&powfs[ipowfs].etfprep;
-		} else if(etf_match(powfs[ipowfs].etfsim, col, parms->powfs[ipowfs].hs+deltah, thresh)){
-			powfs[ipowfs].etfprep=powfs[ipowfs].etfsim;
-			dbg("Using etfsim as etfprep\n");
-		}else{
-			petf=&powfs[ipowfs].etfprep;
-		}
-	} else if(mode==1){/*first pair for interpolation*/
-		if(etf_match(powfs[ipowfs].etfsim, col, parms->powfs[ipowfs].hs+deltah, thresh)){
-			dbg2("No need to update etfsim\n");
-		} else{
-			etf_release(&powfs[ipowfs], &powfs[ipowfs].etfsim);
-			if(etf_match(powfs[ipowfs].etfsim2, col, parms->powfs[ipowfs].hs+deltah, thresh)){
-				//reuse etfsim2 as etfsim
-				dbg2("reuse etfsim2 as etfsim.\n");
-				powfs[ipowfs].etfsim=powfs[ipowfs].etfsim2;
-			} else{
-				petf=&powfs[ipowfs].etfsim;
-			}
-		}
-	} else if(mode==2){/*second pair for interpolation*/
-		if(etf_match(powfs[ipowfs].etfsim2, col, parms->powfs[ipowfs].hs+deltah, thresh)){
-			dbg2("No need to update etfsim2\n");
-		} else{
-			etf_release(&powfs[ipowfs], &powfs[ipowfs].etfsim2);
-			petf=&powfs[ipowfs].etfsim2;
-		}
-	} else{
-		error("Invalid mode=%d\n", mode);
-	}
-	if(petf){
-		//dbg("mketf: powfs %d using column %g with dh=%g\n", ipowfs, col, deltah);
-		const int icol0=(int)floor(col);
-		const real frac=col-icol0;
-		*petf=mketf(powfs[ipowfs].dtf, sodium, icol0,
-					powfs[ipowfs].srot, powfs[ipowfs].srsa,
-					parms->powfs[ipowfs].hs+deltah,
-					parms->sim.htel, parms->sim.za,	!parms->powfs[ipowfs].llt->na_interp);
-		if(frac>0){//interpolate with the next column
-			etf_t* etf2=mketf(powfs[ipowfs].dtf, sodium, icol0+1,
-					powfs[ipowfs].srot, powfs[ipowfs].srsa,
-					parms->powfs[ipowfs].hs+deltah,
-					parms->sim.htel, parms->sim.za,	!parms->powfs[ipowfs].llt->na_interp);
-			for(int iwvl=0; iwvl<(*petf)->nwvl; iwvl++){
-				ccelladd(&(*petf)[iwvl].etf, 1.-frac, etf2[iwvl].etf, frac);
-				(*petf)[iwvl].icol=INT_MIN;//not a single column. never matched.
-			}
-			etf_free_do(etf2);
-		}
-	}
-}
 /**
    Setup CoG NEA for reconstruction.
 
    @param[in] parms The parameter struct.
-   @param[in,out] powfs The powfs struct array. sanea is set.
+   @param[in] powfs The powfs struct array.
    @param[in] ipowfs Index of the powfs.
+   @param[in] model The model with i0 and cogmask.
+   @param[out] psanea The NEA. Old content is freed and replaced.
 */
 static void
-setup_shwfs_cog_nea(const parms_t* parms, powfs_t* powfs, int ipowfs){
+setup_shwfs_cog_nea(const parms_t* parms, const powfs_t* powfs, int ipowfs, const shwfs_model_t* model, dcell** psanea){
 	TIC;tic;
 	const long nsa=powfs[ipowfs].saloc->nloc;
 	const int ntry=500;
-	const int dtrat=parms->powfs[ipowfs].dtrat;
-	const real pixthetax=parms->powfs[ipowfs].radpixtheta;
-	const real pixthetay=parms->powfs[ipowfs].pixtheta;
-	const real rne=parms->powfs[ipowfs].rne;
-	const real bkgrnd=parms->powfs[ipowfs].bkgrnd*dtrat;
-	const real bkgrndc=bkgrnd*parms->powfs[ipowfs].bkgrndc;
 	const real cogthres=parms->powfs[ipowfs].cogthres;
 	const real cogoff=parms->powfs[ipowfs].cogoff;
-	intstat_t* intstat=powfs[ipowfs].intstat;
 	rand_t rstat; seed_rand(&rstat, 1);
 	if(parms->powfs[ipowfs].type!=WFS_SH){
 		error("Only SHWFS is supported\n");
 	}
-	if(!intstat||!intstat->i0){
+	if(!model||!model->i0){
 		if(!parms->powfs[ipowfs].phyusenea){
 			error("powfs[%d].i0 is not available, please enable phyusenea.\n", ipowfs);
 		}
 	}
 	info("Compute NEA in CoG using Monte Carlo simulation with %d trials\n", ntry);
-	dcellfree(powfs[ipowfs].sanea);
-	powfs[ipowfs].sanea=dcellnew(NY(intstat->i0), 1);
+	dcellfree(*psanea);
+	*psanea=dcellnew(NY(model->i0), 1);
 
-	for(int jwfs=0; jwfs<NX(powfs[ipowfs].sanea); jwfs++){
-		//int iwfs=P(parms->powfs[ipowfs].wfs,jwfs);
-		real* srot=NULL;
-		if(parms->powfs[ipowfs].radpix){
-			srot=P(PR(powfs[ipowfs].srot, jwfs, 0));
-		}
-		dmat** bkgrnd2=powfs[ipowfs].bkgrnd?PCOLR(powfs[ipowfs].bkgrnd, jwfs):NULL;
-		dmat** bkgrnd2c=powfs[ipowfs].bkgrndc?PCOLR(powfs[ipowfs].bkgrndc, jwfs):NULL;
-		dmat** cogmask=intstat->cogmask?PCOLR(intstat->cogmask, jwfs):NULL;
-		P(powfs[ipowfs].sanea, jwfs)=shwfs_cog_nea(PCOL(intstat->i0, jwfs), cogmask, bkgrnd2, bkgrnd2c, srot, nsa,
-			cogthres, cogoff, ntry, &rstat, bkgrnd, bkgrndc, rne, pixthetax, pixthetay);
+	for(int jwfs=0; jwfs<NX(*psanea); jwfs++){
+		dmat** cogmask=model->cogmask?PCOLR(model->cogmask, jwfs):NULL;
+		P(*psanea, jwfs)=shwfs_cog_nea(PCOL(model->i0, jwfs), cogmask, powfs[ipowfs].det, jwfs, nsa,
+			cogthres, cogoff, ntry, &rstat);
 	}
 
 	toc2("setup_shwfs_cog_nea");
 }
+
 /**
    Setup the expected sum of the pixels included in CoG for each subaperture
    from i0 with the residual background, to be used as the denominator of CoG
    with sigmatch=0 so that the threshold or mask does not change the gain.
 
    @param[in] parms The parameter struct.
-   @param[in,out] powfs The powfs struct array. intstat->cogsum is set.
+   @param[in] powfs The powfs struct array.
    @param[in] ipowfs Index of the powfs.
+   @param[in,out] model The model with i0 and cogmask. cogsum is set.
 */
-static void setup_shwfs_cog_sum(const parms_t* parms, powfs_t* powfs, int ipowfs){
-	intstat_t* intstat=powfs[ipowfs].intstat;
-	if(!intstat||!PN(intstat->i0)){
+static void setup_shwfs_cog_sum(const parms_t* parms, const powfs_t* powfs, int ipowfs, shwfs_model_t* model){
+	if(!model||!PN(model->i0)){
 		warning("powfs%d: i0 is not available. CoG uses the expected signal level as the denominator, so the threshold reduces its gain.\n", ipowfs);
 		return;
 	}
-	const long nsa=NX(intstat->i0);
-	const long ncol=NY(intstat->i0);
-	const real dtrat=parms->powfs[ipowfs].dtrat;
-	const real bkgrnd=parms->powfs[ipowfs].bkgrnd*dtrat;
-	const real bkgrndc=bkgrnd*parms->powfs[ipowfs].bkgrndc;
-	const real cogoff=parms->powfs[ipowfs].cogoff;
-	dfree(intstat->cogsum);
-	intstat->cogsum=dnew(nsa, ncol);
-	dmat* im=NULL;
+	const long nsa=NX(model->i0);
+	const long ncol=NY(model->i0);
+	dfree(model->cogsum);
+	model->cogsum=dnew(nsa, ncol);
 	for(long jwfs=0; jwfs<ncol; jwfs++){
-		dmat** bkgrnd2=powfs[ipowfs].bkgrnd?PCOLR(powfs[ipowfs].bkgrnd, jwfs):NULL;
-		dmat** bkgrnd2c=powfs[ipowfs].bkgrndc?PCOLR(powfs[ipowfs].bkgrndc, jwfs):NULL;
-		dmat** cogmask=intstat->cogmask?PCOLR(intstat->cogmask, jwfs):NULL;
-		const real cogthres=cogmask?0:parms->powfs[ipowfs].cogthres;
-		for(long isa=0; isa<nsa; isa++){
-			//mean of the image in simulation with background added and calibrated background removed.
-			dcp(&im, P(intstat->i0, isa, jwfs));
-			dadds(im, bkgrnd-bkgrndc);
-			if(bkgrnd2) dadd(&im, 1, bkgrnd2[isa], 1);
-			if(bkgrnd2c) dadd(&im, 1, bkgrnd2c[isa], -1);
-			real gtmp[2];
-			P(intstat->cogsum, isa, jwfs)=dcog(gtmp, im, 0, 0, cogthres, cogoff, 0, cogmask?cogmask[isa]:NULL);
-		}
+		//mean of the image in simulation with background added and calibrated background removed.
+		shwfs_cog_sum(PCOL(model->cogsum, jwfs), PCOL(model->i0, jwfs),
+			model->cogmask?PCOLR(model->cogmask, jwfs):NULL, powfs[ipowfs].det, jwfs,
+			nsa, parms->powfs[ipowfs].cogthres, parms->powfs[ipowfs].cogoff);
 	}
-	dfree(im);
 }
+
 /**
    Setup cogmask for CoG calculation.
 
    @param[in] parms The parameter struct.
-   @param[in,out] powfs The powfs struct array. intstat->cogmask is set.
    @param[in] ipowfs Index of the powfs.
+   @param[in,out] model The model with i0. cogmask is set.
 */
-static void setup_shwfs_cog_mask(const parms_t* parms, powfs_t* powfs, int ipowfs){
-	if(!powfs[ipowfs].intstat || !PN(powfs[ipowfs].intstat->i0)) {
+static void setup_shwfs_cog_mask(const parms_t* parms, int ipowfs, shwfs_model_t* model){
+	if(!model || !PN(model->i0)) {
 		error("setting up cogmask requires i0 to be available\n");
 		return;
 	}
 	dbg("powfs%d: generating cog_mask\n", ipowfs);
-	dcellfree(powfs[ipowfs].intstat->cogmask);
-	powfs[ipowfs].intstat->cogmask=shwfs_cog_mask(powfs[ipowfs].intstat->i0, parms->powfs[ipowfs].cogmask);
+	dcellfree(model->cogmask);
+	model->cogmask=shwfs_cog_mask(model->i0, parms->powfs[ipowfs].cogmask);
 	if(parms->save.setup){
-		writebin(powfs[ipowfs].intstat->cogmask, "powfs%d_cogmask", ipowfs);
+		writebin(model->cogmask, "powfs%d_cogmask", ipowfs);
 	}
 }
+
 /**
    Setup gradient offset for CoG so that the CoG of i0 gives zero gradient.
 
@@ -354,17 +199,15 @@ static void setup_shwfs_cog_mask(const parms_t* parms, powfs_t* powfs, int ipowf
    @param[in] ipowfs Index of the powfs.
 */
 static void setup_shwfs_cog_gradoff(const parms_t* parms, powfs_t* powfs, int ipowfs){
-	if(!powfs[ipowfs].intstat || !PN(powfs[ipowfs].intstat->i0)) {
+	if(!powfs[ipowfs].model || !PN(powfs[ipowfs].model->i0)) {
 		error("setting up gradoff requires i0 to be available\n");
 		return;
 	}
 	const long nsa=powfs[ipowfs].saloc->nloc;
 	const int nwfs=parms->powfs[ipowfs].nwfs;
-	const real pixthetax=parms->powfs[ipowfs].radpixtheta;
-	const real pixthetay=parms->powfs[ipowfs].pixtheta;
 	const real cogthres=parms->powfs[ipowfs].cogthres;
 	const real cogoff=parms->powfs[ipowfs].cogoff;
-	intstat_t* intstat=powfs[ipowfs].intstat;
+	shwfs_model_t* model=powfs[ipowfs].model;
 	if(parms->powfs[ipowfs].type!=WFS_SH){
 		error("Only SHWFS is supported\n");
 	}
@@ -377,14 +220,15 @@ static void setup_shwfs_cog_gradoff(const parms_t* parms, powfs_t* powfs, int ip
 	}
 
 	for(int jwfs=0; jwfs<nwfs; jwfs++){
-		shwfs_cog_gradoff(P(powfs[ipowfs].gradoff, jwfs), PCOLR(intstat->i0, jwfs),
-			intstat->cogmask?PCOLR(intstat->cogmask, jwfs):NULL, nsa, cogthres, cogoff, pixthetax, pixthetay);
+		shwfs_cog_gradoff(P(powfs[ipowfs].gradoff, jwfs), PCOLR(model->i0, jwfs),
+			model->cogmask?PCOLR(model->cogmask, jwfs):NULL, nsa, cogthres, cogoff, powfs[ipowfs].det);
 	}
 
 	if(parms->save.setup){
 		writebin(powfs[ipowfs].gradoff, "powfs%d_cog_gradoff", ipowfs);
 	}
 }
+
 /**
    Setup the CoG references from i0 as configured: the pixel mask, the gradient
    offset, the sum of the included pixels (sigmatch=0), and the NEA for
@@ -399,188 +243,381 @@ static void setup_shwfs_cog_gradoff(const parms_t* parms, powfs_t* powfs, int ip
    @param[in] parms The parameter struct.
    @param[in,out] powfs The powfs struct array.
    @param[in] ipowfs Index of the powfs.
-   @param[in] update 0: at setup with the modeled i0. 1: i0 is measured during simulation.
+   @param[in] update 0: at setup with the modeled i0. 1: i0 is measured during simulation (in powfs.rt.model; the model and NEA of powfs.rt are set).
 */
-void cog_wrap(const parms_t* parms, powfs_t* powfs, int ipowfs, int update){
+static void cog_wrap(const parms_t* parms, powfs_t* powfs, int ipowfs, int update){
+	shwfs_model_t* model=update?powfs_model_rt(&powfs[ipowfs]):powfs[ipowfs].model;
+	dcell** psanea=update?&powfs[ipowfs].rt.sanea:&powfs[ipowfs].sanea;
 	if(parms->powfs[ipowfs].cogmask>0){
-		setup_shwfs_cog_mask(parms, powfs, ipowfs);
+		setup_shwfs_cog_mask(parms, ipowfs, model);
 	}
 	if(parms->powfs[ipowfs].cogcalib&&!update){
 		setup_shwfs_cog_gradoff(parms, powfs, ipowfs);
 	}
 	if(parms->powfs[ipowfs].sigmatch==0&&(parms->powfs[ipowfs].cogthres||parms->powfs[ipowfs].cogoff||parms->powfs[ipowfs].cogmask>0)){
-		setup_shwfs_cog_sum(parms, powfs, ipowfs);
+		setup_shwfs_cog_sum(parms, powfs, ipowfs, model);
 	}
 	if(update||!parms->powfs[ipowfs].phyusenea){//NEA from the measured i0 during simulation
-		setup_shwfs_cog_nea(parms, powfs, ipowfs);
+		setup_shwfs_cog_nea(parms, powfs, ipowfs, model, psanea);
 	}
 }
-/**
-   Test the linearity of WFS iwfs by scanning tilt over -2 to 2 pixels along
-   x, y, radial and azimuthal directions and computing gradients with the physical
-   optics gradient operator. Results are saved to wfslinearity_* files.
 
+/**
+   Generate the pixel processing references and the NEA of powfs ipowfs from
+   the model images: the matched filter (mtch_wrap()) or the CoG references
+   (cog_wrap()), as needed by the gradient types in use.
+
+   @param[in] parms The parameter struct.
+   @param[in,out] powfs The powfs struct array.
+   @param[in] ipowfs Index of the powfs.
+   @param[in] update 0: at setup from the modeled i0, for powfs.phytype_recon and
+   phytype_sim (powfs.model and sanea are set). 1: during simulation from the
+   measured i0 in powfs.rt.model, for powfs.phytype_sim2 (powfs.rt.model and
+   rt.sanea are set).
+*/
+void shwfs_model_update(const parms_t* parms, powfs_t* powfs, int ipowfs, int update){
+	if(update){
+		const int ptype2=parms->powfs[ipowfs].phytype_sim2;
+		if(ptype2==PTYPE_MF){
+			mtch_wrap(parms, powfs, ipowfs, 1);
+		}else if(ptype2==PTYPE_COG){
+			cog_wrap(parms, powfs, ipowfs, 1);
+		}
+	}else{
+		if(parms->powfs[ipowfs].phytype_recon==PTYPE_MF||parms->powfs[ipowfs].phytype_sim==PTYPE_MF){
+			mtch_wrap(parms, powfs, ipowfs, 0);
+			if(parms->save.setup){
+				writebin(powfs[ipowfs].model->mtche, "powfs%d_mtche", ipowfs);
+			}
+		}
+		if(parms->powfs[ipowfs].phytype_sim==PTYPE_COG&&parms->powfs[ipowfs].skip!=3){
+			cog_wrap(parms, powfs, ipowfs, 0);
+		}
+		if(parms->save.setup){
+			writebin(powfs[ipowfs].sanea, "powfs%d_sanea", ipowfs);
+		}
+	}
+}
+
+/**
+   Calculate gradients using the specified algorithm with shwfs_grad().
+
+   @param[in,out] pgrad Gradients (rad); allocated if NULL. Values of vignetted subapertures are not updated.
+   @param[in] ints Subaperture images of this WFS (nsa*1), or of all the WFS of the powfs (nsa*nwfs).
    @param[in] parms Simulation parameters.
    @param[in] powfs WFS configuration.
    @param[in] iwfs Index of the WFS.
+   @param[in] phytype The gradient algorithm (PTYPE_*).
 */
-void wfslinearity(const parms_t* parms, powfs_t* powfs, const int iwfs){
+void shwfs_grad_wrap(dmat** pgrad, const dcell* ints, const parms_t* parms, const powfs_t* powfs, const int iwfs, const int phytype){
 	const int ipowfs=parms->wfs[iwfs].powfs;
 	const int wfsind=(int)P(parms->powfs[ipowfs].wfsind,iwfs);
-	const int nwvl=parms->powfs[ipowfs].nwvl;
-	const long nsa=powfs[ipowfs].saloc->nloc;
-	const dmat* wvlwts=parms->wfs[iwfs].wvlwts;
-	intstat_t* intstat=powfs[ipowfs].intstat;
-	ccell* fotf=PR(intstat->fotf,wfsind,0);
-	cmat* fotf2=0;
-	ccell* otf=ccellnew(nwvl, 1);
-	for(int iwvl=0; iwvl<nwvl; iwvl++){
-		P(otf,iwvl)=cnew(P(fotf,0)->nx, P(fotf,0)->ny);
-	}
-	real pixthetax=parms->powfs[ipowfs].radpixtheta;
-	real pixthetay=parms->powfs[ipowfs].pixtheta;
-	dmat** mtche=NULL;
-	if(parms->powfs[ipowfs].phytype_sim==PTYPE_MF){
-		mtche=PCOLR(powfs[ipowfs].intstat->mtche, wfsind);
-	}
-	int nllt=parms->powfs[ipowfs].llt?parms->powfs[ipowfs].llt->nllt:0;
-	real* srot=NULL;
-		if(nllt){
-		srot=P(PR(powfs[ipowfs].srot,wfsind,0));
-	}
+	const shwfs_grad_cfg_t cfg={
+		.type=phytype,
+		.icol=wfsind,
+		.saa=PR(powfs[ipowfs].saa, wfsind),
+		.saat=parms->powfs[ipowfs].saat,
+		.det=powfs[ipowfs].det,
+		.model=powfs_model(&powfs[ipowfs]),
+		.sigmatch=parms->powfs[ipowfs].sigmatch,
+		.siglev=parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat,
+		.cogthres=parms->powfs[ipowfs].cogthres,
+		.cogoff=parms->powfs[ipowfs].cogoff,
+	};
+	shwfs_grad(pgrad, ints, &cfg);
+}
 
-	const int nsep=41;
-	const real dg=0.1;
-	real gx=0, gy=0, dgx=0, dgy=0;
-	dmat* ints=dnew(powfs[ipowfs].pixpsax, powfs[ipowfs].pixpsay);
-	real theta=0, cx=1, sx=0;
-	real isep0=-(nsep-1)*0.5;
-	dmat* xg=dlinspace(isep0*dg, dg, nsep);
-	writebin(xg, "wfslinearity_wfs%d_sep", iwfs);
-	dfree(xg);
-	dmat* gnfra=0;
-	if(srot){
-		gnfra=dnew(nsep, nsa*2);
+/**
+   Check whether an existing ETF matches the sodium profile column and range.
+
+   @param[in] etf The ETF. May be NULL.
+   @param[in] col Column of the sodium profile. A fractional column never matches.
+   @param[in] hs Range to the sodium layer (m).
+   @param[in] thresh Tolerance of the range (m). 0 for exact match.
+   @return 1 if etf is not NULL and matches, 0 otherwise.
+*/
+static int etf_match(etf_t* etf, real col, real hs, real thresh){
+	return (etf&&etf->icol==col&&fabs(etf->hs-hs)<=thresh);
+}
+
+/**
+   Compute the elongation transfer function of a sodium profile column and range.
+
+   @param[in] powfs The powfs struct of this powfs.
+   @param[in] parms The parameter struct.
+   @param[in] ipowfs Index of the powfs.
+   @param[in] sodium The sodium profiles.
+   @param[in] col Column of the sodium profile. If fractional, the ETF is
+   interpolated linearly between the two neighboring columns (the ETF is
+   linear in the sodium profile) and never matched (etf_t.icol is set to INT_MIN).
+   @param[in] deltah Offset of the sodium layer range (m).
+   @return The ETF. Newly allocated.
+*/
+static etf_t* etf_compute(const powfs_t* powfs, const parms_t* parms, int ipowfs, const dcell* sodium, real col, real deltah){
+	const int icol0=(int)floor(col);
+	const real frac=col-icol0;
+	etf_t* etf=mketf(powfs->det->dtf, sodium, icol0, powfs->lgs->srot, powfs->lgs->srsa,
+		parms->powfs[ipowfs].hs+deltah, parms->sim.htel, parms->sim.za, !parms->powfs[ipowfs].llt->na_interp);
+	if(frac>0){//interpolate with the next column
+		etf_t* etf2=mketf(powfs->det->dtf, sodium, icol0+1, powfs->lgs->srot, powfs->lgs->srsa,
+			parms->powfs[ipowfs].hs+deltah, parms->sim.htel, parms->sim.za, !parms->powfs[ipowfs].llt->na_interp);
+		for(int iwvl=0; iwvl<etf->nwvl; iwvl++){
+			ccelladd(&etf[iwvl].etf, 1.-frac, etf2[iwvl].etf, frac);
+			etf[iwvl].icol=INT_MIN;//not a single column. never matched.
+		}
+		etf_free_do(etf2);
 	}
-	dmat* gnfxy=dnew(nsep, nsa*2);
-	dmat* pgnfxy=gnfxy/*PDMAT*/;
-	dmat* pgnfra=gnfra/*PDMAT*/;
-	const int ndir=4;
-	const char* dirs[]={"x", "y", "r", "a"};
-	const char* types[]={"","MF", "CoG", "MAP"};
-	if(parms->powfs[ipowfs].mtchcr){
-		types[1]="MFC";
-	}
-	const real cogthres=parms->powfs[ipowfs].cogthres;
-	const real cogoff=parms->powfs[ipowfs].cogoff;
-	int type=parms->powfs[ipowfs].phytype_sim;
-	/*Only tCoG with radial pixels (radpix) gives gradients along r/a. MF and
-	  MAP (maxapriori converts back) give gradients along x/y. */
-	const int g_ra=(type==2&&parms->powfs[ipowfs].radpix&&srot);
-	for(int dir=0; dir<ndir; dir++){
-		dzero(gnfra);
-		dzero(gnfxy);
-		for(long isa=0; isa<nsa; isa++){
-			info_progress(isa, nsa);
-			if(srot){
-				theta=srot[isa];
-				cx=cos(theta);
-				sx=sin(theta);
-			}
-			switch(dir){
-			case 0://x
-				dgx=dg*pixthetax;
-				dgy=0;
-				break;
-			case 1://y
-				dgx=0;
-				dgy=dg*pixthetay;
-				break;
-			case 2://r
-				dgx=cx*dg*pixthetax;
-				dgy=sx*dg*pixthetax;
-				break;
-			case 3://a
-				dgx=-sx*dg*pixthetay;
-				dgy=cx*dg*pixthetay;
-				break;
-			default:
-				error("Invalid dir\n");
-			}
-			for(int isep=0; isep<nsep; isep++){
-				gx=dgx*(isep+isep0);
-				gy=dgy*(isep+isep0);
-				dzero(ints);
+	return etf;
+}
 
+/**
+   Save an elongation transfer function computed at setup (save.setup>2).
 
-				for(int iwvl=0; iwvl<nwvl; iwvl++){
-					real wvlsig=P(wvlwts,iwvl)*parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat;
-					dspcell* psi=powfs[ipowfs].dtf[iwvl].si/*PDSPCELL*/;
-					dsp* sis=PR(psi, isa, wfsind);
-					real wvl=P(parms->powfs[ipowfs].wvl,iwvl);
-					real dtheta1=powfs[ipowfs].pts->nxsa*powfs[ipowfs].pts->dx*parms->powfs[ipowfs].embfac/wvl;
-					fotf2=P(fotf,isa,iwvl);
-					ctilt_to(P(otf,iwvl), fotf2, gx*dtheta1, gy*dtheta1, 0);
-					cfft2(P(otf,iwvl), 1);
-					dspmulcreal(P(ints), sis, P(P(otf,iwvl)), wvlsig);
-				}
-				//draw("ints", (plot_data){.image=ints}, (plot_opts_t){.title="ints", .xlabel="x", .ylabel="y"}, "ints"); PAUSE;
-				real g[3]={0,0,0};
-				//notice that all the following gives gradients in x/y coord only.
-				switch(type){
-				case 0://no-op
-					break;
-				case 1:{/*(constraint) Matched filter give gradients along x/y*/
-					dmulvec(g, mtche[isa], P(ints), 1.);
-				}
-					  break;
-				case 2:{/*tCoG gives gradients along r/a with radpix, otherwise along x/y*/
-					dcog(g, ints, 0., 0.,cogthres, cogoff, 0, NULL);
-					g[0]*=pixthetax;
-					g[1]*=pixthetay;
-				}
-					  break;
-				case 3:{/*MAP gives gradient along x/y*/
-					g[0]=gx+pixthetax*0.1;
-					g[1]=gy+pixthetay*0.1;
-					g[2]=1;
-					maxapriori(g, ints, parms, powfs, iwfs, isa, 1, 0, 1);
-				}
-					  break;
-				default:
-					error("Invalid");
-				}
-				if(!g_ra){
-					P(pgnfxy, isep, isa)=g[0]/pixthetax;
-					P(pgnfxy, isep, isa+nsa)=g[1]/pixthetay;
-
-					if(srot){/*obtain gradients in r/a coord*/
-						P(pgnfra, isep, isa)=(g[0]*cx+g[1]*sx)/pixthetax;
-						P(pgnfra, isep, isa+nsa)=(-g[0]*sx+g[1]*cx)/pixthetay;
-					}
-				} else{
-					P(pgnfra, isep, isa)=g[0]/pixthetax;
-					P(pgnfra, isep, isa+nsa)=g[1]/pixthetay;
-					P(pgnfxy, isep, isa)=(g[0]*cx-g[1]*sx)/pixthetax;
-					P(pgnfxy, isep, isa+nsa)=(g[0]*sx+g[1]*cx)/pixthetay;
-				}
-			}
-		}/*for isa*/
-		writebin(gnfxy, "wfslinearity_xy_wfs%d_%s_%s", iwfs, types[type], dirs[dir]);
-		if(srot){
-			writebin(gnfra, "wfslinearity_ra_wfs%d_%s_%s", iwfs, types[type], dirs[dir]);
+   @param[in] etf The ETF of each wavelength.
+   @param[in] name The name of the file before the wavelength index.
+   @param[in] ipowfs Index of the powfs.
+*/
+static void etf_save(const etf_t* etf, const char* name, int ipowfs){
+	for(int iwvl=0; iwvl<etf->nwvl; iwvl++){
+		if(etf[iwvl].etf){
+			writebin(etf[iwvl].etf, "powfs%d_%s%d", ipowfs, name, iwvl);
 		}
 	}
-	dfree(gnfxy);
-	dfree(gnfra);
-	dfree(ints);
-	ccellfree(otf);
 }
+
+/**
+   Compute the setup elongation transfer function powfs.lgs->etfprep or etfsim.
+   An existing ETF is reused if it matches.
+
+   @param[in,out] powfs The powfs struct array. lgs->etfprep or lgs->etfsim is updated.
+   @param[in] parms The parameter struct.
+   @param[in] ipowfs Index of the powfs.
+   @param[in] mode 0: for the model images (etfprep, from sodiumprep if set). 1: for simulation (etfsim).
+   @param[in] col Column of the sodium profile to use (see etf_compute()).
+   @param[in] deltah Offset of the sodium layer range (m).
+   @param[in] thresh Tolerance of the range (m) to reuse an existing ETF. 0 for exact match.
+*/
+void setup_shwfs_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int mode, real col, real deltah, real thresh){
+	if(!parms->powfs[ipowfs].llt) return;
+	shwfs_lgs_t* lgs=powfs[ipowfs].lgs;
+	if(mode==0){/*preparation. */
+		shwfs_lgs_etf_release(lgs, &lgs->etfprep);
+		if(lgs->sodiumprep){
+			dbg("Using sodiumprep for etfprep\n");
+			lgs->etfprep=etf_compute(&powfs[ipowfs], parms, ipowfs, lgs->sodiumprep, col, deltah);
+			if(parms->save.setup>2) etf_save(lgs->etfprep, "etfprep", ipowfs);
+		} else if(etf_match(lgs->etfsim, col, parms->powfs[ipowfs].hs+deltah, thresh)){
+			lgs->etfprep=lgs->etfsim;
+			dbg("Using etfsim as etfprep\n");
+		}else{
+			lgs->etfprep=etf_compute(&powfs[ipowfs], parms, ipowfs, lgs->sodium, col, deltah);
+			if(parms->save.setup>2) etf_save(lgs->etfprep, "etfprep", ipowfs);
+		}
+	} else if(mode==1){
+		if(etf_match(lgs->etfsim, col, parms->powfs[ipowfs].hs+deltah, thresh)){
+			dbg2("No need to update etfsim\n");
+		} else{
+			shwfs_lgs_etf_release(lgs, &lgs->etfsim);
+			lgs->etfsim=etf_compute(&powfs[ipowfs], parms, ipowfs, lgs->sodium, col, deltah);
+			if(parms->save.setup>2) etf_save(lgs->etfsim, "etfsim", ipowfs);
+		}
+	} else{
+		error("Invalid mode=%d\n", mode);
+	}
+}
+
+/**
+   Clear a runtime ETF (powfs.rt.etfsim or etfsim2) and free it unless another
+   ETF (of powfs.lgs or powfs.rt) shares it.
+
+   @param[in,out] p The powfs struct of this powfs.
+   @param[in,out] petf &p->rt.etfsim or &p->rt.etfsim2. Set to NULL.
+*/
+void powfs_runtime_etf_release(powfs_t* p, etf_t** petf){
+	etf_t* etf=*petf;
+	*petf=NULL;
+	if(etf&&etf!=p->lgs->etfprep&&etf!=p->lgs->etfsim&&etf!=p->rt.etfsim&&etf!=p->rt.etfsim2){
+		etf_free_do(etf);
+	}
+}
+
+/**
+   Update the runtime elongation transfer function of the evolving sodium
+   profile and range (powfs.rt.etfsim or etfsim2). The setup ETFs are not
+   modified. An existing ETF is reused if it matches exactly.
+
+   @param[in,out] powfs The powfs struct array. rt.etfsim or rt.etfsim2 is updated.
+   @param[in] parms The parameter struct.
+   @param[in] ipowfs Index of the powfs.
+   @param[in] second 0: the ETF at the start of the interpolation interval (etfsim). 1: at the end (etfsim2).
+   @param[in] col Column of the sodium profile to use (see etf_compute()).
+   @param[in] deltah Offset of the sodium layer range (m).
+*/
+void powfs_runtime_etf(powfs_t* powfs, const parms_t* parms, int ipowfs, int second, real col, real deltah){
+	if(!parms->powfs[ipowfs].llt) return;
+	powfs_t* p=&powfs[ipowfs];
+	const real hs=parms->powfs[ipowfs].hs+deltah;
+	if(!second){
+		if(etf_match(powfs_etfsim(p), col, hs, 0)){
+			dbg2("No need to update etfsim\n");
+		} else{
+			powfs_runtime_etf_release(p, &p->rt.etfsim);
+			if(etf_match(p->rt.etfsim2, col, hs, 0)){
+				dbg2("reuse etfsim2 as etfsim.\n");
+				p->rt.etfsim=p->rt.etfsim2;
+			} else{
+				p->rt.etfsim=etf_compute(p, parms, ipowfs, p->lgs->sodium, col, deltah);
+			}
+		}
+	} else{
+		if(etf_match(p->rt.etfsim2, col, hs, 0)){
+			dbg2("No need to update etfsim2\n");
+		} else{
+			powfs_runtime_etf_release(p, &p->rt.etfsim2);
+			p->rt.etfsim2=etf_compute(p, parms, ipowfs, p->lgs->sodium, col, deltah);
+		}
+	}
+}
+
+/**
+   The model of the images in use: the one updated during simulation if any,
+   otherwise the setup one.
+
+   @param[in] p The powfs struct of this powfs.
+   @return powfs.rt.model or powfs.model. May be NULL.
+*/
+const shwfs_model_t* powfs_model(const powfs_t* p){
+	return p->rt.model?p->rt.model:p->model;
+}
+
+/**
+   The NEA in use: the one updated during simulation if any, otherwise the setup one.
+
+   @param[in] p The powfs struct of this powfs.
+   @return powfs.rt.sanea or powfs.sanea. May be NULL.
+*/
+const dcell* powfs_sanea(const powfs_t* p){
+	return p->rt.sanea?p->rt.sanea:p->sanea;
+}
+
+/**
+   The simulation ETF in use: the one of the evolving sodium profile if any,
+   otherwise the setup one.
+
+   @param[in] p The powfs struct of this powfs.
+   @return powfs.rt.etfsim or powfs.lgs->etfsim. NULL without LGS.
+*/
+etf_t* powfs_etfsim(const powfs_t* p){
+	return p->rt.etfsim?p->rt.etfsim:(p->lgs?p->lgs->etfsim:NULL);
+}
+
+/**
+   The model of the images to modify during simulation: powfs.rt.model, made
+   from the fields of powfs.model that dither_post() modifies (i0, gx, gy,
+   mtche, i0sum, i0sumsum, cogmask, cogsum) at the first call of a seed.
+
+   @param[in,out] p The powfs struct of this powfs.
+   @return powfs.rt.model.
+*/
+shwfs_model_t* powfs_model_rt(powfs_t* p){
+	if(!p->rt.model){
+		shwfs_model_t* out=p->rt.model=mycalloc(1, shwfs_model_t);
+		const shwfs_model_t* in=p->model;
+		if(in){
+			out->i0=dcelldup(in->i0);
+			out->gx=dcelldup(in->gx);
+			out->gy=dcelldup(in->gy);
+			out->mtche=dcelldup(in->mtche);
+			out->cogmask=dcelldup(in->cogmask);
+			out->i0sum=ddup(in->i0sum);
+			out->i0sumsum=ddup(in->i0sumsum);
+			out->cogsum=ddup(in->cogsum);
+		}
+	}
+	p->rt.modified=1;
+	return p->rt.model;
+}
+
+/**
+   The NEA to modify during simulation: powfs.rt.sanea, a copy of powfs.sanea
+   at the first call of a seed.
+
+   @param[in,out] p The powfs struct of this powfs.
+   @return powfs.rt.sanea.
+*/
+dcell* powfs_sanea_rt(powfs_t* p){
+	if(!p->rt.sanea){
+		p->rt.sanea=dcelldup(p->sanea);
+	}
+	p->rt.modified=1;
+	return p->rt.sanea;
+}
+
+/**
+   Discard the data of powfs ipowfs changed during simulation (powfs.rt), so
+   that the setup data are used again, at the start of each seed (and when
+   freeing powfs).
+
+   @param[in] parms The parameter struct. NULL to only free the data.
+   @param[in,out] powfs The powfs struct array.
+   @param[in] ipowfs Index of the powfs.
+   @return 1 if the model or NEA was modified, plus 2 if the ETF was, so that the GPU copies need an update.
+*/
+int powfs_runtime_reset(const parms_t* parms, powfs_t* powfs, int ipowfs){
+	powfs_t* p=&powfs[ipowfs];
+	int changed=p->rt.modified?1:0;
+	if(p->rt.etfsim||p->rt.etfsim2){
+		changed|=2;
+		powfs_runtime_etf_release(p, &p->rt.etfsim2);
+		powfs_runtime_etf_release(p, &p->rt.etfsim);
+	}
+	shwfs_model_free(p->rt.model);
+	dcellfree(p->rt.sanea);
+	sodium_fit_cache_free(p->rt.sodium_cache);
+	memset(&p->rt, 0, sizeof(p->rt));
+	if(parms){
+		p->rt.phytype_sim=parms->powfs[ipowfs].phytype_sim;
+	}
+	return changed;
+}
+
+/**
+   Read cell array from file specified by whole name or prefix.
+
+   @param[in] file File name or prefix. Files file_powfs%d.bin, file_wfs%d.bin, and file are tried in order.
+   @param[in] parms Simulation parameters.
+   @param[in] ipowfs Index of the powfs.
+   @return Newly allocated cell array; the caller frees it. NULL if file is NULL.
+*/
+dcell* readwfs(const char* file, const parms_t* parms, int ipowfs){
+	dcell* res=0;
+	int iwfs0=(int)P(parms->powfs[ipowfs].wfs,0);
+	if(!file){
+		return res;
+	} else if(zfexist("%s_powfs%d.bin", file, ipowfs)){
+	//info2("using %s_powfs%d.bin\n", file, ipowfs);
+		res=dcellread("%s_powfs%d.bin", file, ipowfs);
+	} else if(zfexist("%s_wfs%d.bin", file, iwfs0)){
+		res=dcellnew(parms->powfs[ipowfs].nwfs, 1);
+		for(int jwfs=0; jwfs<NX(res); jwfs++){
+			int iwfs=(int)P(parms->powfs[ipowfs].wfs,jwfs);
+			//info2("using %s_wfs%d.bin\n", file, iwfs);
+			P(res,jwfs)=dread("%s_wfs%d.bin", file, iwfs);
+		}
+	} else if(zfexist("%s",file)){
+	//info2("using %s\n", file);
+		res=dcellread("%s", file);
+	} else{
+		error("%s_powfs%d.bin or %s_wfs%d.bin not found\n", file, ipowfs, file, iwfs0);
+	}
+	return res;
+}
+
 /**
    Compute spherical aberration in LGS WFS gradients for all sodium profile columns. Results are saved to
    rmod_mf and rmod_cg.
 
-   Notice that powfs[ipowfs].intstat->mtche, i0 and i0sum are freed and set to NULL, and the elongation
+   Notice that powfs[ipowfs].model->mtche, i0 and i0sum are freed and set to NULL, and the elongation
    transfer function is overwritten.
 
    @param[in] parms Simulation parameters.
@@ -591,12 +628,12 @@ void wfslinearity(const parms_t* parms, powfs_t* powfs, const int iwfs){
 void lgs_wfs_sph_psd(const parms_t* parms, powfs_t* powfs, recon_t* recon, const int iwfs){
 	int ipowfs=parms->wfs[iwfs].powfs;
 	/*First save matched filter and i0*/
-	dcell* mtche=powfs[ipowfs].intstat->mtche;
-	dcell* i0=powfs[ipowfs].intstat->i0;
-	dmat* i0sum=powfs[ipowfs].intstat->i0sum;
-	powfs[ipowfs].intstat->mtche=0;
-	powfs[ipowfs].intstat->i0=0;
-	powfs[ipowfs].intstat->i0sum=0;
+	dcell* mtche=powfs[ipowfs].model->mtche;
+	dcell* i0=powfs[ipowfs].model->i0;
+	dmat* i0sum=powfs[ipowfs].model->i0sum;
+	powfs[ipowfs].model->mtche=0;
+	powfs[ipowfs].model->i0=0;
+	powfs[ipowfs].model->i0sum=0;
 	//writebin(i0, "i0_initial");
 	//writebin(mtche, "mtche_initial");
 	dmat* opd=zernike(recon->ploc, parms->aper.d, 2, 15, 1);
@@ -620,7 +657,7 @@ void lgs_wfs_sph_psd(const parms_t* parms, powfs_t* powfs, recon_t* recon, const
 	real pixthetay=parms->powfs[ipowfs].pixtheta;
 	const int wfsind=(int)P(parms->powfs[ipowfs].wfsind,iwfs);
 	real* srot=(parms->powfs[ipowfs].radpix)?
-		P(PR(powfs[ipowfs].srot,wfsind,0)):NULL;
+		P(PR(powfs[ipowfs].lgs->srot,wfsind,0)):NULL;
 	const real cogthres=parms->powfs[ipowfs].cogthres;
 	const real cogoff=parms->powfs[ipowfs].cogoff;
 	for(int icol=0; icol<ncol; icol+=dtrat){
@@ -628,8 +665,8 @@ void lgs_wfs_sph_psd(const parms_t* parms, powfs_t* powfs, recon_t* recon, const
 		dcell *i0_new=0;
 
 		gensei(&i0_new, NULL, NULL, NULL,
-			powfs[ipowfs].intstat->sepsf, powfs[ipowfs].dtf, powfs[ipowfs].etfprep,
-			powfs[ipowfs].saa, parms->powfs[ipowfs].radgx?powfs[ipowfs].srot:NULL,
+			powfs[ipowfs].model->sepsf, powfs[ipowfs].det->dtf, powfs[ipowfs].lgs->etfprep,
+			powfs[ipowfs].saa, parms->powfs[ipowfs].radgx?powfs[ipowfs].lgs->srot:NULL,
 			parms->powfs[ipowfs].siglevs, parms->wfs[iwfs].wvlwts, NULL,
 			parms->powfs[ipowfs].i0scale, parms->powfs[ipowfs].mtchstc);
 
@@ -674,225 +711,4 @@ void lgs_wfs_sph_psd(const parms_t* parms, powfs_t* powfs, recon_t* recon, const
 	dcellfree(mtche);
 	dcellfree(i0);
 	dfree(i0sum);
-}
-typedef struct{
-	const parms_t* parms;
-	const powfs_t* powfs;
-	const dmat* ints;
-	ccell* fotf;
-	ccell* otf;//temporary.
-	real bkgrnd;
-	real rne;
-	int noisy;
-	int iwfs;
-	long isa;
-}mapdata_t;
-/**
-   The function to evaluate the result at x.
-
-   @param[in] x Parameters: gradient along x and y (rad) and intensity scaling.
-   @param[in,out] pinfo Data (mapdata_t*); info->otf is allocated if NULL.
-   @return Sum of squared difference between measured and modeled images, weighted by the noise
-   variance if info->noisy is set.
-*/
-static real mapfun(const real* x, void* pinfo){
-	mapdata_t* info=(mapdata_t*)pinfo;
-	const dmat* ints=info->ints;
-	ccell* fotf=info->fotf;
-	ccell* otf=info->otf;
-	const parms_t* parms=info->parms;
-	const powfs_t* powfs=info->powfs;
-	int iwfs=info->iwfs;
-	int ipowfs=parms->wfs[iwfs].powfs;
-	int wfsind=(int)P(parms->powfs[ipowfs].wfsind,iwfs);
-	long isa=info->isa;
-	int nwvl=(int)NY(fotf);
-	if(!otf){
-		info->otf=ccellnew(nwvl, 1);
-		for(int iwvl=0; iwvl<nwvl; iwvl++){
-			P(info->otf,iwvl)=cnew(P(info->fotf,0)->nx, P(info->fotf,0)->ny);
-			//cfft2plan(P(info->otf,iwvl), 1);
-			//cfft2plan(P(info->otf,iwvl), -1);
-		}
-		otf=info->otf;
-	}
-	dmat* ints2=dnew(NX(ints), NY(ints));
-	for(int iwvl=0; iwvl<nwvl; iwvl++){
-		real wvlsig=P(parms->wfs[iwfs].wvlwts,iwvl)
-			*parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat;
-		dspcell* psi=powfs[ipowfs].dtf[iwvl].si/*PDSPCELL*/;
-		int idtf=NY(powfs[ipowfs].dtf[iwvl].si)>1?wfsind:0;
-		long idtfsa=NX(powfs[ipowfs].dtf[iwvl].si)>1?isa:0;
-		dsp* sis=P(psi, idtfsa, idtf);
-		real wvl=P(parms->powfs[ipowfs].wvl,iwvl);
-		real dtheta1=powfs[ipowfs].pts->nxsa*powfs[ipowfs].pts->dx*parms->powfs[ipowfs].embfac/wvl;
-		ctilt_to(P(info->otf,iwvl), P(info->fotf,isa,iwvl), x[0]*dtheta1, x[1]*dtheta1, 0);
-		cfft2(P(info->otf,iwvl), 1);
-		dspmulcreal(P(ints2), sis, P(P(info->otf,iwvl)), wvlsig*x[2]);
-	}
-
-	real sigma=0;
-	if(info->noisy){
-		real noise=info->rne*info->rne+info->bkgrnd;
-		for(int i=0; i<NX(ints)*NY(ints); i++){
-			sigma+=pow(P(ints,i)-P(ints2,i), 2)/(P(ints2,i)+noise);
-		}
-	} else{
-		for(int i=0; i<NX(ints)*NY(ints); i++){
-			sigma+=pow(P(ints,i)-P(ints2,i), 2);
-		}
-	}
-	/*dbg("Map fun called with [%g %g] %g, sigma=%g. noisy=%d\n", x[0], x[1], x[2], sigma, info->noisy);*/
-	dfree(ints2);
-	return sigma;
-}
-/**
-   Implements MAP tracking algorithm. The polar coordinate is implicitly taken care of in mapfun
-
-   @param[in,out] g Gradient along x and y (rad) and intensity scaling. The input is the initial guess.
-   @param[in] ints Subaperture image.
-   @param[in] parms Simulation parameters.
-   @param[in] powfs WFS configuration.
-   @param[in] iwfs Index of the WFS.
-   @param[in] isa Index of the subaperture.
-   @param[in] noisy Weight the error by noise variance if set.
-   @param[in] bkgrnd Background level.
-   @param[in] rne Read out noise.
-*/
-void maxapriori(real* g, const dmat* ints, const parms_t* parms,
-	const powfs_t* powfs, int iwfs, long isa, int noisy,
-	real bkgrnd, real rne){
-	int ipowfs=parms->wfs[iwfs].powfs;
-	int wfsind=(int)P(parms->powfs[ipowfs].wfsind,iwfs);
-	real pixthetax=parms->powfs[ipowfs].radpixtheta;
-	real pixthetay=parms->powfs[ipowfs].pixtheta;
-	intstat_t* intstat=powfs[ipowfs].intstat;
-	ccell* fotf=PR(intstat->fotf,wfsind,0);
-	mapdata_t data={parms, powfs, ints, fotf, NULL, bkgrnd, rne, noisy, iwfs, isa};
-	//info2("isa %d: %.4e %.4e %.2f", isa, g[0], g[1], g[2]);
-	int ncall=dminsearch(g, 3, MIN(pixthetax, pixthetay)*1e-2, 5000, mapfun, &data);
-	ccellfree(data.otf);
-	/* convert to native format along x/y or r/a to check for overflow*/
-	if(parms->powfs[ipowfs].radpix){
-		real theta=P(PR(powfs[ipowfs].srot,wfsind,0),isa);
-		real cx=cos(theta);
-		real sx=sin(theta);
-		real tmp=g[0]*cx+g[1]*sx;
-		g[1]=-g[0]*sx+g[1]*cx;
-		g[0]=tmp;
-	}
-	real gx=g[0]/pixthetax*2./NX(ints);
-	real gy=g[1]/pixthetay*2./NY(ints);
-	if(fabs(gx)>0.55||fabs(gy)>0.55){
-		warning("sa %4ld iter %3d: wrapped: gx=%6.3f, gy=%6.3f ==> ", isa, ncall, gx, gy);
-		gx=gx-floor(gx+0.5);
-		gy=gy-floor(gy+0.5);
-		warning("gx=%6.3f, gy=%6.3f\n", gx, gy);
-		g[0]=pixthetax*NX(ints)/2*gx;
-		g[1]=pixthetay*NY(ints)/2*gy;
-	}
-	//info2("==> %.4e %.4e %.2f after %d iter\n", g[0], g[1], g[2], ncall);
-	if(parms->powfs[ipowfs].radpix){
-		real theta=P(PR(powfs[ipowfs].srot, wfsind,0),isa);
-		real cx=cos(theta);
-		real sx=sin(theta);
-		real tmp=g[0]*cx-g[1]*sx;
-		g[1]=g[0]*sx+g[1]*cx;
-		g[0]=tmp;
-	}
-}
-/**
-   Calculate gradients using current specified algorithm with shwfs_grad(), or MAP.
-
-   @param[in,out] pgrad Gradients (rad); allocated if NULL. Values of vignetted subapertures are not updated.
-   The input is used as initial guess for MAP.
-   @param[in] ints Subaperture images of this WFS (nsa*1), or of all the WFS of the powfs (nsa*nwfs).
-   @param[in] parms Simulation parameters.
-   @param[in] powfs WFS configuration.
-   @param[in] iwfs Index of the WFS.
-   @param[in] phytype The gradient algorithm (PTYPE_*).
-*/
-void shwfs_grad_wrap(dmat** pgrad, const dcell* ints, const parms_t* parms, const powfs_t* powfs, const int iwfs, const int phytype){
-	const int ipowfs=parms->wfs[iwfs].powfs;
-	const long nsa=powfs[ipowfs].saloc->nloc;
-	const int wfsind=(int)P(parms->powfs[ipowfs].wfsind,iwfs);
-	const dmat *saa=PR(powfs[ipowfs].saa, wfsind);
-	const dmat *srot=(parms->powfs[ipowfs].radpix)?PR(powfs[ipowfs].srot, wfsind, 0):NULL;
-	if(phytype==PTYPE_MAP){//MAP: (to be removed. This algorithm is not very useful.)
-		const real rne=parms->powfs[ipowfs].rne;
-		const real bkgrnd=parms->powfs[ipowfs].bkgrnd*parms->powfs[ipowfs].dtrat;
-		if(!*pgrad){
-			*pgrad=dnew(nsa*2, 1);
-		}
-		real* pgradx=P(*pgrad);
-		real* pgrady=pgradx+nsa;
-		for(long isa=0; isa<nsa; isa++){
-			if(P(saa,isa)<parms->powfs[ipowfs].saat) continue;
-			real geach[3]={pgradx[isa], pgrady[isa], 1};//warm restart
-			maxapriori(geach, PR(ints, isa, wfsind), parms, powfs, iwfs, isa, 1, bkgrnd, rne);
-			if(srot){
-				real theta=P(srot, isa);
-				real cx=cos(theta);
-				real sx=sin(theta);
-				real tmp=geach[0]*cx-geach[1]*sx;
-				geach[1]=geach[0]*sx+geach[1]*cx;
-				geach[0]=tmp;
-			}
-			pgradx[isa]=geach[0];
-			pgrady[isa]=geach[1];
-		}
-		return;
-	}
-	const intstat_t *intstat=powfs[ipowfs].intstat;
-	const shwfs_grad_cfg_t cfg={
-		.type=phytype,
-		.icol=wfsind,
-		.saa=saa,
-		.saat=parms->powfs[ipowfs].saat,
-		.pixthetax=parms->powfs[ipowfs].radpixtheta,
-		.pixthetay=parms->powfs[ipowfs].pixtheta,
-		.srot=srot,
-		.sigmatch=parms->powfs[ipowfs].sigmatch,
-		.siglev=parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat,
-		.mtche=(phytype==PTYPE_MF)?intstat->mtche:NULL,
-		.i0sum=intstat?intstat->i0sum:NULL,
-		.i0sumsum=(intstat&&intstat->i0sum)?intstat->i0sumsum:NULL,
-		.cogthres=parms->powfs[ipowfs].cogthres,
-		.cogoff=parms->powfs[ipowfs].cogoff,
-		.cogmask=intstat?intstat->cogmask:NULL,
-		.cogsum=intstat?intstat->cogsum:NULL,
-		.i0=(phytype==PTYPE_CORR||phytype==PTYPE_CORRS)?intstat->i0:NULL,
-	};
-	shwfs_grad(pgrad, ints, &cfg);
-}
-/**
-   Read cell array from file specified by whole name or prefix.
-
-   @param[in] file File name or prefix. Files file_powfs%d.bin, file_wfs%d.bin, and file are tried in order.
-   @param[in] parms Simulation parameters.
-   @param[in] ipowfs Index of the powfs.
-   @return Newly allocated cell array; the caller frees it. NULL if file is NULL.
-*/
-dcell* readwfs(const char* file, const parms_t* parms, int ipowfs){
-	dcell* res=0;
-	int iwfs0=(int)P(parms->powfs[ipowfs].wfs,0);
-	if(!file){
-		return res;
-	} else if(zfexist("%s_powfs%d.bin", file, ipowfs)){
-	//info2("using %s_powfs%d.bin\n", file, ipowfs);
-		res=dcellread("%s_powfs%d.bin", file, ipowfs);
-	} else if(zfexist("%s_wfs%d.bin", file, iwfs0)){
-		res=dcellnew(parms->powfs[ipowfs].nwfs, 1);
-		for(int jwfs=0; jwfs<NX(res); jwfs++){
-			int iwfs=(int)P(parms->powfs[ipowfs].wfs,jwfs);
-			//info2("using %s_wfs%d.bin\n", file, iwfs);
-			P(res,jwfs)=dread("%s_wfs%d.bin", file, iwfs);
-		}
-	} else if(zfexist("%s",file)){
-	//info2("using %s\n", file);
-		res=dcellread("%s", file);
-	} else{
-		error("%s_powfs%d.bin or %s_wfs%d.bin not found\n", file, ipowfs, file, iwfs0);
-	}
-	return res;
 }
