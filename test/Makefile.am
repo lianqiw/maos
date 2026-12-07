@@ -1,7 +1,8 @@
 AM_CFLAGS=-I $(top_srcdir) -g -O0
 LDADD=../lib/libaos.la $(EXEFULL_LIBS)
 EXTRA_DIST=unittest.h unittest_driver.sh unittest_report.sh unittest_coverage.sh \
-	scheduler/run.sh scheduler/common.py scheduler/test_commands.py scheduler/test_auth.py scheduler/test_websocket.py
+	scheduler/run.sh scheduler/common.py scheduler/test_commands.py scheduler/test_auth.py scheduler/test_websocket.py \
+	python_wfs python_wfs.py
 
 #All unit tests use cmocka. They must not depend on temporary input or output files.
 if HAS_CMOCKA
@@ -15,7 +16,8 @@ bin_PROGRAMS=cmocka_sys cmocka_threadpool cmocka_readstr cmocka_fits \
 LDADD+=$(CMOCKA_LIBS)
 AM_CFLAGS+=$(CMOCKA_CFLAGS)
 endif
-TESTS=$(bin_PROGRAMS)
+#python_wfs: the Python WFS classes and bindings with aolib.so (skipped without numpy and scipy; PYTHON selects the interpreter).
+TESTS=$(bin_PROGRAMS) python_wfs
 #The driver also updates the unit test status report docs/unittest_status.md in the
 #build folder after each test. make doc includes it in the documentation.
 LOG_DRIVER=$(SHELL) $(srcdir)/unittest_driver.sh "$(top_srcdir)" "$(top_builddir)"

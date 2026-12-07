@@ -32,6 +32,8 @@ void addnoise(dmat *A, rand_t* rstat,
 	      const dmat *bkgrnd2, const dmat *bkgrnd2c,
 	      const dmat* qe, real rne, real excess);
 void addnoise_grad(dmat *grad, const dmat *neal, rand_t *srand);
+rand_t *rand_new(int seed);
+void rand_free(rand_t *rstat);
 int cog_multi(dmat** cg, const dmat* im,	const dmat* loc,int wsize);
 dmat *loc_calib(const dsp *GA, propdata_t *propdata, int maxorder);
 dccell *wfe_fov_prep(const dmat *thetax, const dmat *thetay, real unit, int npath, int nwvl);

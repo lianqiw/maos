@@ -654,8 +654,11 @@ static void readcfg_powfs(parms_t *parms){
 			if(powfsi->phytype_sim2==-1){
 				powfsi->phytype_sim2=powfsi->phytype_sim;
 			}
-			if(powfsi->phytype_recon==PTYPE_MAP||powfsi->phytype_sim==PTYPE_MAP||powfsi->phytype_sim2==PTYPE_MAP){
-				error("powfs%d: phytype=3 (MAP) is no longer supported in maos. It is available as shwfs_map() in lib/shwfs_utils.h.\n", ipowfs);
+			const int phytypes[3]={powfsi->phytype_recon, powfsi->phytype_sim, powfsi->phytype_sim2};
+			for(int i=0; i<3; i++){
+				if(phytypes[i]<0||phytypes[i]>=PTYPE_TOT){
+					error("powfs%d: phytype=%d is invalid (1: matched filter, 2: CoG, 3: correlation, which was 4).\n", ipowfs, phytypes[i]);
+				}
 			}
 			if(powfsi->phyusenea==-1){
 				if(powfsi->phytype_recon==PTYPE_COG){
@@ -3933,9 +3936,7 @@ static void print_parms(const parms_t *parms){
 	"Skip",
 	"matched filter",
 	"CoG",
-	"Maximum a posteriori tracing (MAP, not supported)",
 	"correlation (peak first)",
-	"correlation (sum first)",
 	"Invalid"
 	};
 	const char *const closeloop[]={

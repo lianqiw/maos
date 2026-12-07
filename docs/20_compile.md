@@ -392,7 +392,9 @@ integration on macOS:
 $src_dir/configure CC=clang++   #or CC=g++
 ```
 C++ mode is enabled when `CC` (or `CFLAGS`) contains `++`. New code must
-compile in both modes.
+compile in both modes. In C++ mode, `aolib.so` and the Python and MATLAB
+bindings are not built (the functions have C++ symbol names, which Python's
+ctypes cannot load), and `--with-matlab` is ignored.
 
 ### Single precision {#compile-single}
 
@@ -602,6 +604,12 @@ make check                               #all unit tests
 make -C test check TESTS=cmocka_mat      #a single test
 make -C test check-scheduler             #scheduler protocol tests (start a scheduler)
 ```
+`make check` also runs `test/python_wfs`, the tests of the Python WFS classes
+and bindings (\ref page41_python) with `aolib.so` of the build, on CPU and,
+with CUDA, on GPU (also with CuPy and PyTorch arrays when installed). It is
+skipped without numpy and scipy, and in C++ builds, which do not build
+`aolib.so` (\ref compile-cpp). `PYTHON` selects the interpreter, e.g.,
+`make check PYTHON=~/venv/bin/python`.
 The results are summarized in `docs/unittest_status.md` of the build folder
 (see \ref page96_unittest). With `--enable-gcov`, `make check` also generates a
 line coverage report in `test/coverage` if `lcov` is installed, and `make doc`

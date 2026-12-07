@@ -147,6 +147,10 @@ Ai=aos.pinv(np.random.rand(40, 30), None)   # pseudo inverse, (30, 40)
   A `struct**` argument that C may set, such as a struct field
   (`&lgs->etfprep` in C), is given as `aos.field_ref(lgs, 'etfprep')`; with
   `None`, the pointer that C sets is returned.
+  A random stream (`rand_t*`) for the functions that add noise is made by
+  `aos.rand_new(seed)` and freed by `aos.rand_free()`.
+- **Constants.** The values of the enums of the headers are module
+  attributes, e.g., `aos.PTYPE_MF` for the gradient type of `shwfs_grad()`.
 - **Precision.** `real` is double, or float with `--disable-double` (see
   \ref compile-single); `libaos` adapts to the library.
 
@@ -163,7 +167,11 @@ from the CPU of about 1e-6 for images and 1e-4 for gradients). Call `close()`
 ## Shack-Hartmann WFS {#python-shwfs}
 
 `SHWFS(order, D, pixtheta, pixpsa, wvl, ...)`: square subapertures in an
-annular aperture with uniform amplitude.
+annular aperture with uniform amplitude, for a natural guide star or, with
+`llt`, a laser guide star elongated by the sodium layer. The subapertures, the
+detector, and the laser guide star are made by the same lib routines as in
+`maos` (`shwfs_lenslet_new()`, `shwfs_det_new()`, `shwfs_lgs_new()`,
+`shwfs_lgs_etf()`).
 
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
@@ -179,23 +187,78 @@ annular aperture with uniform amplitude.
 | `saat`    | 0.3     | Subapertures with a smaller relative area are dropped |
 | `pixblur` | 0.3     | Pixel blur (charge diffusion) as a fraction of the pixel |
 | `notf`    | 0       | OTF size; 0: from the field of view |
+| `llt`     | None    | Laser guide star: a dict, see below |
+| `radpix`  | 0       | Number of radial pixels (with `llt`); 0: x/y pixels |
+| `rne`     | 0       | Read out noise (electron) per pixel per frame |
+| `bkgrnd`  | 0       | Background (photon) per pixel per frame, removed after the noise |
+| `seed`    | None    | Seed of the noise; None: noise free images |
+| `r0`, `L0`| None, 30| Turbulence (m, r0 at 0.5 micron) that blurs the model images of the matched filter and correlation; None: none |
+| `opdbias` | None    | OPD (m) on `loc` included in the model images, e.g., the NCPA of the WFS (as `maos` with `powfs.ncpa_method=2`); include it also in the OPD given to `ints()` |
+| `pixoffx`, `pixoffy` | None | Offset (pixel) of the image of each subaperture (a value or one per subaperture) along x and y (radial and azimuthal with `radpix`) |
+| `qe`      | None    | Quantum efficiency of each pixel, `(pixpsa, pixpsa)` (it scales the photon noise) |
+| `bkgrndc` | `bkgrnd`| Background per pixel per frame removed after the noise |
+| `bkgrnd2`, `bkgrnd2c` | None | Background image of each subaperture, `(nsa, pixpsa, pixpsa)`, and the one removed |
 | `gpu`     | None    | CUDA device index, or None for CPU |
+
+The `llt` dict sets the laser launch telescope (LLT) and the sodium layer:
+
+| Key       | Default | Meaning |
+|-----------|---------|---------|
+| `ox`, `oy`| 0       | Launch location (m) relative to the aperture center |
+| `sodium`  | Gaussian| Sodium profile: `(1+ncol, nh)` array of the range (m) and the density of each column, which should sum to 1. Default: a layer of 10 km FWHM at `hs` |
+| `col`     | 0       | Column of the profile; fractional to interpolate between two |
+| `hs`      | 90e3    | Range (m) of the sodium layer where the WFS is focused |
+| `htel`    | 0       | Altitude (m) of the telescope |
+| `za`      | 0       | Zenith angle (radian) |
+| `d`       | 0.4     | LLT diameter (m) |
+| `widthp`  | 0.6     | Gaussian beam diameter as a fraction of `d` |
+| `focus`   | 0       | LLT focus error (nm rms) |
+| `uplink`  | True    | Include the diffraction of the uplink beam |
+
+With `radpix`, the pixels are aligned with the elongation: `pixpsa` pixels
+along the azimuthal direction and `radpix` along the radial direction, so the
+images are `(nsa, pixpsa, radpix)`; the gradients are along x and y.
+
+```python
+lgs=SHWFS(order=10, D=8, pixtheta=1, pixpsa=12, wvl=[0.589e-6], llt=dict(ox=4.5, oy=0), gpu=0)
+grad=lgs.grad(lgs.ints(opd), algo='mf')
+```
 
 Attributes: `loc` (`(2, nopd)` OPD coordinates), `nopd`, `nsa`, `saloc`
 (subaperture corners), `saa` (relative area), `amp`.
 
 - `ints(opd)`: images of OPD (m) on `loc`. `opd` is `(nopd,)` or
   `(nframe, nopd)`; returns `(nsa, pixpsa, pixpsa)` or
-  `(nframe, nsa, pixpsa, pixpsa)` (photons, noise free).
+  `(nframe, nsa, pixpsa, pixpsa)` (photons; the last dimension is `radpix`
+  with radial pixels). Pass many frames at once: on CPU, the subapertures and
+  frames are shared by the threads (`shwfs_ints_frames()`; the number of
+  threads is set by `OMP_NUM_THREADS` when `aolib.so` is loaded), and on GPU
+  they are computed in one call.
 - `grad(ints, algo='cog', sigmatch=1, cogthres=0, cogoff=0)`: gradients
   (radian), `(2*nsa,)` or `(nframe, 2*nsa)`, x of all subapertures then y.
-  `algo='cog'` is the center of gravity; `algo='mf'` the matched filter,
-  made at the first use from the images of a flat wavefront and their
-  numerical derivatives. `sigmatch` normalizes by: 0: the model, 1: each
-  subaperture, 2: all the subapertures.
+  `algo='cog'` is the center of gravity; `algo='mf'` the matched filter;
+  `algo='corr'` the correlation with the model image (peak first). The
+  model is made at the first use by the functions that `maos` uses, with
+  its defaults: the short exposure PSFs with the turbulence blur of `r0` and
+  `L0` and the uplink (`shwfs_model_new()`), the model images and their
+  derivatives with the ETF (`shwfs_model_i0()`; for an LGS not shifted to
+  center, as `powfs.mtchstc=0`), and the matched filter
+  (`shwfs_model_mtch()`). `sigmatch`
+  normalizes by: 0: the model, 1: each subaperture, 2: all the
+  subapertures. All three run on GPU with `gpu`; on CPU, the frames are
+  shared by the threads (`shwfs_grad_frames()`).
+- `set_sodium(sodium=None, col=0, model=False)` (with `llt`): sets the sodium
+  profile (as the `llt` keys `sodium` and `col`), e.g., as it evolves, for
+  `ints()`, and with `model=True` also for the model images, which are remade
+  at their next use. Attributes `sodium` and `sodium_col` hold the profile in
+  use.
 
-Noise is not added; add it to the images with numpy if needed (e.g.,
-`np.random.poisson(ints)` plus read out noise).
+With `seed` set, `ints()` adds noise: photon (Poisson) noise of the signal
+plus background and Gaussian read out noise, then removes the background, as
+`maos` does. On GPU it uses the same generators as `maos` (curand); on CPU,
+the same function as `maos` (`shwfs_det_noise()`, `addnoise()` for the
+pyramid WFS) with a random stream of `rand_new(seed)`. The two give the same
+statistics, not the same values.
 
 ## Pyramid WFS {#python-pwfs}
 
@@ -210,6 +273,9 @@ Noise is not added; add it to the images with numpy if needed (e.g.,
 | `modulate`| 0       | Modulation radius (radian); 0: 5 lambda/D |
 | `nside`   | 0       | Number of faces: 4 (default) or 3 |
 | `dx`      | 0       | OPD sampling (m); 0: 1/64 |
+| `rne`     | 0       | Read out noise (electron) per pixel per frame |
+| `bkgrnd`  | 0       | Background (photon) per pixel per frame, removed after the noise |
+| `seed`    | None    | Seed of the noise; None: noise free intensities |
 | `gpu`     | None    | CUDA device index, or None for CPU |
 
 Attributes: `loc` (`(2, nopd)` OPD coordinates), `nopd`.
@@ -266,18 +332,24 @@ pyramid WFS from `pywfs_new()` with a custom amplitude or pupil:
   `aos.cupywfs_grad(cu, ints)`, `aos.cupywfs_mkg(cu, locin, mod, dispx, dispy)`
   (interaction matrix), `aos.cupywfs_free(cu)` (before `pywfs_free(py)`).
 - Shack-Hartmann WFS: `cu=aos.cushwfs_new(lenslet, det, uplink, amp, icol, igpu)`
-  (the detector from `shwfs_det_new()`), `aos.cushwfs_set_etf(cu, etf, etf2, illt)`
-  (laser guide star elongation), `aos.cushwfs_ints(cu, opd, uplink_opd, etf2wt, siglev, wvlwts)`,
+  (the lenslet array from `shwfs_lenslet_new()`, the detector from
+  `shwfs_det_new()`, the uplink beam of `shwfs_lgs_new()`), `aos.cushwfs_set_etf(cu, etf, etf2, illt)`
+  (laser guide star elongation), `aos.cushwfs_ints(cu, opd, uplink_opd, etf2wt, siglev, wvlwts)`
+  (the images of each frame in a row, `(nframe, nsa*pixpsa*pixpsa)`),
   `aos.cushwfs_grad(cu, ints, cfg)` (with the `shwfs_grad_cfg_t` of
-  `shwfs_grad()`), `aos.cushwfs_free(cu)`.
+  `shwfs_grad()`; the matched filter, CoG, and correlation), `aos.cushwfs_noise(cu, seed)` (noise with the levels of the
+  detector), `aos.cushwfs_free(cu)`. The pyramid WFS has
+  `aos.cupywfs_noise(cu, seed, rne, bkgrnd)`.
 - The `*_dev` variants (`cupywfs_ints_dev`, `cushwfs_grad_dev`, ...) take GPU
   arrays (device pointers) for the inputs and outputs; `libaos` passes a GPU
   array given for a `void*` argument by its device pointer.
 
 The OPD is one frame per row. The CPU functions of the same names without
 the `cu` prefix (`pywfs_ints()`, `shwfs_ints()`, ...) compute one frame per
-call. Without CUDA, the functions print a
-warning and return nothing.
+call; `shwfs_ints_frames(cfg, opds, rstat, icol, work)` and
+`shwfs_grad_frames(ints, cfg)` compute many frames with the threads, in the
+layout of `cushwfs_ints()` and `cushwfs_grad()`. Without CUDA, the GPU
+functions print a warning and return nothing.
 
 # Other scripts {#python-other}
 

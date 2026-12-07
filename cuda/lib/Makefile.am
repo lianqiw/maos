@@ -1,17 +1,20 @@
 AM_CFLAGS=-I $(top_srcdir)
 AM_LDFLAGS=$(CUDA_LDFLAGS)
-HEADER_LIB=accphi.h pywfs.h shwfs.h
+HEADER_LIB=accphi.h pywfs.h shwfs.h noise.h
 
 EXTRA_DIST=$(HEADER_LIB) 
-SRCS=accphi.cu pywfs.cu shwfs.cu aolib_gpu.cu
+SRCS=accphi.cu pywfs.cu shwfs.cu noise.cu aolib_gpu.cu
 
 if USE_CUDA
 lib_LTLIBRARIES=libcuaos.la
 libcuaos_la_SOURCES=$(SRCS) $(EXTRA_DIST)
 libcuaos_la_LIBADD=../math/libcumath.la
 
-#aolib.so for Python and Matlab with the GPU routines of lib/wfs_gpu.h (built in lib/ without CUDA).
+#aolib.so for Python and Matlab with the GPU routines of lib/wfs_gpu.h (built in lib/ without CUDA;
+#not built in C++ mode, see lib/Makefile.am).
+if !USE_CPP
 bin_PROGRAMS=../../bin/aolib.so
+endif
 ______bin_aolib_so_SOURCES=aolib_so.c
 ______bin_aolib_so_LDADD=libcuaos.la ../../lib/libaos.la $(CUDA_LIBS) $(EXEFULL_LIBS)
 ______bin_aolib_so_LDFLAGS=-static -Xcompiler -shared $(LDSO)

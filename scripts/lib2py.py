@@ -76,6 +76,30 @@ for fn in headerlist:
             if m.group(2) not in structs:
                 opaque.add(m.group(2))
 opaque.add('pts_t') #subapertures: kept as a C object as the fields beyond loc_t are lost in numpy
+opaque.add('rand_t') #random stream (math/random.h): made by rand_new()
+#Enum constants (e.g., PTYPE_MF of enum PTYPE in lib/shwfs.h), exported as module level integers.
+enums={}
+for fn in headerlist:
+    with open(fn) as fp:
+        txt=re.sub(r'/\*.*?\*/|//[^\n]*', '', fp.read(), flags=re.S)
+    for m in re.finditer(r'\benum\s*\w*\s*\{([^}]*)\}', txt):
+        val=-1
+        for entry in m.group(1).split(','):
+            entry=entry.strip()
+            if not entry:
+                continue
+            name, _, expr=entry.partition('=')
+            name=name.strip()
+            if expr.strip():
+                try:
+                    val=int(expr.strip(), 0)
+                except ValueError:
+                    val=enums.get(expr.strip())
+                    if val is None:
+                        break #an expression that is not handled: skip the rest of the enum
+            else:
+                val+=1
+            enums[name]=val
 
 verbose=1 #verbose message
 #map between MAOS C types and python types
@@ -199,14 +223,18 @@ def handle_type(argtype, argname, leading, isconst=False):
             prep_in=f'    {argname}_c=py2cell({argname},{tid})\n'
             py2c=f'py2ref({argname}_c)'
             post_call=f'    writeback({argname}_c)\n'
-        elif isref:
+        elif isref and isout:
             py2c='py2cellref({},{})'.format(argname, tid)
+        elif isref: #input: a C object (ctypes pointer, e.g., a struct field) is passed as is
+            py2c='py2cellin({},{})'.format(argname, tid)
         else:
             py2c='py2cell({},{})'.format(argname, tid)
     else:
         py2c=pytype+'('+argname+')'
         if isref: #pointer input
-            if pytype=='loc': #None is NULL
+            if pytype=='loc' and isout==1: #loc_t** output: C sets the pointer
+                py2c='byref('+argname+')'
+            elif pytype=='loc': #None is NULL
                 py2c='py2locref('+argname+')'
             elif pytype in ('c_double', 'c_float', 'c_real') and isout: #scalar output
                 py2c='byref('+argname+')'
@@ -418,6 +446,8 @@ with open(fnout,'w') as fpout:
     print("from interface import *", file=fpout)
     for argtype, argval in strdef.items():
         print(argtype+'=make_class(\''+argtype+'\''+','+json.dumps(argval)+')', file=fpout)
+    for name, val in enums.items():
+        print(f'{name}={val}', file=fpout)
     print('_src={', file=fpout)
     for name, fundef in funcalls:
         print('    '+repr(name)+':'+repr(fundef)+',', file=fpout)

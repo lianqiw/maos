@@ -46,6 +46,8 @@ version.h
 test/*
 !test/*.[chm]
 !test/unittest_*.sh
+!test/python_wfs
+!test/python_wfs.py
 !test/scheduler/
 bin/*
 build

@@ -286,8 +286,19 @@ def py2locref(arr):
     return None if arr is None else byref(loc(arr))
 
 def py2ref(obj):
-    '''Reference (pointer) to a converted C object, or None (NULL).'''
-    return None if obj is None else byref(obj)
+    '''Reference (pointer) to a converted C object, or None (NULL). A ctypes
+    pointer (a C object, e.g., a struct field) is passed as is.'''
+    if obj is None or isinstance(obj, ctypes._Pointer):
+        return obj
+    return byref(obj)
+
+def py2cellin(arr, tid=0):
+    '''Input array argument: a ctypes pointer to a C array (e.g., a struct
+    field such as lgs.contents.srot) is passed as is; otherwise as
+    py2cellref().'''
+    if isinstance(arr, ctypes._Pointer):
+        return arr
+    return py2cellref(arr, tid)
 
 def field_ref(ptr, name):
     '''Reference to the field name of the struct that ptr (a ctypes pointer)

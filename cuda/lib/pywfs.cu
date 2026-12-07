@@ -183,7 +183,7 @@ pywfsr_grad_do(Real *grad, const Real *ints, const Real *saa, const Real siglev,
    @param[in] stream_ Stream to use. NULL to make one.
 */
 cupywfs_t::cupywfs_t(const pywfs_t* pywfs_, const dmat* amp_, const dmat* saa_, stream_t* stream_)
-	:pywfs(pywfs_), igpu(0), stream_own(NULL), pstream(stream_), plan_otf(0), plot(0){
+	:pywfs(pywfs_), igpu(0), stream_own(NULL), pstream(stream_), plan_otf(0), plot(0), rne(0), bkgrnd(0){
 	DO(cudaGetDevice(&igpu));
 	if(!pstream){
 		stream_own=new stream_t;

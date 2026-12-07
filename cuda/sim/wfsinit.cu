@@ -138,6 +138,7 @@ void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipow
 			cuwfs[iwfs].shwfs->mtche.deinit();
 			cuwfs[iwfs].shwfs->cogmask.deinit();
 			cuwfs[iwfs].shwfs->i0sum.deinit();
+			cuwfs[iwfs].shwfs->i0.deinit();
 			cuwfs[iwfs].shwfs->i0sumsum=0;
 		}
 	}else if(parms->powfs[ipowfs].usephy&&model){
@@ -145,6 +146,7 @@ void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipow
 		const int iwfs0=parms->powfs[ipowfs].wfs->p[0];
 		const int nsa=powfs[ipowfs].saloc->nloc;
 		const int multi=(phytype==PTYPE_MF&&NY(model->mtche)>1)
+		||(phytype==PTYPE_CORR&&NY(model->i0)>1)
 		||(phytype==PTYPE_COG&&(NY(model->cogmask)>1
 			||NY(model->cogsum)>1||NY(model->i0sum)>1));
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
@@ -164,6 +166,12 @@ void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipow
 					cuwfs[iwfs].shwfs->mtche.deinit();
 					cp2gpu(cuwfs[iwfs].shwfs->mtche, mtche);
 					dfree(mtche);
+				}
+				if(phytype==PTYPE_CORR){//model image for correlation
+					cuwfs[iwfs].shwfs->i0.deinit();
+					dmat* i0=dcell_col(model->i0, icol);
+					cp2gpu(cuwfs[iwfs].shwfs->i0, i0);
+					dfree(i0);
 				}
 				if(phytype==PTYPE_COG){//CoG mask. Removed if absent (restored at a new seed).
 					//Delete old referenced values.
@@ -185,6 +193,7 @@ void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipow
 				}
 			} else{
 				cuwfs[iwfs].shwfs->mtche=cuwfs[iwfs2].shwfs->mtche;
+				cuwfs[iwfs].shwfs->i0=cuwfs[iwfs2].shwfs->i0;
 				cuwfs[iwfs].shwfs->cogmask=cuwfs[iwfs2].shwfs->cogmask;
 				cuwfs[iwfs].shwfs->i0sum=cuwfs[iwfs2].shwfs->i0sum;
 				cuwfs[iwfs].shwfs->i0sumsum=cuwfs[iwfs2].shwfs->i0sumsum;
@@ -514,16 +523,6 @@ void gpu_wfssurf2gpu(const parms_t* parms, powfs_t* powfs){
 	}
 }
 /**
-   Initialize the random number generator state of each thread.
-
-   @param[out] rstat Random number generator state, one per thread.
-   @param[in] seed Seed.
-*/
-__global__ static void setup_rand(curandState* rstat, int seed){
-	int id=threadIdx.x+blockIdx.x*blockDim.x;
-	curand_init(seed, id, 0, &rstat[id]);
-}
-/**
    Seed the random number genrator in GPU for each noisy WFS.
 
    @param[in] parms Simulation parameters.
@@ -538,17 +537,7 @@ void gpu_wfsgrad_seeding(const parms_t* parms, const powfs_t* powfs, rand_t* rst
 		int ipowfs=parms->wfs[iwfs].powfs;
 		if(!parms->powfs[ipowfs].noisy) continue;
 		int nsa=powfs[ipowfs].saloc->nloc;
-		if(nsa<RAND_THREAD){
-			cuwfs[iwfs].custatt=nsa;//number of threads
-			cuwfs[iwfs].custatb=1;//number of blocks
-		} else{
-			cuwfs[iwfs].custatt=RAND_THREAD;
-			cuwfs[iwfs].custatb=(nsa+RAND_THREAD-1)/RAND_THREAD;
-		}
-		if(!cuwfs[iwfs].custat){//reused for each seed
-			DO(cudaMalloc(&cuwfs[iwfs].custat, (cuwfs[iwfs].custatt*cuwfs[iwfs].custatb)*sizeof(curandState)));
-		}
-		setup_rand<<<cuwfs[iwfs].custatb, cuwfs[iwfs].custatt>>>(cuwfs[iwfs].custat, seed);
+		cuwfs[iwfs].noise.seed(nsa, seed);
 	}
 	CUDA_SYNC_DEVICE;
 	gpu_print_mem("wfs seeding");

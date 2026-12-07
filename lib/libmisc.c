@@ -63,6 +63,26 @@ void addnoise(dmat* A, rand_t* rstat, const real bkgrnd, const real bkgrndc, con
 	}
 }
 /**
+   Make a random stream, e.g., for addnoise() from Python, where rand_t cannot
+   be allocated.
+
+   @param[in] seed The seed.
+   @return The random stream; free with rand_free().
+*/
+rand_t *rand_new(int seed){
+	rand_t *rstat=mycalloc(1, rand_t);
+	seed_rand(rstat, seed);
+	return rstat;
+}
+/**
+   Free a random stream made by rand_new().
+
+   @param[in] rstat The random stream.
+*/
+void rand_free(rand_t *rstat){
+	free(rstat);
+}
+/**
    Add noise to gradients according to neal, which is LL' decomposition of the sanea
 
    @param[in,out] grad Gradients of 2*nsa with all x gradients first. Noise is added to it.

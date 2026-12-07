@@ -363,7 +363,7 @@ __global__ static void sa_add_otf_tilt_corner_do(Comp* restrict otf, int nx, int
 cushwfs_t::cushwfs_t(const shwfs_lenslet_t* lenslet, const shwfs_det_t* det, const beam_t* uplink,
 	int nwvl, int psfout_, int pistat, stream_t* stream_)
 	:igpu(0), stream_own(NULL), pstream(stream_), nlx(0), nlwvf(0), lltdx(0),
-	plan_wvf(0), plan_psf(0), lltplan_wvf(0), lltplan_lotfc(0), lltplan_lotfc2(0), i0sumsum(0){
+	plan_wvf(0), plan_psf(0), lltplan_wvf(0), lltplan_lotfc(0), lltplan_lotfc2(0), i0sumsum(0), rne(0), bkgrnd(0), bkgrndc(0){
 	DO(cudaGetDevice(&igpu));
 	if(!pstream){
 		stream_own=new stream_t;
@@ -898,6 +898,90 @@ zero_vignetted_do(Real* grad, const Real* saa, Real saat, int nsa){
 }
 
 /**
+   Gradients by correlation with the model image (PTYPE_CORR, peak first): the
+   cross correlation of the image and i0 of a subaperture (as dcorr()), then a
+   parabolic fit of the 3x3 neighborhood of the peak (as
+   dparabolic_peak_3x3()). One thread block per subaperture; needs
+   (2*nx-1)*(2*ny-1) Real of dynamic shared memory.
+
+   @param[out] grad Gradients, x then y.
+   @param[in] ints Images, nx*ny of each subaperture.
+   @param[in] i0 Model images, nx*ny of each subaperture.
+   @param[in] nx Number of pixels along x.
+   @param[in] ny Number of pixels along y.
+   @param[in] nsa Number of subapertures.
+   @param[in] pixthetax Pixel size along x.
+   @param[in] pixthetay Pixel size along y.
+   @param[in] srot Angle of the radial pixels of each subaperture, or NULL.
+*/
+__global__ static void
+corr_do(Real* grad, const Real* restrict ints, const Real* restrict i0, int nx, int ny, int nsa,
+	Real pixthetax, Real pixthetay, const Real* srot){
+	extern __shared__ Real corr[];
+	const int isa=blockIdx.x;
+	const int ncx=2*nx-1, ncy=2*ny-1;
+	const int offx2=nx-1, offy2=ny-1;
+	const Real* A=ints+isa*nx*ny;
+	const Real* B=i0+isa*nx*ny;
+	for(int ic=threadIdx.x; ic<ncx*ncy; ic+=blockDim.x){
+		const int offx=ic%ncx-offx2;
+		const int offy=ic/ncx-offy2;
+		const int sx1=offx>0?offx:0, nnx=offx>0?nx:nx+offx;
+		const int sy1=offy>0?offy:0, nny=offy>0?ny:ny+offy;
+		Real tmp=0;
+		for(int iy1=sy1; iy1<nny; iy1++){
+			for(int ix1=sx1; ix1<nnx; ix1++){
+				tmp+=A[ix1+iy1*nx]*B[(ix1-offx)+(iy1-offy)*nx];
+			}
+		}
+		corr[ic]=tmp;
+	}
+	__syncthreads();
+	if(threadIdx.x==0){
+		Real valmax=0;
+		int jy=0, jx=0;
+		for(int iy=1; iy<ncy-1; iy++){
+			for(int ix=1; ix<ncx-1; ix++){
+				if(corr[ix+iy*ncx]>valmax){
+					jy=iy; jx=ix;
+					valmax=corr[ix+iy*ncx];
+				}
+			}
+		}
+		Real gx=0, gy=0;
+		if(jx&&jy){
+			Real vx[3], vy[3];
+			for(int iy=0; iy<3; iy++){
+				vy[iy]=0; vx[iy]=0;
+				for(int ix=0; ix<3; ix++){
+					vy[iy]+=corr[(ix+jx-1)+(iy+jy-1)*ncx];
+					vx[iy]+=corr[(iy+jx-1)+(ix+jy-1)*ncx];
+				}
+			}
+			const Real px0=(vx[0]+vx[2])*0.5f-vx[1];
+			const Real py0=(vy[0]+vy[2])*0.5f-vy[1];
+			const Real px1=(vx[2]-vx[0])*0.5f;
+			const Real py1=(vy[2]-vy[0])*0.5f;
+			gx=px0==0?0:(-px1/(2*px0)+jx-(ncx-1)*0.5f);
+			gy=py0==0?0:(-py1/(2*py0)+jy-(ncy-1)*0.5f);
+			if(fabs(gx)+fabs(gy)>nx){//incorrect measurement
+				gx=0; gy=0;
+			}
+		}
+		gx*=pixthetax;
+		gy*=pixthetay;
+		if(srot){
+			Real s, c;
+			Z(sincos)(srot[isa], &s, &c);
+			Real tmp=gx*c-gy*s;
+			gy=gx*s+gy*c;
+			gx=tmp;
+		}
+		grad[isa]=gx;
+		grad[isa+nsa]=gy;
+	}
+}
+/**
    Sum of the pixels of the images, selected as in CoG (cogmask, or above
    thres after removing bkgrnd; all pixels with thres=-INFINITY), in a fixed
    order: a tree reduction for each subaperture in GPU, then in double
@@ -918,13 +1002,13 @@ static real sum_fixed(const curcell& ints, int nsa, int pixpsax, int pixpsay, co
 }
 /**
    Gradients from the subaperture images in GPU, as shwfs_grad(), for the
-   matched filter and CoG (with the model inputs mtche, i0sum, i0sumsum,
-   cogmask set by the caller). Gradients of subapertures with saa<saat are
+   matched filter, CoG, and correlation (with the model inputs mtche, i0sum,
+   i0sumsum, cogmask, i0 set by the caller). Gradients of subapertures with saa<saat are
    zero. Asynchronous except for CoG with sigmatch=2.
 
    @param[out] grad Gradients, x then y, 2*nsa.
    @param[in] ints Subaperture images.
-   @param[in] type Pixel processing: 0: none, PTYPE_MF: matched filter, PTYPE_COG: CoG.
+   @param[in] type Pixel processing: 0: none, PTYPE_MF: matched filter, PTYPE_COG: CoG, PTYPE_CORR: correlation with i0.
    @param[in] sigmatch Normalization: 0: by i0sum or the expected signal (siglev*saa), 1: by the intensity of
    each subaperture, 2: by the average intensity (in the CoG) normalized by saasum (matched filter: by i0sumsum).
    @param[in] siglev Expected photons of a fully illuminated subaperture, for CoG with sigmatch=0 without i0sum.
@@ -991,14 +1075,125 @@ int cushwfs_t::grad(curmat& grad, const curcell& ints, int type, int sigmatch, R
 		}
 	}
 	break;
+	case PTYPE_CORR:{//Correlation with i0, peak first
+		if(!i0) error("Correlation requires i0\n");
+		const int ncorr=(2*pixpsax-1)*(2*pixpsay-1);
+		corr_do<<<nsa, MIN(ncorr, 256), ncorr*sizeof(Real), stream>>>
+			(grad, ints.M()(), i0(), pixpsax, pixpsay, nsa, pixthetax, pixthetay, srot?srot():NULL);
+	}
+	break;
 	default:
 		return 1;
 	}
-	if((type==PTYPE_MF||type==PTYPE_COG)&&saat>0){
+	if((type==PTYPE_MF||type==PTYPE_COG||type==PTYPE_CORR)&&saat>0){
 		//vignetted subapertures are not measured (as in the CPU version shwfs_grad)
 		zero_vignetted_do<<<DIM(nsa, 256), 0, stream>>>
 			(grad, saa(), saat, nsa);
 	}
 	CUDA_CHECK_ERROR;
 	return 0;
+}
+
+/**
+   Compute ztilt over a square subaperture. One thread block per subaperture.
+   Requires 3*blockDim.x*blockDim.y Real shared memory.
+
+   @param[in,out] g Gradients, x then y, accumulated into.
+   @param[in] opd OPD of all subapertures, nx*nx per subaperture.
+   @param[in] nsa Number of subapertures.
+   @param[in] dx Sampling of OPD (m).
+   @param[in] nx Number of OPD points along each side of a subaperture.
+   @param[in] imcc Inverse of piston/tip/tilt mode covariance, 3x3 per subaperture.
+   @param[in] orig Origin (lower left corner) of each subaperture.
+   @param[in] amp Amplitude, same layout as opd.
+   @param[in] alpha Scaling factor.
+*/
+static __global__ void
+cuztilt_do(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, const int nx, Real* imcc,
+	const Real(*orig)[2], const Real* restrict amp, Real alpha){
+	extern __shared__ Real a0[];
+	int idx=threadIdx.x+threadIdx.y*blockDim.x;
+	Real* a[3];
+	for(int i=0; i<3; i++){
+		a[i]=a0+blockDim.x*blockDim.y*i;
+		a[i][idx]=0;
+	}
+	const int isa=blockIdx.x;
+	const int skip=isa*nx*nx;
+	const Real ox=orig[isa][0];
+	const Real oy=orig[isa][1];
+	for(int iy=threadIdx.y; iy<nx; iy+=blockDim.y){
+		const int skip2=skip+iy*nx;
+		const Real y=iy*dx+oy;
+		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
+			const int ind=skip2+ix;
+			const Real tmp=amp[ind]*opd[ind];
+			a[0][idx]+=tmp;
+			a[1][idx]+=tmp*(dx*ix+ox);
+			a[2][idx]+=tmp*y;
+		}
+	}
+	for(int step=(blockDim.x*blockDim.y)>>1;step>0;step>>=1){
+		__syncthreads();
+		if(idx<step){
+			for(int i=0; i<3; i++){
+				a[i][idx]+=a[i][idx+step];
+			}
+		}
+	}
+	__syncthreads();
+	if(threadIdx.x<2&&threadIdx.y==0){
+		Real(*restrict A)[3]=(Real(*)[3])(imcc+isa*9);
+		//only this block writes the gradients of subaperture isa: no atomic operation needed
+		g[isa+threadIdx.x*nsa]+=alpha*(+a[0][0]*A[0][threadIdx.x+1]
+				   +a[1][0]*A[1][threadIdx.x+1]
+				   +a[2][0]*A[2][threadIdx.x+1]);
+
+	}
+}
+
+/**
+   Compute z-tilt gradients over each of the nsa square subapertures of nx*nx
+   points and add alpha times the result to g. Launches cuztilt_do on stream.
+
+   @param[in,out] g Gradients, x then y, accumulated into.
+   @param[in] opd OPD of all subapertures, nx*nx per subaperture.
+   @param[in] nsa Number of subapertures.
+   @param[in] dx Sampling of OPD (m).
+   @param[in] nx Number of OPD points along each side of a subaperture.
+   @param[in] imcc Inverse of piston/tip/tilt mode covariance, 3x3 per subaperture.
+   @param[in] orig Origin (lower left corner) of each subaperture.
+   @param[in] amp Amplitude, same layout as opd.
+   @param[in] alpha Scaling factor.
+   @param[in] stream CUDA stream.
+*/
+void cuztilt(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, const int nx, Real* imcc,
+	const Real(*orig)[2], const Real* restrict amp, Real alpha, cudaStream_t stream){
+	const int tx=32;
+	cuztilt_do<<<nsa, dim3(tx, tx), tx* tx*3*sizeof(Real), stream>>>
+		(g, opd, nsa, dx, nx, imcc, orig, amp, alpha);
+}
+
+/**
+   Apply field stop to the OPD: propagate to the focal plane, multiply by the
+   field stop mask, propagate back, and replace opd by the unwrapped phase.
+
+   @param[in,out] opd OPD, replaced by the field stop filtered OPD.
+   @param[in] amp Amplitude.
+   @param[in] embed Index of OPD points in the nembed*nembed FFT grid.
+   @param[in] nembed Size of the FFT grid.
+   @param[in] fieldstop Field stop mask in the focal plane.
+   @param[in] wvl Wavelength (m).
+   @param[in] fftplan FFT plan for nembed*nembed.
+   @param[in] stream CUDA stream.
+*/
+void
+cu_fieldstop(curmat& opd, curmat& amp, int* embed, int nembed,
+	curmat& fieldstop, Real wvl, cufftHandle fftplan, cudaStream_t stream){
+	cucmat wvf(nembed, nembed);
+	embed_wvf_do<<<DIM(opd.Nx(), 256), 0, stream>>>(wvf, opd, amp, embed, opd.Nx(), wvl);
+	CUFFT(fftplan, wvf, CUFFT_FORWARD);
+	cwm_do<<<DIM(wvf.N(), 256), 0, stream>>>(wvf(), fieldstop(), wvf.N());
+	CUFFT(fftplan, wvf, CUFFT_INVERSE);
+	unwrap_phase_do<<<DIM(opd.Nx(), 256), 0, stream>>>(wvf, opd, embed, opd.Nx(), wvl);
 }

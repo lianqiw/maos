@@ -26,6 +26,9 @@
    posteriori (MaxAP) gradient estimate, which fits the model to an image, and
    the linearity of a pixel processing algorithm (shwfs_grad()) over a scan of
    spot shifts.
+
+   These are library tools for studies outside of the simulation (from C,
+   Python, or Matlab): maos and shwfs_grad() do not use them.
 */
 /**
    The image model: the final OTF of each subaperture shifted by a tip/tilt and

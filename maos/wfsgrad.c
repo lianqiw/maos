@@ -530,11 +530,13 @@ void* wfsgrad_iwfs(thread_t* info){
 						}
 						zfarr_push(simu->save->gradnf[iwfs], isim, *gradout);
 					}
-					const real bkgrnd=parms->powfs[ipowfs].bkgrnd*dtrat;
-					shwfs_ints_noise(ints, &simu->wfs_rand[iwfs], bkgrnd, bkgrnd*parms->powfs[ipowfs].bkgrndc,
-						(powfs[ipowfs].det&&powfs[ipowfs].det->bkgrnd2)?PCOLR(powfs[ipowfs].det->bkgrnd2, wfsind):NULL,
-						(powfs[ipowfs].det&&powfs[ipowfs].det->bkgrnd2c)?PCOLR(powfs[ipowfs].det->bkgrnd2c, wfsind):NULL,
-						parms->powfs[ipowfs].qe, parms->powfs[ipowfs].rne, 1.);
+					if(powfs[ipowfs].det){//the levels of the detector, made with the same parameters
+						shwfs_det_noise(ints, &simu->wfs_rand[iwfs], powfs[ipowfs].det, wfsind);
+					}else{
+						const real bkgrnd=parms->powfs[ipowfs].bkgrnd*dtrat;
+						shwfs_ints_noise(ints, &simu->wfs_rand[iwfs], bkgrnd, bkgrnd*parms->powfs[ipowfs].bkgrndc,
+							NULL, NULL, parms->powfs[ipowfs].qe, parms->powfs[ipowfs].rne, 1.);
+					}
 					if(save_ints){
 						zfarr_push(simu->save->intsny[iwfs], isim, ints);
 					}

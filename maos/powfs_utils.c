@@ -85,22 +85,15 @@ static void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs, in
 	info("Generating matched filter for powfs %d\n", ipowfs);
 	shwfs_model_t* model=update?powfs_model_rt(&powfs[ipowfs]):powfs[ipowfs].model;
 	dcell** psanea=update?&powfs[ipowfs].rt.sanea:&powfs[ipowfs].sanea;
-	const dcell* gxs=parms->powfs[ipowfs].mtchfft?0:model->gx;
-	const dcell* gys=parms->powfs[ipowfs].mtchfft?0:model->gy;
-	real sigrecon=parms->powfs[ipowfs].sigrecon;
-	if(sigrecon<=0){
-		if(parms->powfs[ipowfs].siglev>1200){
-			sigrecon=1200;
-			info("powfs%d: sigrecon is limited to %g for too high siglev %g\n", ipowfs, sigrecon, parms->powfs[ipowfs].siglev);
-		}else{
-			sigrecon=parms->powfs[ipowfs].siglev;
-		}
-	}
-	real sigratio=sigrecon/parms->powfs[ipowfs].siglev;
-	const int mtchadp=parms->powfs[ipowfs].mtchadp;
-	int mtchcr=mtchadp?-1:parms->powfs[ipowfs].mtchcr;
-	mtch_cell(&model->mtche, psanea, &model->i0sum, &model->i0sumsum,
-		model->i0, gxs, gys, powfs[ipowfs].det, update?0:parms->powfs[ipowfs].radgx, mtchcr, sigratio);
+	const shwfs_model_mtch_cfg_t mcfg={
+		.det=powfs[ipowfs].det,
+		.siglev=parms->powfs[ipowfs].siglev,
+		.sigrecon=parms->powfs[ipowfs].sigrecon,
+		.radgx=update?0:parms->powfs[ipowfs].radgx,
+		.mtchcr=parms->powfs[ipowfs].mtchadp?-1:parms->powfs[ipowfs].mtchcr,
+		.mtchfft=parms->powfs[ipowfs].mtchfft,
+	};
+	shwfs_model_mtch(model, psanea, &mcfg);
 	if(powfs[ipowfs].lgs&&powfs[ipowfs].lgs->srsa){
 		print_nea(*psanea, powfs[ipowfs].sprint, powfs[ipowfs].saloc);
 	}
@@ -354,20 +347,8 @@ static int etf_match(etf_t* etf, real col, real hs, real thresh){
    @return The ETF. Newly allocated.
 */
 static etf_t* etf_compute(const powfs_t* powfs, const parms_t* parms, int ipowfs, const dcell* sodium, real col, real deltah){
-	const int icol0=(int)floor(col);
-	const real frac=col-icol0;
-	etf_t* etf=mketf(powfs->det->dtf, sodium, icol0, powfs->lgs->srot, powfs->lgs->srsa,
-		parms->powfs[ipowfs].hs+deltah, parms->sim.htel, parms->sim.za, !parms->powfs[ipowfs].llt->na_interp);
-	if(frac>0){//interpolate with the next column
-		etf_t* etf2=mketf(powfs->det->dtf, sodium, icol0+1, powfs->lgs->srot, powfs->lgs->srsa,
-			parms->powfs[ipowfs].hs+deltah, parms->sim.htel, parms->sim.za, !parms->powfs[ipowfs].llt->na_interp);
-		for(int iwvl=0; iwvl<etf->nwvl; iwvl++){
-			ccelladd(&etf[iwvl].etf, 1.-frac, etf2[iwvl].etf, frac);
-			etf[iwvl].icol=INT_MIN;//not a single column. never matched.
-		}
-		etf_free_do(etf2);
-	}
-	return etf;
+	return shwfs_lgs_etf(powfs->lgs, powfs->det->dtf, sodium, col, parms->powfs[ipowfs].hs+deltah, parms->sim.htel,
+		parms->sim.za, !parms->powfs[ipowfs].llt->na_interp);
 }
 
 /**

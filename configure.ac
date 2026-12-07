@@ -109,6 +109,8 @@ case `$CC --version 2>&1` in
 esac
 
 AC_DEFINE_UNQUOTED(USE_CPP, [$USE_CPP], [Compile using C++ compiler])
+#In C++ mode, aolib.so and the Python and MATLAB bindings are not built (C++ symbol names).
+AM_CONDITIONAL(USE_CPP, [test "$USE_CPP" = 1])
 AM_CONDITIONAL(GCC, [test x$CN = xGCC])
 AM_CONDITIONAL(ICC, [test x$CN = xICC])
 AM_CONDITIONAL(CLANG, [test x$CN = xCLANG])

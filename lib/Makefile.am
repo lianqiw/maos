@@ -18,9 +18,13 @@ lib_LTLIBRARIES=libaos.la
 libaos_la_SOURCES=$(AOS_SRC)
 libaos_la_LIBADD=../math/libaomath.la $(CHOL_LIBS) #do not include EXEFULL_LIBS here so that it can be loaded in matlab
 
-#With CUDA, aolib.so is built in cuda/lib to include the GPU routines.
+#With CUDA, aolib.so is built in cuda/lib to include the GPU routines. In C++ mode
+#(CC=g++ or clang++), aolib.so and its Python bindings are not built: the functions
+#have C++ symbol names, which ctypes cannot load.
 if !USE_CUDA
+if !USE_CPP
 bin_PROGRAMS=../bin/aolib.so
+endif
 endif
 ___bin_aolib_so_SOURCES=aolib_so.c
 ___bin_aolib_so_LDADD=libaos.la $(EXEFULL_LIBS)
@@ -38,7 +42,9 @@ endif
 #from the headers when they change. It does not depend on the configuration, so build folders share it.
 #It is written to a temporary file first, as several build folders may generate it at the same time.
 LIBAOS_PY=$(SRC_DIR)/scripts/libaos.py
+if !USE_CPP
 all-local: $(LIBAOS_PY)
+endif
 $(LIBAOS_PY): $(nobase_include_HEADERS) $(top_srcdir)/math/*.h $(top_srcdir)/sys/scheduler_client.h $(top_srcdir)/scripts/lib2py.py $(top_srcdir)/scripts/maos_parse.py
 	@echo "  GEN      scripts/libaos.py"; \
 	if command -v python3 >/dev/null 2>&1; then \
