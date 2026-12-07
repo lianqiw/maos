@@ -197,16 +197,13 @@ static void wfsgrad_sa_drift(sim_t* simu, int ipowfs){
 */
 void dither_acc_i0(const parms_t *parms, dither_t* pd, dcell *ints, int iwfs, int isim){
 	const int ipowfs=parms->wfs[iwfs].powfs;
-	dcelladd(&pd->imb, 1, ints, 1.);
+	real cs=0, ss=0;
 	if(parms->powfs[ipowfs].dither==1){
-		real cs, ss;
 		dither_position(&cs, &ss, parms->powfs[ipowfs].alfsm, parms->powfs[ipowfs].dtrat,
 			parms->powfs[ipowfs].dither_npoint, isim, pd->deltam);
-		//accumulate for matched filter
-
-		dcelladd(&pd->imx, 1, ints, cs);
-		dcelladd(&pd->imy, 1, ints, ss);
 	}
+	//accumulate for matched filter
+	dither_acc_add(&pd->acc, ints, NULL, parms->powfs[ipowfs].dither==1, cs, ss);
 }
 /**
    Accumulate dithering parameters
@@ -221,7 +218,6 @@ void dither_acc_i0(const parms_t *parms, dither_t* pd, dcell *ints, int iwfs, in
 void dither_acc(sim_t* simu, int iwfs){
 	const parms_t* parms=simu->parms;
 	const recon_t* recon=simu->recon;
-	const powfs_t* powfs=simu->powfs;
 	const int ipowfs=parms->wfs[iwfs].powfs;
 	const int iwfsr=parms->recon.glao?ipowfs:iwfs;
 	const int isim=simu->wfsisim;
@@ -242,21 +238,12 @@ void dither_acc(sim_t* simu, int iwfs){
 		tip/tilt). In actual system, the LGS uplink propagation
 		needs to be accounted.
 		*/
-		real err;
-		err=(-ss*(P(P(simu->fsmerr, iwfs), 0))
-			+cs*(P(P(simu->fsmerr, iwfs), 1)))/(parms->powfs[ipowfs].dither_amp);
-		pd->delta+=parms->powfs[ipowfs].dither_gpll*(err/pllrat);
+		pd->delta=dither_pll_add(pd->delta, P(P(simu->fsmerr, iwfs), 0), P(P(simu->fsmerr, iwfs), 1), cs, ss,
+			parms->powfs[ipowfs].dither_amp, parms->powfs[ipowfs].dither_gpll, pllrat);
 
 		//For SHWFS CoG gaim update.
 		if(parms->powfs[ipowfs].type==WFS_SH&&parms->powfs[ipowfs].phytype_sim2!=PTYPE_MF&&isim>=parms->powfs[ipowfs].dither_ogskip){
-			const long nsa=powfs[ipowfs].saloc->nloc;
-			if(!pd->ggm){
-				pd->ggm=dnew(nsa*2, 1);
-			}
-			for(long isa=0; isa<nsa; isa++){
-				P(pd->ggm, isa)+=cs*P(P(simu->gradcl, iwfs), isa);
-				P(pd->ggm, isa+nsa)+=ss*P(P(simu->gradcl, iwfs), isa+nsa);
-			}
+			dither_acc_add(&pd->acc, NULL, P(simu->gradcl, iwfs), 1, cs, ss);
 		}
 	} else if(parms->powfs[ipowfs].dither>1){ //DM dithering.
 
@@ -358,21 +345,9 @@ void dither_acc(sim_t* simu, int iwfs){
 			real scale1=1./pllrat;
 			real amp=pd->a2m;
 			real scale2=amp?(scale1*2./(amp)):0;
-			if(pd->imb){//computer i0, gx, gy for matched filter
-				dcellscale(pd->imb, scale1);
-				//Accumulate data for matched filter
-				dcelladd(&pd->i0, 1, pd->imb, 1);//imb was already scaled
-				dcellzero(pd->imb);
-				if(parms->powfs[ipowfs].dither==1){
-					dcelladd(&pd->gx, 1, pd->imx, scale2);
-					dcelladd(&pd->gy, 1, pd->imy, scale2);
-
-					dcellzero(pd->imx);
-					dcellzero(pd->imy);
-				}
-			} else if(pd->ggm&&parms->powfs[ipowfs].dither==1){//cog
-				dadd(&pd->gg0, 1, pd->ggm, scale2);
-				dzero(pd->ggm);
+			//i0, gx, gy for the matched filter, or the CoG gain (only with tip/tilt dithering)
+			if(pd->acc.imb||parms->powfs[ipowfs].dither==1){
+				dither_acc_cycle(&pd->acc, scale1, scale2);
 			}
 		}
 	}
@@ -474,7 +449,7 @@ static void dither_recon_nea_update(sim_t *simu, int ipowfs){
 
    Otherwise (CoG or pyramid WFS), update the gradient scaling (optical gain)
    simu->gradscale either globally from the ratio of the applied to the
-   measured dithering amplitude, or per gradient from pd->gg0, with the
+   measured dithering amplitude, or per gradient from pd->acc.gg0, with the
    adjustment clipped to avoid divergence, and scale sanea by the square of the
    change of the average gain, as the noise of the scaled gradients scales so.
    If the reconstructor uses sanea (physical optics with powfs.phyusenea=0;
@@ -544,17 +519,17 @@ void dither_post(sim_t* simu){
 					//Scale the output due to accumulation
 					//TODO: remove the LPF which is not useful.
 					//TODO: combine pd->i0 with model->i0
-					//TODO: accumulate directly to model->i0 instead of to pd->imx
+					//TODO: accumulate directly to model->i0 instead of to pd->acc.imx
 					for(long isa=0; isa<nsa; isa++){
-						dadd(&P(model->i0, isa, jwfs), 1-g2, P(pd->i0, isa), scale1*g2);
+						dadd(&P(model->i0, isa, jwfs), 1-g2, P(pd->acc.i0, isa), scale1*g2);
 						if(parms->powfs[ipowfs].dither==1){
-							dadd(&P(model->gx, isa, jwfs), 1-g2, P(pd->gx, isa), scale1*g2);
-							dadd(&P(model->gy, isa, jwfs), 1-g2, P(pd->gy, isa), scale1*g2);
+							dadd(&P(model->gx, isa, jwfs), 1-g2, P(pd->acc.gx, isa), scale1*g2);
+							dadd(&P(model->gy, isa, jwfs), 1-g2, P(pd->acc.gy, isa), scale1*g2);
 						}
 					}
-					dcellzero(pd->i0);
-					dcellzero(pd->gx);
-					dcellzero(pd->gy);
+					dcellzero(pd->acc.i0);
+					dcellzero(pd->acc.gx);
+					dcellzero(pd->acc.gy);
 					if(parms->powfs[ipowfs].dither==1){
 						if(parms->dbg.gradoff_reset==0){
 							if(jwfs==0) info("Step %5d: powfs%d reducing gradoff by grad of i0.\n", isim, ipowfs);
@@ -775,7 +750,7 @@ void dither_post(sim_t* simu){
 				for(int jwfs=0; jwfs<nwfs; jwfs++){
 					int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
 					dither_t* pd=simu->dither[iwfs];
-					const int ogsingle=!pd->gg0||parms->powfs[ipowfs].dither_ogsingle;
+					const int ogsingle=!pd->acc.gg0||parms->powfs[ipowfs].dither_ogsingle;
 					const long ng=ogsingle?1:(powfs[ipowfs].saloc->nloc*parms->powfs[ipowfs].ng);
 					const int nd=(int)PN(pd->a2mv);
 					if(!P(simu->gradscale, iwfs)){
@@ -786,28 +761,16 @@ void dither_post(sim_t* simu){
 						P(simu->gradscale2, iwfs)=dnew(nd, 1);
 						dset(P(simu->gradscale2, iwfs), 1);
 					}
-					real mgold=dsum(P(simu->gradscale, iwfs))/ng;
-					real mgnew=0;//,mgnew2=0;
-					const char* ogtype=0;
-					//gg0 is output/input of dither dithersig.
-					if(ogsingle){//single gain for all subapertures. For Pyramid WFS
-						ogtype="globally";
-						real gerr=pd->a2m/pd->a2me;
+					const real mgold=dsum(P(simu->gradscale, iwfs))/ng;
+					const char* ogtype=ogsingle?"globally":"on average";
+					if(!ogsingle){
+						dscale(pd->acc.gg0, scale1); //Scale value at end of accumulation
+					}
+					//gg0 is output/input of dither dithersig. A single gain for all subapertures with ogsingle (Pyramid WFS).
+					const real mgnew=dither_gain_update(P(simu->gradscale, iwfs), ogsingle?NULL:pd->acc.gg0,
+						pd->a2m, pd->a2me, parms->powfs[ipowfs].dither_gog);
+					if(ogsingle){
 #define HIA_G_UPDATE 0
-#if HIA_G_UPDATE //HIA method.
-						real adj=parms->powfs[ipowfs].dither_gog*mgold*(gerr-1);
-						if(fabs(adj)>0.1) adj*=0.1/fabs(adj);
-						while(adj+mgold<0){//prevent negative value
-							adj*=0.5;
-						}
-						dadds(P(simu->gradscale, iwfs), adj);
-						mgnew=mgold+adj;
-#else
-						real adj=pow(gerr, parms->powfs[ipowfs].dither_gog);
-						CLIP(adj, 0.7, 1.5);//0.5, 1.5 //clip the adjustment to prevent divergence.
-						dscale(P(simu->gradscale, iwfs), adj);
-						mgnew=mgold*adj;
-#endif
 						if(nd>1){//multi-mode dithering
 							dmat *gs2=P(simu->gradscale2, iwfs);
 							for(int id=0; id<nd; id++){
@@ -831,25 +794,7 @@ void dither_post(sim_t* simu){
 						}
 
 					} else{//separate gain for each gradient. For shwfs.
-						ogtype="on average";
-						dscale(pd->gg0, scale1); //Scale value at end of accumulation
-						for(long ig=0; ig<ng; ig++){
-							if(P(pd->gg0, ig)>0.01){//skip weakly determined subapertures.
-#if HIA_G_UPDATE //HIA method.
-								real adj=parms->powfs[ipowfs].dither_gog*mgold*(1.-P(pd->gg0, ig));
-								while(adj+P(P(simu->gradscale, iwfs), ig)<0){
-									adj*=0.5;
-								}
-								P(P(simu->gradscale, iwfs), ig)+=adj;
-#else
-								real adj=pow(P(pd->gg0, ig), -parms->powfs[ipowfs].dither_gog);
-								if(adj>1.5) adj=1.5; else if(adj<0.5) adj=0.5;
-								P(P(simu->gradscale, iwfs), ig)*=adj;
-#endif
-							}
-						}
-						mgnew=dsum(P(simu->gradscale, iwfs))/ng;
-						dzero(pd->gg0);
+						dzero(pd->acc.gg0);
 					}
 					/*if(mgnew2){
 						info2("Step %5d: wfs %d estimate/dither=%.2f, updated CoG gain=(%5.2f, %5.2f) %s\n",
@@ -959,7 +904,8 @@ void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dc
 		.saa=powfs[ipowfs].saa,
 		.siglev=parms->powfs[ipowfs].siglevs,
 		.wvlwts=parms->powfs[ipowfs].wvlwts,
-		.gradoff=powfs[ipowfs].gradoff,
+		//The NCPA is either in sepsf (opdbias) or in gradoff (its gradients), not both.
+		.gradoff=parms->powfs[ipowfs].ncpa_method==NCPA_G?powfs[ipowfs].gradoff:NULL,
 		.hs=parms->powfs[ipowfs].hs,
 		.htel=parms->sim.htel,
 		.za=parms->sim.za,

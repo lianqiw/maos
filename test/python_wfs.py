@@ -10,7 +10,7 @@ import os, sys, gc, ctypes, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import numpy as np
 import libaos as aos
-from maos_wfs import SHWFS, PWFS
+from maos_wfs import SHWFS, PWFS, Dither
 
 AS2RAD=np.pi/180/3600
 NGS=dict(order=6, D=3, pixtheta=0.5, pixpsa=6, wvl=[0.7e-6], siglev=1000)
@@ -53,6 +53,10 @@ def need_gpu(test):
 class Bindings(unittest.TestCase):
     def test_enum_constants(self):
         self.assertEqual((aos.PTYPE_MF, aos.PTYPE_COG, aos.PTYPE_CORR), (1, 2, 3))
+    def test_scalar_outputs(self):
+        #leading real* arguments are returned
+        cs, ss=aos.dither_position(0, 1, 4, 1, 0.)
+        self.assertAlmostEqual(cs, -1, 12); self.assertAlmostEqual(ss, 0, 12)
     def test_rand_addnoise(self):
         a=np.full((6, 5), 100.)
         r=aos.rand_new(5); b=a.copy(); aos.addnoise(b, r, 0, 0, None, None, None, 0, 1); aos.rand_free(r)
@@ -171,6 +175,69 @@ class ShwfsOptions(unittest.TestCase):
         if 0 in res:
             for a, b in zip(res[None], res[0]):
                 self.assertLess(rel(a, b), 1e-4)
+
+class SodiumFit(unittest.TestCase):
+    def test_fit_sodium(self):
+        #an elongated LGS whose actual profile has two layers, with the model of a single Gaussian layer at first
+        h=np.linspace(80e3, 105e3, 251)
+        two=np.exp(-((h-88e3)/1.5e3)**2)+0.6*np.exp(-((h-95e3)/2e3)**2); two/=two.sum()
+        kw=dict(order=10, D=8, pixtheta=1.0, pixpsa=12, wvl=[0.589e-6], siglev=1000)
+        w=SHWFS(**dict(kw, llt=dict(ox=4.5, oy=0)))
+        w.set_sodium(np.stack([h, two]), sim=True, model=False) #the actual profile
+        x, y=w.loc; th=0.2*AS2RAD
+        i0=w.ints(np.zeros(w.nopd)) #centered, as averaged in closed loop
+        itilt=w.ints(th*x)
+        def offset_gain(): #rms of the gradients of i0 (where the loop holds the spots), and the gain of a tilt
+            g0=w.grad(i0, 'mf'); g1=w.grad(itilt, 'mf')
+            return np.sqrt(np.mean(g0**2)), (g1-g0)[:w.nsa].mean()/th
+        off0, _=offset_gain()
+        sodium, grad=w.fit_sodium(i0, update_model=True)
+        self.assertEqual(sodium.shape[0], 2)
+        self.assertAlmostEqual(sodium[1].sum(), 1, 6)
+        peaks=sodium[0][1:-1][(sodium[1][1:-1]>sodium[1][:-2])&(sodium[1][1:-1]>sodium[1][2:])&(sodium[1][1:-1]>0.2*sodium[1].max())]
+        self.assertEqual(len(peaks), 2) #the two layers (their altitude is degenerate with focus)
+        self.assertLess(abs(peaks[1]-peaks[0]-7e3), 2e3)
+        off1, gain1=offset_gain()
+        self.assertGreater(off0, 0.08*AS2RAD) #the wrong profile (0.11 arcsec rms; 0.001 with the actual one)
+        self.assertLess(off1, 0.02*AS2RAD) #0.014 arcsec
+        self.assertLess(abs(gain1-1), 0.08) #0.95 (0.96 with the actual profile)
+        w.close()
+
+class Dithering(unittest.TestCase):
+    def test_mf(self):
+        #the matched filter of an LGS with the wrong sodium profile is remade from the dithered images
+        h=np.linspace(80e3, 105e3, 251)
+        two=np.exp(-((h-88e3)/1.5e3)**2)+0.6*np.exp(-((h-95e3)/2e3)**2); two/=two.sum()
+        w=SHWFS(**dict(order=10, D=8, pixtheta=1.0, pixpsa=12, wvl=[0.589e-6], siglev=1000, llt=dict(ox=4.5, oy=0)))
+        w.set_sodium(np.stack([h, two]), sim=True, model=False)
+        x, y=w.loc; th=0.2*AS2RAD; itilt=w.ints(th*x)
+        self.assertGreater(abs(w.grad(itilt, 'mf')[:w.nsa].mean()/th-1), 0.3)
+        d=Dither(w, amp=0.1, npoint=4, pllrat=40, ograt=2, ogskip=1, mode='mf')
+        tt=d.commands(120)
+        ints=w.ints(tt[:, 0:1]*x+tt[:, 1:2]*y)
+        g=d.update(ints, w.grad(ints, 'mf'))
+        self.assertEqual(d.nupdate, 1)
+        self.assertLess(abs(d.deltam), 0.05) #phase locked
+        self.assertLess(abs(d.a2m/(0.1*AS2RAD)-1), 0.01)
+        self.assertLess(abs(d.a2me/(0.1*AS2RAD)-1), 0.05)
+        self.assertLess(g[-40:, :w.nsa].mean(axis=1).std(), 0.1*0.1*AS2RAD) #the dithering is removed (its std was 1.2 amp)
+        gm=w.grad(itilt, 'mf')
+        self.assertLess(abs(gm[:w.nsa].mean()/th-1), 0.03)
+        self.assertLess(abs(gm[w.nsa:].mean()/th), 0.02)
+        d.close(); w.close()
+    def test_cog(self):
+        w=SHWFS(**dict(order=10, D=8, pixtheta=1.0, pixpsa=6, wvl=[0.589e-6], siglev=1000, llt=dict(ox=4.5, oy=0)))
+        x, y=w.loc; th=0.05*AS2RAD
+        base=w.grad(w.ints(np.zeros(w.nopd)), 'cog')
+        gain=lambda s: ((w.grad(w.ints(th*x), 'cog')-base)*s)[:w.nsa].mean()/th
+        d=Dither(w, amp=0.1, npoint=4, pllrat=40, ograt=2, ogskip=1, gog=1, mode='cog')
+        for rep in range(3):
+            tt=d.commands(80)
+            d.update(None, w.grad(w.ints(tt[:, 0:1]*x+tt[:, 1:2]*y), 'cog'))
+        self.assertEqual(d.nupdate, 2)
+        self.assertLess(abs(gain(d.gradscale)-1), abs(gain(1)-1)) #closer to unity gain
+        self.assertLess(abs(gain(d.gradscale)-1), 0.03)
+        d.close(); w.close()
 
 def noise_stats(cls, kw, gpu, nf=200, rne=3., bkgrnd=20.):
     '''Mean and variance of the noise relative to the expected values, and whether a seed reproduces it.'''

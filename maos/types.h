@@ -401,16 +401,7 @@ typedef struct dither_t{
     real a2me;   /**<measured dither amplitude*/
     dmat *a2mv;  /**<input dither amplitude per mode*/
     dmat *a2mev;  /**<measured dither amplitude per mode*/
-    //For matched filter
-    dcell *imb;   /**<accumulated im*/
-    dcell *imx;   /**<accumulated cos()*im */
-    dcell *imy;   /**<accumulated sin()*im */
-    dcell *i0;    /**<accumulated imb for matched filter*/
-    dcell *gx;    /**<accumulated imx for matched filter*/
-    dcell *gy;    /**<accumulated imy for matched filter*/
-    //For CoG
-    dmat *ggm;    /**<Accumulated cos()*tt_x and sin()*tt_y*/
-    dmat *gg0;    /**<Averaged ggm*/
+    dither_acc_t acc;/**<Accumulated images (matched filter i0, gx, gy) and gradients (CoG gain gg0).*/
     //For DM dithering
     dcell *mr;    /**<Mode reconstructed from actuator and gradients*/
 }dither_t;
