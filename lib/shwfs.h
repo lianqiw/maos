@@ -50,6 +50,44 @@ typedef struct shwfs_lenslet_t{
 }shwfs_lenslet_t;
 void shwfs_lenslet_free(shwfs_lenslet_t *lenslet);
 /**
+   Configuration of shwfs_lenslet_new().
+*/
+typedef struct shwfs_lenslet_cfg_t{
+	int order;             /**<Number of subapertures across the aperture: makes saloc if not given and sets the default areascale.*/
+	real dsa;              /**<Subaperture size (m). Default: D/order, or saloc->dx.*/
+	real D;                /**<Aperture diameter (m), for the amplitude if not given.*/
+	real din;              /**<Diameter (m) of the central obscuration, for saloc and the amplitude if not given.*/
+	real dx;               /**<OPD sampling (m). Required unless pts is given.*/
+	pts_t *pts;            /**<The subapertures, taken over by the lenslet array. NULL: made by shwfs_pts() from saloc.*/
+	loccell *loc_tel;      /**<Locations of the amplitude of each WFS (misregistration), reduced with the subapertures. May be NULL.*/
+	real areascale;        /**<Intensity scaling (see shwfs_lenslet_t). 0: 1 if order>2 (square subapertures), 4/pi otherwise.*/
+	real safill2d;         /**<Fill factor (2d) of the lenslets, which multiplies the amplitude (shwfs_safill()) and saat. 0: 1.*/
+	real saat;             /**<Threshold of the normalized area (saa) of a subaperture to be kept or measured.*/
+	int reduce;            /**<Drop the subapertures with saa below saat*safill2d (shwfs_sa_reduce()).*/
+	int gs0;               /**<Make the average gradient operator GS0 (shwfs_mkg()).*/
+	int saimcc;            /**<Make saimcc for the zernike tilt (shwfs_saimcc()).*/
+	const dmat *wvl;       /**<Wavelength (one) for the field stop.*/
+	real fieldstop;        /**<Size (radian) of the field stop. 0: none.*/
+}shwfs_lenslet_cfg_t;
+shwfs_lenslet_t *shwfs_lenslet_new(loc_t **psaloc, loc_t **ploc, dcell **pamp, dcell **psaa, const shwfs_lenslet_cfg_t *cfg);
+/**
+   Configuration of shwfs_sepsf().
+*/
+typedef struct shwfs_sepsf_cfg_t{
+	const shwfs_lenslet_t *lenslet;/**<The lenslet array (pts). Required.*/
+	const dcell *amp;      /**<Amplitude on pts, one for each WFS or one for all. Required.*/
+	const dcell *saa;      /**<Normalized area of each subaperture, as amp. Required.*/
+	const dcell *opdbias;  /**<OPD (m) on pts to include, e.g., NCPA, as amp. May be NULL.*/
+	const dmat *wvl;       /**<Wavelength (m) of each PSF. Required.*/
+	real r0;               /**<Fried parameter (m) at 0.5 micron of the turbulence that blurs the short exposure.*/
+	real L0;               /**<Outer scale (m) of the turbulence.*/
+	int embfac;            /**<Embedding factor of the wavefront for the FFT. Default (0): 2.*/
+	long notfx;            /**<Size of the PSF along x (det->notfx). Required.*/
+	long notfy;            /**<Size of the PSF along y (det->notfy). Required.*/
+	const beam_t *uplink;  /**<The beam launched to make the guide star (lgs->llt), whose short exposure blur is included. May be NULL.*/
+}shwfs_sepsf_cfg_t;
+void shwfs_sepsf(dccell **psepsf, dccell **plltpsf, const shwfs_sepsf_cfg_t *cfg);
+/**
    The detector of a type of Shack-Hartmann WFS. The background levels are per
    frame (integrated over the sampling period).
 */
@@ -115,6 +153,33 @@ typedef struct shwfs_model_t{
 	dmat *cogsum;          /**<Sum of the pixels of i0 included in CoG (threshold or mask) of each subaperture (from shwfs_cog_sum()).*/
 }shwfs_model_t;
 void shwfs_model_free(shwfs_model_t *model);
+shwfs_model_t *shwfs_model_new(const shwfs_sepsf_cfg_t *cfg);
+/**
+   Configuration of shwfs_model_i0().
+*/
+typedef struct shwfs_model_i0_cfg_t{
+	const shwfs_det_t *det;/**<The detector (the DTF). Required.*/
+	const etf_t *etf;      /**<The elongation transfer function of an LGS (shwfs_lgs_etf()). May be NULL.*/
+	const dcell *saa;      /**<Normalized area of each subaperture, one for each WFS or one for all. Required.*/
+	const dcell *srot;     /**<Angle (radian) of the radial direction of each subaperture to make gx and gy along radial/azimuthal (radgx). NULL: along x/y.*/
+	const dmat *siglev;    /**<Signal level (photon per subaperture per frame) of each WFS. Required.*/
+	const dmat *wvlwts;    /**<Weight of each wavelength. Required.*/
+	int i0scale;           /**<1: scale i0 to the sum of saa*siglev.*/
+	int shift2center;      /**<1: shift the peak of i0 to the center of the subaperture.*/
+}shwfs_model_i0_cfg_t;
+void shwfs_model_i0(shwfs_model_t *model, const shwfs_model_i0_cfg_t *cfg);
+/**
+   Configuration of shwfs_model_mtch().
+*/
+typedef struct shwfs_model_mtch_cfg_t{
+	const shwfs_det_t *det;/**<The detector (noise, background, pixel size). Required.*/
+	real siglev;           /**<Signal level of the model images. Required.*/
+	real sigrecon;         /**<Signal level for the matched filter and NEA. 0: siglev, limited to 1200.*/
+	int radgx;             /**<1: gx and gy of the model are along radial/azimuthal (see mtch_cell()).*/
+	int mtchcr;            /**<Constraint of the matched filter (see mtch()). -1: adaptive.*/
+	int mtchfft;           /**<1: the derivatives of i0 by FFT instead of gx and gy (also when they are NULL).*/
+}shwfs_model_mtch_cfg_t;
+void shwfs_model_mtch(shwfs_model_t *model, dcell **psanea, const shwfs_model_mtch_cfg_t *cfg);
 /**
    The laser guide star of a type of Shack-Hartmann WFS: the launch, the sodium
    profile, and the elongation. etfprep and etfsim may be the same.
@@ -132,6 +197,28 @@ typedef struct shwfs_lgs_t{
 }shwfs_lgs_t;
 void shwfs_lgs_etf_release(shwfs_lgs_t *lgs, etf_t **petf);
 void shwfs_lgs_free(shwfs_lgs_t *lgs);
+/**
+   Configuration of shwfs_lgs_new(). The arrays are copied.
+*/
+typedef struct shwfs_lgs_cfg_t{
+	const loc_t *saloc;    /**<Lower left corner of the subapertures. Required.*/
+	real dsa;              /**<Subaperture size (m). Default: saloc->dx.*/
+	real dx;               /**<OPD sampling (m) of the uplink beam, the same as the subapertures for the same OTF sampling. 0: no uplink beam.*/
+	const dmat *ox;        /**<Launch location (m) along x of each laser launch telescope (LLT). Required.*/
+	const dmat *oy;        /**<Launch location (m) along y of each LLT. Required.*/
+	real d;                /**<Diameter (m) of the LLT. 0: no uplink beam.*/
+	real widthp;           /**<Gaussian beam diameter (1/e^2 intensity) as a fraction of d, when amp is not given.*/
+	real misregx;          /**<Offset (m) along x of the Gaussian beam from the LLT center.*/
+	real misregy;          /**<Offset (m) along y of the Gaussian beam from the LLT center.*/
+	const dmat *amp;       /**<Amplitude of the beam on its pts (nxsa*nxsa). NULL: Gaussian. Negative values become a phase of half wvl.*/
+	const dcell *opd;      /**<Surface error (m) of the beam on its pts, one or one for each WFS. May be NULL.*/
+	real wvl;              /**<Wavelength (m) for the negative values of amp.*/
+	real focus;            /**<Focus (nm rms, unweighted) added to the surface error.*/
+	int ttfr;              /**<Remove from the surface error 1: piston, tip, and tilt; 2: also focus. 0: none.*/
+}shwfs_lgs_cfg_t;
+shwfs_lgs_t *shwfs_lgs_new(const shwfs_lgs_cfg_t *cfg);
+etf_t *shwfs_lgs_etf(const shwfs_lgs_t *lgs, const dtf_t *dtf, const dcell *sodium, real col, real hs, real htel, real za,
+	int no_interp);
 loc_t* shwfs_saloc(int order, real dsa, real din, real misreg, real misreg_aper);
 pts_t* shwfs_pts(const loc_t* saloc, real dsa, real dx);
 dmat* shwfs_safill(int nxsa, real safill2d);
@@ -158,9 +245,7 @@ void shwfs_cog_sum(real *cogsum, dmat **i0, dmat **cogmask, const shwfs_det_t *d
 enum PTYPE{
     PTYPE_MF=1,    /**<Matched filter.*/
     PTYPE_COG=2,   /**<Center of gravity.*/
-    PTYPE_MAP=3,   /**<Maximum a posteriori. Not supported by shwfs_grad(); use shwfs_map_grad() (shwfs_utils.h).*/
-    PTYPE_CORR=4,  /**<Correlation with i0, peak first.*/
-    PTYPE_CORRS=5, /**<Correlation with i0, sum first (deprecated).*/
+    PTYPE_CORR=3,  /**<Correlation with i0, peak first.*/
     PTYPE_TOT
 };
 /**
@@ -174,7 +259,7 @@ enum PTYPE{
    i0sum (sigmatch=0); correlation i0.
 */
 typedef struct shwfs_grad_cfg_t{
-	int type;              /**<Algorithm (enum PTYPE) except PTYPE_MAP. Required.*/
+	int type;              /**<Algorithm (enum PTYPE). Required.*/
 	int icol;              /**<The column of the images, the model arrays, and det->srot to use.*/
 	const dmat *saa;       /**<Area (normalized) of each subaperture of the WFS, which sets nsa. Required.*/
 	real saat;             /**<The gradients of subapertures with saa<saat are not computed (left as is).*/
@@ -187,6 +272,7 @@ typedef struct shwfs_grad_cfg_t{
 	real cogoff;           /**<Offset (photon) to remove from the pixels in CoG.*/
 }shwfs_grad_cfg_t;
 void shwfs_grad(dmat **pgrad, const dcell *ints, const shwfs_grad_cfg_t *cfg);
+void shwfs_grad_frames(dmat **pgrad, const dmat *ints, const shwfs_grad_cfg_t *cfg);
 /**
    Input of shwfs_ints(): the subapertures, the detector, the optional laser
    guide star, and the OPD of one frame. The pointers are borrowed. Set it with
@@ -223,6 +309,9 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 void shwfs_cog_nea_sa(real* nea, const dmat* ints, const dmat* cogmask, real cogthres, real cogoff, int ntry,
   rand_t* rstat, real bkgrnd, real bkgrndc, const dmat* bkgrnd2i, const dmat* bkgrnd2ic, real rne
 );
+void shwfs_ints_frames(dmat **pints, const shwfs_ints_cfg_t *cfg, const dmat *opds, rand_t *rstat, int icol,
+	shwfs_ints_work_t *work);
 void shwfs_ints_noise(dcell *ints, rand_t *rstat, real bkgrnd, real bkgrndc, dmat *const *bkgrnd2, dmat *const *bkgrnd2c,
 	const dmat *qe, real rne, real excess);
+void shwfs_det_noise(dcell *ints, rand_t *rstat, const shwfs_det_t *det, int icol);
 #endif

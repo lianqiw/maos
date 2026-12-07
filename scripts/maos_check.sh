@@ -202,7 +202,7 @@ run_maos "Openloop:        " -cmcao_lgs.conf sim.evlol=1 evl.opdmean=10 evl.psfi
 
 run_maos "NGS SCAO (inte): " -cscao_ngs.conf recon.split=0 powfs.pistatout=[1] powfs.pistatstart=[50] #also PSF statistics
 
-run_maos "NGS SCAO (ahst): " -cscao_ngs.conf recon.split=1 powfs.phytype_sim=[4] #also correlation centroiding
+run_maos "NGS SCAO (ahst): " -cscao_ngs.conf recon.split=1 powfs.phytype_sim=[3] #also correlation centroiding
 
 run_maos "NGS SCAO (lsq):  " -cscao_ngs.conf recon.alg=1
 

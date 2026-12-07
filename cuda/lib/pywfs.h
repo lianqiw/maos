@@ -18,6 +18,7 @@
 #ifndef AOS_CUDA_LIB_PYWFS_H
 #define AOS_CUDA_LIB_PYWFS_H
 #include "../math/cumath.h"
+#include "noise.h"
 /**
    \file cuda/lib/pywfs.h
    Pyramid WFS in GPU. GPU version of lib/pywfs.c.
@@ -53,6 +54,9 @@ private:
 	cupywfs_t& operator=(const cupywfs_t&)=delete;
 public:
 	int plot;             /**<Plot the PSF and pupil images (set by the caller)*/
+	cunoise_t noise;      /**<Noise of the intensities, used by the C interface (cupywfs_noise()) if seeded*/
+	Real rne;             /**<Read out noise (noise)*/
+	Real bkgrnd;          /**<Background per pixel (noise)*/
 	cupywfs_t(const pywfs_t *pywfs, const dmat *amp, const dmat *saa, stream_t *stream);
 	~cupywfs_t();
 	stream_t &Stream(){ return *pstream; }

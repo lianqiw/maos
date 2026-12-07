@@ -81,7 +81,7 @@ typedef struct pywfs_t{
   real gain;         /**<Optical gain of PYWFS*/
 }pywfs_t;
 pywfs_t* pywfs_new(pywfs_cfg_t *pycfg, loc_t *loc, const dmat *amp, const dmat *opdbias);
-#define pywfs_ng(pycfg) ((pycfg && (pycfg->raw||pycfg->nside<3))?pycfg->nside:2)
+int pywfs_ng(const pywfs_cfg_t *pycfg);
 void pywfs_free(pywfs_t *pywfs);
 void pywfs_cfg_free(pywfs_cfg_t *pycfg);
 void pywfs_grad(dmat **pgrad, const pywfs_t *pywfs, const dmat *ints);

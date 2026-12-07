@@ -1,4 +1,6 @@
-AC_DEFUN([MY_CHECK_MEX], [AS_IF([test $enable_single = 1], [
+AC_DEFUN([MY_CHECK_MEX], [AS_IF([test "$USE_CPP" = 1], [
+	AS_IF([test -n "$with_matlab" -a "$with_matlab" != "no"], [AC_MSG_WARN([The MATLAB/Octave bindings are not built with a C++ compiler. --with-matlab is ignored.])])
+	with_matlab=no], [test $enable_single = 1], [
 	AS_IF([test -n "$with_matlab" -a "$with_matlab" != "no"], [AC_MSG_WARN([MATLAB linking is only possible in double precision. --with-matlab is ignored.])])
 	with_matlab=no],[
 	#Compile mex routines if MATLAB (or else octave) is detected and single is not enabled

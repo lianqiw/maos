@@ -103,7 +103,8 @@ __attribute__((weak)) void cushwfs_set_etf(cushwfs_t *cushwfs, const etf_t *etf,
 /**
    Shack-Hartmann WFS subaperture images in GPU, as shwfs_ints().
 
-   @param[in,out] ints Images, nsa*nframe, accumulated into. Allocated if NULL.
+   @param[in,out] ints Images, pixpsax*pixpsay of each subaperture in turn for each frame (column), as
+   shwfs_ints_frames(), accumulated into. Allocated if NULL.
    @param[in] cushwfs The handle.
    @param[in] opd OPD (m) on lenslet->pts, one column for each frame.
    @param[in] uplink_opd OPD (m) of the uplink, one column for each frame or for all. NULL: no uplink.
@@ -111,7 +112,7 @@ __attribute__((weak)) void cushwfs_set_etf(cushwfs_t *cushwfs, const etf_t *etf,
    @param[in] siglev Photons per frame of a fully illuminated subaperture.
    @param[in] wvlwts Fraction of the photons in each wavelength.
 */
-__attribute__((weak)) void cushwfs_ints(dcell **ints, cushwfs_t *cushwfs, const dmat *opd, const dmat *uplink_opd, real etf2wt,
+__attribute__((weak)) void cushwfs_ints(dmat **ints, cushwfs_t *cushwfs, const dmat *opd, const dmat *uplink_opd, real etf2wt,
 	real siglev, const dmat *wvlwts){
 	(void)ints; (void)cushwfs; (void)opd; (void)uplink_opd; (void)etf2wt; (void)siglev; (void)wvlwts;
 	warning("Not compiled with CUDA.\n");
@@ -124,11 +125,24 @@ __attribute__((weak)) void cushwfs_ints(dcell **ints, cushwfs_t *cushwfs, const 
 
    @param[out] grad Gradients, (2*nsa)*nframe. Allocated if NULL.
    @param[in] cushwfs The handle.
-   @param[in] ints Images, nsa*nframe.
+   @param[in] ints Images, pixpsax*pixpsay of each subaperture in turn for each frame (column).
    @param[in] cfg The configuration as for shwfs_grad(); det is not used (the handle has it).
 */
-__attribute__((weak)) void cushwfs_grad(dmat **grad, cushwfs_t *cushwfs, const dcell *ints, const shwfs_grad_cfg_t *cfg){
+__attribute__((weak)) void cushwfs_grad(dmat **grad, cushwfs_t *cushwfs, const dmat *ints, const shwfs_grad_cfg_t *cfg){
 	(void)grad; (void)cushwfs; (void)ints; (void)cfg;
+	warning("Not compiled with CUDA.\n");
+}
+/**
+   Add noise to the images of cushwfs_ints() and cushwfs_ints_dev(): photon
+   noise of the signal and background, read out noise, and the removal of the
+   calibrated background, with the levels of the detector (rne, bkgrnd,
+   bkgrndc, qe, bkgrnd2, bkgrnd2c of the column of the WFS).
+
+   @param[in] cushwfs The handle.
+   @param[in] seed Seed of the random numbers. Negative: no noise.
+*/
+__attribute__((weak)) void cushwfs_noise(cushwfs_t *cushwfs, int seed){
+	(void)cushwfs; (void)seed;
 	warning("Not compiled with CUDA.\n");
 }
 /**
@@ -178,7 +192,8 @@ __attribute__((weak)) void cupywfs_grad_dev(void *grad, cupywfs_t *cupywfs, cons
    @param[in,out] ints Images, pixpsax*pixpsay of each subaperture (nsa) per frame, accumulated into.
    @param[in] cushwfs The handle.
    @param[in] opd OPD (m) on lenslet->pts per frame.
-   @param[in] uplink_opd OPD (m) of the uplink, nuplink per frame or for all frames (see nuplink). May be NULL.
+   @param[in] uplink_opd OPD (m) of the uplink, nuplink per frame or for all frames (see nuplink). NULL: a zero
+   OPD of |nuplink| points if nuplink is not 0, otherwise no uplink.
    @param[in] nuplink Number of points of uplink_opd per frame; negative: one uplink_opd of -nuplink points for all frames.
    @param[in] nframe Number of frames.
    @param[in] etf2wt Weight of the second ETF.
@@ -201,6 +216,20 @@ __attribute__((weak)) void cushwfs_ints_dev(void *ints, cushwfs_t *cushwfs, cons
 */
 __attribute__((weak)) void cushwfs_grad_dev(void *grad, cushwfs_t *cushwfs, const void *ints, long nframe, const shwfs_grad_cfg_t *cfg){
 	(void)grad; (void)cushwfs; (void)ints; (void)nframe; (void)cfg;
+	warning("Not compiled with CUDA.\n");
+}
+/**
+   Add noise to the intensities of cupywfs_ints() and cupywfs_ints_dev():
+   photon noise of the signal and background, and read out noise; the
+   background is removed.
+
+   @param[in] cupywfs The handle.
+   @param[in] seed Seed of the random numbers. Negative: no noise.
+   @param[in] rne Read out noise (electron) per pixel.
+   @param[in] bkgrnd Background (photon) per pixel per frame.
+*/
+__attribute__((weak)) void cupywfs_noise(cupywfs_t *cupywfs, int seed, real rne, real bkgrnd){
+	(void)cupywfs; (void)seed; (void)rne; (void)bkgrnd;
 	warning("Not compiled with CUDA.\n");
 }
 /**

@@ -22,7 +22,7 @@
 #include "gpu_sim.h"
 #include "../lib/pywfs.h"
 #include "../lib/shwfs.h"
-#define RAND_THREAD 32 //how many subapertures per block
+#include "../lib/noise.h"
 struct cullt_t{
 	cupts_t pts;
 	culoc_t loc;
@@ -75,9 +75,7 @@ public:
 	int msa;            /**<Number of subapertures in each batch (matched filter)*/
 	curmat opdadd;     /**<The ncpa and surface aberration.*/
 	/*For random number of this wfs. */
-	struct curandStateXORWOW* custat;
-	int     custatb;/*allocated block */
-	int     custatt;/*allocated thread */
+	cunoise_t noise;    /**<Noise of the measurements (cuda/lib)*/
 	/*Run time data that changes */
 	curmat phiout;
 	curmat gradacc;    /**<For accumulating grads*/
@@ -92,15 +90,12 @@ public:
 	/*For matched filter update*/
 	Dither_t dither;
 	cupywfs_t *pywfs;   /**<Pyramid WFS (cuda/lib), uses stream*/
-	cuwfs_t():powfs(0), msa(0), custat(0), custatb(0), custatt(0), shwfs(0), pywfs(0){}
+	cuwfs_t():powfs(0), msa(0), shwfs(0), pywfs(0){}
 	~cuwfs_t(){ delete shwfs; delete pywfs; }
 };
 
 void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim);
 
-void cuztilt(Real* restrict g, Real* restrict opd,
-	const int nsa, const Real dx, const int nx, Real* imcc,
-	const Real(*orig)[2], const Real* restrict amp, Real alpha, cudaStream_t stream);
 __global__ void cpcenter_do(Comp* restrict out, int noutx, int nouty,
 	const Comp* restrict in, int ninx, int niny);
 //dsp *gpu_pywfs_mkg(const parms_t *parms, const powfs_t *powfs, loc_t *aloc, int iwfs, int idm);

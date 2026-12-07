@@ -916,22 +916,22 @@ void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dc
 	//The cache is per powfs as the data depends on the powfs configuration.
 	dccell* sepsf=use_cache?powfs[ipowfs].lgs->sodium_sepsf:NULL;
 	if(!sepsf){
-		cccell* otf=NULL, * lotf=NULL;
 		//Include the same static aberrations as setup_shwfs_phygrad(), so that
 		//the model images have the same spot size as the actual ones.
-		dcell* opdbias=parms->powfs[ipowfs].ncpa_method==NCPA_I0?powfs[ipowfs].opdbias:0;
-		otf=genseotf(powfs[ipowfs].lenslet->pts, powfs[ipowfs].amp,
-			opdbias, powfs[ipowfs].saa, parms->powfs[ipowfs].wvl, r0, L0,
-			parms->powfs[ipowfs].embfac);
-		if(parms->powfs[ipowfs].llt){
-			lotf=genseotf(powfs[ipowfs].lgs->llt->pts, powfs[ipowfs].lgs->llt->amp,
-				powfs[ipowfs].lgs->llt->opd, NULL, parms->powfs[ipowfs].wvl, r0, L0, 
-				parms->powfs[ipowfs].embfac);
-		}
-		gensepsf(&sepsf, otf, lotf, powfs[ipowfs].saa,
-			parms->powfs[ipowfs].wvl, powfs[ipowfs].det->notfx, powfs[ipowfs].det->notfy);
-		cellfree(otf);
-		cellfree(lotf);
+		const shwfs_sepsf_cfg_t secfg={
+			.lenslet=powfs[ipowfs].lenslet,
+			.amp=powfs[ipowfs].amp,
+			.saa=powfs[ipowfs].saa,
+			.opdbias=parms->powfs[ipowfs].ncpa_method==NCPA_I0?powfs[ipowfs].opdbias:0,
+			.wvl=parms->powfs[ipowfs].wvl,
+			.r0=r0,
+			.L0=L0,
+			.embfac=parms->powfs[ipowfs].embfac,
+			.notfx=powfs[ipowfs].det->notfx,
+			.notfy=powfs[ipowfs].det->notfy,
+			.uplink=parms->powfs[ipowfs].llt?powfs[ipowfs].lgs->llt:NULL,
+		};
+		shwfs_sepsf(&sepsf, NULL, &secfg);
 		if(use_cache){
 			powfs[ipowfs].lgs->sodium_sepsf=sepsf;
 		}

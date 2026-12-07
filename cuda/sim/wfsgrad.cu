@@ -33,196 +33,8 @@ extern "C"
 #endif
 
 extern const char* dirskysim;
-/**
-   Add Gaussian noise to geometric gradients with the NEA (Cholesky factor
-   with xx, yy, xy terms) of each subaperture.
-   Notice that both blocks and threads are partitioning isa
 
-   @param[in,out] g Gradients, x then y, noise added in place.
-   @param[in] nea NEA standard deviation, 3*nsa (xx, yy, xy).
-   @param[in] nsa Number of subapertures.
-   @param[in,out] rstat Random number generator state, one per thread.
-*/
-static __global__ void
-add_geom_noise_do(Real* restrict g, const Real* restrict nea, int nsa, curandState* restrict rstat){
-	const int id=threadIdx.x+blockIdx.x*blockDim.x;
-	curandState lstat=rstat[id];
-	const int nstep=blockDim.x*gridDim.x;
-	for(int i=id; i<nsa; i+=nstep){
-		Real n1=curand_normal(&lstat);
-		Real n2=curand_normal(&lstat);
-		g[i]+=n1*nea[i];
-		g[i+nsa]+=n2*nea[i+nsa]+n1*nea[i+nsa*2];/*cross term. */
-	}
-	rstat[id]=lstat;
-}
 
-/**
-   Compute ztilt over a square subaperture. One thread block per subaperture.
-   Requires 3*blockDim.x*blockDim.y Real shared memory.
-
-   @param[in,out] g Gradients, x then y, accumulated into.
-   @param[in] opd OPD of all subapertures, nx*nx per subaperture.
-   @param[in] nsa Number of subapertures.
-   @param[in] dx Sampling of OPD (m).
-   @param[in] nx Number of OPD points along each side of a subaperture.
-   @param[in] imcc Inverse of piston/tip/tilt mode covariance, 3x3 per subaperture.
-   @param[in] orig Origin (lower left corner) of each subaperture.
-   @param[in] amp Amplitude, same layout as opd.
-   @param[in] alpha Scaling factor.
-*/
-static __global__ void
-cuztilt_do(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, const int nx, Real* imcc,
-	const Real(*orig)[2], const Real* restrict amp, Real alpha){
-	extern __shared__ Real a0[];
-	int idx=threadIdx.x+threadIdx.y*blockDim.x;
-	Real* a[3];
-	for(int i=0; i<3; i++){
-		a[i]=a0+blockDim.x*blockDim.y*i;
-		a[i][idx]=0;
-	}
-	const int isa=blockIdx.x;
-	const int skip=isa*nx*nx;
-	const Real ox=orig[isa][0];
-	const Real oy=orig[isa][1];
-	for(int iy=threadIdx.y; iy<nx; iy+=blockDim.y){
-		const int skip2=skip+iy*nx;
-		const Real y=iy*dx+oy;
-		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
-			const int ind=skip2+ix;
-			const Real tmp=amp[ind]*opd[ind];
-			a[0][idx]+=tmp;
-			a[1][idx]+=tmp*(dx*ix+ox);
-			a[2][idx]+=tmp*y;
-		}
-	}
-	for(int step=(blockDim.x*blockDim.y)>>1;step>0;step>>=1){
-		__syncthreads();
-		if(idx<step){
-			for(int i=0; i<3; i++){
-				a[i][idx]+=a[i][idx+step];
-			}
-		}
-	}
-	__syncthreads();
-	if(threadIdx.x<2&&threadIdx.y==0){
-		Real(*restrict A)[3]=(Real(*)[3])(imcc+isa*9);
-		//only this block writes the gradients of subaperture isa: no atomic operation needed
-		g[isa+threadIdx.x*nsa]+=alpha*(+a[0][0]*A[0][threadIdx.x+1]
-				   +a[1][0]*A[1][threadIdx.x+1]
-				   +a[2][0]*A[2][threadIdx.x+1]);
-
-	}
-}
-/**
-   Compute z-tilt gradients over each of the nsa square subapertures of nx*nx
-   points and add alpha times the result to g. Launches cuztilt_do on stream.
-
-   @param[in,out] g Gradients, x then y, accumulated into.
-   @param[in] opd OPD of all subapertures, nx*nx per subaperture.
-   @param[in] nsa Number of subapertures.
-   @param[in] dx Sampling of OPD (m).
-   @param[in] nx Number of OPD points along each side of a subaperture.
-   @param[in] imcc Inverse of piston/tip/tilt mode covariance, 3x3 per subaperture.
-   @param[in] orig Origin (lower left corner) of each subaperture.
-   @param[in] amp Amplitude, same layout as opd.
-   @param[in] alpha Scaling factor.
-   @param[in] stream CUDA stream.
-*/
-void cuztilt(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, const int nx, Real* imcc,
-	const Real(*orig)[2], const Real* restrict amp, Real alpha, cudaStream_t stream){
-	const int tx=32;
-	cuztilt_do<<<nsa, dim3(tx, tx), tx* tx*3*sizeof(Real), stream>>>
-		(g, opd, nsa, dx, nx, imcc, orig, amp, alpha);
-}
-
-/**
-   Draw a Poisson random number with mean xm. Uses a normal approximation for xm>200.
-
-   @param[in,out] rstat Random number generator state.
-   @param[in] xm Mean.
-   @return The random number.
-*/
-__device__ static Real curandp(curandState* rstat, Real xm){
-	Real g, t, xmu;
-	int x=0, xu;
-	if(xm>200){
-		x=(int)round(xm+curand_normal(rstat)*sqrt(xm));
-	} else{
-		while(xm>0){
-			xmu=xm>12.f?12.f:xm;
-			xm-=xmu;
-			g=__expf(-xmu);
-			xu=-1;
-			t=1.f;
-			while(t>g){
-				xu++;
-				t*=curand_uniform(rstat);
-			}
-			x+=xu;
-		}
-	}
-	return x;
-}
-/**
-   Add noise to pix images: photon (Poisson) noise of signal plus background,
-   and Gaussian read out noise, then subtract the background correction.
-
-   @param[in,out] ints0 Subaperture images, pixpsa per subaperture, noise added in place.
-   @param[in] nsa Number of subapertures.
-   @param[in] pixpsa Number of pixels per subaperture.
-   @param[in] bkgrnd Background per pixel.
-   @param[in] bkgrndc Background correction per pixel.
-   @param[in] bkgrnd2s Additional background per pixel, or NULL.
-   @param[in] bkgrnd2cs Additional background correction per pixel, or NULL.
-   @param[in] qe Quantum efficiency per pixel, or NULL.
-   @param[in] rne Read out noise standard deviation.
-   @param[in,out] rstat Random number generator state, one per thread.
-*/
-__global__ static void addnoise_do(Real* restrict ints0, int nsa, int pixpsa, Real bkgrnd, Real bkgrndc,
-	const Real* restrict bkgrnd2s, const Real* restrict bkgrnd2cs, const Real* restrict qe, Real rne, curandState* rstat){
-	const int id=threadIdx.x+blockIdx.x*blockDim.x;
-	const int nstep=blockDim.x*gridDim.x;
-	curandState lstat=rstat[id];
-	for(int isa=id; isa<nsa; isa+=nstep){
-		Real* restrict ints=ints0+isa*pixpsa;
-		const Real* restrict bkgrnd2=bkgrnd2s?(bkgrnd2s+isa*pixpsa):NULL;
-		const Real* restrict bkgrnd2c=bkgrnd2cs?(bkgrnd2cs+isa*pixpsa):NULL;
-		for(int ipix=0; ipix<pixpsa; ipix++){
-			Real tot=(ints[ipix]+bkgrnd+(bkgrnd2?bkgrnd2[ipix]:0));
-			Real corr=bkgrnd2c?(bkgrnd2c[ipix]+bkgrndc):bkgrndc;
-			if(qe){
-				ints[ipix]=(curandp(&lstat, tot*qe[ipix])+rne*curand_normal(&lstat))/qe[ipix]-corr;
-			} else{
-				ints[ipix]=curandp(&lstat, tot)+rne*curand_normal(&lstat)-corr;
-			}
-		}
-	}
-	rstat[id]=lstat;
-}
-/**
-   Apply field stop to the OPD: propagate to the focal plane, multiply by the
-   field stop mask, propagate back, and replace opd by the unwrapped phase.
-
-   @param[in,out] opd OPD, replaced by the field stop filtered OPD.
-   @param[in] amp Amplitude.
-   @param[in] embed Index of OPD points in the nembed*nembed FFT grid.
-   @param[in] nembed Size of the FFT grid.
-   @param[in] fieldstop Field stop mask in the focal plane.
-   @param[in] wvl Wavelength (m).
-   @param[in] fftplan FFT plan for nembed*nembed.
-   @param[in] stream CUDA stream.
-*/
-static void
-cu_fieldstop(curmat& opd, curmat& amp, int* embed, int nembed,
-	curmat& fieldstop, Real wvl, cufftHandle fftplan, cudaStream_t stream){
-	cucmat wvf(nembed, nembed);
-	embed_wvf_do<<<DIM(opd.Nx(), 256), 0, stream>>>(wvf, opd, amp, embed, opd.Nx(), wvl);
-	CUFFT(fftplan, wvf, CUFFT_FORWARD);
-	cwm_do<<<DIM(wvf.N(), 256), 0, stream>>>(wvf(), fieldstop(), wvf.N());
-	CUFFT(fftplan, wvf, CUFFT_INVERSE);
-	unwrap_phase_do<<<DIM(opd.Nx(), 256), 0, stream>>>(wvf, opd, embed, opd.Nx(), wvl);
-}
 
 /**
    Accumulate subaperture images for dither: imb+=ints, imx+=ints*cd,
@@ -315,58 +127,9 @@ void Dither_t::acc_i0(dither_t *dither, curcell &ints, int npll, cudaStream_t st
 		cuzero(imb);
 	}
 }
-/*
-//The following does not work as memcpy is not allowed in callback.
-struct wfsgrad_callback_t{
-	sim_t *simu;
-	int iwfs;
-	int op;//operation
-};
-static void wfsgrad_callback(cudaStream_t stream, cudaError_t status, void *data_){
-	struct wfsgrad_callback_t* data=(struct wfsgrad_callback_t*)data_;
-	sim_t *simu=data->simu;
-	Array<cuwfs_t>& cuwfs=cuglobal->wfs;
-	const parms_t *parms=simu->parms;
-	const int iwfs=data->iwfs;
-	const int ipowfs=parms->wfs[iwfs].powfs;
-	const int isim=simu->wfsisim;
-	const int do_phy=(parms->powfs[ipowfs].usephy&&isim>=parms->powfs[ipowfs].phystep);
-	const int dtrat=parms->powfs[ipowfs].dtrat;
-	const int dtrat_output=((isim+1)%dtrat==0);
-	const int phytype=powfs[ipowfs].rt.phytype_sim;
-	info("wfsgrad_callback runs with op=%d, iwfs=%d\n", data->op, data->iwfs);
-	CUDA_CHECK_ERROR;
-	switch(data->op){
-		case 1:{
-			cp2cpu(&simu->ints->p[iwfs], cuwfs[iwfs].ints);
-			shwfs_grad_wrap(&simu->gradcl->p[iwfs], simu->ints->p[iwfs],
-				parms, simu->powfs, iwfs, phytype);
-		}break;
-		case 2:{
-			if(dtrat_output){
-				if(do_phy){
-					if(phytype<3||parms->powfs[ipowfs].type==WFS_PY){
-						cp2cpu(&simu->gradcl->p[iwfs], cuwfs[iwfs].gradcalc);
-					}
-					if(parms->save.gradgeom->p[iwfs]){//also do geom grad during phy grad sims
-						zfarr_push(simu->save->gradgeom[iwfs], simu->wfsisim, cuwfs[iwfs].gradacc);
-					}
-					if(parms->plot.run&&draw_current("Ints", NULL)){// && parms->powfs[ipowfs].lo){
-						cp2cpu(&simu->ints->p[iwfs], cuwfs[iwfs].ints);
-					}
-				} else{
-					cp2cpu(&simu->gradcl->p[iwfs], cuwfs[iwfs].gradacc);
-				}
-			}
-		}break;
-		default:
-			error("Invalid op=%d\n", data->op);
-	}
-	free(data);
-}*/
 /**
-   Calculate SHWFS gradients from subaperture images using matched filter or
-   CoG according to phytype_sim. Other types are handled by the CPU version,
+   Calculate SHWFS gradients from subaperture images in GPU for the types of
+   cushwfs_t::GradOnGpu() (phytype_sim). Other types are handled by the CPU version,
    with output in simu->gradcl. Gradients of subapertures with saa<saat are zero.
 
    @param[out] gradcalc Gradients.
@@ -626,7 +389,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 							} else{
 								shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, parms, powfs, simu, iwfs, ipowfs);
 							}
-							if(powfs[ipowfs].rt.phytype_sim<3){
+							if(cushwfs_t::GradOnGpu(powfs[ipowfs].rt.phytype_sim)){
 								zfarr_push_scale(simu->save->gradnf[iwfs], isim, gradcalc, 1, stream);
 							} else{//CPU version
 								zfarr_push(simu->save->gradnf[iwfs], isim, simu->gradcl->p[iwfs]);
@@ -634,10 +397,8 @@ void *gpu_wfsgrad_queue(thread_t* info){
 						}
 						rne=parms->powfs[ipowfs].rne;
 						bkgrnd=parms->powfs[ipowfs].bkgrnd*dtrat;
-						addnoise_do<<<cuwfs[iwfs].custatb, cuwfs[iwfs].custatt, 0, stream>>>
-							(ints[0], nsa, totpix, bkgrnd, bkgrnd*parms->powfs[ipowfs].bkgrndc,
-								cuwfs[iwfs].bkgrnd2(), cuwfs[iwfs].bkgrnd2c(),
-								cuwfs[iwfs].qe, rne, cuwfs[iwfs].custat);
+						cuwfs[iwfs].noise.ints(ints[0], nsa, totpix, bkgrnd, bkgrnd*parms->powfs[ipowfs].bkgrndc,
+							cuwfs[iwfs].bkgrnd2(), cuwfs[iwfs].bkgrnd2c(), cuwfs[iwfs].qe, rne, stream);
 						ctoc("noise");
 						if(save_ints){
 							zfarr_push_scale(simu->save->intsny[iwfs], isim, ints, 1, stream);
@@ -676,8 +437,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 							zfarr_push_scale(simu->save->gradnf[iwfs], isim, gradacc, 1, stream);
 						}
 						if(!parms->powfs[ipowfs].usephy){//do not add noise for presimulation to physical optics
-							add_geom_noise_do<<<cuwfs[iwfs].custatb, cuwfs[iwfs].custatt, 0, stream>>>
-								(gradacc, cuwfs[iwfs].neasim, nsa, cuwfs[iwfs].custat);
+							cuwfs[iwfs].noise.grad(gradacc, cuwfs[iwfs].neasim, nsa, stream);
 							ctoc("geom_noise");
 						}
 					}
@@ -711,7 +471,7 @@ void gpu_wfsgrad_sync(sim_t* simu, int iwfs){
 		const int save_gradgeom=parms->save.gradgeom->p[iwfs];
 		const int do_phy=(parms->powfs[ipowfs].usephy&&isim>=parms->powfs[ipowfs].phystep);
 		if(do_phy){
-			if(simu->powfs[ipowfs].rt.phytype_sim<3){//3 is handled in cpu.
+			if(cushwfs_t::GradOnGpu(simu->powfs[ipowfs].rt.phytype_sim)){//the others are computed in CPU (shwfs_grad_gpu())
 				cp2cpu(&simu->gradcl->p[iwfs], cuwfs[iwfs].gradcalc, stream);
 			}
 			if(save_gradgeom){//also do geom grad during phy grad sims

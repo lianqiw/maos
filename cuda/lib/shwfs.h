@@ -18,6 +18,7 @@
 #ifndef AOS_CUDA_LIB_SHWFS_H
 #define AOS_CUDA_LIB_SHWFS_H
 #include "../math/cumath.h"
+#include "noise.h"
 /**
    \file cuda/lib/shwfs.h
    Shack-Hartmann WFS in GPU. GPU version of shwfs_ints() in lib/shwfs_ints.c.
@@ -85,6 +86,14 @@ public:
 	curmat i0sum;         /**<Input: sum of i0 of each subaperture, or of the pixels in the CoG (grad())*/
 	Real i0sumsum;        /**<Input: sum of i0sum (grad())*/
 	curmat cogmask;       /**<Input: CoG mask (grad())*/
+	curmat i0;            /**<Input: model image of each subaperture for correlation (grad())*/
+	cunoise_t noise;      /**<Noise of the images, used by the C interface (cushwfs_noise()) if seeded*/
+	Real rne;             /**<Read out noise (noise)*/
+	Real bkgrnd;          /**<Background per pixel (noise)*/
+	Real bkgrndc;         /**<Background per pixel removed by calibration (noise)*/
+	curmat qe;            /**<Quantum efficiency of each pixel (noise). May be empty.*/
+	curmat bkgrnd2;       /**<Background image (noise). May be empty.*/
+	curmat bkgrnd2c;      /**<Background image removed by calibration (noise). May be empty.*/
 	cushwfs_t(const shwfs_lenslet_t *lenslet, const shwfs_det_t *det, const beam_t *uplink,
 		int nwvl, int psfout, int pistat, stream_t *stream);
 	~cushwfs_t();
@@ -97,5 +106,11 @@ public:
 		cuccell *wvfout, curcell *pistatout, const curmat *gradref, int pistat_corner);
 	int grad(curmat &grad, const curcell &ints, int type, int sigmatch, Real siglev, Real cogthres, Real cogoff,
 		Real saat, Real saasum);
+	/**Whether grad() computes the gradients of pixel processing type (enum PTYPE); others are done in CPU.*/
+	static int GradOnGpu(int type){ return type==0||type==PTYPE_MF||type==PTYPE_COG||type==PTYPE_CORR; }
 };
+void cuztilt(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, const int nx, Real* imcc,
+	const Real(*orig)[2], const Real* restrict amp, Real alpha, cudaStream_t stream);
+void cu_fieldstop(curmat& opd, curmat& amp, int* embed, int nembed, curmat& fieldstop, Real wvl, cufftHandle fftplan,
+	cudaStream_t stream);
 #endif

@@ -68,6 +68,8 @@ static void apply_dtf_etf(cmat *out, const dmat *A, const cmat *B, real wtb, con
 }
 struct shwfs_ints_work_t{
 	ccell *arr; /**<The work arrays (SHWFS_INTS_NWORK).*/
+	shwfs_ints_work_t **sub; /**<The work space of each thread of shwfs_ints_frames().*/
+	long nsub;  /**<Number of sub.*/
 };
 /**
    Make an empty work space for shwfs_ints(), which allocates the arrays at the first use.
@@ -87,6 +89,10 @@ shwfs_ints_work_t *shwfs_ints_work_new(void){
 void shwfs_ints_work_free(shwfs_ints_work_t *work){
 	if(!work) return;
 	cellfree(work->arr);
+	for(long i=0; i<work->nsub; i++){
+		shwfs_ints_work_free(work->sub[i]);
+	}
+	free(work->sub);
 	free(work);
 }
 /**
@@ -349,6 +355,109 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 	}/*iwvl */
 	if(lotfc!=lwvf){//lwvf is a work array
 		cfree(lotfc);
+	}
+	if(!work) shwfs_ints_work_free(wk);
+}
+/**
+   Data of the threads of shwfs_ints_frames().
+*/
+typedef struct{
+	dmat *ints;           /**<The images, pixpsax*pixpsay*nsa for each frame (column).*/
+	const shwfs_ints_cfg_t *cfg;
+	const dmat *opds;     /**<The OPD of each frame (column).*/
+	shwfs_ints_work_t **work;/**<The work space of each thread.*/
+}shwfs_ints_frames_t;
+/**
+   Images of the subapertures and frames of a thread partition, the index
+   counting the subapertures of each frame in turn.
+*/
+static void *shwfs_ints_frames_do(thread_t *thread_data){
+	shwfs_ints_frames_t *data=(shwfs_ints_frames_t *)thread_data->data;
+	const long nsa=data->cfg->lenslet->pts->nsa;
+	const long npix=(long)data->cfg->det->pixpsax*data->cfg->det->pixpsay;
+	dcell *ints=dcellnew(nsa, 1);
+	for(long isa=0; isa<nsa; isa++){
+		P(ints, isa)=dnew_do(data->cfg->det->pixpsax, data->cfg->det->pixpsay, P(data->ints), 0);//weak reference: set below to each frame
+	}
+	for(long i=thread_data->start; i<thread_data->end; ){
+		const long iframe=i/nsa;
+		const long isa0=i-iframe*nsa;
+		const long isa1=MIN(nsa, isa0+thread_data->end-i);
+		for(long isa=isa0; isa<isa1; isa++){
+			P(P(ints, isa))=PCOL(data->ints, iframe)+isa*npix;
+		}
+		shwfs_ints_cfg_t cfg=*data->cfg;
+		dmat *opd=dnew_do(NX(data->opds), 1, PCOL(data->opds, iframe), 0);
+		cfg.opd=opd;
+		shwfs_ints(ints, NULL, NULL, &cfg, isa0, isa1, data->work[thread_data->ithread]);
+		dfree(opd);
+		i+=isa1-isa0;
+	}
+	dcellfree(ints);//weak references: the data is not freed
+	return NULL;
+}
+/**
+   Images of many frames, with the subapertures and frames shared by the
+   threads (NTHREAD), and optionally with noise. For simulations driven from
+   Python, where the images of a frame are too few to use the threads.
+
+   @param[out] pints The images, pixpsax*pixpsay of each subaperture in turn
+   for each frame (column), nsa*pixpsax*pixpsay x nframe. Allocated if NULL or of
+   another size; the content is replaced.
+   @param[in] cfg The WFS (shwfs_ints()); cfg->opd is not used.
+   @param[in] opds The OPD (m) of each frame (column), nxsa*nxsa*nsa x nframe.
+   @param[in,out] rstat If not NULL, the noise of the detector (shwfs_det_noise()
+   with column icol) is added to the frames in turn with it.
+   @param[in] icol The column of the background images of the detector for the noise.
+   @param[in,out] work The work space (from shwfs_ints_work_new()), which keeps
+   one for each thread. NULL: temporary.
+*/
+void shwfs_ints_frames(dmat **pints, const shwfs_ints_cfg_t *cfg, const dmat *opds, rand_t *rstat, int icol,
+	shwfs_ints_work_t *work){
+	if(!pints||!cfg||!cfg->lenslet||!cfg->lenslet->pts||!cfg->det||!opds){
+		error("Invalid input: pints, cfg (with lenslet and det), and opds are required.\n");
+		return;
+	}
+	const pts_t *pts=cfg->lenslet->pts;
+	const long nsa=pts->nsa;
+	const long npix=(long)cfg->det->pixpsax*cfg->det->pixpsay;
+	const long nframe=NY(opds);
+	if(NX(opds)!=pts->nxsa*pts->nxsa*nsa){
+		error("opds has %ld rows, but there are %ld OPD points.\n", NX(opds), pts->nxsa*pts->nxsa*nsa);
+	}
+	if(*pints&&(NX(*pints)!=npix*nsa||NY(*pints)!=nframe)){
+		dfree(*pints);
+	}
+	if(!*pints){
+		*pints=dnew(npix*nsa, nframe);
+	}else{
+		dzero(*pints);
+	}
+	shwfs_ints_work_t *wk=work?work:shwfs_ints_work_new();
+	const long nthread=MAX(1, MIN((long)NTHREAD, nframe*nsa));
+	if(wk->nsub<nthread){
+		wk->sub=myrealloc(wk->sub, nthread, shwfs_ints_work_t *);
+		for(long i=wk->nsub; i<nthread; i++){
+			wk->sub[i]=shwfs_ints_work_new();
+		}
+		wk->nsub=nthread;
+	}
+	shwfs_ints_frames_t data={*pints, cfg, opds, wk->sub};
+	thread_t *tdata=thread_prep(0, nframe*nsa, nthread, shwfs_ints_frames_do, &data);
+	CALL_THREAD(tdata, 1);
+	free(tdata);
+	if(rstat){
+		dcell *ints=dcellnew(nsa, 1);
+		for(long isa=0; isa<nsa; isa++){
+			P(ints, isa)=dnew_do(cfg->det->pixpsax, cfg->det->pixpsay, P(*pints), 0);//weak reference
+		}
+		for(long iframe=0; iframe<nframe; iframe++){
+			for(long isa=0; isa<nsa; isa++){
+				P(P(ints, isa))=PCOL(*pints, iframe)+isa*npix;
+			}
+			shwfs_det_noise(ints, rstat, cfg->det, icol);
+		}
+		dcellfree(ints);//weak references
 	}
 	if(!work) shwfs_ints_work_free(wk);
 }

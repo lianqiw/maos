@@ -82,7 +82,13 @@ make check                                  #all tests (requires cmocka)
 make -C test check TESTS=cmocka_mat         #a single test
 test/cmocka_mat                             #run a test program directly
 make -C test check-scheduler                #scheduler protocol tests
+make -C test check TESTS=python_wfs PYTHON=~/venv/bin/python  #Python WFS classes and bindings
 ```
+
+\c test/python_wfs.py tests the Python interface (\c scripts/maos_wfs.py and
+the bindings) with \c unittest and prints the results as cmocka does, so they
+appear in the status report. Like the cmocka tests, it reads and writes no
+files.
 
 The scheduler tests start a scheduler and use the network, so they are not
 part of \c make \c check (see \ref sched-test).
@@ -183,6 +189,9 @@ comments and struct definitions in the parsed headers matters. \ref page41_pytho
 - Functions with an argument or return type that a binding cannot convert
   are skipped by it (for example complex scalars, function pointers, and
   most structs in MATLAB).
+- The values of the enums in the parsed headers are Python module attributes
+  (e.g., \c PTYPE_MF). A function-like macro is not exported: write a
+  function if Python needs it (e.g., \c pywfs_ng()).
 
 
 - \c scripts/libaos.py, the \c ctypes Python bindings of \c bin/aolib.so, is

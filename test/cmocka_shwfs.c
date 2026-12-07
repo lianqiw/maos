@@ -566,6 +566,90 @@ static void shwfs_det_new_test(void **state){
 	dfree(pixoffx); dfree(wvl); ptsfree(pts); locfree(saloc);
 }
 
+/** Lenslet array: made from order, D, and din, as the same steps by hand, with and without dropping subapertures. */
+static void shwfs_lenslet_new_test(void **state){
+	(void)state;
+	const int order=8;
+	const real D=4, din=1, dsa=D/order, dx=dsa/8;
+	for(int reduce=0; reduce<2; reduce++){
+		loc_t *saloc=NULL, *loc=NULL;
+		dcell *amp=NULL, *saa=NULL;
+		shwfs_lenslet_cfg_t cfg={.order=order, .D=D, .din=din, .dx=dx, .saat=0.3, .reduce=reduce, .gs0=1, .saimcc=reduce};
+		shwfs_lenslet_t *lenslet=shwfs_lenslet_new(&saloc, &loc, &amp, &saa, &cfg);
+		/*the same steps by hand*/
+		loc_t *saloc2=shwfs_saloc(order, dsa, din, 0, 0);
+		pts_t *pts2=shwfs_pts(saloc2, dsa, dx);
+		loc_t *loc2=pts2loc(pts2);
+		dcell *amp2=dcellnew(1, 1); P(amp2, 0)=loc_amp(loc2, NULL, 0, 0, D, din);
+		dcell *saa2=dcellnew(1, 1); P(saa2, 0)=shwfs_saa(P(amp2, 0), 64);
+		const long nsa0=saloc2->nloc;
+		if(reduce) shwfs_sa_reduce(pts2, saloc2, loc2, amp2, saa2, NULL, 0.3);
+		if(reduce) assert_true(saloc2->nloc<nsa0);//some are dropped
+		assert_float_equal(lenslet->areascale, 1, 0);//order>2: square subapertures
+		assert_int_equal(saloc->nloc, saloc2->nloc);
+		assert_int_equal(lenslet->pts->nsa, saloc2->nloc);
+		assert_int_equal(loc->nloc, loc2->nloc);
+		for(long i=0; i<saloc->nloc; i++) assert_float_equal(saloc->locx[i], saloc2->locx[i], 0);
+		for(long i=0; i<loc->nloc; i++) assert_float_equal(P(P(amp, 0), i), P(P(amp2, 0), i), 0);
+		for(long i=0; i<saloc->nloc; i++) assert_float_equal(P(P(saa, 0), i), P(P(saa2, 0), i), 0);
+		assert_non_null(lenslet->GS0);
+		if(reduce) assert_non_null(lenslet->saimcc); else assert_null(lenslet->saimcc);
+		assert_null(lenslet->fieldstop);
+		shwfs_lenslet_free(lenslet); locfree(saloc); locfree(loc); dcellfree(amp); dcellfree(saa);
+		ptsfree(pts2); locfree(saloc2); locfree(loc2); dcellfree(amp2); dcellfree(saa2);
+	}
+}
+
+/** LGS: geometry as shwfs_srot(), uplink beam, and the ETF of a fractional profile column as the blend of two columns. */
+static void shwfs_lgs_new_test(void **state){
+	(void)state;
+	const real dsa=0.5, dx=dsa/8;
+	loc_t *saloc=shwfs_saloc(4, dsa, 0, 0, 0);
+	dmat *ox=dnew(1, 1), *oy=dnew(1, 1); P(ox, 0)=1; P(oy, 0)=0;
+	shwfs_lgs_cfg_t cfg={.saloc=saloc, .dx=dx, .ox=ox, .oy=oy, .d=0.4, .widthp=0.6, .focus=100, .ttfr=2};
+	shwfs_lgs_t *lgs=shwfs_lgs_new(&cfg);
+	dmat *srot=NULL, *srsa=NULL;
+	shwfs_srot(&srot, &srsa, saloc, dsa, 1, 0);
+	for(long i=0; i<saloc->nloc; i++){
+		assert_float_equal(P(P(lgs->srot, 0), i), P(srot, i), 0);
+		assert_float_equal(P(P(lgs->srsa, 0), i), P(srsa, i), 0);
+	}
+	assert_float_equal(P(lgs->srsamax, 0), dmax(srsa), 0);
+	beam_t *llt=lgs->llt;
+	assert_non_null(llt);
+	assert_float_equal(llt->pts->dx, dx, 0);
+	assert_non_null(llt->opd);//focus added, then piston, tip/tilt, and focus removed
+	assert_true(sqrt(ddot(P(llt->opd, 0), P(llt->opd, 0))/PN(P(llt->opd, 0)))<1e-9);
+	/*ETF*/
+	dmat *wvl=dnew(1, 1); P(wvl, 0)=0.589e-6;
+	pts_t *pts=shwfs_pts(saloc, dsa, dx);
+	shwfs_det_cfg_t dcfg={.pts=pts, .wvl=wvl, .pixpsax=8, .pixpsay=8, .pixthetax=1e-6, .pixthetay=1e-6};
+	shwfs_det_t *det=shwfs_det_new(&dcfg);
+	const int nh=200;
+	dcell *sodium=dcellnew(1, 1);
+	P(sodium, 0)=dnew(nh, 3);//range and two profiles
+	for(int ih=0; ih<nh; ih++){
+		const real h=85e3+ih*50;
+		P(P(sodium, 0), ih, 0)=h;
+		P(P(sodium, 0), ih, 1)=exp(-pow((h-90e3)/2e3, 2));
+		P(P(sodium, 0), ih, 2)=exp(-pow((h-91e3)/1e3, 2));
+	}
+	etf_t *e0=shwfs_lgs_etf(lgs, det->dtf, sodium, 0, 90e3, 0, 0, 0);
+	etf_t *e1=shwfs_lgs_etf(lgs, det->dtf, sodium, 1, 90e3, 0, 0, 0);
+	etf_t *eh=shwfs_lgs_etf(lgs, det->dtf, sodium, 0.25, 90e3, 0, 0, 0);
+	for(long isa=0; isa<PN(e0[0].etf); isa++){
+		cmat *a=P(e0[0].etf, isa), *b=P(e1[0].etf, isa), *c=P(eh[0].etf, isa);
+		for(long i=0; i<PN(a); i++){
+			comp ref=0.75*P(a, i)+0.25*P(b, i);
+			assert_float_equal(creal(P(c, i)), creal(ref), 1e-12);
+			assert_float_equal(cimag(P(c, i)), cimag(ref), 1e-12);
+		}
+	}
+	etf_free_do(e0); etf_free_do(e1); etf_free_do(eh);
+	dcellfree(sodium); shwfs_det_free(det); ptsfree(pts); dfree(wvl);
+	dfree(srot); dfree(srsa); shwfs_lgs_free(lgs); dfree(ox); dfree(oy); locfree(saloc);
+}
+
 /** CoG denominator with residual background, and noise added to pixel intensities. */
 static void shwfs_cog_sum_noise_test(void **state){
 	(void)state;
@@ -621,6 +705,73 @@ static void shwfs_cog_sum_noise_test(void **state){
 	dcellfree(ints); dcellfree(mask); dcellfree(bk); dcellfree(i0);
 }
 
+/** Many frames: shwfs_ints_frames() and shwfs_grad_frames() equal shwfs_ints() and shwfs_grad() of each frame, also with noise added in turn. */
+static void shwfs_frames_test(void **state){
+	(void)state;
+	const real dsa=0.5, pixtheta=0.5/206265.;
+	loc_t *saloc=shwfs_saloc(4, dsa, 0, 0, 0);
+	shwfs_lenslet_t lenslet={.pts=shwfs_pts(saloc, dsa, dsa/8), .areascale=1};
+	const pts_t *pts=lenslet.pts;
+	const long nsa=pts->nsa, nopd=nsa*pts->nxsa*pts->nxsa, nframe=5;
+	dmat *amp=dnew(nopd, 1); dset(amp, 1);
+	dmat *wvl=dnew(1, 1); P(wvl, 0)=0.7e-6;
+	dmat *wvlwts=dnew(1, 1); P(wvlwts, 0)=1;
+	shwfs_det_cfg_t detcfg={.pts=pts, .wvl=wvl, .pixpsax=6, .pixpsay=5, .pixthetax=pixtheta, .pixthetay=pixtheta,
+		.pixblur=0.3, .rne=2, .bkgrnd=5, .bkgrndc=5};
+	shwfs_det_t *det=shwfs_det_new(&detcfg);
+	const long npix=6*5;
+	dmat *opds=dnew(nopd, nframe);
+	for(long iframe=0; iframe<nframe; iframe++){
+		for(long isa=0; isa<nsa; isa++){
+			for(long i=0; i<pts->nxsa*pts->nxsa; i++){
+				const real x=pts->origx[isa]+(i%pts->nxsa)*pts->dx, y=pts->origy[isa]+(i/pts->nxsa)*pts->dx;
+				P(opds, isa*pts->nxsa*pts->nxsa+i, iframe)=pixtheta*(0.1*iframe*x-0.05*y);
+			}
+		}
+	}
+	shwfs_ints_cfg_t cfg={.lenslet=&lenslet, .amp=amp, .det=det, .siglev=1000, .wvlwts=wvlwts};
+	dmat *saa=shwfs_saa(amp, pts->nxsa*pts->nxsa);
+	shwfs_grad_cfg_t gcfg={.type=PTYPE_COG, .saa=saa, .det=det, .sigmatch=1};
+	for(int noisy=0; noisy<2; noisy++){
+		rand_t rs1, rs2;
+		seed_rand(&rs1, 3); seed_rand(&rs2, 3);
+		shwfs_ints_work_t *work=shwfs_ints_work_new();
+		dmat *ints=NULL, *grad=NULL;
+		shwfs_ints_frames(&ints, &cfg, opds, noisy?&rs1:NULL, 0, work);
+		shwfs_ints_frames(&ints, &cfg, opds, noisy?&rs1:NULL, 0, work);//replaced, not accumulated; work reused
+		assert_int_equal(NX(ints), npix*nsa);
+		assert_int_equal(NY(ints), nframe);
+		shwfs_grad_frames(&grad, ints, &gcfg);
+		if(noisy) seed_rand(&rs2, 3);
+		for(int rep=0; rep<1+noisy; rep++){//with noise, the stream was used twice: compare the second call
+			for(long iframe=0; iframe<nframe; iframe++){
+				shwfs_ints_cfg_t cfgi=cfg;
+				dmat *opdi=drefcols(opds, iframe, 1);
+				cfgi.opd=opdi;
+				dcell *ints1=dcellnew_same(nsa, 1, 6, 5);
+				shwfs_ints(ints1, NULL, NULL, &cfgi, 0, nsa, NULL);
+				if(noisy) shwfs_det_noise(ints1, &rs2, det, 0);
+				if(rep==noisy){
+					for(long isa=0; isa<nsa; isa++){
+						for(long i=0; i<npix; i++){
+							assert_float_equal(P(ints, isa*npix+i, iframe), P(P(ints1, isa), i), 1e-12*1000);
+						}
+					}
+					dmat *g1=NULL;
+					dcell *intsf=dcellnew(nsa, 1);
+					for(long isa=0; isa<nsa; isa++) P(intsf, isa)=dnew_do(6, 5, PCOL(ints, iframe)+isa*npix, 0);
+					shwfs_grad(&g1, intsf, &gcfg);
+					for(long i=0; i<2*nsa; i++) assert_float_equal(P(grad, i, iframe), P(g1, i), 0);
+					dfree(g1); dcellfree(intsf);
+				}
+				dcellfree(ints1); dfree(opdi);
+			}
+		}
+		dfree(ints); dfree(grad); shwfs_ints_work_free(work);
+	}
+	dfree(saa); dfree(opds); shwfs_det_free(det); dfree(wvlwts); dfree(wvl); dfree(amp); ptsfree(lenslet.pts); locfree(saloc);
+}
+
 UNITTEST_MAIN(
 	cmocka_unit_test(shwfs_saloc_test),
 	cmocka_unit_test(shwfs_pts_test),
@@ -634,5 +785,8 @@ UNITTEST_MAIN(
 	cmocka_unit_test(shwfs_srot_test),
 	cmocka_unit_test(shwfs_notf_pixoff_test),
 	cmocka_unit_test(shwfs_det_new_test),
+	cmocka_unit_test(shwfs_lenslet_new_test),
+	cmocka_unit_test(shwfs_lgs_new_test),
 	cmocka_unit_test(shwfs_cog_sum_noise_test),
+	cmocka_unit_test(shwfs_frames_test),
 )

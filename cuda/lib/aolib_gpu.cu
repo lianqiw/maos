@@ -47,6 +47,33 @@ cupywfs_t* cupywfs_new(const pywfs_t* pywfs, int igpu){
 	gpu_scope_t scope(igpu);
 	return new cupywfs_t(pywfs, NULL, NULL, NULL);
 }
+/**
+   Add noise to the nsa*nside intensities if seeded (cupywfs_noise()); the background is removed.
+*/
+static void pywfs_addnoise(cupywfs_t* cupywfs, Real* ints, long nsa, int nside){
+	if(cupywfs->noise){
+		cupywfs->noise.ints(ints, nsa, nside, cupywfs->bkgrnd, cupywfs->bkgrnd, NULL, NULL, NULL, cupywfs->rne,
+			cupywfs->Stream());
+	}
+}
+/**
+   Add noise to the images (pixpsax*pixpsay of each subaperture) if seeded (cushwfs_noise()).
+*/
+static void shwfs_addnoise(cushwfs_t* cushwfs, Real* ints){
+	if(cushwfs->noise){
+		cushwfs->noise.ints(ints, cushwfs->Nsa(), cushwfs->Pixpsax()*cushwfs->Pixpsay(), cushwfs->bkgrnd, cushwfs->bkgrndc,
+			cushwfs->bkgrnd2?cushwfs->bkgrnd2():NULL, cushwfs->bkgrnd2c?cushwfs->bkgrnd2c():NULL,
+			cushwfs->qe?cushwfs->qe():NULL, cushwfs->rne, cushwfs->Stream());
+	}
+}
+void cupywfs_noise(cupywfs_t* cupywfs, int seed, real rne, real bkgrnd){
+	if(!cupywfs) return;
+	gpu_scope_t scope(cupywfs->Igpu());
+	cupywfs->rne=rne;
+	cupywfs->bkgrnd=bkgrnd;
+	if(seed<0) cupywfs->noise.clear();
+	else cupywfs->noise.seed(cupywfs->Nsa(), seed);
+}
 void cupywfs_ints(dmat** ints, cupywfs_t* cupywfs, const dmat* opd, real siglev){
 	if(!cupywfs||!opd) return;
 	gpu_scope_t scope(cupywfs->Igpu());
@@ -69,6 +96,7 @@ void cupywfs_ints(dmat** ints, cupywfs_t* cupywfs, const dmat* opd, real siglev)
 		curmat opdi(nloc, 1, cuopd, iframe*nloc);
 		curmat intsi(nsa, nside, cuints, iframe*nsa*nside);
 		cupywfs->ints(intsi, opdi, siglev);
+		pywfs_addnoise(cupywfs, intsi(), nsa, nside);
 	}
 	add2cpu(ints, 1, cuints, 1, stream);
 }
@@ -146,6 +174,13 @@ cushwfs_t* cushwfs_new(const shwfs_lenslet_t* lenslet, const shwfs_det_t* det, c
 		cp2gpu(cu->pixoffy, PCOL(det->pixoffy, NY(det->pixoffy)>1?icol:0), nsa, 1);
 	}
 	if(uplink) cp2gpu(cu->lltamp, uplink->amp);
+	/*noise levels of the detector (cushwfs_noise())*/
+	cu->rne=det->rne;
+	cu->bkgrnd=det->bkgrnd;
+	cu->bkgrndc=det->bkgrndc;
+	if(det->qe) cp2gpu(cu->qe, det->qe);
+	if(det->bkgrnd2) dcell_col2gpu(cu->bkgrnd2, det->bkgrnd2, icol);
+	if(det->bkgrnd2c) dcell_col2gpu(cu->bkgrnd2c, det->bkgrnd2c, icol);
 	return cu;
 }
 void cushwfs_set_etf(cushwfs_t* cushwfs, const etf_t* etf, const etf_t* etf2, int illt){
@@ -166,43 +201,28 @@ void cushwfs_set_etf(cushwfs_t* cushwfs, const etf_t* etf, const etf_t* etf2, in
 		}
 	}
 }
-void cushwfs_ints(dcell** ints, cushwfs_t* cushwfs, const dmat* opd, const dmat* uplink_opd, real etf2wt,
+void cushwfs_ints(dmat** ints, cushwfs_t* cushwfs, const dmat* opd, const dmat* uplink_opd, real etf2wt,
 	real siglev, const dmat* wvlwts){
 	if(!cushwfs||!opd||!wvlwts) return;
 	gpu_scope_t scope(cushwfs->Igpu());
 	stream_t& stream=cushwfs->Stream();
 	const long nsa=cushwfs->Nsa();
 	const long nopd=cushwfs->amp.N();
+	const long npix=cushwfs->Pixpsax()*cushwfs->Pixpsay();
 	if(NX(opd)!=nopd){
 		error("opd should have %ld rows, but has %ld\n", nopd, NX(opd));
 	}
 	const long nframe=NY(opd);
-	if(*ints&&(NX(*ints)!=nsa||NY(*ints)!=nframe)){
-		error("ints should be %ldx%ld, but is %ldx%ld\n", nsa, nframe, NX(*ints), NY(*ints));
+	if(*ints&&(NX(*ints)!=npix*nsa||NY(*ints)!=nframe)){
+		error("ints should be %ldx%ld, but is %ldx%ld\n", npix*nsa, nframe, NX(*ints), NY(*ints));
 	}
-	if(!*ints) *ints=dcellnew(nsa, nframe);
-	curmat cuopd, cuuplink;
+	curmat cuopd, cuuplink, cuints(npix*nsa, nframe);
 	cp2gpu(cuopd, opd, stream);
 	if(uplink_opd) cp2gpu(cuuplink, uplink_opd, stream);
-	const int npixx=cushwfs->Pixpsax(), npixy=cushwfs->Pixpsay();
-	curcell cuints(nsa, 1, npixx, npixy);
-	dcell* intsi=dcellnew(nsa, 1);
-	for(long iframe=0; iframe<nframe; iframe++){
-		curmat uplinki;
-		if(uplink_opd){
-			const long nl=NX(uplink_opd);
-			uplinki=curmat(nl, 1, cuuplink, NY(uplink_opd)>1?iframe*nl:0);
-		}
-		cuints.M().Zero(stream);
-		cushwfs->ints(cuints, cuopd()+iframe*nopd, uplink_opd?&uplinki:NULL, etf2wt, siglev, wvlwts, NULL, NULL, NULL, 0);
-		for(long isa=0; isa<nsa; isa++){
-			if(!P(*ints, isa, iframe)) P(*ints, isa, iframe)=dnew(npixx, npixy);
-			dfree(P(intsi, isa));
-			P(intsi, isa)=dref(P(*ints, isa, iframe));
-		}
-		add2cpu(&intsi, 1, cuints, 1, stream);
-	}
-	dcellfree(intsi);
+	if(*ints) cp2gpu(cuints, *ints, stream);//accumulated into
+	const long nuplink=uplink_opd?(NY(uplink_opd)>1?NX(uplink_opd):-NX(uplink_opd)):0;
+	cushwfs_ints_dev(cuints(), cushwfs, cuopd(), uplink_opd?cuuplink():NULL, nuplink, nframe, etf2wt, siglev, wvlwts);
+	cp2cpu(ints, cuints, stream);
 }
 /**
    Copy saa and the model arrays of cfg needed by cfg->type (column icol) to the
@@ -221,10 +241,12 @@ static real cushwfs_set_model(cushwfs_t* cushwfs, const shwfs_grad_cfg_t* cfg){
 	cushwfs->mtche.deinit();
 	cushwfs->cogmask.deinit();
 	cushwfs->i0sum.deinit();
+	cushwfs->i0.deinit();
 	cushwfs->i0sumsum=0;
 	if(model){
 		if(cfg->type==PTYPE_MF) dcell_col2gpu(cushwfs->mtche, model->mtche, icol);
 		if(cfg->type==PTYPE_COG) dcell_col2gpu(cushwfs->cogmask, model->cogmask, icol);
+		if(cfg->type==PTYPE_CORR) dcell_col2gpu(cushwfs->i0, model->i0, icol);
 		if(cfg->type==PTYPE_COG&&model->cogsum){
 			cp2gpu(cushwfs->i0sum, &PR(model->cogsum, 0, icol), nsa, 1);
 		}else if(model->i0sum){
@@ -235,40 +257,33 @@ static real cushwfs_set_model(cushwfs_t* cushwfs, const shwfs_grad_cfg_t* cfg){
 	if(cfg->type==PTYPE_MF&&!cushwfs->mtche){
 		error("The matched filter requires model->mtche\n");
 	}
+	if(cfg->type==PTYPE_CORR&&!cushwfs->i0){
+		error("Correlation requires model->i0\n");
+	}
 	real saasum=0;
 	for(long isa=0; isa<nsa; isa++) saasum+=P(cfg->saa, isa);
 	return saasum;
 }
-void cushwfs_grad(dmat** grad, cushwfs_t* cushwfs, const dcell* ints, const shwfs_grad_cfg_t* cfg){
+void cushwfs_grad(dmat** grad, cushwfs_t* cushwfs, const dmat* ints, const shwfs_grad_cfg_t* cfg){
 	if(!cushwfs||!ints||!cfg) return;
 	gpu_scope_t scope(cushwfs->Igpu());
 	stream_t& stream=cushwfs->Stream();
 	const long nsa=cushwfs->Nsa();
-	if(NX(ints)!=nsa){
-		error("ints should have %ld rows, but has %ld\n", nsa, NX(ints));
+	const long npix=cushwfs->Pixpsax()*cushwfs->Pixpsay();
+	if(NX(ints)!=npix*nsa){
+		error("ints should have %ld rows, but has %ld\n", npix*nsa, NX(ints));
 	}
 	const long nframe=NY(ints);
-	const real saasum=cushwfs_set_model(cushwfs, cfg);
-	if(*grad&&(NX(*grad)!=nsa*2||NY(*grad)!=nframe)){
-		dfree(*grad);
-	}
-	const int npixx=cushwfs->Pixpsax(), npixy=cushwfs->Pixpsay();
-	curcell cuints(nsa, 1, npixx, npixy);
-	curmat cugrad(nsa*2, nframe);
-	dcell* intsi=dcellnew(nsa, 1);
-	for(long iframe=0; iframe<nframe; iframe++){
-		for(long isa=0; isa<nsa; isa++){
-			dfree(P(intsi, isa));
-			P(intsi, isa)=dref(P(ints, isa, iframe));
-		}
-		cp2gpu(cuints, intsi, stream);
-		curmat gradi(nsa*2, 1, cugrad, iframe*nsa*2);
-		if(cushwfs->grad(gradi, cuints, cfg->type, cfg->sigmatch, cfg->siglev, cfg->cogthres, cfg->cogoff, cfg->saat, saasum)){
-			error("Pixel processing type %d is not supported in GPU\n", cfg->type);
-		}
-	}
-	dcellfree(intsi);
+	curmat cuints, cugrad(nsa*2, nframe);
+	cp2gpu(cuints, ints, stream);
+	cushwfs_grad_dev(cugrad(), cushwfs, cuints(), nframe, cfg);
 	cp2cpu(grad, cugrad, stream);
+}
+void cushwfs_noise(cushwfs_t* cushwfs, int seed){
+	if(!cushwfs) return;
+	gpu_scope_t scope(cushwfs->Igpu());
+	if(seed<0) cushwfs->noise.clear();
+	else cushwfs->noise.seed(cushwfs->Nsa(), seed);
 }
 void cushwfs_free(cushwfs_t* cushwfs){
 	if(!cushwfs) return;
@@ -306,6 +321,7 @@ void cupywfs_ints_dev(void* ints, cupywfs_t* cupywfs, const void* opd, long nfra
 		curmat opdi(nloc, 1, cuopd, iframe*nloc);
 		curmat intsi(nsa, nside, cuints, iframe*nsa*nside);
 		cupywfs->ints(intsi, opdi, siglev);
+		pywfs_addnoise(cupywfs, intsi(), nsa, nside);
 	}
 	cudaStream_t stream=cupywfs->Stream();
 	CUDA_SYNC_STREAM;
@@ -336,13 +352,22 @@ void cushwfs_ints_dev(void* ints, cushwfs_t* cushwfs, const void* opd, const voi
 	const long npix=cushwfs->Pixpsax()*cushwfs->Pixpsay();
 	Real* popd=dev_ptr(opd, cushwfs->Igpu(), "opd");
 	Real* pints=dev_ptr(ints, cushwfs->Igpu(), "ints");
-	Real* puplink=uplink_opd?dev_ptr(uplink_opd, cushwfs->Igpu(), "uplink_opd"):NULL;
 	const long nl=labs(nuplink);
+	curmat uplink0;//zero uplink OPD when uplink_opd is NULL but nuplink is set
+	Real* puplink=NULL;
+	if(uplink_opd){
+		puplink=dev_ptr(uplink_opd, cushwfs->Igpu(), "uplink_opd");
+	}else if(nl){
+		uplink0=curmat(nl, 1);
+		puplink=uplink0();
+		nuplink=-nl;
+	}
 	for(long iframe=0; iframe<nframe; iframe++){
 		curcell intsi(nsa, 1, cushwfs->Pixpsax(), cushwfs->Pixpsay(), pints+iframe*nsa*npix);
 		curmat uplinki;
 		if(puplink) uplinki=curmat(nl, 1, puplink+(nuplink>0?iframe*nl:0), 0);
 		cushwfs->ints(intsi, popd+iframe*nopd, puplink?&uplinki:NULL, etf2wt, siglev, wvlwts, NULL, NULL, NULL, 0);
+		shwfs_addnoise(cushwfs, intsi.M()());
 	}
 	cudaStream_t stream=cushwfs->Stream();
 	CUDA_SYNC_STREAM;

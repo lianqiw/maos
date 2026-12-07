@@ -168,6 +168,8 @@ for funname in funcs: #loop over functions
     funname2=funcs[funname][2]
     #skip functions with a type that has no Matlab conversion, or without arguments
     unknown=[a[0] for a in funargs if a[0]!='number' and 'unknown' in handle_type(a[0])[:2]]
+    if funname in ('rand_new', 'rand_free'): #Matlab makes the random stream from a seed in each call (mx2rand)
+        unknown.append('rand_t*')
     if funtype!='void' and (handle_type(funtype)[1]=='unknown' or (len(funcs[funname])>3 and funcs[funname][3] and funtype[-1]=='*')):
         unknown.append(funtype) #a const pointer return is not owned by the caller and must not be freed
     if unknown or not funargs:

@@ -220,6 +220,16 @@ static dmat *pywfs_tt_cache(const pywfs_t *pywfs, real pupelong){
 	return tt;
 }
 /**
+   Number of gradients of each subaperture: 2 (x and y), or nside with raw or
+   fewer than 3 sides.
+
+   @param[in] pycfg The configuration.
+   @return The number of gradients per subaperture.
+*/
+int pywfs_ng(const pywfs_cfg_t *pycfg){
+	return (pycfg&&(pycfg->raw||pycfg->nside<3))?pycfg->nside:2;
+}
+/**
    Create and initialize a pyramid WFS from configuration pycfg. Optional parameters in
    pycfg are filled with defaults. loc is the pupil OPD grid (created from pycfg->D and
    dx if NULL); amp is the amplitude on loc (uniform if NULL). Computes subaperture

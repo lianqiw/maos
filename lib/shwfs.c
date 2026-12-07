@@ -18,6 +18,8 @@
 #include "shwfs.h"
 #include "mkg.h"
 #include "libmisc.h"
+#include "gensei.h"
+#include "mtch.h"
 
 /**
    Create the lower left corner of the subapertures of a Shack-Hartmann WFS on a
@@ -657,7 +659,6 @@ static void shwfs_grad_check(const dcell *ints, const shwfs_grad_cfg_t *cfg){
 		}
 		break;
 	case PTYPE_CORR:
-	case PTYPE_CORRS:
 		if(!model->i0){
 			error("i0 is required for correlation.\n");
 		}
@@ -780,13 +781,6 @@ void shwfs_grad(dmat **pgrad, const dcell *ints_in, const shwfs_grad_cfg_t *cfg)
 			geach[1]*=pixthetay;
 		}
 			break;
-		case PTYPE_CORRS:{//Correlation. Sum first (to be removed. Not working well)
-			dcorr(&corr, ints[isa], i0[isa]);
-			dparabolic_peak_sum(geach, corr, 5);
-			geach[0]*=pixthetax;
-			geach[1]*=pixthetay;
-		}
-			break;
 		}
 		if(type!=PTYPE_MF&&srot){//Matched filter already contains the rotation.
 			real theta=srot[isa];
@@ -844,6 +838,69 @@ void shwfs_cog_nea_sa(real* nea, const dmat* ints, const dmat* cogmask, real cog
 	nea[2]=nea[1];
 }
 /**
+   Data of the threads of shwfs_grad_frames().
+*/
+typedef struct{
+	dmat *grad;           /**<The gradients of each frame (column).*/
+	const dmat *ints;     /**<The images of each frame (column).*/
+	const shwfs_grad_cfg_t *cfg;
+}shwfs_grad_frames_t;
+/**
+   Gradients of the frames of a thread partition.
+*/
+static void *shwfs_grad_frames_do(thread_t *thread_data){
+	shwfs_grad_frames_t *data=(shwfs_grad_frames_t *)thread_data->data;
+	const long nsa=PN(data->cfg->saa);
+	const int nx=data->cfg->det->pixpsax, ny=data->cfg->det->pixpsay;
+	dcell *ints=dcellnew(nsa, 1);
+	for(long isa=0; isa<nsa; isa++){
+		P(ints, isa)=dnew_do(nx, ny, P(data->ints), 0);//weak reference: set below to each frame
+	}
+	for(long iframe=thread_data->start; iframe<thread_data->end; iframe++){
+		for(long isa=0; isa<nsa; isa++){
+			P(P(ints, isa))=PCOL(data->ints, iframe)+isa*nx*ny;
+		}
+		dmat *grad=dnew_do(nsa*2, 1, PCOL(data->grad, iframe), 0);//weak reference
+		shwfs_grad(&grad, ints, data->cfg);
+		dfree(grad);
+	}
+	dcellfree(ints);//weak references
+	return NULL;
+}
+/**
+   Gradients of many frames (shwfs_grad()), with the frames shared by the
+   threads (NTHREAD).
+
+   @param[in,out] pgrad The gradients (radian), x of all the subapertures then
+   y, of each frame (column). Allocated (zero) if NULL or of another size. The
+   gradients of subapertures with saa<saat are not changed.
+   @param[in] ints The images, pixpsax*pixpsay of each subaperture in turn for
+   each frame (column), as shwfs_ints_frames() makes them.
+   @param[in] cfg The algorithm and the model of the images (shwfs_grad()).
+*/
+void shwfs_grad_frames(dmat **pgrad, const dmat *ints, const shwfs_grad_cfg_t *cfg){
+	if(!pgrad||!ints||!cfg||!cfg->saa||!cfg->det){
+		error("Invalid input: pgrad, ints, and cfg (with saa and det) are required.\n");
+		return;
+	}
+	const long nsa=PN(cfg->saa);
+	const long npix=(long)cfg->det->pixpsax*cfg->det->pixpsay;
+	const long nframe=NY(ints);
+	if(NX(ints)!=npix*nsa){
+		error("ints has %ld rows, but there are %ld subapertures of %ld pixels.\n", NX(ints), nsa, npix);
+	}
+	if(*pgrad&&(NX(*pgrad)!=nsa*2||NY(*pgrad)!=nframe)){
+		dfree(*pgrad);
+	}
+	if(!*pgrad){
+		*pgrad=dnew(nsa*2, nframe);
+	}
+	shwfs_grad_frames_t data={*pgrad, ints, cfg};
+	thread_t *tdata=thread_prep(0, nframe, MAX(1, MIN((long)NTHREAD, nframe)), shwfs_grad_frames_do, &data);
+	CALL_THREAD(tdata, 1);
+	free(tdata);
+}
+/**
    Add photon and read out noise (addnoise()) to the image of each subaperture
    of a WFS, with the background removed by calibration subtracted.
 
@@ -862,6 +919,216 @@ void shwfs_ints_noise(dcell *ints, rand_t *rstat, real bkgrnd, real bkgrndc, dma
 	for(long isa=0; isa<NX(ints); isa++){
 		addnoise(P(ints, isa), rstat, bkgrnd, bkgrndc, bkgrnd2?bkgrnd2[isa]:NULL, bkgrnd2c?bkgrnd2c[isa]:NULL, qe, rne, excess);
 	}
+}
+/**
+   Add photon and read out noise to the image of each subaperture with the
+   noise and background levels of the detector (shwfs_ints_noise()).
+
+   @param[in,out] ints The image of each subaperture (nsa).
+   @param[in,out] rstat Random number generator (rand_new() from Python).
+   @param[in] det The detector.
+   @param[in] icol Column of the background images (det->bkgrnd2) to use.
+*/
+void shwfs_det_noise(dcell *ints, rand_t *rstat, const shwfs_det_t *det, int icol){
+	if(!det) error("det is required.\n");
+	shwfs_ints_noise(ints, rstat, det->bkgrnd, det->bkgrndc, det->bkgrnd2?PCOLR(det->bkgrnd2, icol):NULL,
+		det->bkgrnd2c?PCOLR(det->bkgrnd2c, icol):NULL, det->qe, det->rne, 1);
+}
+/**
+   Make the lenslet array of a Shack-Hartmann WFS: the subapertures (pts), the
+   amplitude, and the normalized area (saa) of each subaperture, optionally
+   dropping the subapertures with small area, and the geometric gradient
+   operators and field stop.
+
+   saloc, loc, and amp are used if given (the caller keeps them consistent with
+   pts), otherwise made: saloc by shwfs_saloc() from order, dsa, and din; loc
+   from pts (pts2loc()); amp of an annular aperture of D and din on loc. When
+   subapertures are dropped, saloc, loc, amp, saa, and cfg->loc_tel are reduced
+   in place.
+
+   @param[in,out] psaloc Lower left corner of the subapertures. Made if NULL.
+   @param[in,out] ploc The OPD points of all subapertures. Made if NULL.
+   @param[in,out] pamp Amplitude on loc, one for each WFS or one for all. Made if NULL.
+   @param[out] psaa Normalized area of each subaperture, one for each amp.
+   @param[in] cfg The configuration.
+   @return The lenslet array, to be freed by shwfs_lenslet_free().
+*/
+shwfs_lenslet_t *shwfs_lenslet_new(loc_t **psaloc, loc_t **ploc, dcell **pamp, dcell **psaa, const shwfs_lenslet_cfg_t *cfg){
+	if(!cfg||!psaloc||!ploc||!pamp||!psaa||(!cfg->pts&&!(cfg->dx>0))){
+		error("Invalid input: psaloc, ploc, pamp, psaa, cfg, and cfg->dx or cfg->pts are required.\n");
+		return NULL;
+	}
+	real dsa=cfg->dsa;
+	if(!(dsa>0)){
+		if(cfg->order>0&&cfg->D>0) dsa=cfg->D/cfg->order;
+		else if(*psaloc) dsa=(*psaloc)->dx;
+		else error("Either dsa, D and order, or saloc is required.\n");
+	}
+	if(!*psaloc){
+		if(cfg->order<=0) error("order is required to make saloc.\n");
+		*psaloc=shwfs_saloc(cfg->order, dsa, cfg->din, 0, 0);
+	}
+	shwfs_lenslet_t *lenslet=mycalloc(1, shwfs_lenslet_t);
+	lenslet->pts=cfg->pts?cfg->pts:shwfs_pts(*psaloc, dsa, cfg->dx);
+	pts_t *pts=lenslet->pts;
+	if(!*ploc){
+		*ploc=pts2loc(pts);
+	}
+	if(!*pamp){
+		if(!(cfg->D>0)) error("D is required to make the amplitude.\n");
+		*pamp=dcellnew(1, 1);
+		P(*pamp, 0)=loc_amp(*ploc, NULL, 0, 0, cfg->D, cfg->din);
+	}
+	const int nxsa=pts->nxsa;
+	const int npsa=nxsa*nxsa;/*Total Number of OPD points. */
+	real saat=cfg->saat;/*The threshold for normalized area to keep subaperture. */
+	if(cfg->safill2d>0&&cfg->safill2d<1){
+		/*subaperture amplitude map to simulate lenslet fill factor*/
+		dmat *ampi=shwfs_safill(nxsa, cfg->safill2d);
+		for(int jwfs=0; jwfs<PN(*pamp); jwfs++){
+			for(int isa=0; isa<(*psaloc)->nloc; isa++){
+				for(int i=0; i<nxsa*nxsa; i++){
+					P(P(*pamp, jwfs), nxsa*nxsa*isa+i)*=P(ampi, i);
+				}
+			}
+		}
+		/*do not multiply to siglev. Already handled automatically*/
+		saat*=cfg->safill2d;
+		dfree(ampi);
+	}
+	dcell *saa=dcellnew(PN(*pamp), 1);
+	for(int jwfs=0; jwfs<PN(*pamp); jwfs++){
+		P(saa, jwfs)=shwfs_saa(P(*pamp, jwfs), npsa);
+	}
+	/*
+	  About physical optics imaging: The subaperture area (saa) has been
+	  normalized against a square subaperture to scale the physical optics
+	  i0. After FFT, the PSF sum to 1 for full square subapertures, but sum to
+	  PI/4 for full circular TT or full quadrant circular TTF subapertures. The
+	  areascale variable (1 for square subaperture and 4/M_PI for (quad)circular
+	  sa) is therefore used to normalize the PSF so that it sums to 1 for either
+	  full square or full (quadrant) circular subaperture.
+	  The subaperture area (saa) is subsequently scaled so that the max is 1 for
+	  full square or (quadrant) circular subaperture.
+	*/
+	const real areafulli=cfg->areascale>0?cfg->areascale:((cfg->order>2||cfg->order<=0)?1.:4./M_PI);
+	lenslet->areascale=areafulli;
+	if(fabs(areafulli-1)>EPS){
+		dcellscale(saa, areafulli);
+	}
+	if(cfg->reduce&&saat>0){
+		shwfs_sa_reduce(pts, *psaloc, *ploc, *pamp, saa, cfg->loc_tel, saat);
+	}
+	if(cfg->fieldstop>0){
+		if(!cfg->wvl||PN(cfg->wvl)>1){
+			error("The field stop needs one wavelength (phase unwrap is not implemented).\n");
+		}
+		lenslet->fieldstop=mycalloc(PN(*pamp), locfft_t*);
+		lenslet->nfieldstop=(int)PN(*pamp);
+		for(int jwfs=0; jwfs<PN(*pamp); jwfs++){
+			lenslet->fieldstop[jwfs]=locfft_new(*ploc, P(*pamp, jwfs), cfg->wvl, NULL, 2, cfg->fieldstop);
+		}
+	}
+	/*Geometric gradient operators from OPD on loc with the amplitude: the
+	  average gradient (GS0, gtilt) or the inverse of the piston/tip/tilt
+	  covariance of each subaperture (saimcc, ztilt).*/
+	if(cfg->gs0){
+		lenslet->GS0=shwfs_mkg(*ploc, *pamp, *psaloc, saa, cfg->saat);
+	}
+	if(cfg->saimcc){
+		lenslet->saimcc=shwfs_saimcc(pts, *pamp);
+	}
+	dcellfree(*psaa);
+	*psaa=saa;
+	return lenslet;
+}
+/**
+   Short exposure PSF of each subaperture and wavelength of a Shack-Hartmann
+   WFS, blurred by turbulence of r0 and L0 (the average short exposure OTF,
+   genseotf()) and, for a laser guide star, by the uplink beam through the
+   same turbulence; for gensei(), which makes the model images (i0) and their
+   derivatives (gx, gy) for pixel processing.
+
+   @param[out] psepsf Short exposure PSF of each subaperture (peak in the center), one cell for each
+   amp (or LLT) and wavelength (gensepsf()).
+   @param[out] plltpsf Short exposure PSF of the uplink beam for each wavelength. May be NULL (not computed).
+   @param[in] cfg The configuration.
+*/
+void shwfs_sepsf(dccell **psepsf, dccell **plltpsf, const shwfs_sepsf_cfg_t *cfg){
+	if(!cfg||!psepsf||!cfg->lenslet||!cfg->amp||!cfg->saa||!cfg->wvl||!cfg->notfx||!cfg->notfy){
+		error("Invalid input: psepsf, lenslet, amp, saa, wvl, notfx, and notfy are required.\n");
+		return;
+	}
+	const int embfac=cfg->embfac?cfg->embfac:2;
+	/*Gen short exposure OTFs due to atmosphere*/
+	cccell* otf=genseotf(cfg->lenslet->pts, cfg->amp, cfg->opdbias, cfg->saa, cfg->wvl, cfg->r0, cfg->L0, embfac);
+	cccell* lotf=NULL;
+	if(cfg->uplink){
+		lotf=genseotf(cfg->uplink->pts, cfg->uplink->amp, cfg->uplink->opd, NULL, cfg->wvl, cfg->r0, cfg->L0, embfac);
+		if(plltpsf){
+			gensepsf(plltpsf, lotf, NULL, NULL, cfg->wvl, 0, 0);
+		}
+	}
+	/*Generating short exposure psfs for both uplink and downlink turbulence effect. */
+	gensepsf(psepsf, otf, lotf, cfg->saa, cfg->wvl, cfg->notfx, cfg->notfy);
+	/*Free short exposure otf. */
+	ccellfree(lotf);
+	cellfree(otf);
+}
+/**
+   Make the model of the images with the short exposure PSFs of shwfs_sepsf().
+   Then make i0, gx, and gy by shwfs_model_i0() and the matched filter by
+   shwfs_model_mtch().
+
+   @param[in] cfg The configuration of shwfs_sepsf().
+   @return The model; free with shwfs_model_free().
+*/
+shwfs_model_t *shwfs_model_new(const shwfs_sepsf_cfg_t *cfg){
+	shwfs_model_t *model=mycalloc(1, shwfs_model_t);
+	shwfs_sepsf(&model->sepsf, NULL, cfg);
+	return model;
+}
+/**
+   Make the model images i0 and their derivatives gx and gy from the short
+   exposure PSFs (model->sepsf) with the detector and, for an LGS, the
+   elongation (gensei()).
+
+   @param[in,out] model The model. i0, gx, and gy are replaced.
+   @param[in] cfg The configuration.
+*/
+void shwfs_model_i0(shwfs_model_t *model, const shwfs_model_i0_cfg_t *cfg){
+	if(!model||!model->sepsf||!cfg||!cfg->det||!cfg->saa||!cfg->siglev||!cfg->wvlwts){
+		error("Invalid input: model with sepsf, det, saa, siglev, and wvlwts are required.\n");
+		return;
+	}
+	gensei(&model->i0, &model->gx, &model->gy, NULL, model->sepsf, cfg->det->dtf, cfg->etf, cfg->saa,
+		cfg->srot, cfg->siglev, cfg->wvlwts, NULL, cfg->i0scale, cfg->shift2center);
+}
+/**
+   Make the matched filter of the model images (model->mtche, i0sum, and
+   i0sumsum) and the noise equivalent angle (mtch_cell()).
+
+   @param[in,out] model The model with i0, and gx and gy (without them, or with
+   mtchfft, the derivatives of i0 are computed by FFT).
+   @param[out] psanea The NEA of each subaperture (xx, yy, xy). May be NULL.
+   @param[in] cfg The configuration.
+*/
+void shwfs_model_mtch(shwfs_model_t *model, dcell **psanea, const shwfs_model_mtch_cfg_t *cfg){
+	if(!model||!model->i0||!cfg||!cfg->det||!(cfg->siglev>0)){
+		error("Invalid input: model with i0, det, and siglev are required.\n");
+		return;
+	}
+	real sigrecon=cfg->sigrecon;
+	if(sigrecon<=0){
+		if(cfg->siglev>1200){
+			sigrecon=1200;
+			info("sigrecon is limited to %g for too high siglev %g\n", sigrecon, cfg->siglev);
+		}else{
+			sigrecon=cfg->siglev;
+		}
+	}
+	mtch_cell(&model->mtche, psanea, &model->i0sum, &model->i0sumsum, model->i0,
+		cfg->mtchfft?NULL:model->gx, cfg->mtchfft?NULL:model->gy, cfg->det, cfg->radgx, cfg->mtchcr, sigrecon/cfg->siglev);
 }
 /**
    Free the lenslet array data and the struct.
@@ -1002,4 +1269,113 @@ void shwfs_lgs_free(shwfs_lgs_t *lgs){
 	shwfs_lgs_etf_release(lgs, &lgs->etfsim);
 	cellfree(lgs->sodium_sepsf);
 	free(lgs);
+}
+/**
+   Make the laser guide star data of a Shack-Hartmann WFS: the polar angle
+   (srot) and distance (srsa) of each subaperture from each launch location,
+   and the beam launched by the laser launch telescope (uplink), with its
+   amplitude (Gaussian or given), surface error, added focus, and removal of
+   tip/tilt (and focus). The sodium profile and ETFs are set separately (see
+   shwfs_lgs_etf()).
+
+   @param[in] cfg The configuration.
+   @return The LGS data, to be freed by shwfs_lgs_free().
+*/
+shwfs_lgs_t *shwfs_lgs_new(const shwfs_lgs_cfg_t *cfg){
+	if(!cfg||!cfg->saloc||!cfg->ox||!cfg->oy||PN(cfg->ox)!=PN(cfg->oy)){
+		error("Invalid input: saloc, ox, and oy (of the same length) are required.\n");
+		return NULL;
+	}
+	shwfs_lgs_t *lgs=mycalloc(1, shwfs_lgs_t);
+	const real dsa=cfg->dsa>0?cfg->dsa:cfg->saloc->dx;
+	const int nllt=PN(cfg->ox);
+	lgs->srot=dcellnew(nllt, 1);
+	lgs->srsa=dcellnew(nllt, 1);
+	lgs->srsamax=dnew(nllt, 1);
+	for(int illt=0; illt<nllt; illt++){
+		shwfs_srot(&P(lgs->srot, illt), &P(lgs->srsa, illt), cfg->saloc, dsa, P(cfg->ox, illt), P(cfg->oy, illt));
+		P(lgs->srsamax, illt)=dmax(P(lgs->srsa, illt));
+	}
+	if(cfg->d>0&&cfg->dx>0){
+		beam_t *llt=lgs->llt=beam_new(cfg->d, dsa, cfg->dx);//dx of the subapertures so that the OTF has the same sampling
+		const int nxsa=llt->pts->nxsa;
+		dmat *amp=NULL;
+		if(cfg->amp){
+			if(PN(cfg->amp)!=nxsa*nxsa){
+				error("amp should have %d elements, but has %ld\n", nxsa*nxsa, PN(cfg->amp));
+			}
+			amp=ddup(cfg->amp);
+		} else{
+			amp=beam_amp_gauss(llt, cfg->d*0.5*cfg->widthp, cfg->misregx, cfg->misregy);
+		}
+		if(cfg->opd){
+			llt->opd=dcelldup(cfg->opd);
+		}
+		/*find negative values in amp and transfer then to surface error.*/
+		for(int i=0; i<NX(amp)*NY(amp); i++){
+			if(P(amp, i)<0){
+				if(!llt->opd){
+					llt->opd=dcellnew(1, 1);
+					P(llt->opd, 0)=dnew(nxsa, nxsa);
+				}
+				for(int ic=0; ic<NX(llt->opd); ic++){
+					P(P(llt->opd, ic), i)+=cfg->wvl/2;
+				}
+				P(amp, i)=-P(amp, i);
+			}
+		}
+		beam_set_amp(llt, amp);
+		dfree(amp);
+		if(cfg->focus){
+			if(!llt->opd){
+				llt->opd=dcellnew(1, 1);
+				P(llt->opd, 0)=dnew(nxsa, nxsa);
+			}
+			for(int ic=0; ic<PN(llt->opd); ic++){
+				loc_add_focus_rms(P(llt->opd, ic), llt->loc, llt->amp, cfg->focus*1e-9);
+			}
+		}
+		/*Remove tip/tilt/focus from ncpa */
+		if(llt->opd&&cfg->ttfr){
+			for(int ic=0; ic<PN(llt->opd); ic++){
+				loc_remove_pttf(P(llt->opd, ic), llt->loc, llt->amp, cfg->ttfr==2);
+			}
+		}
+	}
+	return lgs;
+}
+/**
+   Elongation transfer function of the LGS for each wavelength of dtf (with
+   the DTF nominal fused in) from column col of the sodium profile; a
+   fractional col interpolates between two columns (exact, as the ETF is linear
+   in the profile).
+
+   @param[in] lgs The LGS data (srot and srsa).
+   @param[in] dtf The detector transfer function of each wavelength (det->dtf).
+   @param[in] sodium Sodium profile: the range (m) and the density of each column.
+   @param[in] col Column of the profile (counting from 0 after the range); fractional to interpolate.
+   @param[in] hs Height (m) of the sodium layer at zenith used as the reference (focus) range.
+   @param[in] htel Altitude (m) of the telescope.
+   @param[in] za Zenith angle (radian).
+   @param[in] no_interp Use the profile without interpolation (mketf()).
+   @return The ETF of each wavelength, to be freed by etf_free_do().
+*/
+etf_t *shwfs_lgs_etf(const shwfs_lgs_t *lgs, const dtf_t *dtf, const dcell *sodium, real col, real hs, real htel, real za,
+	int no_interp){
+	if(!lgs||!dtf||!sodium){
+		error("lgs, dtf, and sodium are required.\n");
+		return NULL;
+	}
+	const int icol0=(int)floor(col);
+	const real frac=col-icol0;
+	etf_t* etf=mketf(dtf, sodium, icol0, lgs->srot, lgs->srsa, hs, htel, za, no_interp);
+	if(frac>0){//interpolate with the next column
+		etf_t* etf2=mketf(dtf, sodium, icol0+1, lgs->srot, lgs->srsa, hs, htel, za, no_interp);
+		for(int iwvl=0; iwvl<etf->nwvl; iwvl++){
+			ccelladd(&etf[iwvl].etf, 1.-frac, etf2[iwvl].etf, frac);
+			etf[iwvl].icol=INT_MIN;//not a single column. never matched.
+		}
+		etf_free_do(etf2);
+	}
+	return etf;
 }

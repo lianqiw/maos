@@ -157,6 +157,18 @@ static dcell *shwfs_ints_cpu(const shwfs_ints_cfg_t *cfg0, const dmat *opd, int 
 	return ints;
 }
 /**
+   The images of frame iframe of ints (as cushwfs_ints() and
+   shwfs_ints_frames() make them) as a cell of each subaperture, which
+   references the data.
+*/
+static dcell *ints_frame(const dmat *ints, long iframe, long nsa, int nx, int ny){
+	dcell *out=dcellnew(nsa, 1);
+	for(long isa=0; isa<nsa; isa++){
+		P(out, isa)=dnew_do(nx, ny, (real *)PCOL(ints, iframe)+isa*nx*ny, 0);
+	}
+	return out;
+}
+/**
    Shack-Hartmann WFS: images of two frames, and CoG and matched filter
    gradients.
 */
@@ -193,7 +205,7 @@ static int test_shwfs(void){
 			}
 		}
 	}
-	dcell *ints_gpu=NULL;
+	dmat *ints_gpu=NULL;
 	cushwfs_ints(&ints_gpu, cushwfs, opd, NULL, 0, siglev, wvlwts);
 	shwfs_ints_cfg_t cfg={.lenslet=&lenslet, .amp=amp, .det=det, .siglev=siglev, .wvlwts=wvlwts};
 	shwfs_ints_work_t *work=shwfs_ints_work_new();
@@ -201,8 +213,7 @@ static int test_shwfs(void){
 	dcell *ints_cpu[5];
 	for(int iframe=0; iframe<5; iframe++){
 		ints_cpu[iframe]=shwfs_ints_cpu(&cfg, opd, iframe, work);
-		dcell *gpui=dcellnew(nsa, 1);
-		for(long isa=0; isa<nsa; isa++) P(gpui, isa)=dref(P(ints_gpu, isa, iframe));
+		dcell *gpui=ints_frame(ints_gpu, iframe, nsa, 8, 8);
 		const real eints=reldiffcell(ints_cpu[iframe], gpui);
 		info("shwfs frame %d: ints error %.2e\n", iframe, eints);
 		if(!(eints<tol)) nfail++;
@@ -214,30 +225,67 @@ static int test_shwfs(void){
 	dcelladd(&gy, 1./dtt, ints_cpu[2], -1./dtt);
 	shwfs_model_t model={0};
 	mtch_cell(&model.mtche, NULL, &model.i0sum, &model.i0sumsum, ints_cpu[2], gx, gy, det, 1, 0, 1);
+	model.i0=ints_cpu[2];//for correlation (borrowed)
 	dmat *saa=shwfs_saa(amp, pts->nxsa*pts->nxsa);
-	const int types[2]={PTYPE_COG, PTYPE_MF};
-	for(int it=0; it<2; it++){
+	const int types[3]={PTYPE_COG, PTYPE_MF, PTYPE_CORR};
+	const char *tname[3]={"cog", "mtche", "corr"};
+	for(int it=0; it<3; it++){
 		shwfs_grad_cfg_t gcfg={.type=types[it], .saa=saa, .det=det, .model=&model, .sigmatch=1, .siglev=siglev};
 		dmat *grad_gpu=NULL;
 		cushwfs_grad(&grad_gpu, cushwfs, ints_gpu, &gcfg);
 		for(int iframe=0; iframe<2; iframe++){
-			dcell *gpui=dcellnew(nsa, 1);
-			for(long isa=0; isa<nsa; isa++) P(gpui, isa)=dref(P(ints_gpu, isa, iframe));
+			dcell *gpui=ints_frame(ints_gpu, iframe, nsa, 8, 8);
 			dmat *grad=NULL;
 			shwfs_grad(&grad, gpui, &gcfg);
 			dmat *gradi=drefcols(grad_gpu, iframe, 1);
 			const real egrad=reldiff(grad, gradi);
-			info("shwfs %s frame %d: grad error %.2e\n", it?"mtche":"cog", iframe, egrad);
+			info("shwfs %s frame %d: grad error %.2e\n", tname[it], iframe, egrad);
 			if(!(egrad<tol)) nfail++;
 			dfree(grad); dfree(gradi); dcellfree(gpui);
 		}
 		dfree(grad_gpu);
 	}
+	/*noise: the mean of 100 noisy frames of a flat wavefront equals the noise free image within 5 sigma,
+	  and the same seed gives the same noise*/
+	{
+		const int nf=100;
+		const real bk=10, rne=2;
+		shwfs_det_cfg_t detcfg2={.pts=pts, .wvl=wvl, .pixpsax=8, .pixpsay=8,
+			.pixthetax=pixtheta, .pixthetay=pixtheta, .pixblur=0.3, .rne=rne, .bkgrnd=bk, .bkgrndc=bk};
+		shwfs_det_t *det2=shwfs_det_new(&detcfg2);
+		cushwfs_t *cu2=cushwfs_new(&lenslet, det2, NULL, amp, 0, 0);
+		dmat *opd2=dnew(nopd, nf);
+		dmat *i1=NULL, *i2=NULL;
+		cushwfs_noise(cu2, 5);
+		cushwfs_ints(&i1, cu2, opd2, NULL, 0, siglev, wvlwts);
+		cushwfs_noise(cu2, 5);
+		dmat *opd3=drefcols(opd2, 0, 2);
+		cushwfs_ints(&i2, cu2, opd3, NULL, 0, siglev, wvlwts);
+		int same=1;
+		for(int k=0; k<2; k++){
+			for(long i=0; i<NX(i1); i++) if(P(i1, i, k)!=P(i2, i, k)) same=0;
+		}
+		long nbad=0, npix=0;
+		for(long isa=0; isa<nsa; isa++){
+			const dmat *ref=P(ints_cpu[2], isa);
+			for(long ip=0; ip<PN(ref); ip++){
+				real m=0;
+				for(int f=0; f<nf; f++) m+=P(i1, isa*PN(ref)+ip, f);
+				m/=nf;
+				const real sig=sqrt((MAX(P(ref, ip), 0)+bk+rne*rne)/nf);
+				if(fabs(m-P(ref, ip))>5*sig) nbad++;
+				npix++;
+			}
+		}
+		info("shwfs noise: %ld of %ld pixels with mean outside 5 sigma; same seed reproduces: %d\n", nbad, npix, same);
+		if(nbad>npix/1000||!same) nfail++;
+		dfree(opd3); dfree(opd2); dfree(i1); dfree(i2); cushwfs_free(cu2); shwfs_det_free(det2);
+	}
 	cellfree(model.mtche); dfree(model.i0sum); dfree(model.i0sumsum);
 	dcellfree(gx); dcellfree(gy); dfree(saa);
 	for(int iframe=0; iframe<5; iframe++) dcellfree(ints_cpu[iframe]);
 	shwfs_ints_work_free(work);
-	dcellfree(ints_gpu); dfree(opd);
+	dfree(ints_gpu); dfree(opd);
 	cushwfs_free(cushwfs);
 	shwfs_det_free(det); ptsfree(lenslet.pts); locfree(saloc); dfree(amp); dfree(wvl); dfree(wvlwts);
 	return nfail;
