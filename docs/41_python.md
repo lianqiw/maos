@@ -253,6 +253,48 @@ Attributes: `loc` (`(2, nopd)` OPD coordinates), `nopd`, `nsa`, `saloc`
   at their next use. Attributes `sodium` and `sodium_col` hold the profile in
   use.
 
+- `fit_sodium(i0, niter=1, r0=None, L0=None, dh=500, hmin=80e3, hmax=105e3, svdthres=1e-3, update_model=False)`
+  (with `llt`): fits the sodium profile and the gradients to average images
+  `(nsa, pixpsa, pixpsa)` (`sodium_fit()`, as `maos` does with
+  `powfs.dither=-1`). Fit images averaged in closed loop, where the spots are
+  centered: a tilt along the elongation is partly taken by the profile.
+  Returns the profile `(2, nh)` (range and density, which `set_sodium()`
+  takes) and the gradients `(2*nsa,)`. With `update_model=True`, the model
+  images and their derivatives are replaced by those of the fit (the fitted
+  profile at zero gradients, as made by `sodium_fit()`), and the matched
+  filter remade, as `maos` does. They match the measured images better than
+  images remade from the fitted profile with `set_sodium(model=True)`, which
+  interpolates the profile while the fit takes each altitude bin as a thin
+  layer.
+
+Tip/tilt dithering, as `maos` does with `powfs.dither=1`, updates during the
+simulation the matched filter (from the images) or the optical gain of CoG
+(from the gradients) of an `SHWFS`:
+
+```python
+from maos_wfs import SHWFS, Dither
+lgs=SHWFS(order=10, D=8, pixtheta=1, pixpsa=12, wvl=[0.589e-6], llt=dict(ox=4.5, oy=0))
+d=Dither(lgs, amp=0.1, npoint=4, pllrat=160, ograt=30, ogskip=6, mode='mf')   # amp in arcsec
+for i in range(nstep):
+    tt=d.command()                                  # dithering tip/tilt (radian) of this frame
+    ints=lgs.ints(opd+tt[0]*lgs.loc[0]+tt[1]*lgs.loc[1])
+    grad=d.update(ints, lgs.grad(ints, 'mf'))       # the dithering is removed from the gradients
+```
+
+`commands(n)` gives the tip/tilt of the next `n` frames, so that `ints()` and
+`update()` can take several frames at once. The lib routines that `maos`
+uses do the work: every frame, the phase locked loop (`dither_pll_add()`, with
+the dithering position of `dither_position()`) locks the phase of the measured
+dithering to the command, and every `pllrat` frames its estimate (`deltam`)
+and the amplitudes (`a2m`, `a2me`, `dither_amp_calc()`) are updated; the
+images or gradients are accumulated (`dither_acc_add()`, `dither_acc_cycle()`),
+and every `ograt` cycles (after `ogskip`) the matched filter of the WFS is
+remade from the average images and their derivatives measured with the
+dithering (`mode='mf'`), or `gradscale`, the gain of each gradient, is updated
+(`dither_gain_update()`; `mode='cog'`; multiply the gradients by it). Let the
+phase lock first (`ogskip` of a few cycles): an update with the phase still
+off rotates the measured derivatives, which the next updates make worse.
+
 With `seed` set, `ints()` adds noise: photon (Poisson) noise of the signal
 plus background and Gaussian read out noise, then removes the background, as
 `maos` does. On GPU it uses the same generators as `maos` (curand); on CPU,

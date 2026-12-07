@@ -178,7 +178,7 @@ class SHWFS:
             'srot':self._lgs.contents.srot if (radpix and self._lgs) else None}, **self._detin))
         if llt is not None:
             self._llt=llt
-            self.set_sodium(llt.get('sodium'), llt.get('col', 0), model=True, gpu=False)
+            self.set_sodium(llt.get('sodium'), llt.get('col', 0), model=True, sim=True, gpu=False)
         if gpu is not None:
             self._cu=aos.cushwfs_new(lenslet, self._det, uplink, self.amp, self.illt, gpu)
             if not self._cu:
@@ -190,40 +190,44 @@ class SHWFS:
         elif seed is not None: #noise on CPU as maos adds it (shwfs_det_noise())
             self._rand=aos.rand_new(int(seed))
 
-    def set_sodium(self, sodium=None, col=0, model=False, gpu=True):
-        '''Set the sodium profile of the laser guide star (the ETF), e.g., as it evolves.
+    def set_sodium(self, sodium=None, col=0, model=False, sim=True, gpu=True):
+        '''Set the sodium profile of the laser guide star (the ETF), e.g., as it evolves or as fitted.
 
         Args:
             sodium: (1+ncol, nh) array of the range (m) and the density of each column (default: a Gaussian layer
                 of 10 km FWHM at hs).
             col: column to use; fractional to interpolate between two.
-            model: also use it for the model images of the matched filter and correlation, which are then remade
-                at their next use (as maos updates them from the sodium profile); otherwise only for ints().
+            model: use it for the model images of the matched filter and correlation, which are then remade at
+                their next use (as maos updates them from the sodium profile).
+            sim: use it for the images of ints() (the actual profile). The attributes sodium and sodium_col hold it.
         '''
         if self._lgs is None:
             raise ValueError('set_sodium needs llt')
+        if not (sim or model):
+            return
         llt=self._llt
         if sodium is None: #Gaussian layer of 10 km FWHM at hs
             h=np.linspace(self.hs-15e3, self.hs+15e3, 301)
             prof=np.exp(-4*np.log(2)*((h-self.hs)/10e3)**2)
             sodium=np.stack([h, prof/prof.sum()])
-        self.sodium=np.ascontiguousarray(sodium, dtype=np.double) #the profile in use, and its column
-        self.sodium_col=float(col)
-        self._sodium=_cell([self.sodium])
-        etf=aos.shwfs_lgs_etf(self._lgs, ctypes.c_void_p(self._det.contents.dtf), self._sodium, self.sodium_col,
+        sodium=np.ascontiguousarray(sodium, dtype=np.double)
+        etf=aos.shwfs_lgs_etf(self._lgs, ctypes.c_void_p(self._det.contents.dtf), _cell([sodium]), float(col),
             self.hs, float(llt.get('htel', 0)), float(llt.get('za', 0)), 0)
-        old=self._etf
-        self._etf=etf
+        old=(self._etf, self._etf_model)
+        if sim:
+            self._etf=etf
+            self.sodium=sodium #the profile in use, and its column
+            self.sodium_col=float(col)
+            self._sodium=_cell([sodium])
         if model or self._etf_model is None:
-            if self._etf_model is not None and self._etf_model is not old:
-                aos.etf_free_do(self._etf_model)
             self._etf_model=etf
             if self._model is not None:
                 aos.shwfs_model_free(self._model)
                 self._model=None
-        if old is not None and old is not self._etf_model:
-            aos.etf_free_do(old)
-        if gpu and self._cu:
+        for e in old[0], old[1] if old[1] is not old[0] else None: #free those no longer used
+            if e is not None and e is not self._etf and e is not self._etf_model:
+                aos.etf_free_do(e)
+        if sim and gpu and self._cu:
             aos.cushwfs_set_etf(self._cu, self._etf, None, self.illt)
 
     def ints(self, opd, out=None):
@@ -276,8 +280,62 @@ class SHWFS:
         aos.shwfs_model_i0(self._model, {'det':self._det, 'etf':self._etf_model, 'saa':saa,
             'srot':self._lgs.contents.srot if radgx else None, 'siglev':np.array([self.siglev]), 'wvlwts':self.wvlwts,
             'i0scale':0, 'shift2center':0 if self._lgs else 1}) #powfs.mtchstc of maos
+        self._mtch(radgx)
+
+    def _mtch(self, radgx=0, i0=None, gx=None, gy=None):
+        '''Make the matched filter (shwfs_model_mtch()), after replacing the model images with i0, gx, gy (along
+        x/y) if given (shwfs_model_set_i0()), e.g., as fitted or measured with dithering.'''
+        if i0 is not None:
+            self._make_model()
+            aos.shwfs_model_set_i0(self._model, i0, gx, gy)
         aos.shwfs_model_mtch(self._model, {'det':self._det, 'siglev':self.siglev, 'sigrecon':0, 'radgx':radgx,
             'mtchcr':0, 'mtchfft':0})
+
+    def fit_sodium(self, i0, niter=1, r0=None, L0=None, dh=500., hmin=80e3, hmax=105e3, svdthres=1e-3,
+                   update_model=False):
+        '''Fit the sodium profile and the gradients of the subapertures to average images of the laser guide star
+        (sodium_fit(), as maos does with powfs.dither=-1).
+
+        Args:
+            i0: average images, (nsa, pixpsa, pixpsax), e.g., of many frames, whose blur is that of r0 and L0.
+            niter: iterations of fitting the profile and then the gradients (maos uses 1 for the matched filter
+                and 3 for CoG).
+            r0, L0: turbulence (m) that blurs the model images (default: those given to the class).
+            dh, hmin, hmax: sampling and range (m) of the profile.
+            svdthres: relative SVD threshold of the least squares fit.
+            update_model: replace the model images of the matched filter and correlation with those of the fit
+                (the fitted profile at zero gradients), as maos does (phytype_sim2=1).
+        Returns:
+            sodium: (2, nh) array of the range (m) and the normalized density of the fitted profile, which
+                set_sodium() takes.
+            grad: (2*nsa,) the fitted gradients (radian, x then y; focus is removed).
+        '''
+        if self._lgs is None:
+            raise ValueError('fit_sodium needs llt')
+        r0=self.r0 if r0 is None else float(r0)
+        L0=self.L0 if L0 is None else float(L0)
+        det=self._det.contents
+        saa=_cell([self.saa])
+        if getattr(self, '_na_key', None)!=(r0, L0): #short exposure PSFs of the model, kept for the next call
+            uplink=ctypes.c_void_p(self._lgs.contents.llt) if self._uplink_opd is not None else None
+            self._na_sepsf, _=aos.shwfs_sepsf({'lenslet':self._lenslet, 'amp':_cell([self.amp]), 'saa':saa,
+                'opdbias':None if self.opdbias is None else _cell([self.opdbias]), 'wvl':self.wvl, 'r0':r0, 'L0':L0,
+                'notfx':det.notfx, 'notfy':det.notfy, 'uplink':uplink})
+            self._na_key=(r0, L0)
+            if getattr(self, '_na_cache', None):
+                aos.sodium_fit_cache_free(self._na_cache)
+            self._na_cache=aos.sodium_fit_cache_new()
+        i0=np.asarray(i0, dtype=np.double).reshape(self.nsa, self.pixpsay, self.pixpsax)
+        llt=self._llt
+        cfg={'sepsf':self._na_sepsf, 'dtf':ctypes.c_void_p(det.dtf), 'saloc':self.saloc,
+             'srot':self._lgs.contents.srot, 'srsa':self._lgs.contents.srsa, 'saa':saa,
+             'siglev':np.array([self.siglev]), 'wvlwts':self.wvlwts, 'hs':self.hs, 'htel':float(llt.get('htel', 0)),
+             'za':float(llt.get('za', 0)), 'dh':float(dh), 'hmin':float(hmin), 'hmax':float(hmax),
+             'svdthres':float(svdthres), 'niter':int(niter), 'gradoff':_cell([np.zeros(2*self.nsa)])}
+        sodium, grad, mi0, mgx, mgy=aos.sodium_fit(_cell(list(i0)), cfg, self._na_cache)
+        if update_model:
+            self._mtch(0, mi0, mgx, mgy)
+        return np.array(sodium), np.array(grad[0]).ravel()
 
     def grad(self, ints, algo='cog', sigmatch=1, cogthres=0, cogoff=0, out=None):
         '''Gradients (radian, x then y) from images (nsa, pixpsa, pixpsa) or (nframe, nsa, pixpsa, pixpsa)
@@ -344,9 +402,126 @@ class SHWFS:
         if getattr(self, '_rand', None):
             aos.rand_free(self._rand)
             self._rand=None
+        if getattr(self, '_na_cache', None):
+            aos.sodium_fit_cache_free(self._na_cache)
+            self._na_cache=None
         if getattr(self, '_lenslet', None):
             aos.shwfs_lenslet_free(self._lenslet)
             self._lenslet=None
+    def __del__(self):
+        self.close()
+
+class Dither:
+    '''Tip/tilt dithering of a Shack-Hartmann WFS, as maos does with powfs.dither=1, to update during the
+    simulation the model images of the matched filter (from the images) or the optical gain of CoG (from the
+    gradients), e.g., of an LGS whose sodium profile and spot size change.
+
+    Each frame, add the tip/tilt of command() (radian) to the spots, e.g., with the uplink steering mirror of an
+    LGS or the tip/tilt mirror (tt[0]*x+tt[1]*y added to the OPD given to SHWFS.ints()), and give the images and
+    gradients to update(), which returns the gradients with the dithering removed. commands(n) gives those of the
+    next n frames, so that update() can take several frames at once. The phase of the measured dithering is
+    locked to the command (phase locked loop) and its amplitude estimated every pllrat frames; the images (or
+    gradients) are accumulated (dither_acc_add(), dither_acc_cycle() of lib/dither.h, as in maos), and every
+    ograt of these cycles, after ogskip of them, the matched filter of wfs is remade from the average images and
+    their derivatives measured with the dithering (mode='mf'), or the gain of each gradient, gradscale, is updated
+    (mode='cog'; multiply the gradients by it).
+
+    Args:
+        wfs: the SHWFS.
+        amp: dithering amplitude (arcsec).
+        npoint: frames per dithering cycle.
+        pllrat: frames per estimate of the phase and amplitude.
+        ograt, ogskip: number of estimates per update, and to skip at first.
+        gpll: gain of the phase locked loop.
+        gog: gain of the CoG gain update.
+        delay: frames between the command and the images (the loop locks the phase anyway).
+        mode: 'mf' or 'cog'.
+    '''
+    def __init__(self, wfs, amp, npoint=4, pllrat=160, ograt=30, ogskip=6, gpll=1., gog=0.5, delay=0, mode='mf'):
+        if mode not in ('mf', 'cog'):
+            raise ValueError("mode should be 'mf' or 'cog'")
+        self.wfs=wfs
+        self.amp=float(amp)*AS2RAD
+        self.npoint, self.pllrat, self.ograt, self.ogskip=int(npoint), int(pllrat), int(ograt), int(ogskip)
+        self.gpll, self.gog, self.delay, self.mode=float(gpll), float(gog), int(delay), mode
+        self.iframe=0     #frames so far
+        self.ncycle=0     #estimates so far
+        self.nupdate=0    #updates so far
+        self.delta=0.     #phase offset of the measured dithering (radian), from the phase locked loop
+        self.deltam=0.    #delta at the last estimate, used for the detection
+        self.a2m=0.       #amplitude of the command (radian), estimated over the last cycle
+        self.a2me=0.      #amplitude of the measured dithering (radian)
+        self.gradscale=np.ones(2*wfs.nsa)
+        self._hist=[]     #command and measured tip/tilt of the frames of the cycle
+        self._acc=ctypes.pointer(aos.dither_acc_t()) #the arrays are allocated by C
+
+    def command(self):
+        '''Tip/tilt (radian, x and y) of the next frame.'''
+        return self.commands(1)[0]
+
+    def commands(self, nframe):
+        '''Tip/tilt (radian) of the next nframe frames, (nframe, 2).'''
+        th=np.pi/2+2*np.pi/self.npoint*(self.iframe+np.arange(nframe)) #the reference of dither_position()
+        return self.amp*np.stack([np.cos(th), np.sin(th)], axis=1)
+
+    def update(self, ints, grad):
+        '''Take the images (nsa, pixpsa, pixpsax) and gradients (2*nsa) of a frame, or of several frames
+        ((nframe, ...)) given the commands() of the frames; ints may be None for mode='cog'. Returns the gradients
+        with the estimated dithering removed.'''
+        nsa=self.wfs.nsa
+        grad=np.array(grad, dtype=np.double)
+        single=grad.ndim==1
+        grad=grad.reshape(-1, 2*nsa)
+        if ints is not None:
+            ints=np.asarray(ints, dtype=np.double).reshape(grad.shape[0], nsa, self.wfs.pixpsay, self.wfs.pixpsax)
+        cmd=self.commands(grad.shape[0])
+        for k in range(grad.shape[0]):
+            cs, ss=aos.dither_position(self.delay, 1, self.npoint, self.iframe, self.deltam)
+            meas=(grad[k, :nsa].mean(), grad[k, nsa:].mean())
+            self.delta=aos.dither_pll_add(self.delta, meas[0], meas[1], cs, ss, self.amp, self.gpll, self.pllrat)
+            self._hist.append((cmd[k, 0], cmd[k, 1], meas[0], meas[1]))
+            if self.ncycle>=self.ogskip: #accumulate
+                if self.mode=='mf':
+                    aos.dither_acc_add(self._acc, _cell(list(ints[k])), None, 1, cs, ss)
+                else:
+                    aos.dither_acc_add(self._acc, None, grad[k], 1, cs, ss)
+            grad[k, :nsa]-=self.a2me*cs #remove the dithering
+            grad[k, nsa:]-=self.a2me*ss
+            self.iframe+=1
+            if self.iframe%self.pllrat==0:
+                self._cycle()
+        return grad[0] if single else grad
+
+    def _cycle(self):
+        '''End of a cycle: estimate the phase and the amplitudes, and accumulate.'''
+        hist=np.array(self._hist)
+        self._hist=[]
+        self.deltam=self.delta
+        self.a2m=aos.dither_amp_calc(np.ascontiguousarray(hist[:, :2]), 1, self.npoint, 0, 1)[0]
+        self.a2me=aos.dither_amp_calc(np.ascontiguousarray(hist[:, 2:]), 1, self.npoint, 0, 1)[0]
+        if self.ncycle>=self.ogskip and self.a2m>0:
+            n=self.pllrat*self.ograt #averaged over the cycles of an update
+            aos.dither_acc_cycle(self._acc, 1./n, 2./(self.a2m*n))
+        self.ncycle+=1
+        if self.ncycle>self.ogskip and (self.ncycle-self.ogskip)%self.ograt==0:
+            self._update()
+
+    def _update(self):
+        '''Update the matched filter or the CoG gain from the accumulation.'''
+        acc=self._acc.contents
+        if self.mode=='mf':
+            self.wfs._mtch(0, acc.i0, acc.gx, acc.gy)
+        elif acc.gg0: #the gain of each gradient, as maos
+            mgold=self.gradscale.mean()
+            self.a2me*=aos.dither_gain_update(self.gradscale, acc.gg0, self.a2m, self.a2me, self.gog)/mgold
+        aos.dither_acc_reset(self._acc)
+        self.nupdate+=1
+
+    def close(self):
+        '''Free the C data.'''
+        if getattr(self, '_acc', None):
+            aos.dither_acc_free(self._acc)
+            self._acc=None
     def __del__(self):
         self.close()
 

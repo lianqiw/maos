@@ -1105,6 +1105,33 @@ void shwfs_model_i0(shwfs_model_t *model, const shwfs_model_i0_cfg_t *cfg){
 		cfg->srot, cfg->siglev, cfg->wvlwts, NULL, cfg->i0scale, cfg->shift2center);
 }
 /**
+   Replace the model images and their derivatives, e.g., with images measured
+   or fitted (sodium_fit()) during the simulation, before shwfs_model_mtch().
+
+   @param[in,out] model The model. i0, gx, and gy are replaced by copies.
+   @param[in] i0 The images of each subaperture (nsa x ncol).
+   @param[in] gx Derivative of i0 along x. May be NULL (the matched filter then uses FFT derivatives).
+   @param[in] gy Derivative of i0 along y. May be NULL.
+*/
+void shwfs_model_set_i0(shwfs_model_t *model, const dcell *i0, const dcell *gx, const dcell *gy){
+	if(!model||!i0){
+		error("Invalid input: model and i0 are required.\n");
+		return;
+	}
+	if(model->i0!=i0){
+		dcellfree(model->i0);
+		model->i0=dcelldup(i0);
+	}
+	if(model->gx!=gx){
+		dcellfree(model->gx);
+		model->gx=dcelldup(gx);
+	}
+	if(model->gy!=gy){
+		dcellfree(model->gy);
+		model->gy=dcelldup(gy);
+	}
+}
+/**
    Make the matched filter of the model images (model->mtche, i0sum, and
    i0sumsum) and the noise equivalent angle (mtch_cell()).
 

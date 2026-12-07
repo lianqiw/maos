@@ -179,6 +179,7 @@ typedef struct shwfs_model_mtch_cfg_t{
 	int mtchcr;            /**<Constraint of the matched filter (see mtch()). -1: adaptive.*/
 	int mtchfft;           /**<1: the derivatives of i0 by FFT instead of gx and gy (also when they are NULL).*/
 }shwfs_model_mtch_cfg_t;
+void shwfs_model_set_i0(shwfs_model_t *model, const dcell *i0, const dcell *gx, const dcell *gy);
 void shwfs_model_mtch(shwfs_model_t *model, dcell **psanea, const shwfs_model_mtch_cfg_t *cfg);
 /**
    The laser guide star of a type of Shack-Hartmann WFS: the launch, the sodium

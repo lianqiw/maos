@@ -100,9 +100,9 @@ void Dither_t::acc(dither_t* dither, curcell& ints, Real cs, Real ss, int npll, 
 	imc++;
 	if(imc%npll==0){
 		//dbg("Dither::acc: output imb, imx, imy\n");
-		cp2cpu(&dither->imb, imb, stream);
-		cp2cpu(&dither->imx, imx, stream);
-		cp2cpu(&dither->imy, imy, stream);
+		cp2cpu(&dither->acc.imb, imb, stream);
+		cp2cpu(&dither->acc.imx, imx, stream);
+		cp2cpu(&dither->acc.imy, imy, stream);
 		cuzero(imb);
 		cuzero(imx);
 		cuzero(imy);
@@ -123,7 +123,7 @@ void Dither_t::acc_i0(dither_t *dither, curcell &ints, int npll, cudaStream_t st
 	imc++;
 	if(imc%npll==0){
 		//dbg("Dither::acc: output imb, imx, imy\n");
-		cp2cpu(&dither->imb, imb, stream);
+		cp2cpu(&dither->acc.imb, imb, stream);
 		cuzero(imb);
 	}
 }

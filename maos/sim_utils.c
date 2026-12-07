@@ -1913,14 +1913,7 @@ void sim_free(sim_t* simu){
 	if(simu->dither){
 		for(int iwfs=0; iwfs<parms->nwfs; iwfs++){
 			if(simu->dither[iwfs]){
-				cellfree(simu->dither[iwfs]->imx);
-				cellfree(simu->dither[iwfs]->imy);
-				cellfree(simu->dither[iwfs]->imb);
-				cellfree(simu->dither[iwfs]->i0);
-				cellfree(simu->dither[iwfs]->gx);
-				cellfree(simu->dither[iwfs]->gy);
-				cellfree(simu->dither[iwfs]->ggm);
-				cellfree(simu->dither[iwfs]->gg0);
+				dither_acc_free(&simu->dither[iwfs]->acc);
 				cellfree(simu->dither[iwfs]->mr);
 				dfree(simu->dither[iwfs]->a2mv);
 				dfree(simu->dither[iwfs]->a2mev);
