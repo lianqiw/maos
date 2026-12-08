@@ -17,21 +17,34 @@
 */
 #define TIMING 0
 
+#include <float.h>
 #include "pcg.h"
 
 #include "recon.h" /*for  debugging */
 
 
 /**
-   dest = a/dest. Set to 0 if the result is not finite. Do not use restrict
-   because the pointers may alias.
+   dest = a/dest. Set to 0 if the result is not finite or a is below amin (CG
+   converged to round off), which stops CG without synchronizing. Do not use
+   restrict because the pointers may alias.
 
    @param[in,out] dest Device scalar, divisor on input and result on output.
    @param[in] a Device scalar, dividend.
+   @param[in] amin Device scalar, threshold of a.
 */
-__global__ static void div_do(Real* dest, const Real* a){
+__global__ static void div_do(Real* dest, const Real* a, const Real* amin){
 	dest[0]=a[0]/dest[0];
-	if(!isfinite(dest[0])) dest[0]=0;
+	if(!isfinite(dest[0])||a[0]<amin[0]) dest[0]=0;
+}
+/**
+   dest = a*scale.
+
+   @param[out] dest Device scalar result.
+   @param[in] a Device scalar.
+   @param[in] scale Scaling factor.
+*/
+__global__ static void scale_do(Real* dest, const Real* a, Real scale){
+	dest[0]=a[0]*scale;
 }
 /**
    dest = a/b; then b=a. dest is set to 0 if the result is not finite.
@@ -106,7 +119,10 @@ int pcg_save=0;
 #define PRINT_RES 0
 
 /**
-   The PCG algorithm. Copy of lib/pcg.c, but replacing dcell with curcell.
+   The PCG algorithm. Copy of lib/pcg.c, but replacing dcell with curcell. To
+   avoid synchronization, once r'z drops below the machine precision times its
+   initial value (converged to round off; iterating further diverges), ak is
+   set to 0 so that x and r no longer change, instead of exiting the loop.
    Timing:
    curcellinn implemented with blas takes 0.457 ms each call.
    curcellinn implemented with kernel takes 0.193 ms each call with 256x32 split. 0.158 with 128x16 split. 0.137 with 64x64 split.
@@ -134,12 +150,13 @@ Real pcg(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 	curcell& z0=cg_data.z0;/*Is reference to r0 or preconditioned value. */
 	curcell& p0=cg_data.p0;
 	curcell& Ap=cg_data.Ap;
-	int ntot=maxiter*2+3;
+	int ntot=maxiter*2+4;
 	if(!cg_data.store || cg_data.store.N()<ntot){//pcg may be temporarily called with more iterations
 		cg_data.store.init(ntot, 1);
 	}
 	cg_data.store.Zero(stream);
 	Real* store=cg_data.store;
+	Real* rzmin=store; store++;
 	Real* rr0=store; store++;
 	Real* bk=store; store++;
 	Real* rkzk=store; store+=maxiter+1;
@@ -168,7 +185,7 @@ Real pcg(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 			k=0;//reset 
 			kover++;
 			cg_data.diff.Zero();
-			DO(cudaMemsetAsync(rr0+1, 0, (ntot-1)*sizeof(Real), stream));
+			DO(cudaMemsetAsync(rr0+1, 0, (ntot-2)*sizeof(Real), stream));
 		}
 		if(k%500==0){/*initial or re-start every 500 steps*/
 			ctoc("prep");
@@ -189,6 +206,9 @@ Real pcg(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 			Copy(p0, z0, stream);
 			ctoc("cp");
 			curcellinn_add(rkzk+0, r0, z0, stream);//9
+			if(k==0&&!kover){
+				scale_do<<<1, 1, 0, stream>>>(rzmin, rkzk, sizeof(Real)==sizeof(float)?FLT_EPSILON:DBL_EPSILON);
+			}
 			ctoc("inn");
 		}
 		if(PRINT_RES){
@@ -203,7 +223,7 @@ Real pcg(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 		/*ak[k]=rkzk[k]/(p0'*Ap); */
 		curcellinn_add(ak+k, p0, Ap, stream);
 		ctoc("inn");
-		div_do<<<1, 1, 0, stream>>>(ak+k, rkzk+k);
+		div_do<<<1, 1, 0, stream>>>(ak+k, rkzk+k, rzmin);
 		/*x0=x0+ak[k]*p0 */
 		curcelladd(x0, p0, ak+k, 1.f, stream);
 		ctoc("add");

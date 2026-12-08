@@ -15,6 +15,7 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include <float.h>
 #include "pcg.h"
 
 /**
@@ -26,9 +27,11 @@
 
    Standard PCG iteration: r=b-A*x, z=M^-1*r, p=z; then for each step
    ak=(r'z)/(p'Ap), x+=ak*p, r-=ak*Ap, z=M^-1*r, bk=(r'z)_new/(r'z)_old,
-   p=z+bk*p. The residual r is recomputed from scratch every 100 iterations
-   (restart) to limit round off accumulation. The iteration stops early if ak
-   is not finite (zero right hand side or exact convergence).
+   p=z+bk*p. The residual r is recomputed from scratch every 500 iterations
+   (restart) to limit round off accumulation. The iteration stops early when
+   r'z drops below the machine precision times its initial value (converged to
+   round off; iterating further diverges) or when ak is not finite (zero right
+   hand side).
 
    @param[in,out] px The output vector. Input for warm restart. Allocated if NULL.
    @param[in] Amul The function that applies y=y+A*x*alpha: (*Amul)(&y,A,x,alpha).
@@ -38,7 +41,7 @@
    @param[in] b The right hand side vector to solve.
    @param[in] warm Use warm restart (use the value contained in px).
    @param[in] maxiter Max number of iterations.
-   @return Final residual |b-A*x|/|b| after maxiter iterations, or 0 if terminated early.
+   @return Final residual |b-A*x|/|b|, or 0 if ak is not finite.
 */
 real pcg(dcell** px, cgfun_t Amul, const void* A, prefun_t Mmul, const void* M, const dcell* b, int warm, int maxiter){
 
@@ -49,7 +52,7 @@ real pcg(dcell** px, cgfun_t Amul, const void* A, prefun_t Mmul, const void* M, 
 		dcellzero(*px);
 	}
 	x0=*px;
-	real r0z1=0, r0z2;
+	real r0z1=0, r0z2, r0zmin=0;
 	dcell* p0=NULL;
 	dcell* Ap=NULL;
 	real ak, bk;
@@ -59,7 +62,7 @@ real pcg(dcell** px, cgfun_t Amul, const void* A, prefun_t Mmul, const void* M, 
 	dbg2("CPU %sCG %d:", M?"P":"", maxiter);
 
 	for(int k=0; k<maxiter; k++){
-		if(k%100==0){ /*restart every 100 steps exclude beginning */
+		if(k%500==0){ /*initial or restart every 500 steps, as on GPU*/
 			/*computes r0=b-A*x0 */
 			dcellcp(&r0, b);/*r0=b; */
 			(*Amul)(&r0, A, x0, -1);/*r0=r0+(-1)*A*x0 */
@@ -70,6 +73,7 @@ real pcg(dcell** px, cgfun_t Amul, const void* A, prefun_t Mmul, const void* M, 
 			}
 			dcellcp(&p0, z0);
 			r0z1=dcelldot(r0, z0);
+			if(k==0) r0zmin=r0z1*(sizeof(real)==sizeof(float)?FLT_EPSILON:DBL_EPSILON);
 		}
 		if(LOG_LEVEL>1){
 			if(Mmul){
@@ -91,7 +95,7 @@ real pcg(dcell** px, cgfun_t Amul, const void* A, prefun_t Mmul, const void* M, 
 		dcelladd(&x0, 1, p0, ak);/*x0=x0+ak*p0 */
 		dcelladd(&r0, 1, Ap, -ak);/*r0=r0-ak*Ap */
 		if(k+1==maxiter){//final residual
-			res[k+1]=sqrt(dcelldot(r0, r0)/r0z0);
+			res[maxiter]=sqrt(dcelldot(r0, r0)/r0z0);
 			break;
 		}
 		if(Mmul){
@@ -100,6 +104,11 @@ real pcg(dcell** px, cgfun_t Amul, const void* A, prefun_t Mmul, const void* M, 
 			z0=r0;
 		}
 		r0z2=dcelldot(r0, z0);/*r0z2=r0'*r0 */
+		if(r0z2<r0zmin){//converged to round off
+			res[maxiter]=sqrt(dcelldot(r0, r0)/r0z0);
+			dbg2(" converged at %d", k+1);
+			break;
+		}
 		bk=r0z2/r0z1;
 		dcelladd(&p0, bk, z0, 1.);/*p0=bk*pi+r0 */
 		r0z1=r0z2;

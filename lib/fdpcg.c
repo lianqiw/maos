@@ -428,7 +428,10 @@ csp* fdpcg_mhat(long nps, long* nx, long* ny, long nxp, long nyp, real dxp, cons
 	cfree(gx);
 	cfree(gy);
 	cspfree(sel);
-	/* Mhat = Mhat + propx' * Mmid * propx */
+	/* Mhat = Mhat + propx' * Mmid * propx. The terms are computed in parallel
+	   and added in the order of the WFS, so that the sum, and therefore the
+	   preconditioner, does not depend on which thread finishes first.*/
+	csp **terms=mycalloc(nwfs, csp*);
 OMP_FOR(nwfs)
 	for(int jwfs=0; jwfs<nwfs; jwfs++){
 		csp* propxt=fdpcg_prop_trans(nps, nxp, nyp, nx, ny, dxp, (real*)PCOL(dispx, jwfs), (real*)PCOL(dispy, jwfs));
@@ -440,13 +443,15 @@ OMP_FOR(nwfs)
 		/*prop is not real for off axis wfs. */
 		/*Compute propx'*Mmid*propx and add to Mhat; */
 		csp* tmp=cspmulsp(Mmid, propxt, "nc");
-		csp* tmp2=cspmulsp(propxt, tmp, "nn");
+		terms[jwfs]=cspmulsp(propxt, tmp, "nn");
 		cspfree(tmp);
 		cspfree(propxt);
-OMP_CRITICAL
-		cspadd(&Mhat, 1, tmp2, 1./(neai[jwfs]*neai[jwfs]));
-		cspfree(tmp2);
 	}
+	for(int jwfs=0; jwfs<nwfs; jwfs++){
+		cspadd(&Mhat, 1, terms[jwfs], 1./(neai[jwfs]*neai[jwfs]));
+		cspfree(terms[jwfs]);
+	}
+	free(terms);
 	cspfree(Mmid);
 	//cspdroptol(Mhat, EPS); 
 	//cspsym(&Mhat);//uncommet if not good (2024-07-23)
