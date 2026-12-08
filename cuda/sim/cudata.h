@@ -21,6 +21,7 @@
 #include "../math/cumath.h"
 #include "../recon/recon.h"
 #include "perf.h"
+#include "../lib/atm.h"
 #include "wfs.h"
 #include "gpu_sim.h"
 extern int NGPU;
@@ -49,12 +50,7 @@ public:
     //Field ordering is important in destructor calling.
     Array<int> evlgpu;
     Array<int> wfsgpu;
-    dmat *atmscale; /**<Scaling of atmosphere due to r0 variation*/
     int recongpu;
-    int atm_full;   /**<Indicate whether atm is loaded in full to GPU*/
-	int atm_dtrat;  /**saves parms->atm.dtrat;*/
-	int atm_interp; /**<saves parms->atm.interp */
-	int atm_nps;    /**<saves parms->atm.nps;*/
 	int atm_iseed;  /**<seed of the atmosphere in GPU. -1 before initialization.*/
 	int atm_nx0;    /**<size of the atmosphere hosted in GPU*/
 	int atm_ny0;    /**<size of the atmosphere hosted in GPU*/
@@ -65,13 +61,7 @@ public:
     /**
        Initialize members to zero.
     */
-    cuglobal_t():atmscale(0), recongpu(0), atm_full(0), atm_dtrat(0), atm_interp(0), atm_nps(0), atm_iseed(-1), atm_nx0(0), atm_ny0(0){
-    }
-    /**
-       Free atmscale.
-    */
-    ~cuglobal_t(){
-	    dfree(atmscale);
+    cuglobal_t():recongpu(0), atm_iseed(-1), atm_nx0(0), atm_ny0(0){
     }
 };
 /**
@@ -82,7 +72,7 @@ public:
     int igpu;
     /**<for accphi */
     curmat reserve;   /**<Reserve some memory in GPU*/
-    cumapcell atm;   /**<atmosphere: array of cumap_t */
+    cuatm_t atm;     /**<atmosphere (cuda/lib), complete or windows moved by gpu_atm2gpu()*/
 
     cumapcell dmreal;/**<DM: array of cumap_t */
     cumapcell dmproj;/**<DM: array of cumap_t */

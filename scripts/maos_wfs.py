@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Shack-Hartmann and pyramid wavefront sensors on CPU or GPU from Python.
+"""Shack-Hartmann and pyramid wavefront sensors and science evaluation on CPU or GPU from Python.
 
 The classes build the WFS from a few parameters with the MAOS lib routines in
 aolib.so (through libaos.py) and compute the subaperture images and gradients
 with the CPU routines (gpu=None) or the GPU handles of lib/wfs_gpu.h (gpu=index
-of the CUDA device; aolib.so must be compiled with CUDA). The GPU keeps the WFS
-data, work arrays, and FFT plans between calls; pass several frames at once to
-reduce the overhead of copying. The GPU computes in single precision.
+of the CUDA device; aolib.so must be compiled with CUDA). Evl evaluates the
+wavefront error and PSF of OPDs on an aperture in the same way (lib/evl_gpu.h),
+and Atm makes the OPD of moving turbulence layers (lib/atm_gpu.h).
+The GPU keeps the data, work arrays, and FFT plans between calls; pass several
+frames at once to reduce the overhead of copying. The GPU computes in single
+precision.
 
 Example:
     from maos_wfs import SHWFS, PWFS
@@ -16,6 +19,11 @@ Example:
     grad=wfs.grad(ints, algo='mf')#(nframe, 2*nsa), x then y (radian)
     py=PWFS(order=30, D=8, wvl=[0.8e-6], siglev=1000, gpu=0)
     grad=py.grad(py.ints(opd))    #opd: (nframe, py.nopd) on py.loc
+    atm=Atm(r0=0.15, ht=[0, 5e3], wt=[0.7, 0.3], ws=[10, 20], wdir=[0, 1], gpu=0)
+    evl=Evl(D=10, wvl=[1.65e-6], psfsize=[64], gpu=0)
+    opd=atm.opd(evl.loc, nframe=100, dt=1e-3)  #(100, evl.nopd)
+    rms, ptt=evl.wfe(opd)         #opd: (nframe, evl.nopd) on evl.loc; PR, TT, PTTR variance (m^2)
+    psf=evl.psf(opd)              #list of the PSF of each wavelength, summed over frames
 
 Requires numpy and libaos (MAOS_AOLIB set to the full path of aolib.so).
 """
@@ -637,5 +645,163 @@ class PWFS:
         if getattr(self, '_rand', None):
             aos.rand_free(self._rand)
             self._rand=None
+    def __del__(self):
+        self.close()
+
+class Evl:
+    '''Science evaluation of OPDs on an annular aperture: wavefront error, piston/tip/tilt, and PSF.
+
+    Args:
+        D: aperture diameter (m).
+        wvl: wavelengths (m) of the PSF.
+        dx: OPD sampling (m).
+        Din: diameter (m) of the central obscuration.
+        psfsize: size of the PSF of each wavelength (1: Strehl only; None: the FFT grid).
+        oversize: size of the FFT grid relative to the aperture (2: Nyquist sampled PSF).
+        gpu: CUDA device index, or None for CPU.
+
+    The amplitude is uniform and normalized to sum to 1, so the variances are averages
+    over the aperture and the PSF peak is the Strehl.
+    '''
+    def __init__(self, D, wvl, dx=1/64, Din=0, psfsize=None, oversize=2, gpu=None):
+        self.wvl=np.atleast_1d(np.asarray(wvl, dtype=np.double))
+        self.loc=aos.mkannloc(D, Din, dx, 0.5) #(2, nopd): x then y
+        if self.loc is None:
+            raise RuntimeError('mkannloc failed')
+        self.nopd=self.loc.shape[-1]
+        self.amp=np.full(self.nopd, 1./self.nopd)
+        self.psfsize=None if psfsize is None else np.atleast_1d(np.asarray(psfsize, dtype=np.int64))
+        self._locfft=aos.locfft_new(self.loc, self.amp, self.wvl, None, oversize, 0)
+        self._cu=None
+        if gpu is not None:
+            self._cu=aos.cuevl_new(self.loc, self.amp, self._locfft, self.psfsize, gpu)
+            if not self._cu:
+                raise RuntimeError('cuevl_new failed (aolib.so without CUDA or invalid gpu)')
+
+    def wfe(self, opd):
+        '''Wavefront error of OPD opd (m) on self.loc, (nopd,) or (nframe, nopd). Returns the PR,
+        TT, and PTTR variance (m^2) and the piston, tip, and tilt coefficients (m, radian), each
+        (nframe, 3) or (3,). With gpu, opd may be a GPU array.'''
+        if _is_dev(opd):
+            if not self._cu:
+                raise ValueError('GPU arrays need gpu')
+            shape=tuple(opd.__cuda_array_interface__['shape'])
+            nframe=shape[0] if len(shape)==2 else 1
+            _dev_check(opd, (nframe, self.nopd) if len(shape)==2 else (self.nopd,), 'opd')
+            rms, coeff=aos.cuevl_ptt_dev(self._cu, opd, nframe)
+            rms=np.asarray(rms).reshape(nframe, 3); coeff=np.asarray(coeff).reshape(nframe, 3)
+            return (rms, coeff) if len(shape)==2 else (rms[0], coeff[0])
+        opd, single=_frames(opd, self.nopd)
+        if self._cu:
+            rms, coeff=aos.cuevl_ptt(self._cu, opd)
+            rms=np.asarray(rms).reshape(-1, 3); coeff=np.asarray(coeff).reshape(-1, 3)
+        else:
+            res=[aos.loc_calc_ptt(self.loc, 0, None, self.amp, o) for o in opd]
+            rms=np.array([r[0] for r in res]); coeff=np.array([r[1] for r in res])
+        return (rms[0], coeff[0]) if single else (rms, coeff)
+
+    def psf(self, opd, out=None):
+        '''PSF of OPD opd (m) on self.loc, (nopd,) or (nframe, nopd), summed over the frames: a list
+        with the PSF of each wavelength (peak normalized to the Strehl). With gpu, opd may be a GPU
+        array; the PSFs are then GPU arrays (accumulated into out, a list, if given).'''
+        if _is_dev(opd):
+            if not self._cu:
+                raise ValueError('GPU arrays need gpu')
+            shape=tuple(opd.__cuda_array_interface__['shape'])
+            nframe=shape[0] if len(shape)==2 else 1
+            _dev_check(opd, (nframe, self.nopd) if len(shape)==2 else (self.nopd,), 'opd')
+            sizes=self._psfsizes()
+            if out is None:
+                out=[_dev_zeros(opd, (n, n)) for n in sizes]
+            for iwvl, n in enumerate(sizes):
+                _dev_check(out[iwvl], (n, n), 'out')
+                aos.cuevl_psf_dev(out[iwvl], self._cu, opd, nframe, iwvl)
+            return out
+        opd, _=_frames(opd, self.nopd)
+        if self._cu:
+            return [np.asarray(p) for p in aos.cuevl_psf(self._cu, opd)]
+        res=None
+        for o in opd:
+            psf=[np.abs(np.asarray(p))**2 for p in aos.locfft_psf(self._locfft, o, self.psfsize, 0)]
+            res=psf if res is None else [a+b for a, b in zip(res, psf)]
+        return res
+
+    def _psfsizes(self):
+        nembed=np.asarray(aos.ct2py(self._locfft.contents.nembed.contents)).ravel() #copied
+        if self.psfsize is None:
+            return [int(n) for n in nembed]
+        return [int(n) if p<1 or p>n else int(p) for p, n in zip(self.psfsize, nembed)]
+
+    def close(self):
+        '''Free the C and GPU data.'''
+        if getattr(self, '_cu', None):
+            aos.cuevl_free(self._cu)
+            self._cu=None
+        if getattr(self, '_locfft', None):
+            aos.locfft_free(self._locfft)
+            self._locfft=None
+    def __del__(self):
+        self.close()
+
+class Atm:
+    '''Moving turbulence layers with von Karman statistics, made with genatm_simple().
+
+    Args:
+        r0: Fried parameter (m) at 0.5 micron of all layers together.
+        L0: outer scale (m).
+        ht: height (m) of each layer.
+        wt: weight of each layer (normalized to sum to 1).
+        ws: wind speed (m/s) of each layer.
+        wdir: wind direction (radian) of each layer.
+        dx: sampling (m) of the screens.
+        nx: size of the (periodic, square) screens.
+        seed: seed of the first layer (the others use seed+1, ...).
+        gpu: CUDA device index, or None for CPU.
+    '''
+    def __init__(self, r0, L0=30, ht=(0,), wt=(1,), ws=(10,), wdir=(0,), dx=1/64, nx=2048, seed=1, gpu=None):
+        ht=np.atleast_1d(np.asarray(ht, dtype=np.double))
+        wt=np.atleast_1d(np.asarray(wt, dtype=np.double))
+        wt=wt/wt.sum()
+        ws=np.broadcast_to(np.asarray(ws, dtype=np.double), ht.shape)
+        wdir=np.broadcast_to(np.asarray(wdir, dtype=np.double), ht.shape)
+        self.screen=[np.asarray(aos.genatm_simple(r0*w**(-3/5), L0, -11/3, dx, nx, seed+i)) for i, w in enumerate(wt)]
+        self.ht=ht
+        self.vx=ws*np.cos(wdir)
+        self.vy=ws*np.sin(wdir)
+        self._cfg=aos.dict_to_struct({'screen':_cell(self.screen), 'ht':self.ht, 'vx':self.vx, 'vy':self.vy, 'dx':float(dx)},
+            struct=aos.atm_screen_cfg_t)
+        self._cu=None
+        if gpu is not None:
+            self._cu=aos.cuatm_new(ctypes.pointer(self._cfg), gpu)
+            if not self._cu:
+                raise RuntimeError('cuatm_new failed (aolib.so without CUDA or invalid gpu)')
+
+    def opd(self, loc, nframe=1, dt=1e-3, isim0=0, thetax=0, thetay=0, hs=np.inf, out=None):
+        '''OPD (m) on the points loc ((2, nloc), x then y, in the pupil) seen in direction (thetax,
+        thetay) (radian) from a source at height hs, for nframe time steps of dt from step isim0.
+        Returns (nframe, nloc). With gpu and out a GPU array of (nframe, nloc), the OPD is added to
+        out in the GPU.'''
+        loc=np.ascontiguousarray(loc, dtype=np.double)
+        if out is not None and _is_dev(out):
+            if not self._cu:
+                raise ValueError('GPU arrays need gpu')
+            _dev_check(out, (nframe, loc.shape[-1]), 'out')
+            aos.cuatm_opd_dev(out, self._cu, loc, hs, thetax, thetay, dt, isim0, nframe)
+            return out
+        if self._cu:
+            res=aos.cuatm_opd(self._cu, loc, hs, thetax, thetay, dt, isim0, nframe)
+        else:
+            res=aos.atm_opd(ctypes.pointer(self._cfg), loc, hs, thetax, thetay, dt, isim0, nframe)
+        res=np.asarray(res).reshape(nframe, -1)
+        if out is not None:
+            out+=res
+            return out
+        return res
+
+    def close(self):
+        '''Free the GPU data.'''
+        if getattr(self, '_cu', None):
+            aos.cuatm_free(self._cu)
+            self._cu=None
     def __del__(self):
         self.close()

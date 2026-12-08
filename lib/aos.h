@@ -68,5 +68,7 @@
 #include "dmclip.h"
 #include "turbreg.h"
 #include "wfs_gpu.h"
+#include "evl_gpu.h"
+#include "atm_gpu.h"
 #include "aolib.h"
 #endif

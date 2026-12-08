@@ -17,12 +17,15 @@
 */
 /**
    \file aolib_gpu.cu
-   The C interface of the GPU WFS classes declared in lib/wfs_gpu.h, for use
+   The C interface of the GPU WFS, evaluation, and turbulence classes declared
+   in lib/wfs_gpu.h, lib/evl_gpu.h, and lib/atm_gpu.h, for use
    outside of maos (bin/aolib.so). Each call makes the device of the handle
    current and restores the previous one.
 */
 #include "pywfs.h"
 #include "shwfs.h"
+#include "evl.h"
+#include "atm.h"
 /**
    Make a CUDA device current for the lifetime of the object.
 */
@@ -304,7 +307,7 @@ static Real* dev_ptr(const void* p, int igpu, const char* name){
 		error("%s (%p) is not GPU memory\n", name, p);
 	}
 	if(attr.type==cudaMemoryTypeDevice&&attr.device!=igpu){
-		error("%s is on GPU %d, but the WFS is on GPU %d\n", name, attr.device, igpu);
+		error("%s is on GPU %d, but the handle is on GPU %d\n", name, attr.device, igpu);
 	}
 	return (Real*)p;
 }
@@ -389,4 +392,142 @@ void cushwfs_grad_dev(void* grad, cushwfs_t* cushwfs, const void* ints, long nfr
 	}
 	cudaStream_t stream=cushwfs->Stream();
 	CUDA_SYNC_STREAM;
+}
+cuevl_t* cuevl_new(const loc_t* loc, const dmat* amp, const locfft_t* locfft, const lmat* psfsize, int igpu){
+	int ngpu=0;
+	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess) ngpu=0;
+	if(!loc||!amp||NX(amp)!=loc->nloc||igpu<0||igpu>=ngpu){
+		warning("Invalid input: loc=%p, amp=%p, igpu=%d (%d GPUs available)\n", loc, amp, igpu, ngpu);
+		return NULL;
+	}
+	gpu_scope_t scope(igpu);
+	return new cuevl_t(loc, amp, locfft, psfsize, NULL);
+}
+/**
+   Wavefront error and coefficients of the frames of cuopd (nloc*nframe) in GPU.
+*/
+static void cuevl_ptt_do(dmat** rms, dmat** coeff, cuevl_t* cuevl, const Real* cuopd, long nframe){
+	stream_t& stream=cuevl->Stream();
+	const long nloc=cuevl->Nloc();
+	Array<Real, Gpu> cc(4*nframe);
+	Array<Real, Pinned> ccb(4*nframe);
+	for(long iframe=0; iframe<nframe; iframe++){
+		cuevl->ptt_inn(cc()+4*iframe, cuopd+iframe*nloc);
+	}
+	DO(cudaMemcpyAsync(ccb(), cc(), 4*nframe*sizeof(Real), D2H, stream));
+	CUDA_SYNC_STREAM;
+	if(rms) dinit(rms, 3, nframe);
+	if(coeff) dinit(coeff, 3, nframe);
+	for(long iframe=0; iframe<nframe; iframe++){
+		cuevl->ptt_post(rms?PCOL(*rms, iframe):NULL, coeff?PCOL(*coeff, iframe):NULL, ccb()+4*iframe);
+	}
+}
+void cuevl_ptt(dmat** rms, dmat** coeff, cuevl_t* cuevl, const dmat* opd){
+	if(!cuevl||!opd) return;
+	gpu_scope_t scope(cuevl->Igpu());
+	if(NX(opd)!=cuevl->Nloc()){
+		error("opd should have %ld rows, but has %ld\n", cuevl->Nloc(), NX(opd));
+	}
+	curmat cuopd;
+	cp2gpu(cuopd, opd, cuevl->Stream());
+	cuevl_ptt_do(rms, coeff, cuevl, cuopd(), NY(opd));
+}
+void cuevl_psf(dcell** psf, cuevl_t* cuevl, const dmat* opd){
+	if(!cuevl||!opd) return;
+	gpu_scope_t scope(cuevl->Igpu());
+	stream_t& stream=cuevl->Stream();
+	const long nloc=cuevl->Nloc();
+	const int nwvl=cuevl->Nwvl();
+	if(!nwvl){
+		error("The handle is made without locfft\n");
+	}
+	if(NX(opd)!=nloc){
+		error("opd should have %ld rows, but has %ld\n", nloc, NX(opd));
+	}
+	curmat cuopd;
+	cp2gpu(cuopd, opd, stream);
+	curcell cupsf(nwvl, 1);
+	for(long iframe=0; iframe<NY(opd); iframe++){
+		curmat opdi(nloc, 1, cuopd, iframe*nloc);
+		cuevl->psf_add(cupsf(), opdi, 0);
+	}
+	add2cpu(psf, 1, cupsf, 1./(cuevl->Ampsum()*cuevl->Ampsum()), stream);//as locfft_psf() with sum2one=0
+}
+void cuevl_free(cuevl_t* cuevl){
+	if(!cuevl) return;
+	gpu_scope_t scope(cuevl->Igpu());
+	delete cuevl;
+}
+void cuevl_ptt_dev(dmat** rms, dmat** coeff, cuevl_t* cuevl, const void* opd, long nframe){
+	if(!cuevl||nframe<=0) return;
+	gpu_scope_t scope(cuevl->Igpu());
+	cuevl_ptt_do(rms, coeff, cuevl, dev_ptr(opd, cuevl->Igpu(), "opd"), nframe);
+}
+void cuevl_psf_dev(void* psf, cuevl_t* cuevl, const void* opd, long nframe, int iwvl){
+	if(!cuevl||nframe<=0) return;
+	gpu_scope_t scope(cuevl->Igpu());
+	if(iwvl<0||iwvl>=cuevl->Nwvl()){
+		error("iwvl=%d is invalid for %d wavelengths\n", iwvl, cuevl->Nwvl());
+	}
+	const long nloc=cuevl->Nloc();
+	const int psfsize=cuevl->Psfsize(iwvl);
+	curmat cuopd(nloc, nframe, dev_ptr(opd, cuevl->Igpu(), "opd"), 0);
+	curmat cupsf(psfsize, psfsize, dev_ptr(psf, cuevl->Igpu(), "psf"), 0);
+	curmat psf1(psfsize, psfsize);
+	for(long iframe=0; iframe<nframe; iframe++){
+		curmat opdi(nloc, 1, cuopd, iframe*nloc);
+		cuevl->psf_add(&psf1, opdi, 0, iwvl);
+	}
+	cudaStream_t stream=cuevl->Stream();
+	Add(cupsf, (Real)1, psf1, (Real)(1./(cuevl->Ampsum()*cuevl->Ampsum())), stream);//as locfft_psf() with sum2one=0
+	CUDA_SYNC_STREAM;
+}
+cuatm_t* cuatm_new(const atm_screen_cfg_t* cfg, int igpu){
+	int ngpu=0;
+	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess) ngpu=0;
+	if(!cfg||igpu<0||igpu>=ngpu){
+		warning("Invalid input: cfg=%p, igpu=%d (%d GPUs available)\n", cfg, igpu, ngpu);
+		return NULL;
+	}
+	gpu_scope_t scope(igpu);
+	mapcell* atmc=atm_new(cfg);
+	cuatm_t* cuatm=new cuatm_t;
+	cuatm->set_full(atmc);
+	cellfree(atmc);
+	return cuatm;
+}
+/**
+   OPD of the frames into cuopd (nloc*nframe) in GPU.
+*/
+static void cuatm_opd_do(Real* cuopd, const cuatm_t* cuatm, const loc_t* loc, real hs, real thetax, real thetay,
+	real dt, long isim0, long nframe, stream_t& stream){
+	culoc_t culoc(loc);
+	for(long iframe=0; iframe<nframe; iframe++){
+		cuatm->prop(cuopd+iframe*loc->nloc, culoc, hs, 0, thetax, thetay, 0, 0, dt, isim0+iframe, 1, stream);
+	}
+}
+void cuatm_opd(dmat** opd, cuatm_t* cuatm, const loc_t* loc, real hs, real thetax, real thetay,
+	real dt, long isim0, long nframe){
+	if(!cuatm||!loc||nframe<=0) return;
+	gpu_scope_t scope(cuatm->Igpu());
+	if(*opd&&(NX(*opd)!=loc->nloc||NY(*opd)!=nframe)){
+		error("opd should be %ldx%ld, but is %ldx%ld\n", loc->nloc, nframe, NX(*opd), NY(*opd));
+	}
+	stream_t stream;
+	curmat cuopd(loc->nloc, nframe);
+	cuatm_opd_do(cuopd(), cuatm, loc, hs, thetax, thetay, dt, isim0, nframe, stream);
+	add2cpu(opd, 1, cuopd, 1, stream);
+}
+void cuatm_opd_dev(void* opd, cuatm_t* cuatm, const loc_t* loc, real hs, real thetax, real thetay,
+	real dt, long isim0, long nframe){
+	if(!cuatm||!loc||nframe<=0) return;
+	gpu_scope_t scope(cuatm->Igpu());
+	stream_t stream;
+	cuatm_opd_do(dev_ptr(opd, cuatm->Igpu(), "opd"), cuatm, loc, hs, thetax, thetay, dt, isim0, nframe, stream);
+	CUDA_SYNC_STREAM;
+}
+void cuatm_free(cuatm_t* cuatm){
+	if(!cuatm) return;
+	gpu_scope_t scope(cuatm->Igpu());
+	delete cuatm;
 }

@@ -801,6 +801,38 @@ dcell* pts_mcc_ptt(const pts_t* pts, const real* amp){
 }
 
 /**
+   Piston/tip/tilt coefficients and wavefront error from the amplitude weighted
+   inner products of the OPD, which may be computed elsewhere (e.g., in GPU):
+   tot=sum(amp*opd*opd) and inn={sum(amp*opd), sum(amp*opd*x), sum(amp*opd*y)}.
+
+   @param[out] rmsout Variance of 3 elements: PR (piston removed), TT (tip/tilt), and PTTR (piston/tip/tilt removed). Skipped if NULL.
+   @param[out] coeffout Piston, tip, and tilt coefficients. Skipped if NULL.
+   @param[in] ipcc Inverse of piston mode weight.
+   @param[in] imcc Inverse of 3x3 mode covariance from loc_mcc_ptt().
+   @param[in] tot The weighted OPD norm.
+   @param[in] inn The weighted inner products with piston, x, and y (3 elements).
+   @return 1 if a variance is negative beyond round off (inconsistent inputs), otherwise 0.
+*/
+int loc_ptt_post(real* rmsout, real* coeffout, real ipcc, const dmat* imcc, real tot, const real* inn){
+	assert(imcc&&imcc->nx==3&&imcc->ny==3);
+	real coeff[3]={inn[0], inn[1], inn[2]};
+	if(coeffout){
+		dmulvec3(coeffout, imcc, coeff);
+	}
+	int ans=0;
+	if(rmsout){
+		real pis=ipcc*coeff[0]*coeff[0];/*piston mode variance */
+		real ptt=dwdot(coeff, imcc, coeff);/*p/t/t mode variance. */
+		rmsout[0]=tot-pis;/*PR */
+		rmsout[1]=ptt-pis;/*TT */
+		rmsout[2]=tot-ptt;/*PTTR */
+		if(tot+1e-18<pis||tot+1e-18<ptt){//allow round off error
+			ans=1;
+		}
+	}
+	return ans;
+}
+/**
    evaluate piston/tip-tilt/ removed wavefront error.
    output coeffout in unit of radian like units.
 
@@ -852,16 +884,7 @@ void loc_calc_ptt_stride(real rmsout[3], real coeffout[3], const loc_t* loc, rea
 		}
 	}
 	real coeff2[3]={(real)coeff[0], (real)coeff[1], (real)coeff[2]};
-	if(coeffout){
-		dmulvec3(coeffout, imcc, coeff2);
-	}
-	if(rmsout){
-		real pis=ipcc*coeff[0]*coeff[0];/*piston mode variance */
-		real ptt=dwdot(coeff2, imcc, coeff2);/*p/t/t mode variance. */
-		rmsout[0]=tot-pis;/*PR */
-		rmsout[1]=ptt-pis;/*TT */
-		rmsout[2]=tot-ptt;/*PTTR */
-	}
+	loc_ptt_post(rmsout, coeffout, ipcc, imcc, tot, coeff2);
 	dfree(imcc_internal);
 }
 /**

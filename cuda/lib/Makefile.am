@@ -1,9 +1,9 @@
 AM_CFLAGS=-I $(top_srcdir)
 AM_LDFLAGS=$(CUDA_LDFLAGS)
-HEADER_LIB=accphi.h pywfs.h shwfs.h noise.h
+HEADER_LIB=accphi.h pywfs.h shwfs.h noise.h evl.h atm.h
 
 EXTRA_DIST=$(HEADER_LIB) 
-SRCS=accphi.cu pywfs.cu shwfs.cu noise.cu aolib_gpu.cu
+SRCS=accphi.cu pywfs.cu shwfs.cu noise.cu evl.cu atm.cu aolib_gpu.cu
 
 if USE_CUDA
 lib_LTLIBRARIES=libcuaos.la

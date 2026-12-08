@@ -649,3 +649,97 @@ int atm_interp(real *wt, int ips, int isim, int dtrat, int natm, int interp){
 	if(ips==0&&interp<3) *wt=1.-*wt;
 	return iframe;
 }
+/**
+   Check the turbulence layers of atm_new() and atm_opd().
+
+   @param[in] cfg The layers.
+   @return The number of layers.
+*/
+static long atm_screen_check(const atm_screen_cfg_t* cfg){
+	if(!cfg||isempty(cfg->screen)||!(cfg->dx>0)){
+		error("Invalid input: screen and dx>0 are required\n");
+	}
+	const long nps=PN(cfg->screen);
+	if(PN(cfg->ht)!=nps||(cfg->vx&&PN(cfg->vx)!=nps)||(cfg->vy&&PN(cfg->vy)!=nps)){
+		error("ht, vx, and vy should have %ld elements, one per layer\n", nps);
+	}
+	for(long ips=0; ips<nps; ips++){
+		if(isempty(P(cfg->screen, ips))){
+			error("screen %ld is empty\n", ips);
+		}
+	}
+	return nps;
+}
+/**
+   Fill a map_t that references layer ips of cfg (no copy, not to be freed).
+*/
+static void atm_layer(map_t* map, const atm_screen_cfg_t* cfg, long ips){
+	const dmat* screen=P(cfg->screen, ips);
+	memset(map, 0, sizeof(map_t));
+	memcpy(map, screen, sizeof(dmat));
+	map->id=M_MAP;
+	map->dx=map->dy=cfg->dx;
+	map->ox=-(map->nx/2)*cfg->dx;
+	map->oy=-(map->ny/2)*cfg->dx;
+	map->ht=P(cfg->ht, ips);
+	map->vx=cfg->vx?P(cfg->vx, ips):0;
+	map->vy=cfg->vy?P(cfg->vy, ips):0;
+}
+/**
+   Make the turbulence layers as maps (map_t of each layer, copied, with the
+   height and wind velocity), as genscreen() makes them.
+
+   @param[in] cfg The layers.
+   @return The layers; free with cellfree().
+*/
+mapcell* atm_new(const atm_screen_cfg_t* cfg){
+	const long nps=atm_screen_check(cfg);
+	mapcell* atm=mapcellnew(nps, 1);
+	for(long ips=0; ips<nps; ips++){
+		map_t ref;
+		atm_layer(&ref, cfg, ips);
+		map_t* map=mapnew(ref.nx, ref.ny, ref.dx, ref.dy);
+		dcp((dmat**)&map, (const dmat*)&ref);
+		map->ht=ref.ht;
+		map->vx=ref.vx;
+		map->vy=ref.vy;
+		P(atm, ips)=map;
+	}
+	return atm;
+}
+/**
+   OPD of moving turbulence layers seen from a source at height hs in direction
+   (thetax, thetay) on loc (in the pupil), for nframe time steps from isim0, by
+   ray tracing each layer with linear interpolation and wrapping, as maos does
+   for the science evaluation.
+
+   @param[in,out] opd The OPD (m), nloc*nframe, accumulated into. Allocated if NULL.
+   @param[in] cfg The layers.
+   @param[in] loc The points in the pupil.
+   @param[in] hs Height (m) of the source; INFINITY for a natural star.
+   @param[in] thetax Direction (radian) along x of the source.
+   @param[in] thetay Direction (radian) along y of the source.
+   @param[in] dt Time step (s).
+   @param[in] isim0 Index of the first time step (time isim0*dt).
+   @param[in] nframe Number of time steps.
+*/
+void atm_opd(dmat** opd, const atm_screen_cfg_t* cfg, const loc_t* loc, real hs, real thetax, real thetay,
+	real dt, long isim0, long nframe){
+	const long nps=atm_screen_check(cfg);
+	if(!loc||nframe<=0){
+		error("Invalid input: loc=%p, nframe=%ld\n", loc, nframe);
+	}
+	if(*opd&&(NX(*opd)!=loc->nloc||NY(*opd)!=nframe)){
+		error("opd should be %ldx%ld, but is %ldx%ld\n", loc->nloc, nframe, NX(*opd), NY(*opd));
+	}
+	dinit(opd, loc->nloc, nframe);
+	for(long ips=0; ips<nps; ips++){
+		map_t map;
+		atm_layer(&map, cfg, ips);
+		for(long iframe=0; iframe<nframe; iframe++){
+			const long isim=isim0+iframe;
+			prop(ADDR((propdata_t){.mapin=&map, .locout=loc, .phiout=PCOL(*opd, iframe), .alpha=1, .hs=hs,
+				.thetax=thetax, .thetay=thetay, .shiftx=-map.vx*dt*isim, .shifty=-map.vy*dt*isim, .wrap=1}));
+		}
+	}
+}
