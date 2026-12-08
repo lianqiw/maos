@@ -3658,8 +3658,8 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}
 	}
 
-	/*DM Fitting related. fit parameters are also used for dmproj.*/
-	if(parms->fit.alg==ALG_CG&&parms->fit.maxit<=0){
+	/*DM Fitting related. fit parameters are also used for dmproj. MOAO always uses CG with fit.maxit.*/
+	if((parms->fit.alg==ALG_CG||parms->nmoao>0)&&parms->fit.maxit<=0){
 		int factor;
 		factor=parms->fit.cgwarm?1:10;
 		parms->fit.maxit=10*factor;
