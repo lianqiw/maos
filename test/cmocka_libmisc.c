@@ -22,6 +22,7 @@
   estimation from synthesized gradients) and the remaining parts of
   lib/turbulence.c.
 */
+#include "../lib/aos.h"
 #include "unittest.h"
 
 /*mean and variance of an array*/

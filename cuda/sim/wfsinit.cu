@@ -268,9 +268,6 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 				cp2gpu(cupowfs[ipowfs].pixoffx, powfs[ipowfs].det->pixoffx);
 				cp2gpu(cupowfs[ipowfs].pixoffy, powfs[ipowfs].det->pixoffy);
 			}
-			if(powfs[ipowfs].pywfs){
-				powfs[ipowfs].pywfs->gpu=1;
-			}
 		}
 	}
 
@@ -331,9 +328,14 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 		}
 		/* * Now start physical optics setup * */
 		if(parms->powfs[ipowfs].type==WFS_PY){//Pyramid WFS
+			if(wfsind==0) powfs[ipowfs].pywfs->gpu=NULL;
 			delete cuwfs[iwfs].pywfs;
-			cuwfs[iwfs].pywfs=new cupywfs_t(powfs[ipowfs].pywfs, PR(powfs[ipowfs].amp, wfsind),
+			gpu_pywfs_t *cupywfs=new gpu_pywfs_t(powfs[ipowfs].pywfs, PR(powfs[ipowfs].amp, wfsind),
 				PR(powfs[ipowfs].saa, wfsind), &cuwfs[iwfs].stream);
+			cuwfs[iwfs].pywfs=cupywfs;
+			if(wfsind==0){//pywfs_mkg() uses the GPU data of the first WFS of this type
+				powfs[ipowfs].pywfs->gpu=cupywfs;
+			}
 		} else if(parms->powfs[ipowfs].usephy||parms->powfs[ipowfs].psfout||parms->powfs[ipowfs].pistatout){
 			/*If there is llt. */
 			if(powfs[ipowfs].lgs&&powfs[ipowfs].lgs->llt){
@@ -541,12 +543,4 @@ void gpu_wfsgrad_seeding(const parms_t* parms, const powfs_t* powfs, rand_t* rst
 	}
 	CUDA_SYNC_DEVICE;
 	gpu_print_mem("wfs seeding");
-}
-/**
-   GPU version of pywfs_mkg() (assigned to pywfs_mkg_ext), using the GPU data
-   of the first WFS of the pyramid WFS type.
-*/
-dmat* gpu_pywfs_mkg(const pywfs_t* pywfs, const loc_t* locin, const loc_t* locfft, const dmat* mod, real displacex, real displacey){
-	gpu_set(cuglobal->wfsgpu[pywfs->iwfs0]);
-	return cuglobal->wfs[pywfs->iwfs0].pywfs->mkg(locin, locfft, mod, displacex, displacey);
 }

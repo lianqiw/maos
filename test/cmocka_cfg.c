@@ -22,6 +22,7 @@
   parser has global state, so each test ends with close_config(), which also
   checks for unused entries.
 */
+#include "../lib/aos.h"
 #include "unittest.h"
 
 #define CONFDIR SRCDIR "/config/maos"

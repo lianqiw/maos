@@ -257,6 +257,9 @@ void genatm(sim_t* simu){
 			}
 		}
 	}
+	if(parms->tomo.predict&&simu->recon&&simu->recon->tomo.work){
+		setup_recon_tomo_op(simu->recon, parms, simu->atm);//shift of the layers along the wind
+	}
 }
 
 /**

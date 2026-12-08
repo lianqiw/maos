@@ -10,7 +10,7 @@ import os, sys, gc, ctypes, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import numpy as np
 import libaos as aos
-from maos_wfs import SHWFS, PWFS, Dither, Evl, Atm
+from maos_wfs import SHWFS, PWFS, Dither, Evl, Atm, Tomo, Fit, Moao
 
 AS2RAD=np.pi/180/3600
 NGS=dict(order=6, D=3, pixtheta=0.5, pixpsa=6, wvl=[0.7e-6], siglev=1000)
@@ -359,6 +359,150 @@ class Turbulence(unittest.TestCase):
         e=Evl(D=2, wvl=[1e-6], dx=1/32)
         self.assertLess(rel(a.opd(e.loc, **ATM_ARGS), g.opd(e.loc, **ATM_ARGS)), 1e-4)
         a.close(); g.close(); e.close()
+
+TOMO=dict(D=4, dsa=0.5, ht=[0, 6000], wt=[0.7, 0.3], r0=0.2, thetax=[5e-5, -5e-5, 0], thetay=[0, 5e-5, 0],
+    hs=[90e3, 90e3, np.inf], nea=[1e-12, 2e-12, 4e-12], ttr=[1, 1, 0])
+def relcell(a, b):
+    '''Maximum difference of two lists of arrays relative to the maximum of the first.'''
+    return max(np.abs(x-y).max() for x, y in zip(a, b))/max(np.abs(x).max() for x in a)
+def dm_grid(n, dact):
+    '''Actuator grid of n*n actuators at spacing dact, centered.'''
+    g=(np.arange(n)-(n-1)/2)*dact
+    return np.vstack([a.ravel() for a in np.meshgrid(g, g)])
+
+class Reconstruction(unittest.TestCase):
+    '''Tomography, DM fitting, MOAO, and the MVM (Tomo, Fit, Moao) on CPU and GPU.'''
+    def test_tomo_cpu(self):
+        t=Tomo(**TOMO)
+        self.assertEqual(len(t.saloc), 3)
+        self.assertEqual([float(x.keys['ht']) for x in t.xloc], [0., 6000.])
+        rng=np.random.default_rng(1)
+        x=[rng.standard_normal(l.shape[-1]) for l in t.xloc]
+        y=[rng.standard_normal(l.shape[-1]) for l in t.xloc]
+        a=sum(np.dot(u, v) for u, v in zip(x, t.L(y))); b=sum(np.dot(u, v) for u, v in zip(t.L(x), y))
+        self.assertLess(abs(a-b)/abs(a), 1e-7) #L is symmetric
+        g=[rng.standard_normal(n)*1e-6 for n in t.ngrad]
+        _, r1=t.solve(t.R(g))
+        t.maxit=100
+        _, r2=t.solve(t.R(g))
+        self.assertLess(r2, r1) #CG converges
+        t.close()
+    @need_gpu
+    def test_tomo_cpu_gpu(self):
+        tc=Tomo(**TOMO); tg=Tomo(gpu=0, **TOMO)
+        rng=np.random.default_rng(2)
+        g=[rng.standard_normal(n)*1e-6 for n in tc.ngrad]
+        x=[rng.standard_normal(l.shape[-1])*1e-7 for l in tc.xloc]
+        self.assertLess(relcell(tc.R(g), tg.R(g)), 1e-4)
+        self.assertLess(relcell(tc.Rt(x), tg.Rt(x)), 1e-4)
+        self.assertLess(relcell(tc.L(x), tg.L(x)), 1e-4)
+        b=tc.R(g)
+        self.assertLess(relcell(tc.solve(b)[0], tg.solve(b)[0]), 1e-3)
+        tc.close(); tg.close()
+    def test_fit_tilt(self):
+        '''A DM at the ground fits a tilted ground layer: the commands are the tilt at the actuators.'''
+        t=Tomo(**TOMO)
+        xl=t.xloc[0]
+        a=dm_grid(13, 0.5)
+        f=Fit([xl], [a], [0], D=4)
+        cmd=f.solve([1e-7*xl[0]+2e-7*xl[1]])[0]
+        inside=np.hypot(a[0], a[1])<1.5
+        np.testing.assert_allclose(cmd[inside], (1e-7*a[0]+2e-7*a[1])[inside], atol=0.02*4e-7)
+        f.close(); t.close()
+    @need_gpu
+    def test_fit_cpu_gpu(self):
+        t=Tomo(**TOMO)
+        a=[dm_grid(13, 0.5), dm_grid(15, 0.5)]
+        kw=dict(D=4, thetax=[0, 5e-5], thetay=[0, -5e-5])
+        fc=Fit(t.xloc, a, [0, 6000], **kw); fg=Fit(t.xloc, a, [0, 6000], gpu=0, **kw)
+        rng=np.random.default_rng(3)
+        x=[rng.standard_normal(l.shape[-1])*1e-7 for l in t.xloc]
+        c=[rng.standard_normal(v.shape[-1])*1e-7 for v in a]
+        self.assertLess(relcell(fc.rhs(x), fg.rhs(x)), 1e-4)
+        self.assertLess(relcell(fc.lhs(c), fg.lhs(c)), 1e-4)
+        fc.close(); fg.close(); t.close()
+
+    def test_tomo_precond(self):
+        '''The Fourier domain preconditioner converges in few iterations, the same on CPU and GPU.'''
+        tp=Tomo(precond=True, maxit=10, **TOMO)
+        rng=np.random.default_rng(4)
+        g=[rng.standard_normal(n)*1e-6 for n in tp.ngrad]
+        b=tp.R(g)
+        xp, rp=tp.solve(b)
+        tc=Tomo(maxit=10, **TOMO)
+        _, rc=tc.solve(tc.R(g))
+        self.assertLess(rp, 0.01)
+        self.assertLess(rp, rc/10)
+        if has_gpu():
+            tg=Tomo(precond=True, maxit=10, gpu=0, **TOMO)
+            xg, rg=tg.solve(b)
+            self.assertLess(relcell(xp, xg), 1e-2)
+            tg.close()
+        tp.close(); tc.close()
+    def test_mvm(self):
+        '''The MVM applied to gradients solves the DM fitting of the reconstructed layers, as the
+        iterative reconstruction does.'''
+        t=Tomo(precond=True, maxit=100, **TOMO)
+        f=Fit(t.xloc, [dm_grid(13, 0.5)], [0], D=4, maxit=100, assemble=True)
+        rng=np.random.default_rng(5)
+        g=[rng.standard_normal(n)*1e-6 for n in t.ngrad]
+        mvm=t.mvm(f)
+        self.assertEqual(mvm.shape, (13*13, sum(t.ngrad)))
+        am=mvm@np.concatenate(g)
+        b=f.rhs(t.reconstruct(g))[0]
+        self.assertLess(np.linalg.norm(f.lhs([am])[0]-b)/np.linalg.norm(b), 1e-6)
+        a=f.solve(t.reconstruct(g))[0]
+        self.assertLess(np.abs(am-a).max()/np.abs(a).max(), 1e-4)
+        f.close(); t.close()
+    def test_moao(self):
+        '''MOAO of a ground layer tilt without common DMs reproduces the tilt, the same on GPU.'''
+        t=Tomo(**TOMO)
+        a=dm_grid(13, 0.5)
+        x=[1e-7*t.xloc[0][0]+2e-7*t.xloc[0][1], np.zeros(t.xloc[1].shape[-1])]
+        kw=dict(thetax=[0, 5e-5], thetay=[0, -5e-5], lrt_ptt=False)
+        m=Moao(a, 4, t.xloc, **kw)
+        c=m.solve(x)
+        inside=np.hypot(a[0], a[1])<1.5
+        for ci in c:
+            np.testing.assert_allclose(ci[inside], (1e-7*a[0]+2e-7*a[1])[inside], atol=0.02*4e-7)
+        if has_gpu():
+            ac=Fit(t.xloc, [a], [0], D=4).solve(x)
+            mg=Moao(a, 4, t.xloc, dmloc=[a], dmht=[0], gpu=0, **kw)
+            mc=Moao(a, 4, t.xloc, dmloc=[a], dmht=[0], **kw)
+            self.assertLess(relcell(mc.solve(x, ac), mg.solve(x, ac)), 1e-2)
+            mg.close(); mc.close()
+        m.close(); t.close()
+
+class Loop(unittest.TestCase):
+    '''Open loop correction: turbulence, Shack-Hartmann WFS, tomography, DM fitting, and science evaluation.'''
+    def run_loop(self, gpu):
+        D, order=4, 8
+        dsa=D/order
+        tx=np.array([30, -15, -15])*AS2RAD; ty=np.array([0, 26, -26])*AS2RAD
+        atm=Atm(r0=0.2, ht=[0, 6e3], wt=[0.7, 0.3], ws=[10, 15], wdir=[0, 1], nx=512, gpu=gpu)
+        wfs=SHWFS(order=order, D=D, pixtheta=0.5, pixpsa=6, wvl=[0.7e-6], siglev=1e4, r0=0.2, gpu=gpu)
+        evl=Evl(D=D, wvl=[1.65e-6], dx=1/16, gpu=gpu)
+        tomo=Tomo(D=D, dsa=dsa, ht=[0, 6e3], wt=[0.7, 0.3], r0=0.2, thetax=tx, thetay=ty, hs=[np.inf]*3,
+                  nea=[(0.02*AS2RAD)**2]*3, saloc=wfs.saloc, precond=True, gpu=gpu)
+        aloc=dm_grid(order+3, dsa) #a ring of actuators outside the aperture
+        fit=Fit(tomo.xloc, [aloc], [0], D=D, gpu=gpu)
+        H=aos.mkh({'locin':aloc, 'locout':evl.loc, 'alpha':1.}).T #DM to the science OPD
+        grad=[wfs.grad(wfs.ints(atm.opd(wfs.loc, thetax=x, thetay=y)[0]), algo='mf') for x, y in zip(tx, ty)]
+        cmd,=fit.solve(tomo.reconstruct(grad))
+        opd=atm.opd(evl.loc)[0]
+        res=np.sqrt(evl.wfe(opd-H@cmd)[0].ravel()[0]), np.sqrt(evl.wfe(opd)[0].ravel()[0]) #PR WFE
+        for o in fit, tomo, evl, wfs, atm:
+            o.close()
+        return res
+    def test_open_loop(self):
+        res, ol=self.run_loop(None)
+        self.assertLess(res, 0.4*ol)
+    @need_gpu
+    def test_open_loop_gpu(self):
+        res, ol=self.run_loop(None)
+        resg, olg=self.run_loop(0)
+        self.assertAlmostEqual(olg/ol, 1, delta=1e-3)
+        self.assertAlmostEqual(resg/res, 1, delta=2e-2)
 
 class DeviceArrays(unittest.TestCase):
     '''GPU arrays (__cuda_array_interface__) give the same results as host arrays.'''

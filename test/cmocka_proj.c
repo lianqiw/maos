@@ -20,6 +20,7 @@
   pupil (proj_rect_grid, m3proj). Ported from test_proj.c, which read the M3
   surface and aperture from files. The surface is now synthesized in memory.
 */
+#include "../lib/aos.h"
 #include "unittest.h"
 
 #define TOL (1000*TEPS)

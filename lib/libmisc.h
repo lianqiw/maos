@@ -22,10 +22,6 @@
 #define AOS_LIB_LIBMISC_H
 #include "../math/mathdef.h"
 #include "accphi.h"
-extern const real RAD2AS;
-extern const real RAD2MAS;
-extern const real MAS2RAD;
-extern const real AS2RAD;
 
 void addnoise(dmat *A, rand_t* rstat, 
 	      const real bkgrnd, const real bkgrndc, 

@@ -92,11 +92,6 @@ public:
     /*for moao*/
     Array<cumapcell> dm_wfs;
     Array<cumapcell> dm_evl;
-    /*for mvm*/
-    curmat mvm_m;/*the control matrix*/
-    NumArray<AReal, Gpu>mvm_a; /*contains act result from mvm_m*mvm_g*/
-    NumArray<GReal, Gpu>mvm_g;/*the gradients copied from gpu*/
-    stream_t mvm_stream;
     /**
        Initialize members to zero.
     */

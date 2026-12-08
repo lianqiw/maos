@@ -27,6 +27,7 @@
 #undef MAT_TYPE
 #undef XR
 #undef XC
+#undef XG
 #undef R
 #undef RD
 #undef FFTW
@@ -62,16 +63,20 @@
 #ifndef COMP_SINGLE
 #ifndef COMP_COMPLEX 
 #define X(A) d##A
+#define XG(A) gpu_d##A /*the GPU version (gpu_ext.h)*/
 #else
 #define X(A) c##A
+#define XG(A) gpu_c##A
 #endif
 #define XR(A) d##A
 #define XC(A) c##A
 #else 
 #ifndef COMP_COMPLEX 
 #define X(A) s##A
+#define XG(A) gpu_s##A
 #else
 #define X(A) z##A
+#define XG(A) gpu_z##A
 #endif
 #define XR(A) s##A
 #define XC(A) z##A

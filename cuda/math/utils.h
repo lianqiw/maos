@@ -325,17 +325,19 @@ void zfarr_push_scale(struct zfarr *ca, int i, const curmat &A, Real scale, cuda
 void zfarr_push_scale(struct zfarr *ca, int i, const cucmat &A, Real scale, cudaStream_t stream=0);
 void zfarr_push_scale(struct zfarr *ca, int i, const curcell &A, Real scale, cudaStream_t stream=0);
 void zfarr_push_scale(struct zfarr *ca, int i, const cuccell &A, Real scale, cudaStream_t stream=0);
-void draw_opdamp_gpu(const char* fig, loc_t* loc, const curmat& opd,  cudaStream_t stream,
-	const dmat* amp, real zlim,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...) CHECK_ARG(10);
-void drawpsf_gpu(const char* fig, curmat& psf, int count, cudaStream_t stream, int log, real psfmin,
-	const char* title, const char* xlabel, const char* ylabel,
-	const char* format, ...) CHECK_ARG(10);
-void curdraw_gpu(const char *fig, curmat &psf, int count, cudaStream_t stream, int log,
-	const char *title, const char *xlabel, const char *ylabel,
-	const char *format, ...) CHECK_ARG(9);
-void cucdraw_gpu(const char *fig, cucmat &psf, int count, cudaStream_t stream, int log,
-	const char *title, const char *xlabel, const char *ylabel,
-	const char *format, ...) CHECK_ARG(9);
+/**
+   Make a CUDA device current for the lifetime of the object, and restore the
+   previous one after.
+*/
+class cudevice_scope_t{
+	int igpu0;
+public:
+	explicit cudevice_scope_t(int igpu):igpu0(0){
+		DO(cudaGetDevice(&igpu0));
+		if(igpu!=igpu0) DO(cudaSetDevice(igpu));
+	}
+	~cudevice_scope_t(){
+		cudaSetDevice(igpu0);
+	}
+};
 #endif

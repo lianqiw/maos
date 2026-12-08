@@ -15,6 +15,7 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include "../lib/aos.h"
 #include "unittest.h"
 /*
   Tests of loc_t utilities, bilinear weighting (mkw), Zernike modes, and

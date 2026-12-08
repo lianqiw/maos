@@ -21,6 +21,7 @@
 #include "accphi.h"
 #include "wfs.h"
 #include "cudata.h"
+#include "../lib/draw.h"
 #if !USE_CPP
 extern "C"
 {

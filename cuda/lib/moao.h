@@ -15,15 +15,21 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_CUDA_MOAO_H
-#define AOS_CUDA_MOAO_H
-#include "../math/cumath.h"
-#include "solve.h"
-#include "recon_geom.h"
-
+#ifndef AOS_CUDA_LIB_MOAO_H
+#define AOS_CUDA_LIB_MOAO_H
+#include "fit.h"
+/**
+   \file cuda/lib/moao.h
+   MOAO DM fitting in GPU, as moaofit_solve() of lib/moaofit.h, for a set of
+   directions with the tomography output and the common DMs on square grids.
+*/
+/**
+   MOAO DM fitting in GPU, made from a moaofit_t and the grids. moao_solve()
+   fits the DM in each direction to the tomography output minus the common DMs.
+*/
 class cumoao_t:private cusolve_cg{
 private:
-	curecon_geom* grid;
+	w01_t W01;    /**<The aperture weighting on the fitting pupil*/
 	curmat NW, dotNW;
 	cugridcell amap;
 	cusp actslave;
@@ -35,13 +41,12 @@ private:
 	int ndir;
 	curcell rhs;
 public:
-	friend class curecon_t;
 	virtual void L(curcell& xout, Real beta, const curcell& xin, Real alpha, stream_t& stream);
 	Real moao_solve(curccell& xout, const curcell& xin, const curcell& ain, stream_t& stream);
-	cumoao_t(const parms_t* parms, moao_t* moao, dir_t* dir, int _ndir, curecon_geom* _grid);
+	cumoao_t(const moaofit_t* fit, const map_t* amap, const dir_t* dir, int ndir,
+		const map_t* fmap, const mapcell* xmap, const mapcell* amapc, int maxit, int cgwarm);
 	operator bool(){
 		return amap?1:0;
 	}
 };
-
 #endif

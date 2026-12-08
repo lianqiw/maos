@@ -43,6 +43,7 @@ maos2mex.h: $(top_srcdir)/scripts/maos2mex.py $(top_srcdir)/scripts/maos_parse.p
 aolib.c: $(top_srcdir)/scripts/lib2mex.py $(top_srcdir)/scripts/maos_parse.py $(MEX_PARSED)
 	@$(SRC_DIR)/scripts/lib2mex.py $(SRC_DIR) aolib.c
 aolib_SOURCES=soversion.c
+aolib_LDADD=../lib/libaolib.la $(LDADD)
 nodist_aolib_SOURCES=maos2mex.h aolib.c
 
 CLEANFILES=aolib.c maos2mex.h

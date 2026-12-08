@@ -18,6 +18,7 @@
 #ifndef AOS_CUDA_LIB_PYWFS_H
 #define AOS_CUDA_LIB_PYWFS_H
 #include "../math/cumath.h"
+#include "cpu.h"
 #include "noise.h"
 /**
    \file cuda/lib/pywfs.h
@@ -54,7 +55,7 @@ private:
 	cupywfs_t& operator=(const cupywfs_t&)=delete;
 public:
 	int plot;             /**<Plot the PSF and pupil images (set by the caller)*/
-	cunoise_t noise;      /**<Noise of the intensities, used by the C interface (cupywfs_noise()) if seeded*/
+	cunoise_t noise;      /**<Noise of the intensities, used by the C interface (gpu_pywfs_noise()) if seeded*/
 	Real rne;             /**<Read out noise (noise)*/
 	Real bkgrnd;          /**<Background per pixel (noise)*/
 	cupywfs_t(const pywfs_t *pywfs, const dmat *amp, const dmat *saa, stream_t *stream);
@@ -66,5 +67,12 @@ public:
 	void ints(curmat &ints, const curmat &opd, Real siglev);
 	void grad(curmat &grad, const curmat &ints);
 	dmat *mkg(const loc_t *locin, const loc_t *locfft, const dmat *mod, real displacex, real displacey);
+};
+/**
+   The pyramid WFS under the name of the C interface (lib/wfs_gpu.h). maos makes
+   its GPU pyramid WFS as gpu_pywfs_t so that pywfs_mkg() can use it (pywfs_t.gpu).
+*/
+struct gpu_pywfs_t:public cupywfs_t{
+	using cupywfs_t::cupywfs_t;
 };
 #endif

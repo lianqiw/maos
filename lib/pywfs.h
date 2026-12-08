@@ -57,13 +57,14 @@ typedef struct pywfs_cfg_t{
 	real pupelong;   /**<pyramid pupil radial elongation in detector pixels of offset at the farthest radius.*/
 }pywfs_cfg_t;
 
+typedef struct gpu_pywfs_t gpu_pywfs_t;/*the pyramid WFS in GPU (wfs_gpu.h)*/
 /**
   Parameters used by Pyramid WFS. 
  */
 typedef struct pywfs_t{
   const pywfs_cfg_t *cfg; /**<Configuration. do not try to free.*/
-  int iwfs0;         /**<Index of the (first) WFS using this pyramid, set by the caller. Labels plots and selects the GPU data.*/
-  int gpu;           /**<Whether GPU can be used*/
+  int iwfs0;         /**<Index of the (first) WFS using this pyramid, set by the caller. Labels plots.*/
+  gpu_pywfs_t *gpu;  /**<The GPU version of this WFS used by pywfs_mkg() if set (gpu_pywfs_new() or maos; not owned)*/
   loc_t *loc;        /**<Pupil plane grid*/
   dmat *amp;        /**<Pupil plane amplitude map*/
   loc_t *saloc;	     /**<Subaperture grid (lower left corners)*/

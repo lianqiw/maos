@@ -18,6 +18,7 @@
 #ifndef AOS_CUDA_LIB_ACCPHI_H
 #define AOS_CUDA_LIB_ACCPHI_H
 #include "../math/cumath.h"
+#include "cpu.h"
 /**
    \file cuda/lib/accphi.h
    Ray tracing from maps to locations in GPU.

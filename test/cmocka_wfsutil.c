@@ -20,6 +20,7 @@
   dithering (lib/dither.c), the pupil amplitude (loc_amp), and the parabolic peak
   of a correlation (lib/libmisc.c).
 */
+#include "../lib/aos.h"
 #include "unittest.h"
 
 /** NEA: Cholesky factor, its product, inverse, and the sparse matrix. */

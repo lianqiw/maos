@@ -19,14 +19,15 @@
 #define AOS_CUDA_FDPCG_H
 #include "solve.h"
 
-typedef struct gpu_fdpcg_t{
+typedef struct cufdpcg_data_t{
     int nx;
     int ny;
     Real scale;
-}gpu_fdpcg_t;
-class curecon_geom;
+}cufdpcg_data_t;
 class cufdpcg_t:public cusolve_cgpre,nonCopyable{
-    const curecon_geom *grid;
+    int npsr;          /**<number of layers*/
+    Array<long> xnx;   /**<size of the grid of each layer along x*/
+    Array<long> xny;   /**<size of the grid of each layer along y*/
     cuimat perm;   /**<permutation vector for fdpcg*/
     cuccell Mb;  /**<The main fdpcg block matrix*/
     Array<cufftHandle> fft;
@@ -36,11 +37,11 @@ class cufdpcg_t:public cusolve_cgpre,nonCopyable{
     cuccell xhat1, xhat2;
     int nb, bs, nby, nbz; 
     int scale;
-    Array<gpu_fdpcg_t,Gpu> fddata;
+    Array<cufdpcg_data_t,Gpu> fddata;
 public:
     virtual ~cufdpcg_t(){
     }
-    cufdpcg_t(fdpcg_t *fdpcg=0, const curecon_geom *_grid=0);
+    cufdpcg_t(fdpcg_t *fdpcg, int npsr, const long *xnx, const long *xny);
     void update(fdpcg_t *fdpcg);
     void Pre(curcell &xout, const curcell &xin, stream_t &stream);
 };

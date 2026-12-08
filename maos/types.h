@@ -148,13 +148,7 @@ typedef struct moao_t{
     int used;         /**<Whether this MOAO is used or not*/
     loccell *aloc;      /**<Actuator grid*/
     mapcell *amap;      /**<Points to aloc->map*/
-    dspcell *HA;       /**<Propagator from this aloc to PLOC*/
-    dcell *NW;        /**<null modes and constraints*/
-    dmat *W1;         /**<Weighting matrix on PLOC. same as recon->W1*/
-    dsp *W0;          /**<Weighting matrix on PLOC. same as recon->W0*/
-    dcell *actcpl;    /**<actuator coupling factor. 0 means actuator is outside
-			 of FoV and need to be slaved.*/
-    dspcell *actslave; /**<Slaving operator for actuators not illuminated*/
+    moaofit_t *fit;     /**<The fitting operators (lib/moaofit.h): HA, NW, actslave*/
     dmat *aimcc;      /**<used for tip/tilt removal from DM commands.*/
     lcell *actstuck;  /**<stuck actuators*/
     lcell *actfloat;  /**<floating actuators*/
@@ -162,19 +156,6 @@ typedef struct moao_t{
 
 /**
    contains data related to wavefront reconstruction and DM fitting. */
-/**
-   Work arrays of TomoL(), which is called in every CG iteration, kept to avoid
-   allocating them at each call. Only the caller that holds the lock uses them;
-   concurrent callers use temporary arrays.
-*/
-typedef struct tomo_work_t{
-    pthread_mutex_t lock;
-    dcell *gg;  /**<Gradients of each WFS.*/
-    dcell *xx;  /**<OPD on ploc of each WFS (HXW*x).*/
-    dcell *gn;  /**<NEA weighted gradients of each WFS.*/
-    dcell *gp;  /**<GP'*NEAI*gg on ploc of each WFS.*/
-    dcell *lx;  /**<L2*x of each layer.*/
-}tomo_work_t;
 typedef struct recon_t{
     real r0;         /**<r0 used in reconstruction. may get updated in cn2 estimation*/
     real L0;         /**<L0 used in reconstruction. may get updated in cn2 estimation*/
@@ -221,7 +202,9 @@ typedef struct recon_t{
     invpsd_t *invpsd;  /**<data to apply inverse of psf to opd on xloc*/
     fractal_t *fractal;/**<data to apply fractal regularization on opd on xloc*/
     fdpcg_t *fdpcg;    /**<fdpcg preconditioner data.*/
-    tomo_work_t *tomo_work;/**<Work arrays of TomoL().*/
+    tomo_op_t tomo;    /**<Inputs of the tomography operators (lib/tomo.h, the Mfun of RL and RR), referencing recon; set by setup_recon_tomo_op()*/
+    dcell *tomo_wfs;   /**<hs, thetax, thetay, misregx, misregy, misregc, delay of each WFS and the wind velocity vx, vy of each layer (prediction), referenced by tomo*/
+    lmat *tomo_skip;   /**<WFS skipped in tomography, referenced by tomo*/
     dspcell *GP;        /**<Gradient operator from HXW. GX=GP*H for each wfs..*/
     dspcell *HXW;       /**<Ray tracing operator from xloc to ploc for all WFS.*/
     dspcell *HXWtomo;   /**<Like GXtomo*/

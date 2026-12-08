@@ -44,7 +44,6 @@ extern "C"{
 	void gpu_wfsgrad_seeding(const parms_t* parms, const powfs_t* powfs, rand_t* rstat);
 	void* gpu_wfsgrad_queue(thread_t* info);
 	void gpu_wfsgrad_sync(sim_t* simu, int iwfs);
-	dmat* gpu_pywfs_mkg(const struct pywfs_t* pywfs, const loc_t* locin, const loc_t* locfft, const dmat* mod, real displacex, real displacey);
 	void gpu_save_pistat(sim_t* simu);
 	void gpu_wfssurf2gpu(const parms_t* parms, powfs_t* powfs);
 	void gpu_perfevl_init(const parms_t* parms, aper_t* aper);

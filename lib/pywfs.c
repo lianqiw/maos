@@ -17,6 +17,7 @@
 */
 #include <unistd.h>
 #include "pywfs.h"
+#include "wfs_gpu.h"
 #include "accphi.h"
 #include "zernike.h"
 #include "turbulence.h"
@@ -803,7 +804,6 @@ static uint32_t pywfs_hash(const pywfs_t *pywfs, uint32_t key){
 	key=hashlittle(rparam, sizeof(rparam), key);
 	return key;
 }
-dmat *(*pywfs_mkg_ext)(const pywfs_t *pywfs, const loc_t *locin, const loc_t *locfft, const dmat *mod, real displacex, real displacey)=NULL;
 /**
    There is no need to simulate turbulence to fake optical gain. Any optical
    gain can be used as long as it "correct", i.e., a radian of tilt produces one
@@ -820,11 +820,10 @@ dmat *(*pywfs_mkg_ext)(const pywfs_t *pywfs, const loc_t *locin, const loc_t *lo
 */
 static dmat *pywfs_mkg_do(const pywfs_t *pywfs, const loc_t *locin, const loc_t *locfft, const dmat *mod,
 	real displacex, real displacey){
-#if USE_CUDA
-	if(pywfs_mkg_ext){
-		return pywfs_mkg_ext(pywfs, locin, locfft, mod, displacex, displacey);
+	if(pywfs->gpu){//in GPU if available (lib/wfs_gpu.h); NULL if not done
+		dmat *gg=gpu_pywfs_mkg(pywfs->gpu, locin, locfft, mod, displacex, displacey);
+		if(gg) return gg;
 	}
-#endif
 	if(mod&&NX(mod)!=locin->nloc){
 		error("NX(mod) must equal to %ld", locin->nloc);
 		return NULL;
@@ -920,9 +919,11 @@ dmat *pywfs_mkg(pywfs_t *pywfs, const loc_t *locin, const char *distortion, cons
 	if(distortion){
 		locfft=loc_transform(locfft, distortion);
 	}
-	/*if(mod && NY(mod)<=6){
-	return pywfs_mkg_do(pywfs, locin, locfft, mod, displacex, displacey);
-	}*/
+	if(mod&&NY(mod)<=6){//a few modes are fast: not cached
+		dmat *gg=pywfs_mkg_do(pywfs, locin, locfft, mod, displacex, displacey);
+		if(distortion) locfree(locfft);
+		return gg;
+	}
 	uint32_t key=0;
 	key=loc_hash(locin, key);
 	key=pywfs_hash(pywfs, key);

@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include "mathdef.h"
 #include "defs.h" //Defines T, X, etc 
+#include "gpu_ext.h"
 #include "blas.h" //defines blas headers
 /**
    multiply a X(mat) matrix with a vector and accumulate to y:
@@ -179,9 +180,6 @@ void X(gramschmidt)(X(mat)*restrict Mod, R* restrict amp){
 */
 //#if !defined(COMP_SINGLE) && !defined(COMP_COMPLEX)
 //If an external declaration is marked weakandthat symbol does not exist during linking(possibly dynamic) the address of the symbol will evaluate to NULL.
-void (*X(svd_ext))(X(mat) **U_, XR(mat) **S_, X(mat) **Vt_, const X(mat) *A_)=NULL;
-void (*X(svd_pow_ext))(X(mat) *A_, real power, real thres1, real thres2)=NULL;
-void (*X(gemm_ext))(X(mat) **out, T beta, const X(mat) *A, const X(mat) *B, const char trans[2], T alpha)=NULL;
 //#endif
 /**
    compute matrix product using blas dgemm.;
@@ -198,9 +196,7 @@ void X(mm)(X(mat)** C0, const T beta, const X(mat)* A, const X(mat)* B,
 	const char trans[2], const T alpha){
 	if(!A||!B||A->nx==0||B->nx==0) return;
 //#if !defined(COMP_SINGLE) && !defined(COMP_COMPLEX)
-	if(X(gemm_ext)&&NX(A)>500&&NY(A)>500&&NY(B)>100){
-		//dbg_once("Using external routine for dmm of size %ldx%ldx%ld\n", NX(A), NY(A), NY(B));
-		X(gemm_ext)(C0,beta,A,B,trans,alpha);
+	if(NX(A)>500&&NY(A)>500&&NY(B)>100&&!XG(gemm)(C0, beta, A, B, trans, alpha)){//GPU if enabled
 		return;
 	}
 //#endif
@@ -551,11 +547,9 @@ void X(svd)(X(mat)** U, XR(mat)** Sdiag, X(mat)** VT, const X(mat)* A){
 		return;
 	}
 //#if !defined(COMP_SINGLE) && !defined(COMP_COMPLEX)
-	if(NX(A)>500&&NX(A)>=NY(A)&&X(svd_ext)){//the GPU routine requires nx>=ny
-		//dbg_once("Using external routine for dsvd of size %ldx%ld\n", NX(A), NY(A));
-		X(svd_ext)(U, Sdiag, VT, A);
+	if(NX(A)>500&&NX(A)>=NY(A)&&!XG(svd)(U, Sdiag, VT, A)){//GPU if enabled; it requires nx>=ny
 		return;
-	} 
+	}
 //#endif
 	int fd=-1;
 	if(A->nx>2048&&OMP_IN_PARALLEL){
@@ -687,9 +681,7 @@ void X(svd_pow_thres)(X(mat)* A, R power, R thres1, R thres2){
 	if(isempty(A)) return;
 	//dbg("svd_pow: thresholds are %g, %g\n", thres1, thres2);
 //#if !defined(COMP_SINGLE) && !defined(COMP_COMPLEX)
-	if(NX(A)>500&&X(svd_pow_ext)){
-		//dbg_once("Using external routine for dsvd_pow of size %ldx%ld\n", NX(A), NY(A));
-		X(svd_pow_ext)(A, power, thres1, thres2);
+	if(NX(A)>500&&!XG(svd_pow)(A, power, thres1, thres2)){//GPU if enabled
 		return;
 	}
 //#endif

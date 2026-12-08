@@ -17,7 +17,9 @@
 */
 /**
    \file aolib.c
-   Wrappers exported by aolib.so and aolib.mex (see aolib.h).
+   Wrappers exported by aolib.so and aolib.mex (see aolib.h). Compiled into
+   each of them (not in libaos); with AOLIB_SO for aolib.so, which then also
+   has the library constructor and destructor.
 */
 #include "aos.h"
 #include "aolib.h"
@@ -92,3 +94,19 @@ void aolib_rmpath(const char* path){
 int aolib_real_size(void){
 	return (int)sizeof(real);
 }
+#ifdef AOLIB_SO
+/**
+   Library constructor of aolib.so: print a message and register the signal
+   handler. Not in aolib.mex, which registers its own (mex/interface.h).
+*/
+static __attribute__((constructor)) void aolib_init(){
+	fprintf(stdout, "aolib loaded\n");
+	register_signal_handler(dummy_signal_handler);
+}
+/**
+   Library destructor of aolib.so: print a message when it is unloaded.
+*/
+static __attribute__((destructor)) void aolib_deinit(){
+	fprintf(stdout, "aolib unloaded\n");
+}
+#endif

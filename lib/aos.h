@@ -67,8 +67,12 @@
 #include "dmfit.h"
 #include "dmclip.h"
 #include "turbreg.h"
+#include "tomo.h"
+#include "moaofit.h"
+#include "mvm.h"
 #include "wfs_gpu.h"
 #include "evl_gpu.h"
 #include "atm_gpu.h"
+#include "recon_gpu.h"
 #include "aolib.h"
 #endif

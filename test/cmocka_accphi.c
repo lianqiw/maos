@@ -19,6 +19,7 @@
   Tests of ray tracing (prop) between map/loc/pts/locstat inputs and outputs and
   the ray tracing matrices (mkh, mkht, mkh_cubic). Ported from test_accphi.c.
 */
+#include "../lib/aos.h"
 #include "unittest.h"
 
 #define TOL (200*TEPS)

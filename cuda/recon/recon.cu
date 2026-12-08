@@ -17,8 +17,8 @@
 */
 #include <signal.h>
 #include "../sim/cudata.h"
-#include "tomo.h"
-#include "fit.h"
+#include "../lib/tomo.h"
+#include "../lib/fit.h"
 #include "recon.h"
 //#include "perf.h"
 #if !USE_CPP
@@ -160,8 +160,18 @@ void curecon_t::init_fit(const parms_t* parms, recon_t* recon){
 			FR=new cusolve_sparse(parms->fit.maxit, parms->fit.cgwarm,
 				&recon->fit->FR, &recon->fit->FL);
 			break;
-		case 2:
-			FR=new cufit_grid(parms, recon, grid);
+		case 2:{
+			if(!parms->fit.square){
+				error("gpu.fit=2 requires fit.square=1.\n");
+			}
+			cufit_t* fit=new cufit_t(recon->fit, recon->amap, parms->sim.idealtomo?NULL:recon->xmap, recon->fmap,
+				parms->fit.cachedm?recon->acmap:NULL, parms->fit.cachex?recon->xcmap:NULL,
+				parms->fit.maxit, parms->fit.cgwarm);
+			if(parms->sim.idealtomo){
+				fit->set_atm(&cudata->atm, parms->sim.dt);//the turbulence of this GPU
+			}
+			FR=fit;
+		}
 			break;
 		default:
 			error("Invalid");
@@ -197,7 +207,14 @@ void curecon_t::init_tomo(const parms_t*parms, recon_t*recon){
 		reset_tomo();
 		dbg("initialize tomography in GPU %d.\n", current_gpu());
 		if(parms->tomo.square && !parms->tomo.assemble){
-			RR=new cutomo_grid(parms, recon, grid);
+			tomo_op_t op=recon->tomo;
+			if(!op.xmap) op.xmap=recon->xmap;//dbg.tomo_hxw: the GPU still uses ray tracing
+			loccell* saloc=loccellnew(parms->nwfsr, 1);//of each WFS, sharing the data of its powfs
+			for(int iwfs=0; iwfs<parms->nwfsr; iwfs++){
+				P(saloc, iwfs)=locref(P(recon->saloc, parms->wfsr[iwfs].powfs));
+			}
+			RR=new cutomo_t(&op, saloc, parms->tomo.maxit, parms->tomo.cgwarm);
+			cellfree(saloc);
 		}else{
 			RR=new cusolve_sparse(parms->tomo.maxit, parms->tomo.cgwarm, 
 				&recon->RR, &recon->RL);
@@ -210,7 +227,7 @@ void curecon_t::init_tomo(const parms_t*parms, recon_t*recon){
 			RL=dynamic_cast<cusolve_cg*>(RR);
 			if(parms->tomo.precond==1){
 				if(parms->tomo.square){
-					(dynamic_cast<cusolve_cg*>(RR))->precond=new cufdpcg_t(recon->fdpcg, grid);
+					(dynamic_cast<cusolve_cg*>(RR))->precond=new cufdpcg_t(recon->fdpcg, grid->npsr, grid->xnx, grid->xny);
 				}else{
 					error("To implement: FDPCG with tomo.square=0");
 				}
@@ -282,7 +299,8 @@ void curecon_t::init_moao(const parms_t*parms, recon_t*recon){
 				count++;
 			}
 		}
-		moao[imoao]=new cumoao_t(parms, recon->moao+imoao, dir, count, grid);
+		moao[imoao]=new cumoao_t(recon->moao[imoao].fit, P(recon->moao[imoao].amap, 0), dir, count,
+			recon->fmap, recon->xmap, recon->amap, parms->fit.maxit, parms->fit.cgwarm);
 		delete[] dir;
 		for(int iwfs=0; iwfs<nwfs; iwfs++){
 			int ipowfs=parms->wfs[iwfs].powfs;
@@ -313,27 +331,24 @@ void curecon_t::init_moao(const parms_t*parms, recon_t*recon){
 /**
    Update the tomography operators after the turbulence profile (cn2) is
    updated: ray tracing, laplacian regularization, and FDPCG preconditioner.
-   For predictive tomography, layer wind velocities are also updated.
+   For predictive tomography, the wind velocity of the layers (recon->tomo) is
+   also updated.
 
    @param[in] parms Simulation parameters.
    @param[in] recon Reconstruction data with updated operators.
 */
 void curecon_t::update_cn2(const parms_t* parms, recon_t* recon){
 	dbg("update turbulence profile.\n");
-	if(parms->tomo.predict){
-		for(int ips=0; ips<recon->npsr; ips++){
-			int ips0=parms->atmr.indps->p[ips];
-			grid->xmap[ips].vx=cudata->atm[ips0].vx;
-			grid->xmap[ips].vy=cudata->atm[ips0].vy;
-		}
-	}
-	cutomo_grid* _RR=dynamic_cast<cutomo_grid*>(RR);
-	cutomo_grid* _RL=dynamic_cast<cutomo_grid*>(RL);
+	//The wind velocity of the layers for prediction is in recon->tomo (set by genatm()).
+	cutomo_t* _RR=dynamic_cast<cutomo_t*>(RR);
+	cutomo_t* _RL=dynamic_cast<cutomo_t*>(RL);
+	tomo_op_t op=recon->tomo;
+	if(!op.xmap) op.xmap=recon->xmap;
 	if(_RL){
-		_RL->init_hx(parms, recon);
+		_RL->update(&op);
 	}
 	if(_RR&&_RR!=_RL){
-		_RR->init_hx(parms, recon);
+		_RR->update(&op);
 	}
 	if(parms->tomo.precond==1&&_RL){
 		_RL->update_fdpcg(recon->fdpcg);
@@ -854,6 +869,9 @@ void gpu_fit(dcell** dmout, sim_t* simu){
 	gpu_set(cuglobal->recongpu);
 	curecon_t* curecon=cudata->recon;
 	curecon->grid->reconisim=simu->reconisim;
+	if(cufit_t* fit=dynamic_cast<cufit_t*>(curecon->FR)){
+		fit->set_isim(simu->reconisim);//for ideal tomography
+	}
 	const parms_t* parms=simu->parms;
 	if(parms->dbg.fit){
 		curecon->fit_test(simu);

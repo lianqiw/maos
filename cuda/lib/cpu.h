@@ -1,6 +1,6 @@
 /*
   Copyright 2009-2026 Lianqi Wang
-  
+
   This file is part of Multithreaded Adaptive Optics Simulator (MAOS).
 
   MAOS is free software: you can redistribute it and/or modify it under the
@@ -15,27 +15,22 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-//#include <setjmp.h>
-#include <signal.h>
-#include <stdio.h>
-#include "aos.h"
-//jmp_buf exception_return;
-
+#ifndef AOS_CUDA_AOS_CPU_H
+#define AOS_CUDA_AOS_CPU_H
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
 /**
-   Library constructor: print a message and register the signal handler.
+   \file cuda/lib/cpu.h
+   The CPU routines of aos (lib/aos.h), with C linkage (they are compiled as C,
+   except in C++ mode), for the GPU code of cuda/lib, cuda/sim, and cuda/recon.
+   cuda/math uses only math (cuda/math/gpu_math.h).
 */
-static __attribute__((constructor)) void init(){
-	fprintf(stdout, "aolib loaded\n");
-	register_signal_handler(dummy_signal_handler);
-	//function that calls setjmp() cannot return before you call longjmp().
-	//if(setjmp(exception_return)){
-//	info2("Error setting jmp_buf\n");
-	// }
-	//default_signal_handler(SIGUSR2, 0, 0);
+#if defined(__cplusplus) && !USE_CPP
+extern "C"{
+#endif
+#include "../../lib/aos.h"
+#if defined(__cplusplus) && !USE_CPP
 }
-/**
-   Library destructor: print a message when the library is unloaded.
-*/
-static __attribute__((destructor)) void deinit(){
-	fprintf(stdout, "aolib unloaded\n");
-}
+#endif
+#endif

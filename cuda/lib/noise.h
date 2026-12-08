@@ -18,6 +18,7 @@
 #ifndef AOS_CUDA_LIB_NOISE_H
 #define AOS_CUDA_LIB_NOISE_H
 #include "../math/cumath.h"
+#include "cpu.h"
 /**
    \file cuda/lib/noise.h
    Noise of WFS measurements in GPU.

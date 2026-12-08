@@ -26,15 +26,15 @@
    nothing.
 */
 /**
-   Turbulence layers in GPU, made by cuatm_new() from the layers of an
-   atm_screen_cfg_t (copied to the GPU) and freed by cuatm_free(). cuatm_opd() works
+   Turbulence layers in GPU, made by gpu_atm_new() from the layers of an
+   atm_screen_cfg_t (copied to the GPU) and freed by gpu_atm_free(). gpu_atm_opd() works
    as atm_opd().
 */
-typedef struct cuatm_t cuatm_t;
-cuatm_t *cuatm_new(const atm_screen_cfg_t *cfg, int igpu);
-void cuatm_opd(dmat **opd, cuatm_t *cuatm, const loc_t *loc, real hs, real thetax, real thetay,
+typedef struct gpu_atm_t gpu_atm_t;
+gpu_atm_t *gpu_atm_new(const atm_screen_cfg_t *cfg, int igpu);
+void gpu_atm_opd(dmat **opd, gpu_atm_t *cuatm, const loc_t *loc, real hs, real thetax, real thetay,
 	real dt, long isim0, long nframe);
-void cuatm_opd_dev(void *opd, cuatm_t *cuatm, const loc_t *loc, real hs, real thetax, real thetay,
+void gpu_atm_opd_dev(void *opd, gpu_atm_t *cuatm, const loc_t *loc, real hs, real thetax, real thetay,
 	real dt, long isim0, long nframe);
-void cuatm_free(cuatm_t *cuatm);
+void gpu_atm_free(gpu_atm_t *cuatm);
 #endif

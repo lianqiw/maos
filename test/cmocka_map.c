@@ -21,6 +21,7 @@
   loc_from_map, ...).
 */
 #include <unistd.h>
+#include "../lib/aos.h"
 #include "unittest.h"
 
 /** mapnew, map_new_like, mapref, mapdup and map_convert. */
@@ -645,6 +646,25 @@ static void map_coord2ind(void **state){
 	locfree(loc);
 }
 
+/** cellconvert converts nested elements in place: map_convert_cell() of the
+    dmat in a cell and in a nested cell. */
+static void map_cellconvert(void **state){
+	(void)state;
+	rand_t rstat;
+	seed_rand(&rstat, 2);
+	cell *C=cellnew(2, 1);
+	dmat *d=dnew(3, 3);
+	drandn(d, 1, &rstat);
+	P(C, 0)=(cell *)d;
+	P(C, 1)=cellnew(1, 1);
+	P(P(C, 1), 0)=(cell *)dnew(2, 2);
+	mapcell *M=(mapcell *)cellconvert(C, map_convert_cell);
+	assert_ptr_equal(M, C);
+	assert_int_equal(P(M, 0)->id, M_MAP);
+	assert_int_equal(P(P(C, 1), 0)->id, M_MAP);
+	assert_null(cellconvert(NULL, map_convert_cell));
+	cellfree(M);
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(map_create),
 	cmocka_unit_test(map_circle),
@@ -656,4 +676,5 @@ UNITTEST_MAIN(
 	cmocka_unit_test(map_loc),
 	cmocka_unit_test(map_embed),
 	cmocka_unit_test(map_coord2ind),
+	cmocka_unit_test(map_cellconvert),
 )

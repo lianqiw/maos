@@ -17,8 +17,8 @@
 */
 #include "atm_gpu.h"
 /*
-  Placeholders used when not compiled with CUDA. The functions in cuda/lib
-  replace them (weak symbols) when linked.
+  Placeholders, compiled only without CUDA (lib/Makefile.am). With
+  CUDA, the functions are in cuda/lib.
 */
 /**
    Copy turbulence layers to a GPU (cuda/lib/aolib_gpu.cu).
@@ -27,7 +27,7 @@
    @param[in] igpu Index of the CUDA device.
    @return The handle, or NULL if not compiled with CUDA.
 */
-__attribute__((weak)) cuatm_t *cuatm_new(const atm_screen_cfg_t *cfg, int igpu){
+gpu_atm_t *gpu_atm_new(const atm_screen_cfg_t *cfg, int igpu){
 	(void)cfg; (void)igpu;
 	warning("Not compiled with CUDA.\n");
 	return NULL;
@@ -45,14 +45,14 @@ __attribute__((weak)) cuatm_t *cuatm_new(const atm_screen_cfg_t *cfg, int igpu){
    @param[in] isim0 Index of the first time step (time isim0*dt).
    @param[in] nframe Number of time steps.
 */
-__attribute__((weak)) void cuatm_opd(dmat **opd, cuatm_t *cuatm, const loc_t *loc, real hs, real thetax, real thetay,
+void gpu_atm_opd(dmat **opd, gpu_atm_t *cuatm, const loc_t *loc, real hs, real thetax, real thetay,
 	real dt, long isim0, long nframe){
 	(void)opd; (void)cuatm; (void)loc; (void)hs; (void)thetax; (void)thetay; (void)dt; (void)isim0; (void)nframe;
 	warning("Not compiled with CUDA.\n");
 }
 /**
-   Same as cuatm_opd(), with the OPD in GPU memory (device pointer of the GPU
-   floating point type, cuwfs_real_size() bytes, nloc*nframe), accumulated
+   Same as gpu_atm_opd(), with the OPD in GPU memory (device pointer of the GPU
+   floating point type, gpu_real_size() bytes, nloc*nframe), accumulated
    into. Waits for the GPU work to finish.
 
    @param[in,out] opd Device pointer to the OPD (m), accumulated into.
@@ -65,16 +65,16 @@ __attribute__((weak)) void cuatm_opd(dmat **opd, cuatm_t *cuatm, const loc_t *lo
    @param[in] isim0 Index of the first time step (time isim0*dt).
    @param[in] nframe Number of time steps.
 */
-__attribute__((weak)) void cuatm_opd_dev(void *opd, cuatm_t *cuatm, const loc_t *loc, real hs, real thetax, real thetay,
+void gpu_atm_opd_dev(void *opd, gpu_atm_t *cuatm, const loc_t *loc, real hs, real thetax, real thetay,
 	real dt, long isim0, long nframe){
 	(void)opd; (void)cuatm; (void)loc; (void)hs; (void)thetax; (void)thetay; (void)dt; (void)isim0; (void)nframe;
 	warning("Not compiled with CUDA.\n");
 }
 /**
-   Free the handle made by cuatm_new().
+   Free the handle made by gpu_atm_new().
 
    @param[in] cuatm The handle.
 */
-__attribute__((weak)) void cuatm_free(cuatm_t *cuatm){
+void gpu_atm_free(gpu_atm_t *cuatm){
 	(void)cuatm;
 }

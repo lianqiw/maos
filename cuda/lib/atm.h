@@ -18,6 +18,7 @@
 #ifndef AOS_CUDA_LIB_ATM_H
 #define AOS_CUDA_LIB_ATM_H
 #include "../math/cumath.h"
+#include "cpu.h"
 /**
    \file cuda/lib/atm.h
    Turbulence layers in GPU and ray tracing of them, as atm_opd() (lib/turbulence.h).

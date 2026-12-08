@@ -30,6 +30,43 @@
    @param[in] wt Weight of each layer.
    @return The inverse PSD of each layer, nlayer*1. Newly allocated.
 */
+struct turbreg_work_t{
+	pthread_mutex_t lock;
+	cell *arr;          /**<Work array of each layer (ccell for invpsd_t, dcell for fractal_t).*/
+};
+/**
+   Make the work arrays.
+*/
+static turbreg_work_t *turbreg_work_new(cell *arr){
+	turbreg_work_t *work=mycalloc(1, turbreg_work_t);
+	pthread_mutex_init(&work->lock, NULL);
+	work->arr=arr;
+	return work;
+}
+/**
+   Free the work arrays.
+*/
+static void turbreg_work_free(turbreg_work_t *work){
+	if(!work) return;
+	pthread_mutex_destroy(&work->lock);
+	cellfree(work->arr);
+	free(work);
+}
+/**
+   Get the work arrays if no other caller uses them (lock them), otherwise NULL.
+*/
+static cell *turbreg_work_get(turbreg_work_t *work){
+	if(work&&!pthread_mutex_trylock(&work->lock)){
+		return work->arr;
+	}
+	return NULL;
+}
+/**
+   Release the work arrays of turbreg_work_get().
+*/
+static void turbreg_work_put(turbreg_work_t *work, cell *arr){
+	if(arr) pthread_mutex_unlock(&work->lock);
+}
 dcell *invpsd_layers(loccell *xloc, real r0, real L0, const dmat *wt){
 	const long npsr=PN(xloc);
 	if(!wt||PN(wt)!=npsr){
@@ -65,7 +102,7 @@ invpsd_t *invpsd_new(loccell *xloc, const dcell *invpsd, int square){
 	A->xloc=xloc;
 	A->square=square;
 	A->invpsd=(dcell*)cellref(invpsd);
-	A->fftxopd=ccellnew(npsr, 1);
+	ccell *fftxopd=ccellnew(npsr, 1);
 	for(long ips=0; ips<npsr; ips++){
 		loc_t *loc=P(xloc, ips);
 		if(!loc->map) loc_create_map(loc);
@@ -77,19 +114,10 @@ invpsd_t *invpsd_new(loccell *xloc, const dcell *invpsd, int square){
 		if(square&&loc->nloc!=nx*ny){
 			error("Layer %ld is not the full square grid of its map.\n", ips);
 		}
-		P(A->fftxopd, ips)=cnew(nx, ny);
+		P(fftxopd, ips)=cnew(nx, ny);
 	}
+	A->work=turbreg_work_new((cell*)fftxopd);
 	return A;
-}
-/**
-   Copy of A for another thread: the data is shared and the work arrays are its own.
-
-   @param[in] A The regularization.
-   @return The copy. Free with invpsd_free().
-*/
-invpsd_t *invpsd_dup(const invpsd_t *A){
-	if(!A) return NULL;
-	return invpsd_new(A->xloc, A->invpsd, A->square);
 }
 /**
    Free the inverse PSD regularization.
@@ -99,7 +127,7 @@ invpsd_t *invpsd_dup(const invpsd_t *A){
 void invpsd_free(invpsd_t *A){
 	if(!A) return;
 	dcellfree(A->invpsd);
-	ccellfree(A->fftxopd);
+	turbreg_work_free(A->work);
 	free(A);
 }
 /**
@@ -128,7 +156,7 @@ fractal_t *fractal_new(loccell *xloc, real r0, real L0, const dmat *wt, real sca
 	A->L0=L0;
 	A->scale=scale;
 	A->ninit=ninit;
-	A->xopd=dcellnew(npsr, 1);
+	dcell *xopd=dcellnew(npsr, 1);
 	for(long ips=0; ips<npsr; ips++){
 		loc_t *loc=P(xloc, ips);
 		if(!loc->map) loc_create_map(loc);
@@ -137,19 +165,10 @@ fractal_t *fractal_new(loccell *xloc, real r0, real L0, const dmat *wt, real sca
 		const long nmax=MAX(loc->map->nx, loc->map->ny);
 		long nn=ninit;
 		while(nn<nmax) nn=(nn-1)*2+1;
-		P(A->xopd, ips)=dnew(nn, nn);
+		P(xopd, ips)=dnew(nn, nn);
 	}
+	A->work=turbreg_work_new((cell*)xopd);
 	return A;
-}
-/**
-   Copy of A for another thread: the parameters are the same and the work arrays are its own.
-
-   @param[in] A The regularization.
-   @return The copy. Free with fractal_free().
-*/
-fractal_t *fractal_dup(const fractal_t *A){
-	if(!A) return NULL;
-	return fractal_new(A->xloc, A->r0, A->L0, A->wt, A->scale, A->ninit);
 }
 /**
    Free the fractal regularization.
@@ -158,16 +177,16 @@ fractal_t *fractal_dup(const fractal_t *A){
 */
 void fractal_free(fractal_t *A){
 	if(!A) return;
-	dcellfree(A->xopd);
+	turbreg_work_free(A->work);
 	dfree(A->wt);
 	free(A);
 }
 /**
    Apply the inverse turbulence PSD to xin in the Fourier domain, scaled by alpha, and add to xout.
-   Not thread safe for the same A: A holds the work space. Use invpsd_dup() for each thread.
+   Thread safe: the work arrays of A are used by one caller at a time, others use temporary arrays.
 
    @param[in,out] xout The output; accumulated into. Allocated (zero) like xin if NULL.
-   @param[in] A The invpsd_t struct. Its fftxopd is used as work space.
+   @param[in] A The invpsd_t struct.
    @param[in] xin The input.
    @param[in] alpha Scaling factor.
    @param[in] xb Block index. If -1, do all blocks.
@@ -177,7 +196,8 @@ void invpsd_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int
 	if(xb!=yb) return;
 	const invpsd_t* extra=(const invpsd_t*)A;
 	dcell* invpsd=extra->invpsd;
-	ccell* fftxopd=extra->fftxopd;
+	cell* work=turbreg_work_get(extra->work);
+	ccell* fftxopd=work?ccell_cast(work):ccellnew(NX(invpsd), 1);//temporary arrays if the work arrays are in use
 	int ips1, ips2;
 	if(xb<0){/*do all cells */
 		ips1=0;
@@ -193,8 +213,9 @@ void invpsd_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int
 		if(!P(*xout, ips)) P(*xout, ips)=dnew(NX(P(xin, ips)), NY(P(xin, ips)));
 	}
 	for(int ips=ips1; ips<ips2; ips++){
-		long nx=P(fftxopd, ips)->nx;
-		long ny=P(fftxopd, ips)->ny;
+		const long nx=NX(P(invpsd, ips));
+		const long ny=NY(P(invpsd, ips));
+		if(!P(fftxopd, ips)) P(fftxopd, ips)=cnew(nx, ny);
 		if(extra->square){
 			dmat* xini=dref_reshape(P(xin, ips), nx, ny);
 			ccp_real(&P(fftxopd, ips), xini);
@@ -215,14 +236,19 @@ void invpsd_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int
 			cembed_locstat(&P(fftxopd, ips), 1, P(extra->xloc, ips), P(P(*xout, ips)), 1, 1);
 		}
 	}
+	if(work){
+		turbreg_work_put(extra->work, work);
+	}else{
+		ccellfree(fftxopd);
+	}
 }
 
 /**
    Apply the fractal regularization to xin, scaled by alpha, and add to xout.
-   Not thread safe for the same A: A holds the work space. Use fractal_dup() for each thread.
+   Thread safe: the work arrays of A are used by one caller at a time, others use temporary arrays.
 
    @param[in,out] xout The output; accumulated into. Allocated (zero) like xin if NULL.
-   @param[in] A The fractal_t struct. Its xopd is used as work space.
+   @param[in] A The fractal_t struct.
    @param[in] xin The input.
    @param[in] alpha Scaling factor.
    @param[in] xb Block index. If -1, do all blocks.
@@ -231,6 +257,8 @@ void invpsd_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int
 void fractal_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int xb, int yb){
 	if(xb!=yb) return;
 	const fractal_t* extra=(const fractal_t*)A;
+	cell* work=turbreg_work_get(extra->work);
+	dcell* xopd=work?dcell_cast(work):dcellnew(PN(extra->xloc), 1);//temporary arrays if the work arrays are in use
 	int ips1, ips2;
 	if(xb<0){/*do all cells */
 		ips1=0;
@@ -246,14 +274,25 @@ void fractal_apply(dcell** xout, const void* A, const dcell* xin, real alpha, in
 		if(!P(*xout, ips)) P(*xout, ips)=dnew(NX(P(xin, ips)), NY(P(xin, ips)));
 	}
 	for(int ips=ips1; ips<ips2; ips++){
-		dzero(P(extra->xopd, ips));
+		if(!P(xopd, ips)){
+			const long nmax=MAX(P(extra->xloc, ips)->map->nx, P(extra->xloc, ips)->map->ny);
+			long nn=extra->ninit;
+			while(nn<nmax) nn=(nn-1)*2+1;
+			P(xopd, ips)=dnew(nn, nn);
+		}
+		dzero(P(xopd, ips));
 		real r0i=extra->r0*pow(P(extra->wt, ips), -3./5.);
-		dembed_locstat(&P(extra->xopd, ips), 0, P(extra->xloc, ips), P(P(xin, ips)),
+		dembed_locstat(&P(xopd, ips), 0, P(extra->xloc, ips), P(P(xin, ips)),
 			alpha*extra->scale, 0);
-		fractal_inv(P(extra->xopd, ips),
+		fractal_inv(P(xopd, ips),
 			P(extra->xloc, ips)->dx, r0i, extra->L0, extra->ninit);
-		fractal_inv_trans(P(extra->xopd, ips),
+		fractal_inv_trans(P(xopd, ips),
 			P(extra->xloc, ips)->dx, r0i, extra->L0, extra->ninit);
-		dembed_locstat(&P(extra->xopd, ips), 1, P(extra->xloc, ips), P(P(*xout, ips)), 1, 1);
+		dembed_locstat(&P(xopd, ips), 1, P(extra->xloc, ips), P(P(*xout, ips)), 1, 1);
+	}
+	if(work){
+		turbreg_work_put(extra->work, work);
+	}else{
+		dcellfree(xopd);
 	}
 }

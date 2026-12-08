@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Shack-Hartmann and pyramid wavefront sensors and science evaluation on CPU or GPU from Python.
+"""Shack-Hartmann and pyramid wavefront sensors, science evaluation, and reconstruction on CPU or GPU from Python.
 
 The classes build the WFS from a few parameters with the MAOS lib routines in
 aolib.so (through libaos.py) and compute the subaperture images and gradients
 with the CPU routines (gpu=None) or the GPU handles of lib/wfs_gpu.h (gpu=index
 of the CUDA device; aolib.so must be compiled with CUDA). Evl evaluates the
 wavefront error and PSF of OPDs on an aperture in the same way (lib/evl_gpu.h),
-and Atm makes the OPD of moving turbulence layers (lib/atm_gpu.h).
+and Atm makes the OPD of moving turbulence layers (lib/atm_gpu.h). Tomo estimates
+the turbulence layers from the gradients of several WFS (minimum variance
+tomography) and Fit the DM commands that fit the layers, Moao those of a MOAO DM in
+each direction (lib/recon_gpu.h); Tomo.mvm() assembles the control matrix.
 The GPU keeps the data, work arrays, and FFT plans between calls; pass several
 frames at once to reduce the overhead of copying. The GPU computes in single
 precision.
@@ -24,6 +27,10 @@ Example:
     opd=atm.opd(evl.loc, nframe=100, dt=1e-3)  #(100, evl.nopd)
     rms, ptt=evl.wfe(opd)         #opd: (nframe, evl.nopd) on evl.loc; PR, TT, PTTR variance (m^2)
     psf=evl.psf(opd)              #list of the PSF of each wavelength, summed over frames
+    tomo=Tomo(D=4, dsa=0.5, ht=[0, 6e3], wt=[0.7, 0.3], r0=0.2, thetax=[0], thetay=[0], hs=[np.inf], nea=[1e-12])
+    layers=tomo.reconstruct(grad) #grad: list of the gradients of each WFS on tomo.saloc
+    fit=Fit(tomo.xloc, aloc=[aloc], aht=[0], D=4)
+    cmd=fit.solve(layers)         #list of the commands of each DM on aloc
 
 Requires numpy and libaos (MAOS_AOLIB set to the full path of aolib.so).
 """
@@ -40,7 +47,7 @@ def _is_dev(x):
 def _dev_check(x, shape, name):
     '''Check that GPU array x is C contiguous with the shape and the floating point type of the GPU code.'''
     cai=x.__cuda_array_interface__
-    itemsize=aos.lib.cuwfs_real_size()
+    itemsize=aos.lib.gpu_real_size()
     if tuple(cai['shape'])!=tuple(shape):
         raise ValueError(f'{name} should have shape {tuple(shape)}, but has {tuple(cai["shape"])}')
     if cai['typestr'][1:]!=f'f{itemsize}':
@@ -51,7 +58,7 @@ def _dev_check(x, shape, name):
 
 def _dev_zeros(like, shape):
     '''GPU array of zeros of the GPU floating point type, from the library of like (CuPy or PyTorch).'''
-    itemsize=aos.lib.cuwfs_real_size()
+    itemsize=aos.lib.gpu_real_size()
     mod=type(like).__module__.split('.')[0]
     if mod=='cupy':
         import cupy
@@ -188,13 +195,13 @@ class SHWFS:
             self._llt=llt
             self.set_sodium(llt.get('sodium'), llt.get('col', 0), model=True, sim=True, gpu=False)
         if gpu is not None:
-            self._cu=aos.cushwfs_new(lenslet, self._det, uplink, self.amp, self.illt, gpu)
+            self._cu=aos.gpu_shwfs_new(lenslet, self._det, uplink, self.amp, self.illt, gpu)
             if not self._cu:
-                raise RuntimeError('cushwfs_new failed (aolib.so without CUDA or invalid gpu)')
+                raise RuntimeError('gpu_shwfs_new failed (aolib.so without CUDA or invalid gpu)')
             if self._etf:
-                aos.cushwfs_set_etf(self._cu, self._etf, None, self.illt)
+                aos.gpu_shwfs_set_etf(self._cu, self._etf, None, self.illt)
             if seed is not None:
-                aos.cushwfs_noise(self._cu, int(seed))
+                aos.gpu_shwfs_noise(self._cu, int(seed))
         elif seed is not None: #noise on CPU as maos adds it (shwfs_det_noise())
             self._rand=aos.rand_new(int(seed))
 
@@ -236,7 +243,7 @@ class SHWFS:
             if e is not None and e is not self._etf and e is not self._etf_model:
                 aos.etf_free_do(e)
         if sim and gpu and self._cu:
-            aos.cushwfs_set_etf(self._cu, self._etf, None, self.illt)
+            aos.gpu_shwfs_set_etf(self._cu, self._etf, None, self.illt)
 
     def ints(self, opd, out=None):
         '''Subaperture images of OPD opd (m) on self.loc, (nopd,) or (nframe, nopd).
@@ -255,12 +262,12 @@ class SHWFS:
             _dev_check(out, oshape, 'out')
             #the uplink with a flat OPD (made in C when the pointer is NULL and the size is set)
             nuplink=self._uplink_opd.size if self._uplink_opd is not None else 0
-            aos.cushwfs_ints_dev(out, self._cu, opd, None, nuplink, nframe, 0, self.siglev, self.wvlwts)
+            aos.gpu_shwfs_ints_dev(out, self._cu, opd, None, nuplink, nframe, 0, self.siglev, self.wvlwts)
             return out
         opd, single=_frames(opd, self.nopd)
         nframe=opd.shape[0]
         if self._cu:
-            res=aos.cushwfs_ints(self._cu, opd, self._uplink_opd, 0, self.siglev, self.wvlwts)
+            res=aos.gpu_shwfs_ints(self._cu, opd, self._uplink_opd, 0, self.siglev, self.wvlwts)
         else: #all frames at once, with the subapertures and frames shared by the threads
             if self._work is None:
                 self._work=aos.shwfs_ints_work_new()
@@ -373,12 +380,12 @@ class SHWFS:
             if out is None:
                 out=_dev_zeros(ints, oshape)
             _dev_check(out, oshape, 'out')
-            aos.cushwfs_grad_dev(out, self._cu, ints, nframe, cfg)
+            aos.gpu_shwfs_grad_dev(out, self._cu, ints, nframe, cfg)
             return out
         nframe=ints.shape[0]
         ints=ints.reshape(nframe, -1) #the images of each frame in a C column
         if self._cu:
-            res=aos.cushwfs_grad(self._cu, ints, cfg)
+            res=aos.gpu_shwfs_grad(self._cu, ints, cfg)
         else: #the frames shared by the threads
             res=aos.shwfs_grad_frames(ints, cfg)
         res=np.asarray(res).reshape(nframe, 2*self.nsa)
@@ -387,7 +394,7 @@ class SHWFS:
     def close(self):
         '''Free the C and GPU data.'''
         if getattr(self, '_cu', None):
-            aos.cushwfs_free(self._cu)
+            aos.gpu_shwfs_free(self._cu)
             self._cu=None
         if getattr(self, '_work', None):
             aos.shwfs_ints_work_free(self._work)
@@ -562,11 +569,11 @@ class PWFS:
         self._cu=None
         self._rand=None
         if gpu is not None:
-            self._cu=aos.cupywfs_new(self._py, gpu)
+            self._cu=aos.gpu_pywfs_new(self._py, gpu)
             if not self._cu:
-                raise RuntimeError('cupywfs_new failed (aolib.so without CUDA or invalid gpu)')
+                raise RuntimeError('gpu_pywfs_new failed (aolib.so without CUDA or invalid gpu)')
             if seed is not None:
-                aos.cupywfs_noise(self._cu, int(seed), float(rne), float(bkgrnd))
+                aos.gpu_pywfs_noise(self._cu, int(seed), float(rne), float(bkgrnd))
         elif seed is not None: #noise on CPU (addnoise()), the background removed as on GPU
             self._rand=aos.rand_new(int(seed))
         self.rne=float(rne)
@@ -586,12 +593,12 @@ class PWFS:
             if out is None:
                 out=_dev_zeros(opd, oshape)
             _dev_check(out, oshape, 'out')
-            aos.cupywfs_ints_dev(out, self._cu, opd, nframe, self.siglev)
+            aos.gpu_pywfs_ints_dev(out, self._cu, opd, nframe, self.siglev)
             return out
         opd, single=_frames(opd, self.nopd)
         nframe=opd.shape[0]
         if self._cu:
-            res=np.asarray(aos.cupywfs_ints(self._cu, opd, self.siglev)).reshape(nframe, -1, self._nsa_of())
+            res=np.asarray(aos.gpu_pywfs_ints(self._cu, opd, self.siglev)).reshape(nframe, -1, self._nsa_of())
         else:
             res=np.stack([np.asarray(aos.pywfs_ints(self._py, opd[i], self.siglev)) for i in range(nframe)])
             if self._rand:
@@ -622,13 +629,13 @@ class PWFS:
             if out is None:
                 out=_dev_zeros(ints, oshape)
             _dev_check(out, oshape, 'out')
-            aos.cupywfs_grad_dev(out, self._cu, ints, nframe)
+            aos.gpu_pywfs_grad_dev(out, self._cu, ints, nframe)
             return out
         ints=np.asarray(ints, dtype=np.double)
         single=ints.ndim==2
         ints=ints.reshape(-1, *ints.shape[-2:])
         if self._cu:
-            res=np.asarray(aos.cupywfs_grad(self._cu, ints.reshape(-1, ints.shape[-1])))
+            res=np.asarray(aos.gpu_pywfs_grad(self._cu, ints.reshape(-1, ints.shape[-1])))
             res=res.reshape(ints.shape[0], -1)
         else:
             res=np.stack([np.asarray(aos.pywfs_grad(self._py, ints[i])).ravel() for i in range(ints.shape[0])])
@@ -637,7 +644,7 @@ class PWFS:
     def close(self):
         '''Free the C and GPU data.'''
         if getattr(self, '_cu', None):
-            aos.cupywfs_free(self._cu)
+            aos.gpu_pywfs_free(self._cu)
             self._cu=None
         if getattr(self, '_py', None):
             aos.pywfs_free(self._py)
@@ -674,9 +681,9 @@ class Evl:
         self._locfft=aos.locfft_new(self.loc, self.amp, self.wvl, None, oversize, 0)
         self._cu=None
         if gpu is not None:
-            self._cu=aos.cuevl_new(self.loc, self.amp, self._locfft, self.psfsize, gpu)
+            self._cu=aos.gpu_evl_new(self.loc, self.amp, self._locfft, self.psfsize, gpu)
             if not self._cu:
-                raise RuntimeError('cuevl_new failed (aolib.so without CUDA or invalid gpu)')
+                raise RuntimeError('gpu_evl_new failed (aolib.so without CUDA or invalid gpu)')
 
     def wfe(self, opd):
         '''Wavefront error of OPD opd (m) on self.loc, (nopd,) or (nframe, nopd). Returns the PR,
@@ -688,12 +695,12 @@ class Evl:
             shape=tuple(opd.__cuda_array_interface__['shape'])
             nframe=shape[0] if len(shape)==2 else 1
             _dev_check(opd, (nframe, self.nopd) if len(shape)==2 else (self.nopd,), 'opd')
-            rms, coeff=aos.cuevl_ptt_dev(self._cu, opd, nframe)
+            rms, coeff=aos.gpu_evl_ptt_dev(self._cu, opd, nframe)
             rms=np.asarray(rms).reshape(nframe, 3); coeff=np.asarray(coeff).reshape(nframe, 3)
             return (rms, coeff) if len(shape)==2 else (rms[0], coeff[0])
         opd, single=_frames(opd, self.nopd)
         if self._cu:
-            rms, coeff=aos.cuevl_ptt(self._cu, opd)
+            rms, coeff=aos.gpu_evl_ptt(self._cu, opd)
             rms=np.asarray(rms).reshape(-1, 3); coeff=np.asarray(coeff).reshape(-1, 3)
         else:
             res=[aos.loc_calc_ptt(self.loc, 0, None, self.amp, o) for o in opd]
@@ -715,11 +722,11 @@ class Evl:
                 out=[_dev_zeros(opd, (n, n)) for n in sizes]
             for iwvl, n in enumerate(sizes):
                 _dev_check(out[iwvl], (n, n), 'out')
-                aos.cuevl_psf_dev(out[iwvl], self._cu, opd, nframe, iwvl)
+                aos.gpu_evl_psf_dev(out[iwvl], self._cu, opd, nframe, iwvl)
             return out
         opd, _=_frames(opd, self.nopd)
         if self._cu:
-            return [np.asarray(p) for p in aos.cuevl_psf(self._cu, opd)]
+            return [np.asarray(p) for p in aos.gpu_evl_psf(self._cu, opd)]
         res=None
         for o in opd:
             psf=[np.abs(np.asarray(p))**2 for p in aos.locfft_psf(self._locfft, o, self.psfsize, 0)]
@@ -735,7 +742,7 @@ class Evl:
     def close(self):
         '''Free the C and GPU data.'''
         if getattr(self, '_cu', None):
-            aos.cuevl_free(self._cu)
+            aos.gpu_evl_free(self._cu)
             self._cu=None
         if getattr(self, '_locfft', None):
             aos.locfft_free(self._locfft)
@@ -772,9 +779,9 @@ class Atm:
             struct=aos.atm_screen_cfg_t)
         self._cu=None
         if gpu is not None:
-            self._cu=aos.cuatm_new(ctypes.pointer(self._cfg), gpu)
+            self._cu=aos.gpu_atm_new(ctypes.pointer(self._cfg), gpu)
             if not self._cu:
-                raise RuntimeError('cuatm_new failed (aolib.so without CUDA or invalid gpu)')
+                raise RuntimeError('gpu_atm_new failed (aolib.so without CUDA or invalid gpu)')
 
     def opd(self, loc, nframe=1, dt=1e-3, isim0=0, thetax=0, thetay=0, hs=np.inf, out=None):
         '''OPD (m) on the points loc ((2, nloc), x then y, in the pupil) seen in direction (thetax,
@@ -786,10 +793,10 @@ class Atm:
             if not self._cu:
                 raise ValueError('GPU arrays need gpu')
             _dev_check(out, (nframe, loc.shape[-1]), 'out')
-            aos.cuatm_opd_dev(out, self._cu, loc, hs, thetax, thetay, dt, isim0, nframe)
+            aos.gpu_atm_opd_dev(out, self._cu, loc, hs, thetax, thetay, dt, isim0, nframe)
             return out
         if self._cu:
-            res=aos.cuatm_opd(self._cu, loc, hs, thetax, thetay, dt, isim0, nframe)
+            res=aos.gpu_atm_opd(self._cu, loc, hs, thetax, thetay, dt, isim0, nframe)
         else:
             res=aos.atm_opd(ctypes.pointer(self._cfg), loc, hs, thetax, thetay, dt, isim0, nframe)
         res=np.asarray(res).reshape(nframe, -1)
@@ -801,7 +808,256 @@ class Atm:
     def close(self):
         '''Free the GPU data.'''
         if getattr(self, '_cu', None):
-            aos.cuatm_free(self._cu)
+            aos.gpu_atm_free(self._cu)
             self._cu=None
     def __del__(self):
         self.close()
+
+def _grid(loc, ht):
+    '''A grid (2, n) as an aoarray with its height (m) in the header, for the C loc_t (ht).'''
+    loc=np.ascontiguousarray(loc, dtype=np.double)
+    keys=dict(getattr(loc, 'keys', {}) or {})
+    keys['ht']=ht
+    return aos.aoarray(loc, header=';'.join(f'{k}={v}' for k, v in keys.items()))
+
+class Tomo:
+    '''Minimum variance tomography of turbulence layers from Shack-Hartmann WFS gradients
+    (tomo_geom_new() of lib/tomo.h): the subapertures (dsa) whose centers are within the
+    aperture D, the WFS OPD grid and the layers at dsa/pos, the biharmonic regularization
+    of the layers for Fried parameter r0, a diagonal NEA, and the global tip/tilt removed
+    from the gradients of the WFS with ttr (e.g., laser guide stars).
+
+    Args:
+        D: aperture diameter (m).
+        dsa: subaperture size (m).
+        ht, wt: height (m) and weight (fraction of the turbulence) of each layer.
+        r0: Fried parameter (m) at 0.5 micron.
+        thetax, thetay, hs: direction (radian) and range (m, inf for a natural star) of each WFS.
+        nea: noise variance (radian^2) of each gradient of each WFS.
+        ttr: remove the tip/tilt from the gradients of each WFS (bool), or None.
+        pos: points of the OPD grid and of the layers per subaperture.
+        maxit: maximum CG iterations of solve().
+        saloc: subaperture lower left corners, (2, nsa), the same for all WFS, e.g., SHWFS.saloc
+            (None: those whose centers are within D/2).
+        precond: use the Fourier domain preconditioner in CG (as maos with tomo.precond=1).
+        gpu: CUDA device index, or None for CPU.
+
+    The gradients of each WFS are (2*nsa,), x then y, on self.saloc (lower left corners);
+    the layers are on self.xloc (with the height in the header, for Fit).
+    '''
+    def __init__(self, D, dsa, ht, wt, r0, thetax, thetay, hs, nea, ttr=None, pos=2, maxit=30, saloc=None,
+                 precond=False, gpu=None):
+        f=lambda a: np.atleast_1d(np.asarray(a, dtype=np.double))
+        self.thetax, self.thetay, self.hs, self.nea=f(thetax), f(thetay), f(hs), f(nea)
+        cfg={'D':float(D), 'dsa':float(dsa), 'pos':int(pos), 'ht':f(ht), 'wt':f(wt), 'r0':float(r0),
+            'thetax':self.thetax, 'thetay':self.thetay, 'hs':self.hs, 'nea':self.nea, 'precond':int(precond), 'scale':1e-12}
+        if ttr is not None:
+            cfg['ttr']=np.atleast_1d(np.asarray(ttr, dtype=np.int64))
+        if saloc is not None:
+            cfg['saloc']=np.ascontiguousarray(saloc, dtype=np.double)
+        self.maxit=int(maxit)
+        self._fdpcg=None
+        self._geom=aos.tomo_geom_new(cfg)
+        if not self._geom:
+            raise RuntimeError('tomo_geom_new failed')
+        self._op=aos.tomo_geom_op(self._geom) #owned by _geom
+        self.saloc=list(aos.tomo_geom_saloc(self._geom)) #of each WFS
+        self.xloc=list(aos.tomo_geom_xloc(self._geom)) #of each layer
+        self.ngrad=[2*s.shape[-1] for s in self.saloc]
+        if precond: #with half for the GPU; it also works in CPU
+            self._fdpcg=aos.tomo_geom_fdpcg(self._geom, gpu is not None)
+        self._cu=None
+        if gpu is not None:
+            self._cu=aos.gpu_tomo_new(self._op, self.saloc, self._fdpcg, self.maxit, 0, gpu)
+            if not self._cu:
+                raise RuntimeError('gpu_tomo_new failed (aolib.so without CUDA or invalid gpu)')
+
+    def _layers(self, x):
+        return _cell([np.ascontiguousarray(a, dtype=np.double).ravel() for a in x])
+    def R(self, grad, alpha=1):
+        '''The right hand side: the layers (list of (nx*ny,)) from the gradients of each WFS (list).'''
+        g=_cell([np.ascontiguousarray(a, dtype=np.double).ravel() for a in grad])
+        res=aos.gpu_tomo_R(self._cu, g, alpha) if self._cu else aos.tomo_R(self._op, g, alpha)
+        return [np.asarray(a).ravel() for a in res]
+    def Rt(self, x, alpha=1):
+        '''The transpose of R: the gradients of each WFS from the layers.'''
+        res=aos.gpu_tomo_Rt(self._cu, self._layers(x), alpha) if self._cu else aos.tomo_Rt(self._op, self._layers(x), alpha)
+        return [np.asarray(a).ravel() for a in res]
+    def L(self, x, alpha=1):
+        '''The left hand side applied to the layers.'''
+        res=aos.gpu_tomo_L(self._cu, self._layers(x), alpha) if self._cu else aos.tomo_L(self._op, self._layers(x), alpha)
+        return [np.asarray(a).ravel() for a in res]
+    def solve(self, b):
+        '''Solve L x=b with CG (maxit iterations). Returns the layers and the relative residual.'''
+        if self._cu:
+            res, x=aos.gpu_tomo_solve(self._cu, self._layers(b))
+        else:
+            res, x=aos.tomo_cg(self._op, self._fdpcg, self._layers(b), self.maxit)
+        return [np.asarray(a).ravel() for a in x], float(res)
+    def reconstruct(self, grad):
+        '''The layers estimated from the gradients of each WFS: solve(R(grad)).'''
+        return self.solve(self.R(grad))[0]
+    def mvm(self, fit):
+        '''The control matrix of the minimum variance reconstructor with the DM fitting fit (a Fit made with
+        assemble=True): the DM
+        commands (all DMs concatenated) are mvm@g, with g the gradients of all WFS concatenated. Computed
+        in CPU, one actuator per thread, with maxit CG iterations of the tomography.'''
+        return np.asarray(aos.mvm_tomo_fit(fit._fit, self._op, self._fdpcg, self.maxit)).T #C is column major
+
+    def close(self):
+        '''Free the C and GPU data.'''
+        if getattr(self, '_cu', None):
+            aos.gpu_tomo_free(self._cu)
+            self._cu=None
+        if getattr(self, '_fdpcg', None):
+            aos.fdpcg_free(self._fdpcg)
+            self._fdpcg=None
+        if getattr(self, '_geom', None):
+            aos.tomo_geom_free(self._geom)
+            self._geom=None
+    def __del__(self):
+        self.close()
+
+class Fit:
+    '''Fitting of deformable mirrors to the turbulence layers (dmfit_new() of lib/dmfit.h):
+    the actuator commands that minimize the residual OPD over a circular aperture in a set of
+    directions, with CG.
+
+    Args:
+        xloc: grid of each layer ((2, n), e.g., Tomo.xloc, with its height in the header ht,
+            or given by xht).
+        aloc: actuator grid of each DM ((2, n), square grid).
+        aht: height (m) of each DM.
+        D: aperture diameter (m).
+        thetax, thetay: fitting directions (radian).
+        wt: weight of each direction (None: equal), hs: range of each (None: inf).
+        dx: sampling (m) of the fitting grid (None: that of xloc).
+        xht: height (m) of each layer if xloc has no header.
+        tikcr, maxit: Tikhonov regularization and maximum CG iterations.
+        assemble: assemble the matrices (needed by Tomo.mvm()).
+        gpu: CUDA device index, or None for CPU.
+
+    The layers and DM commands are lists of vectors on xloc and aloc.
+    '''
+    def __init__(self, xloc, aloc, aht, D, thetax=(0,), thetay=(0,), wt=None, hs=None, dx=None, xht=None,
+                 tikcr=1e-6, maxit=30, assemble=False, gpu=None):
+        f=lambda a: np.atleast_1d(np.asarray(a, dtype=np.double))
+        xht=[None]*len(xloc) if xht is None else list(f(xht))
+        self.xloc=[_grid(x, h if h is not None else float((getattr(x, 'keys', {}) or {}).get('ht', 0))) for x, h in zip(xloc, xht)]
+        self.aloc=[_grid(a, float(h)) for a, h in zip(aloc, f(aht))]
+        if dx is None:
+            dx=float(np.min(np.diff(np.unique(np.asarray(self.xloc[0])[0]))))
+        m=int(np.ceil(D/2/dx))+1 #symmetric about the center, a point beyond the aperture
+        self.floc=aos.mksqloc(2*m+1, 2*m+1, dx, dx, -m*dx, -m*dx)
+        self.W0, self.W1=aos.mkw_circular(self.floc, 0, 0, D/2)
+        thetax, thetay=f(thetax), f(thetay)
+        self.wt=np.ones(thetax.size) if wt is None else f(wt)
+        self.hs=np.full(thetax.size, np.inf) if hs is None else f(hs)
+        cfg={'xloc':self.xloc, 'floc':self.floc, 'aloc':self.aloc, 'W0':self.W0, 'W1':self.W1,
+            'thetax':thetax, 'thetay':thetay, 'wt':self.wt, 'hs':self.hs, 'alg':1, 'maxit':int(maxit),
+            'tikcr':float(tikcr), 'lrt_piston':1, 'assemble':int(assemble)}
+        self._fit=aos.dmfit_new(cfg)
+        if not self._fit:
+            raise RuntimeError('dmfit_new failed')
+        self._cu=None
+        if gpu is not None:
+            self._cu=aos.gpu_dmfit_new(self._fit, None, None, int(maxit), 0, gpu)
+            if not self._cu:
+                raise RuntimeError('gpu_dmfit_new failed (aolib.so without CUDA or invalid gpu)')
+
+    @staticmethod
+    def _vecs(v):
+        return _cell([np.ascontiguousarray(a, dtype=np.double).ravel() for a in v])
+    def rhs(self, x, alpha=1):
+        '''The right hand side: the DM commands (list) from the layers (list).'''
+        res=aos.gpu_dmfit_rhs(self._cu, self._vecs(x), alpha) if self._cu else aos.dmfit_rhs(self._fit, self._vecs(x), alpha)
+        return [np.asarray(a).ravel() for a in res]
+    def lhs(self, a, alpha=1):
+        '''The left hand side applied to the DM commands.'''
+        res=aos.gpu_dmfit_lhs(self._cu, self._vecs(a), alpha) if self._cu else aos.dmfit_lhs(self._fit, self._vecs(a), alpha)
+        return [np.asarray(v).ravel() for v in res]
+    def solve(self, x):
+        '''The DM commands (list of vectors on aloc) that best fit the layers x.'''
+        if self._cu:
+            _, a=aos.gpu_dmfit_solve(self._cu, self._vecs(x))
+        else:
+            a=aos.dmfit_solve(self._fit, self._vecs(x))
+        return [np.asarray(v).ravel() for v in a]
+
+    def close(self):
+        '''Free the C and GPU data.'''
+        if getattr(self, '_cu', None):
+            aos.gpu_dmfit_free(self._cu)
+            self._cu=None
+        if getattr(self, '_fit', None):
+            aos.dmfit_free(self._fit)
+            self._fit=None
+    def __del__(self):
+        self.close()
+
+class Moao:
+    '''Fitting of a multi-object adaptive optics (MOAO) DM in each direction (moaofit_new() of lib/moaofit.h):
+    the commands that minimize the residual OPD over a circular aperture of the layers minus the common DMs
+    in that direction, with CG.
+
+    Args:
+        aloc: actuator grid of the MOAO DM ((2, n), square grid), the same in all directions.
+        D: aperture diameter (m).
+        xloc: grid of each layer ((2, n), e.g., Tomo.xloc, with its height in the header ht).
+        thetax, thetay, hs: direction (radian) and range (m, None: inf) of each MOAO DM.
+        dmloc, dmht: actuator grid and height (m) of each common DM (e.g., of a Fit), or None.
+        dx: sampling (m) of the fitting grid (None: that of xloc).
+        lrt_ptt: constrain the piston/tip/tilt of the DM.
+        maxit: maximum CG iterations.
+        gpu: CUDA device index, or None for CPU.
+    '''
+    def __init__(self, aloc, D, xloc, thetax=(0,), thetay=(0,), hs=None, dmloc=None, dmht=None, dx=None,
+                 lrt_ptt=True, maxit=30, gpu=None):
+        f=lambda a: np.atleast_1d(np.asarray(a, dtype=np.double))
+        self.xloc=[_grid(x, float((getattr(x, 'keys', {}) or {}).get('ht', 0))) for x in xloc]
+        self.aloc=[_grid(aloc, 0.)]
+        self.dmloc=None if dmloc is None else [_grid(a, float(h)) for a, h in zip(dmloc, f(dmht))]
+        if dx is None:
+            dx=float(np.min(np.diff(np.unique(np.asarray(self.xloc[0])[0]))))
+        m=int(np.ceil(D/2/dx))+1 #symmetric about the center, a point beyond the aperture
+        self.floc=aos.mksqloc(2*m+1, 2*m+1, dx, dx, -m*dx, -m*dx)
+        self.W0, self.W1=aos.mkw_circular(self.floc, 0, 0, D/2)
+        self.thetax, self.thetay=f(thetax), f(thetay)
+        self.hs=np.full(self.thetax.size, np.inf) if hs is None else f(hs)
+        cfg={'aloc':self.aloc, 'floc':self.floc, 'W0':self.W0, 'W1':self.W1, 'D':float(D),
+            'lrt_ptt':int(lrt_ptt), 'maxit':int(maxit)}
+        self._fit=aos.moaofit_new(cfg)
+        if not self._fit:
+            raise RuntimeError('moaofit_new failed')
+        self._cu=None
+        if gpu is not None:
+            self._cu=aos.gpu_moaofit_new(self._fit, self.xloc, self.dmloc, self.thetax, self.thetay, self.hs, gpu)
+            if not self._cu:
+                raise RuntimeError('gpu_moaofit_new failed (aolib.so without CUDA or invalid gpu)')
+
+    @staticmethod
+    def _vecs(v):
+        return None if v is None else _cell([np.ascontiguousarray(a, dtype=np.double).ravel() for a in v])
+    def solve(self, x, ac=None):
+        '''The commands of the MOAO DM in each direction (list of vectors on aloc) from the layers x and
+        the commands ac of the common DMs (lists).'''
+        if ac is not None and self.dmloc is None:
+            raise ValueError('ac needs dmloc')
+        if self._cu:
+            a=aos.gpu_moaofit_solve(self._cu, self._vecs(x), self._vecs(ac))
+        else:
+            a=aos.moaofit_solve_dirs(self._fit, self.xloc, self._vecs(x), self.dmloc, self._vecs(ac),
+                self.thetax, self.thetay, self.hs)
+        return [np.asarray(v).ravel() for v in a]
+
+    def close(self):
+        '''Free the C and GPU data.'''
+        if getattr(self, '_cu', None):
+            aos.gpu_moaofit_free(self._cu)
+            self._cu=None
+        if getattr(self, '_fit', None):
+            aos.moaofit_free(self._fit)
+            self._fit=None
+    def __del__(self):
+        self.close()
+

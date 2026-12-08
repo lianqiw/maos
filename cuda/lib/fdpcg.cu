@@ -17,8 +17,8 @@
 */
 #define TIMING 0
 
-#include "tomo.h"
-#include "recon.h"
+#include "fdpcg.h"
+#define FDPCG_NOSTORE (1<<30) /*flag in perm: load but do not store (entries are below 2^29, see fdpcg_perm())*/
 
 
 /**
@@ -52,25 +52,57 @@ void cufdpcg_t::update(fdpcg_t* fdpcg){
    for layers grouped by grid size.
 
    @param[in] fdpcg CPU FDPCG data. If NULL, an empty object is created.
-   @param[in] _grid Reconstruction geometry. Kept as a reference.
+   @param[in] npsr_ Number of layers.
+   @param[in] xnx_ Size of the grid of each layer along x.
+   @param[in] xny_ Size of the grid of each layer along y.
 */
-cufdpcg_t::cufdpcg_t(fdpcg_t* fdpcg, const curecon_geom* _grid)
-	:grid(_grid), fftnc(0), fftips(), nb(0), bs(0), nby(0), nbz(0), scale(0){
+cufdpcg_t::cufdpcg_t(fdpcg_t* fdpcg, int npsr_, const long* xnx_, const long* xny_)
+	:npsr(npsr_), xnx(npsr_, 1), xny(npsr_, 1), fftnc(0), fftips(), nb(0), bs(0), nby(0), nbz(0), scale(0){
+	for(int ips=0; ips<npsr; ips++){
+		xnx[ips]=xnx_[ips];
+		xny[ips]=xny_[ips];
+	}
 	if(!fdpcg) return;
 	scale=fdpcg->scale;
 	bs=fdpcg->bs;//linear size of each block.
 	nb=fdpcg->permhf->nx/bs;//size of non-redundant block
 	update(fdpcg);
-	cp2gpu(perm, P(fdpcg->permhf), nb*bs, 1);
-	int nps=grid->npsr;
+	{
+		/*With oversampling (os>1), the half spectrum has frequencies at the
+		  Nyquist of the subaperture that appear twice in permhf, directly and
+		  as a conjugate, in the same or a different block. Both compute the
+		  same value but round differently, so only the first occurrence stores
+		  (the other is flagged with FDPCG_NOSTORE). Otherwise, the result
+		  depends on which block writes last.*/
+		const long np=nb*bs;
+		long nmax=0;
+		for(long i=0; i<np; i++){
+			long v=labs(P(fdpcg->permhf, i));
+			if(v>nmax) nmax=v;
+		}
+		if(nmax>=FDPCG_NOSTORE) error("permhf entry %ld exceeds the range\n", nmax);
+		NumArray<int> permc(np);
+		NumArray<char> seen(nmax+1);
+		for(long i=0; i<np; i++){
+			int v=(int)P(fdpcg->permhf, i);
+			int v2=abs(v);
+			if(seen[v2]){
+				v=v<0?-(v2|FDPCG_NOSTORE):(v2|FDPCG_NOSTORE);
+			}
+			seen[v2]=1;
+			permc[i]=v;
+		}
+		cp2gpu(perm, permc(), np, 1);
+	}
+	int nps=npsr;
 	int count=0;
 	int osi=-1, osj=-1;
 	NumArray<int> start(nps);
 	for(int ips=0; ips<nps; ips++){
 	/*group consecutive layers with the same grid size together in a batch fft.*/
-		if(osi!=grid->xnx[ips]||osj!=grid->xny[ips]){
-			osi=grid->xnx[ips];
-			osj=grid->xny[ips];
+		if(osi!=xnx[ips]||osj!=xny[ips]){
+			osi=xnx[ips];
+			osj=xny[ips];
 			start[count]=ips;
 			count++;
 		}
@@ -86,12 +118,12 @@ cufdpcg_t::cufdpcg_t(fdpcg_t* fdpcg, const curecon_geom* _grid)
 	for(int ic=0; ic<count; ic++){
 		int ncomp[2];
 		/*Notice the reverse in specifying dimensions. THe first element is outmost rank.*/
-		ncomp[0]=grid->xny[start[ic]];
-		ncomp[1]=grid->xnx[start[ic]];
+		ncomp[0]=xny[start[ic]];
+		ncomp[1]=xnx[start[ic]];
 
 		int nembed[2];
-		nembed[0]=grid->xnx[start[ic]]*grid->xny[start[ic]];
-		nembed[1]=grid->xnx[start[ic]];
+		nembed[0]=xnx[start[ic]]*xny[start[ic]];
+		nembed[1]=xnx[start[ic]];
 		DO(cufftPlanMany(&fft[ic], 2, ncomp,
 			nembed, 1, ncomp[0]*ncomp[1],
 			nembed, 1, ncomp[0]*ncomp[1],
@@ -101,8 +133,8 @@ cufdpcg_t::cufdpcg_t(fdpcg_t* fdpcg, const curecon_geom* _grid)
 			nembed, 1, ncomp[0]*ncomp[1],
 			FFT_T_C2R, fftips[ic+1]-fftips[ic]));
 	}
-	xhat1=cuccell(grid->npsr, 1, grid->xnx, grid->xny);
-	xhat2=cuccell(grid->npsr, 1, grid->xnx, grid->xny);
+	xhat1=cuccell(npsr, 1, xnx(), xny());
+	xhat2=cuccell(npsr, 1, xnx(), xny());
 	{
 	/*nby is blockDim.y: number of FD blocks in each threading block*/
 	/*nbz is gridDim.x: number of threading blocks to launch*/
@@ -113,18 +145,18 @@ cufdpcg_t::cufdpcg_t(fdpcg_t* fdpcg, const curecon_geom* _grid)
 	/* notice: performance may be improved by using
 	   R2C FFTs instead of C2C. Need to update perm
 	   and Mbinv to use R2C.*/
-	gpu_fdpcg_t* FDDATA=new gpu_fdpcg_t[nps];
+	cufdpcg_data_t* FDDATA=new cufdpcg_data_t[nps];
 	for(int ips=0; ips<nps; ips++){
-		FDDATA[ips].nx=grid->xnx[ips];
-		FDDATA[ips].ny=grid->xny[ips];
+		FDDATA[ips].nx=xnx[ips];
+		FDDATA[ips].ny=xny[ips];
 		if(scale){
-			FDDATA[ips].scale=1.f/sqrtf((Real)(grid->xnx[ips]*grid->xny[ips]));
+			FDDATA[ips].scale=1.f/sqrtf((Real)(xnx[ips]*xny[ips]));
 		} else{
 			FDDATA[ips].scale=1.f;
 		}
 	}
 	fddata.init(nps, 1);
-	DO(cudaMemcpy(fddata(), FDDATA, sizeof(gpu_fdpcg_t)*nps, H2D));
+	DO(cudaMemcpy(fddata(), FDDATA, sizeof(cufdpcg_data_t)*nps, H2D));
 	CUDA_CHECK_ERROR;
 	delete[] FDDATA;
 }
@@ -144,7 +176,8 @@ cufdpcg_t::cufdpcg_t(fdpcg_t* fdpcg, const curecon_geom* _grid)
    @param[out] xout Output frequency domain vector.
    @param[in] xin Input frequency domain vector.
    @param[in] Mi Block matrices, each bs*bs, stored consecutively.
-   @param[in] perm Permutation index of length nbb*bs. Negative values flag conjugation.
+   @param[in] perm Permutation index of length nbb*bs. Negative values flag
+   conjugation. Entries with FDPCG_NOSTORE are loaded but not stored.
    @param[in] nbb Number of blocks.
 */
 __global__ static void fdpcg_mul_block_sync_half(Comp* xout, const Comp* xin, Comp* Mi, int* restrict perm, int nbb){
@@ -162,7 +195,7 @@ __global__ static void fdpcg_mul_block_sync_half(Comp* xout, const Comp* xin, Co
 		int pm=0, pm2=0;
 		if(active){
 			pm=perm[ib*bs+ix];//negative value flags conjugate
-			pm2=abs(pm);
+			pm2=abs(pm)&~FDPCG_NOSTORE;
 			vin[ix]=xin[pm2];
 			if(pm<0){//doing conjugate
 				vin[ix]=Z(cuConj)(vin[ix]);
@@ -178,7 +211,9 @@ __global__ static void fdpcg_mul_block_sync_half(Comp* xout, const Comp* xin, Co
 			if(pm<0){
 				vout[ix]=Z(cuConj)(vout[ix]);
 			}
-			xout[pm2]=vout[ix];
+			if(!(abs(pm)&FDPCG_NOSTORE)){//a duplicate is stored only once
+				xout[pm2]=vout[ix];
+			}
 		}
 		__syncthreads();//wait for use of vin before it is overwritten
 	}
@@ -209,7 +244,7 @@ __device__ static inline void do_scale(Comp& a, Real b){
    @param[in,out] xall Array of per layer data pointers, scaled in place.
 */
 template<typename T> __global__ static void
-fdpcg_scale(gpu_fdpcg_t* fddata, T* const* xall){
+fdpcg_scale(cufdpcg_data_t* fddata, T* const* xall){
 	int ips=blockIdx.z;
 	int nx=fddata[ips].nx*fddata[ips].ny;
 	const int step=blockDim.x*gridDim.x;
@@ -247,7 +282,7 @@ void cufdpcg_t::Pre(curcell& xout, const curcell& xin, stream_t& stream){
 		error("xin is not continuous");
 	}
 	if(!xout){
-		xout=curcell(grid->npsr, 1, grid->xnx, grid->xny);
+		xout=curcell(npsr, 1, xnx(), xny());
 	} else if(!(xout).M()){
 		error("xout is not continuous");
 	}
@@ -264,7 +299,7 @@ void cufdpcg_t::Pre(curcell& xout, const curcell& xin, stream_t& stream){
 	CUDA_CHECK_ERROR;
 	ctoc("FFT");
 	if(scale){
-		fdpcg_scale<<<dim3(9, 1, grid->npsr), dim3(256, 1), 0, stream>>>
+		fdpcg_scale<<<dim3(9, 1, npsr), dim3(256, 1), 0, stream>>>
 			(fddata(), xhat1.pm());
 	}
 	CUDA_CHECK_ERROR;
@@ -286,7 +321,7 @@ void cufdpcg_t::Pre(curcell& xout, const curcell& xin, stream_t& stream){
 	}
 	CUDA_CHECK_ERROR;
 	if(scale){
-		fdpcg_scale<<<dim3(9, 1, grid->npsr), dim3(256, 1), 0, stream>>>
+		fdpcg_scale<<<dim3(9, 1, npsr), dim3(256, 1), 0, stream>>>
 			(fddata(), xout.pm());
 		CUDA_CHECK_ERROR;
 	}

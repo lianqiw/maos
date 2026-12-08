@@ -17,8 +17,8 @@
 */
 #include "evl_gpu.h"
 /*
-  Placeholders used when not compiled with CUDA. The functions in cuda/lib
-  replace them (weak symbols) when linked.
+  Placeholders, compiled only without CUDA (lib/Makefile.am). With
+  CUDA, the functions are in cuda/lib.
 */
 /**
    Copy an aperture to a GPU for evaluation (cuda/lib/aolib_gpu.cu).
@@ -30,7 +30,7 @@
    @param[in] igpu Index of the CUDA device.
    @return The handle, or NULL if not compiled with CUDA.
 */
-__attribute__((weak)) cuevl_t *cuevl_new(const loc_t *loc, const dmat *amp, const locfft_t *locfft, const lmat *psfsize, int igpu){
+gpu_evl_t *gpu_evl_new(const loc_t *loc, const dmat *amp, const locfft_t *locfft, const lmat *psfsize, int igpu){
 	(void)loc; (void)amp; (void)locfft; (void)psfsize; (void)igpu;
 	warning("Not compiled with CUDA.\n");
 	return NULL;
@@ -44,7 +44,7 @@ __attribute__((weak)) cuevl_t *cuevl_new(const loc_t *loc, const dmat *amp, cons
    @param[in] cuevl The handle.
    @param[in] opd The OPD on loc, one column for each frame.
 */
-__attribute__((weak)) void cuevl_ptt(dmat **rms, dmat **coeff, cuevl_t *cuevl, const dmat *opd){
+void gpu_evl_ptt(dmat **rms, dmat **coeff, gpu_evl_t *cuevl, const dmat *opd){
 	(void)rms; (void)coeff; (void)cuevl; (void)opd;
 	warning("Not compiled with CUDA.\n");
 }
@@ -56,20 +56,20 @@ __attribute__((weak)) void cuevl_ptt(dmat **rms, dmat **coeff, cuevl_t *cuevl, c
    @param[in] cuevl The handle.
    @param[in] opd The OPD on loc (m), one column for each frame.
 */
-__attribute__((weak)) void cuevl_psf(dcell **psf, cuevl_t *cuevl, const dmat *opd){
+void gpu_evl_psf(dcell **psf, gpu_evl_t *cuevl, const dmat *opd){
 	(void)psf; (void)cuevl; (void)opd;
 	warning("Not compiled with CUDA.\n");
 }
 /**
-   Free the handle made by cuevl_new().
+   Free the handle made by gpu_evl_new().
 
    @param[in] cuevl The handle.
 */
-__attribute__((weak)) void cuevl_free(cuevl_t *cuevl){
+void gpu_evl_free(gpu_evl_t *cuevl){
 	(void)cuevl;
 }
 /**
-   Same as cuevl_ptt(), with the OPD in GPU memory.
+   Same as gpu_evl_ptt(), with the OPD in GPU memory.
 
    @param[out] rms PR, TT, and PTTR variance, 3*nframe. Allocated if NULL. Skipped if rms is NULL.
    @param[out] coeff Piston, tip, and tilt coefficients, 3*nframe. Allocated if NULL. Skipped if coeff is NULL.
@@ -77,12 +77,12 @@ __attribute__((weak)) void cuevl_free(cuevl_t *cuevl){
    @param[in] opd Device pointer to the OPD, nloc*nframe.
    @param[in] nframe Number of frames.
 */
-__attribute__((weak)) void cuevl_ptt_dev(dmat **rms, dmat **coeff, cuevl_t *cuevl, const void *opd, long nframe){
+void gpu_evl_ptt_dev(dmat **rms, dmat **coeff, gpu_evl_t *cuevl, const void *opd, long nframe){
 	(void)rms; (void)coeff; (void)cuevl; (void)opd; (void)nframe;
 	warning("Not compiled with CUDA.\n");
 }
 /**
-   Same as cuevl_psf() for one wavelength, with the OPD and PSF in GPU memory.
+   Same as gpu_evl_psf() for one wavelength, with the OPD and PSF in GPU memory.
 
    @param[in,out] psf Device pointer to the PSF (psfsize*psfsize), accumulated into.
    @param[in] cuevl The handle.
@@ -90,7 +90,7 @@ __attribute__((weak)) void cuevl_ptt_dev(dmat **rms, dmat **coeff, cuevl_t *cuev
    @param[in] nframe Number of frames.
    @param[in] iwvl The wavelength index.
 */
-__attribute__((weak)) void cuevl_psf_dev(void *psf, cuevl_t *cuevl, const void *opd, long nframe, int iwvl){
+void gpu_evl_psf_dev(void *psf, gpu_evl_t *cuevl, const void *opd, long nframe, int iwvl){
 	(void)psf; (void)cuevl; (void)opd; (void)nframe; (void)iwvl;
 	warning("Not compiled with CUDA.\n");
 }

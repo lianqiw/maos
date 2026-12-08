@@ -27,10 +27,8 @@
 #if defined(__cplusplus) && !USE_CPP
 extern "C"{
 #endif
-#include "../../lib/aos.h"
-void gpu_dgemm_test();
-void gpu_dsvd_test();
-void gpu_ext_assign();
+#include "../../math/mathdef.h"
+int gpu_ext_enable(int enable);
 #if defined(__cplusplus) && !USE_CPP
 }
 #endif

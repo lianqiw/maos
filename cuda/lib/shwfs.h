@@ -18,6 +18,7 @@
 #ifndef AOS_CUDA_LIB_SHWFS_H
 #define AOS_CUDA_LIB_SHWFS_H
 #include "../math/cumath.h"
+#include "cpu.h"
 #include "noise.h"
 /**
    \file cuda/lib/shwfs.h
@@ -87,7 +88,7 @@ public:
 	Real i0sumsum;        /**<Input: sum of i0sum (grad())*/
 	curmat cogmask;       /**<Input: CoG mask (grad())*/
 	curmat i0;            /**<Input: model image of each subaperture for correlation (grad())*/
-	cunoise_t noise;      /**<Noise of the images, used by the C interface (cushwfs_noise()) if seeded*/
+	cunoise_t noise;      /**<Noise of the images, used by the C interface (gpu_shwfs_noise()) if seeded*/
 	Real rne;             /**<Read out noise (noise)*/
 	Real bkgrnd;          /**<Background per pixel (noise)*/
 	Real bkgrndc;         /**<Background per pixel removed by calibration (noise)*/
