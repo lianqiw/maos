@@ -1,0 +1,81 @@
+# .bash_profile
+for i in $HOME/work/shell/profile.d/pathmunge.sh $HOME/work/shell/profile.d/functions.sh $HOME/work/shell/profile.d/*.sh ;do
+    . $i
+done
+[ -f ~/.bashrc ] && . ~/.bashrc
+#If ALTERNATE_EDITOR is an empty string, then emacsclient starts emacs in daemon mode 
+export ALTERNATE_EDITOR=
+#. ~/work/shell/profile.d/pathmunge.sh
+pathmunge PATH /opt/bin after
+pathmunge PATH /usr/local/bin 
+
+pathmunge PATH /usr/local/cuda/bin after
+pathmunge PATH $HOME/.local/bin after
+pathmunge PATH $HOME/work/scripts after
+
+#pathmunge LD_LIBRARY_PATH /usr/local/lib
+#pathmunge PYTHONPATH $HOME/work/python
+
+export TEXINPUTS=":$HOME/Wang/Latex/Lib/:"
+export BSTINPUTS=":$HOME/Wang/Latex/Lib/:"
+export HISTIGNORE="cd:clean:history:cd ..:m:su *"
+export HISTCONTROL=ignoredups
+export LESS=Rx4 #solves git diff tab width which uses less as pager
+
+export RED="\[\e[31;40m\]"
+export GREEN="\[\e[32;40m\]"
+export YELLOW="\[\e[33;40m\]"
+export BLUE="\[\e[34;40m\]"
+export MAGENTA="\[\e[35;40m\]"
+export CYAN="\[\e[36;40m\]"
+
+export RED_BOLD="\[\e[31;1m\]"
+export GREEN_BOLD="\[\e[32;1m\]"
+export YELLOW_BOLD="\[\e[33;1m\]"
+export BLUE_BOLD="\[\e[34;1m\]"
+export MAGENTA_BOLD="\[\e[35;1m\]"
+export CYAN_BOLD="\[\e[36;1m\]"
+
+export NONE="\[\e[0m\]"
+
+#export EDITOR="emacsclient --alternate-editor=emacs --no-wait +%l %f"
+#if test "$HOSTNAME" = orion ;then
+#    if ! mount |grep $HOME/.dotshared -q ;then
+#	unionfs -o nonempty,dirs=/home2/lianqiw/dotlocal=rw $HOME/.dotshared/
+#    fi
+#fi
+#upon SSH, the SHLVL is one.
+if [ -f $HOME/.bash_lastpwd -a $SHLVL -eq 1 ] ;then
+    . $HOME/.bash_lastpwd
+    if [ -d "$lastpwd" ];then
+	cd "$lastpwd"
+    fi
+    echo '' > $HOME/.bash_lastpwd
+fi
+export PIPENV_PIPFILE=$HOME/.local/jupyterlab/Pipfile 
+export NO_AT_BRIDGE=1
+#export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig
+export XAUTHORITY=$HOME/.Xauthority
+export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+#Remove duplicated packages that caused dnf update to complain about conflicts.
+alias dnf_fix='sudo dnf remove `sudo dnf repoquery --duplicated --latest-limit=-1`'
+
+export PYTHON=python
+#MAOS specifics
+#export MAKEOVERRIDES="--no-print-directory"
+
+#pathmunge PATH $HOME/.local/$HOSTNAME after
+
+
+#eval "$($HOME/.local/conda3/bin/conda shell.bash hook)"
+
+#alias tmux='/usr/bin/tmux -CC attach || /usr/bin/tmux -CC'
+alias tmux='tmux -CC new -A -s main'
+alias docker="\podman"
+export PODMAN_USERNS=keep-id
+export LIBVIRT_DEFAULT_URI="qemu:///system"
+#remove a pci device with #echo 1 > /sys/bus/pci/devices/0000:02:00.0/remove
+#alias chmod_group_permission_x='find . -type d -exec chmod g+x {} +'
+alias chmod_group_permission='\chmod g+rX'
+alias ipython='pipenv run ipython'
+alias fixssh='eval "$(command tmux show-environment -s SSH_AUTH_SOCK)"'

@@ -1,0 +1,52 @@
+#### /etc/skel/.bashrc
+#
+# This file is sourced by all *interactive* bash shells on startup,
+# including some apparently interactive shells such as scp and rcp
+# that can't tolerate any output.  So make sure this doesn't display
+# anything or bad things will happen !
+
+
+# Test for an interactive shell.  There is no need to set anything
+# past this point for scp and rcp, and it's important to refrain from
+# outputting anything in those cases.
+
+
+if [[ $- != *i* ]] ; then
+	# Shell is non-interactive.  Be done now!
+	return
+fi
+
+PS1="\[\033[00;32m\]\h\[\033[00;33m\][\t]\[\033[00;34m\]:\w\n\$\[\033[00m\]"
+
+#if [ -n "$GNOME_KEYRING_PID" ]; then
+#    if ! ps -p $GNOME_KEYRING_PID >/dev/null 2>&1;then
+#	unset GNOME_KEYRING_CONTROL
+#    fi
+    #eval $(gnome-keyring-daemon --start)
+    #export SSH_AUTH_SOCK
+    #export GPG_AGENT_INFO
+    #export GNOME_KEYRING_CONTROL
+#fi
+
+#unset LD_PRELOAD
+
+#if [[ -n "$PS1" ]] && [[ -z "$TMUX" ]] && [[ -n "$SSH_CONNECTION" ]]; then
+#  tmux attach-session -t ssh_tmux || tmux new-session -s ssh_tmux
+#fi
+alias curl='curl -JLO'
+
+tabs -4
+export EDITOR="/usr/bin/vim"
+export XMODIFIERS=@im=FCITX
+export GTK_IM_MODULE="fcitx"
+export QT_IM_MODULE="fcitx"
+export SUDO_EDITOR=/usr/bin/vim
+if [ -z "$LS_COLORS" ];then
+    eval `dircolors`
+fi
+LS_COLORS+=':*.conf=00;33:*.bin=00;32:*.fits=00;36:*.log=00;31'
+export SSH_ASKPASS_REQUIRE=never
+if [[ -n "$TMUX" ]]; then
+    eval "$(command tmux show-environment -s SSH_AUTH_SOCK 2>/dev/null)"
+fi
+

@@ -1,0 +1,33 @@
+#!/bin/sh
+
+if grep -q "\-f"  <<< "$*" ;then
+    force=1
+else
+    force=0
+fi
+echo force=$force-
+if [ $# -eq 0 -o "$*" = "-f" ]; then
+    echo Please specify files
+    exit
+else
+    files="$@"    
+fi
+#echo $files
+echo $files |grep -q "\*" && exit
+#exit
+for i in $files
+  do
+  j=${i%png}png
+  if [ "$i" != "$j" ] ; then
+      echo $i is not png file
+  else
+      i2=${i%png}eps
+      if [ -f $i2 -a $i2 -nt $i -a $force -eq 0 ];then
+	  echo "$i2 is newer, skipping... use -f to override"
+      else
+	  echo Converting $i2 ...
+	  #convert  $i -compress lzw eps2:$i2 || exit
+	  convert  $i eps:$i2 || exit
+      fi
+  fi
+done

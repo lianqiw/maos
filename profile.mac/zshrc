@@ -1,0 +1,4 @@
+
+for fn in ps1.sh alias.sh;do
+	test -f ~/work/shell/profile.mac/$fn && . ~/work/shell/profile.mac/$fn
+done

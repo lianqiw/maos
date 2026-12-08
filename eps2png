@@ -1,0 +1,61 @@
+#!/bin/sh
+#. /etc/profile
+#. ~/.bash_profile
+
+do_convert_gs(){
+    echo "Converting $1 to $2 using gs"	 
+    bound=($(head -n 20 $1 |grep BoundingBox |cut -d ':' -f 2-))
+    #Output letter size
+    gs -dBATCH -dNOPAUSE -sDEVICE=pngalpha -g612x792 -q -sOutputFile="$2"  "$1" || exit
+    width=$((${bound[2]}-${bound[0]}-1))
+    height=$((${bound[3]}-${bound[1]}-1))
+    xc=$((${bound[0]}))
+    #imagemagick count from the top
+    yc=$((792-${bound[3]}+1))
+    #convert -crop ${width}x${height}+${xc}+${yc} "$2" "$2" || exit
+#imagemagick calls
+    gs -q -dQUIET -dPARANOIDSAFER -dBATCH -dNOPAUSE -dNOPROMPT -dMaxBitmap=500000000 -dAlignToPixels=0 -dGridFitTT=0 -sDEVICE=pam -dTextAlphaBits=4 -dGraphicsAlphaBits=4 -r72x72 -g490x399 -sOutputFile=/tmp/magick-XXmBA86i -f/tmp/magick-XXu25oKg -f/tmp/magick-XXicJRn
+}
+do_convert(){
+    echo "Converting $1 to $2 using imagemagick convert"
+    convert -density 220 "$1" "$2"
+    #do_convert_gs "$@"
+}
+if grep -q "\-f"  <<< "$*" ;then
+    force=1
+else
+    force=0
+fi
+echo force=$force-
+if [ $# -eq 0 -o "$*" = "-f" ]; then
+    files="*.eps"
+    echo Convert all eps files in current folder to png
+else
+    files="$@"    
+fi
+#echo $files
+echo $files |grep -q "\*" && exit
+#exit
+for i in $files
+  do
+  j=${i%eps}eps
+  if [ "$i" != "$j" ] ; then
+      echo $i is not eps file
+  else
+      i2=${i%eps}png
+      if [ -f $i2 -a $i2 -nt $i -a $force -eq 0 ];then
+	  echo "$i2 is newer, skipping... use -f to override"
+      else
+	  echo Converting $i2 ...
+	  if  [ "$(head -n 1 $i)" = "%!PS-Adobe-2.0 EPSF-1.2" ]; then
+	      if $(head -n 2 $i |grep -q R200);then
+		  do_convert  $i $i2
+	      else
+		  do_convert_gs  $i $i2 #using gs
+	      fi
+	  else
+	      do_convert  $i $i2
+	  fi
+      fi
+  fi
+done
