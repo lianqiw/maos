@@ -18,6 +18,7 @@
 #ifndef AOS_CUDA_LIB_EVL_H
 #define AOS_CUDA_LIB_EVL_H
 #include "../math/cumath.h"
+#include "cpu.h"
 /**
    \file cuda/lib/evl.h
    Science evaluation of OPDs on an aperture in GPU: piston/tip/tilt (and NGS

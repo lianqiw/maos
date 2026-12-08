@@ -26,7 +26,7 @@
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <sys/mman.h>
-#include "../lib/aos.h"
+#include "../math/mathdef.h"
 
 int nbuf=65536;
 

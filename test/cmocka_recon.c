@@ -15,6 +15,7 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include "../lib/aos.h"
 #include "unittest.h"
 /*
   Tests of the reconstruction building blocks in lib/: preconditioned
@@ -1030,6 +1031,19 @@ static void recon_dmclip(void **state){
 	}
 	lfree(stuck); dfree(stroke); dfree(cmd); dfree(cmd2); dfree(cmd3); locfree(aloc);
 }
+/** Arguments of turbreg_thread(). */
+typedef struct{
+	exfun_t fun;
+	void *data;
+	const dcell *in;
+	dcell *out;
+}turbreg_thread_t;
+/** Apply the regularization in a thread. */
+static void *turbreg_thread(void *p){
+	turbreg_thread_t *t=(turbreg_thread_t *)p;
+	t->fun(&t->out, t->data, t->in, 1, -1, -1);
+	return NULL;
+}
 /**
    invpsd_apply() and fractal_apply(): a Fourier mode on a square grid is
    scaled by the inverse PSD at its frequency; the operators are symmetric and
@@ -1065,7 +1079,7 @@ static void recon_turbreg(void **state){
 	invpsd_apply(&y2, A, x, 1, 0, 1);
 	assert_dmat_near(P(y2, 0), P(y, 0), 0);
 	invpsd_free(A); dcellfree(psd);
-	/*embedded (circular) grid: symmetric and positive; the copy agrees*/
+	/*embedded (circular) grid: symmetric and positive; concurrent callers (temporary work arrays) agree*/
 	loccell *cir=loccellnew(1, 1);
 	P(cir, 0)=mkannloc(n*dx*0.8, 0, dx, 0);
 	psd=invpsd_layers(cir, 0.2, 30, wt);
@@ -1079,19 +1093,25 @@ static void recon_turbreg(void **state){
 	for(int ialg=0; ialg<2; ialg++){
 		exfun_t fun=ialg==0?invpsd_apply:fractal_apply;
 		void *dat=ialg==0?(void*)A:(void*)F;
-		void *dup=ialg==0?(void*)invpsd_dup(A):(void*)fractal_dup(F);
 		dcell *Aa=dcellnew_same(1, 1, nloc, 1);
 		dcell *Ab=dcellnew_same(1, 1, nloc, 1);
-		dcell *Aa2=dcellnew_same(1, 1, nloc, 1);
 		fun(&Aa, dat, a, 1, -1, -1);
 		fun(&Ab, dat, b, 1, -1, -1);
-		fun(&Aa2, dup, a, 1, -1, -1);
+		turbreg_thread_t td[4];
+		pthread_t th[4];
+		for(int it=0; it<4; it++){
+			td[it]=(turbreg_thread_t){fun, dat, a, dcellnew_same(1, 1, nloc, 1)};
+			pthread_create(&th[it], NULL, turbreg_thread, &td[it]);
+		}
+		for(int it=0; it<4; it++){
+			pthread_join(th[it], NULL);
+			assert_dmat_near(P(td[it].out, 0), P(Aa, 0), 0);
+			dcellfree(td[it].out);
+		}
 		const real ab=ddot(P(b, 0), P(Aa, 0));
 		assert_float_equal(ab, ddot(P(a, 0), P(Ab, 0)), 1e-8*sqrt(ddot(P(a, 0), P(Aa, 0))*ddot(P(b, 0), P(Ab, 0))));
 		assert_true(ddot(P(a, 0), P(Aa, 0))>0);
-		assert_dmat_near(P(Aa2, 0), P(Aa, 0), 0);
-		if(ialg==0) invpsd_free((invpsd_t*)dup); else fractal_free((fractal_t*)dup);
-		dcellfree(Aa); dcellfree(Ab); dcellfree(Aa2);
+		dcellfree(Aa); dcellfree(Ab);
 	}
 	fractal_free(F); invpsd_free(A); dcellfree(psd);
 	dcellfree(a); dcellfree(b); dcellfree(x); dcellfree(y); dcellfree(y2);

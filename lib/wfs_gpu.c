@@ -17,8 +17,8 @@
 */
 #include "wfs_gpu.h"
 /*
-  Placeholders used when not compiled with CUDA. The functions in cuda/lib
-  replace them (weak symbols) when linked.
+  Placeholders, compiled only without CUDA (lib/Makefile.am). With
+  CUDA, the functions are in cuda/lib.
 */
 /**
    Copy a pyramid WFS to a GPU (cuda/lib/aolib_gpu.cu).
@@ -27,7 +27,7 @@
    @param[in] igpu Index of the CUDA device.
    @return The handle, or NULL if not compiled with CUDA.
 */
-__attribute__((weak)) cupywfs_t *cupywfs_new(const pywfs_t *pywfs, int igpu){
+gpu_pywfs_t *gpu_pywfs_new(const pywfs_t *pywfs, int igpu){
 	(void)pywfs; (void)igpu;
 	warning("Not compiled with CUDA.\n");
 	return NULL;
@@ -41,7 +41,7 @@ __attribute__((weak)) cupywfs_t *cupywfs_new(const pywfs_t *pywfs, int igpu){
    @param[in] opd The OPD on pywfs->locfft->loc (m), one column for each frame.
    @param[in] siglev The signal level per subaperture.
 */
-__attribute__((weak)) void cupywfs_ints(dmat **ints, cupywfs_t *cupywfs, const dmat *opd, real siglev){
+void gpu_pywfs_ints(dmat **ints, gpu_pywfs_t *cupywfs, const dmat *opd, real siglev){
 	(void)ints; (void)cupywfs; (void)opd; (void)siglev;
 	warning("Not compiled with CUDA.\n");
 }
@@ -52,24 +52,9 @@ __attribute__((weak)) void cupywfs_ints(dmat **ints, cupywfs_t *cupywfs, const d
    @param[in] cupywfs The handle.
    @param[in] ints The intensity, nsa*(nside*nframe).
 */
-__attribute__((weak)) void cupywfs_grad(dmat **grad, cupywfs_t *cupywfs, const dmat *ints){
+void gpu_pywfs_grad(dmat **grad, gpu_pywfs_t *cupywfs, const dmat *ints){
 	(void)grad; (void)cupywfs; (void)ints;
 	warning("Not compiled with CUDA.\n");
-}
-/**
-   Pyramid WFS interaction matrix in GPU, as pywfs_mkg() without distortion.
-
-   @param[in] cupywfs The handle.
-   @param[in] locin Locations where the modes are defined.
-   @param[in] mod Modes to poke, one per column. NULL to poke each point of locin.
-   @param[in] displacex Displacement along x of locin from the WFS pupil (m).
-   @param[in] displacey Displacement along y of locin from the WFS pupil (m).
-   @return The interaction matrix, or NULL if not compiled with CUDA.
-*/
-__attribute__((weak)) dmat *cupywfs_mkg(cupywfs_t *cupywfs, const loc_t *locin, const dmat *mod, real displacex, real displacey){
-	(void)cupywfs; (void)locin; (void)mod; (void)displacex; (void)displacey;
-	warning("Not compiled with CUDA.\n");
-	return NULL;
 }
 /**
    Copy a Shack-Hartmann WFS to a GPU (cuda/lib/aolib_gpu.cu).
@@ -82,7 +67,7 @@ __attribute__((weak)) dmat *cupywfs_mkg(cupywfs_t *cupywfs, const loc_t *locin, 
    @param[in] igpu Index of the CUDA device.
    @return The handle, or NULL if not compiled with CUDA.
 */
-__attribute__((weak)) cushwfs_t *cushwfs_new(const shwfs_lenslet_t *lenslet, const shwfs_det_t *det, const beam_t *uplink,
+gpu_shwfs_t *gpu_shwfs_new(const shwfs_lenslet_t *lenslet, const shwfs_det_t *det, const beam_t *uplink,
 	const dmat *amp, int icol, int igpu){
 	(void)lenslet; (void)det; (void)uplink; (void)amp; (void)icol; (void)igpu;
 	warning("Not compiled with CUDA.\n");
@@ -96,7 +81,7 @@ __attribute__((weak)) cushwfs_t *cushwfs_new(const shwfs_lenslet_t *lenslet, con
    @param[in] etf2 Second ETF for interpolation. May be NULL.
    @param[in] illt Column of the ETFs to use (the LLT).
 */
-__attribute__((weak)) void cushwfs_set_etf(cushwfs_t *cushwfs, const etf_t *etf, const etf_t *etf2, int illt){
+void gpu_shwfs_set_etf(gpu_shwfs_t *cushwfs, const etf_t *etf, const etf_t *etf2, int illt){
 	(void)cushwfs; (void)etf; (void)etf2; (void)illt;
 	warning("Not compiled with CUDA.\n");
 }
@@ -112,7 +97,7 @@ __attribute__((weak)) void cushwfs_set_etf(cushwfs_t *cushwfs, const etf_t *etf,
    @param[in] siglev Photons per frame of a fully illuminated subaperture.
    @param[in] wvlwts Fraction of the photons in each wavelength.
 */
-__attribute__((weak)) void cushwfs_ints(dmat **ints, cushwfs_t *cushwfs, const dmat *opd, const dmat *uplink_opd, real etf2wt,
+void gpu_shwfs_ints(dmat **ints, gpu_shwfs_t *cushwfs, const dmat *opd, const dmat *uplink_opd, real etf2wt,
 	real siglev, const dmat *wvlwts){
 	(void)ints; (void)cushwfs; (void)opd; (void)uplink_opd; (void)etf2wt; (void)siglev; (void)wvlwts;
 	warning("Not compiled with CUDA.\n");
@@ -128,12 +113,12 @@ __attribute__((weak)) void cushwfs_ints(dmat **ints, cushwfs_t *cushwfs, const d
    @param[in] ints Images, pixpsax*pixpsay of each subaperture in turn for each frame (column).
    @param[in] cfg The configuration as for shwfs_grad(); det is not used (the handle has it).
 */
-__attribute__((weak)) void cushwfs_grad(dmat **grad, cushwfs_t *cushwfs, const dmat *ints, const shwfs_grad_cfg_t *cfg){
+void gpu_shwfs_grad(dmat **grad, gpu_shwfs_t *cushwfs, const dmat *ints, const shwfs_grad_cfg_t *cfg){
 	(void)grad; (void)cushwfs; (void)ints; (void)cfg;
 	warning("Not compiled with CUDA.\n");
 }
 /**
-   Add noise to the images of cushwfs_ints() and cushwfs_ints_dev(): photon
+   Add noise to the images of gpu_shwfs_ints() and gpu_shwfs_ints_dev(): photon
    noise of the signal and background, read out noise, and the removal of the
    calibrated background, with the levels of the detector (rne, bkgrnd,
    bkgrndc, qe, bkgrnd2, bkgrnd2c of the column of the WFS).
@@ -141,7 +126,7 @@ __attribute__((weak)) void cushwfs_grad(dmat **grad, cushwfs_t *cushwfs, const d
    @param[in] cushwfs The handle.
    @param[in] seed Seed of the random numbers. Negative: no noise.
 */
-__attribute__((weak)) void cushwfs_noise(cushwfs_t *cushwfs, int seed){
+void gpu_shwfs_noise(gpu_shwfs_t *cushwfs, int seed){
 	(void)cushwfs; (void)seed;
 	warning("Not compiled with CUDA.\n");
 }
@@ -150,19 +135,27 @@ __attribute__((weak)) void cushwfs_noise(cushwfs_t *cushwfs, int seed){
 
    @param[in] cushwfs The handle.
 */
-__attribute__((weak)) void cushwfs_free(cushwfs_t *cushwfs){
+void gpu_shwfs_free(gpu_shwfs_t *cushwfs){
 	(void)cushwfs;
+}
+/**
+   Number of CUDA devices available to the gpu_* functions.
+
+   @return 0 if not compiled with CUDA.
+*/
+int gpu_count(void){
+	return 0;
 }
 /**
    Size of the floating point type of the GPU arrays of the *_dev functions.
 
    @return 4 or 8, or 0 if not compiled with CUDA.
 */
-__attribute__((weak)) int cuwfs_real_size(void){
+int gpu_real_size(void){
 	return 0;
 }
 /**
-   cupywfs_ints() with arrays in GPU memory.
+   gpu_pywfs_ints() with arrays in GPU memory.
 
    @param[in,out] ints Intensities, nsa*nside per frame, accumulated into.
    @param[in] cupywfs The handle.
@@ -170,24 +163,24 @@ __attribute__((weak)) int cuwfs_real_size(void){
    @param[in] nframe Number of frames.
    @param[in] siglev The signal level per subaperture.
 */
-__attribute__((weak)) void cupywfs_ints_dev(void *ints, cupywfs_t *cupywfs, const void *opd, long nframe, real siglev){
+void gpu_pywfs_ints_dev(void *ints, gpu_pywfs_t *cupywfs, const void *opd, long nframe, real siglev){
 	(void)ints; (void)cupywfs; (void)opd; (void)nframe; (void)siglev;
 	warning("Not compiled with CUDA.\n");
 }
 /**
-   cupywfs_grad() with arrays in GPU memory.
+   gpu_pywfs_grad() with arrays in GPU memory.
 
    @param[out] grad Gradients, nsa*ng per frame.
    @param[in] cupywfs The handle.
    @param[in] ints Intensities, nsa*nside per frame.
    @param[in] nframe Number of frames.
 */
-__attribute__((weak)) void cupywfs_grad_dev(void *grad, cupywfs_t *cupywfs, const void *ints, long nframe){
+void gpu_pywfs_grad_dev(void *grad, gpu_pywfs_t *cupywfs, const void *ints, long nframe){
 	(void)grad; (void)cupywfs; (void)ints; (void)nframe;
 	warning("Not compiled with CUDA.\n");
 }
 /**
-   cushwfs_ints() with arrays in GPU memory.
+   gpu_shwfs_ints() with arrays in GPU memory.
 
    @param[in,out] ints Images, pixpsax*pixpsay of each subaperture (nsa) per frame, accumulated into.
    @param[in] cushwfs The handle.
@@ -200,26 +193,26 @@ __attribute__((weak)) void cupywfs_grad_dev(void *grad, cupywfs_t *cupywfs, cons
    @param[in] siglev Photons per frame of a fully illuminated subaperture.
    @param[in] wvlwts Fraction of the photons in each wavelength (CPU array).
 */
-__attribute__((weak)) void cushwfs_ints_dev(void *ints, cushwfs_t *cushwfs, const void *opd, const void *uplink_opd, long nuplink,
+void gpu_shwfs_ints_dev(void *ints, gpu_shwfs_t *cushwfs, const void *opd, const void *uplink_opd, long nuplink,
 	long nframe, real etf2wt, real siglev, const dmat *wvlwts){
 	(void)ints; (void)cushwfs; (void)opd; (void)uplink_opd; (void)nuplink; (void)nframe; (void)etf2wt; (void)siglev; (void)wvlwts;
 	warning("Not compiled with CUDA.\n");
 }
 /**
-   cushwfs_grad() with arrays in GPU memory.
+   gpu_shwfs_grad() with arrays in GPU memory.
 
    @param[out] grad Gradients, 2*nsa per frame.
    @param[in] cushwfs The handle.
    @param[in] ints Images, pixpsax*pixpsay of each subaperture per frame.
    @param[in] nframe Number of frames.
-   @param[in] cfg The configuration as for cushwfs_grad() (CPU arrays).
+   @param[in] cfg The configuration as for gpu_shwfs_grad() (CPU arrays).
 */
-__attribute__((weak)) void cushwfs_grad_dev(void *grad, cushwfs_t *cushwfs, const void *ints, long nframe, const shwfs_grad_cfg_t *cfg){
+void gpu_shwfs_grad_dev(void *grad, gpu_shwfs_t *cushwfs, const void *ints, long nframe, const shwfs_grad_cfg_t *cfg){
 	(void)grad; (void)cushwfs; (void)ints; (void)nframe; (void)cfg;
 	warning("Not compiled with CUDA.\n");
 }
 /**
-   Add noise to the intensities of cupywfs_ints() and cupywfs_ints_dev():
+   Add noise to the intensities of gpu_pywfs_ints() and gpu_pywfs_ints_dev():
    photon noise of the signal and background, and read out noise; the
    background is removed.
 
@@ -228,7 +221,7 @@ __attribute__((weak)) void cushwfs_grad_dev(void *grad, cushwfs_t *cushwfs, cons
    @param[in] rne Read out noise (electron) per pixel.
    @param[in] bkgrnd Background (photon) per pixel per frame.
 */
-__attribute__((weak)) void cupywfs_noise(cupywfs_t *cupywfs, int seed, real rne, real bkgrnd){
+void gpu_pywfs_noise(gpu_pywfs_t *cupywfs, int seed, real rne, real bkgrnd){
 	(void)cupywfs; (void)seed; (void)rne; (void)bkgrnd;
 	warning("Not compiled with CUDA.\n");
 }
@@ -237,6 +230,6 @@ __attribute__((weak)) void cupywfs_noise(cupywfs_t *cupywfs, int seed, real rne,
 
    @param[in] cupywfs The handle.
 */
-__attribute__((weak)) void cupywfs_free(cupywfs_t *cupywfs){
+void gpu_pywfs_free(gpu_pywfs_t *cupywfs){
 	(void)cupywfs;
 }

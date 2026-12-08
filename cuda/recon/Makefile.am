@@ -1,10 +1,10 @@
 AM_CFLAGS=-I $(top_srcdir)
 AM_LDFLAGS=$(CUDA_LDFLAGS)
 #In the order of include:
-HEADER_LIB=fdpcg.h  fit.h  gpu_recon.h  pcg.h  recon.h  recon_geom.h  solve.h  tomo.h moao.h
+HEADER_LIB=gpu_recon.h  recon.h  recon_geom.h
 #cuwfs.cu cuwfs.h
 EXTRA_DIST=$(HEADER_LIB)
-SRCS=fdpcg.cu  fit.cu  mvm_direct.cu  mvm_trans.cu  pcg.cu  recon.cu  recon_geom.cu  solve.cu  tomo.cu moao.cu
+SRCS=mvm_direct.cu  mvm_trans.cu  recon.cu  recon_geom.cu  moao.cu
 
 if USE_CUDA
 lib_LTLIBRARIES=libcurecon.la

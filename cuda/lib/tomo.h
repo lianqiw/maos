@@ -15,16 +15,17 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_CUDA_TOMO_H
-#define AOS_CUDA_TOMO_H
+#ifndef AOS_CUDA_LIB_TOMO_H
+#define AOS_CUDA_LIB_TOMO_H
 #include "solve.h"
-#include "recon_geom.h"
 #include "fdpcg.h"
+/**
+   \file cuda/lib/tomo.h
+   Tomography operators in GPU, as tomo_R(), tomo_Rt(), and tomo_L() of
+   lib/tomo.h, with the layers on square grids.
+*/
 
 typedef struct gpu_gp_t{
-	int ipowfs;
-	int nwfs; //number of wfs in this group
-	int jwfs; //wfs index in this group.
 	int(*saptr)[2];//index in ploc for lower left corner of subaperture
 	Real* PTTF;
 	Real* PLHS;//PTTF or PFF for the left hand side; NULL to skip.
@@ -38,7 +39,7 @@ typedef struct gpu_gp_t{
 	Real oxp, oyp;/*pmap origin*/
 	const Real(*neai)[3];
 	//Must have empty constructor since the array may be in GPU memory.
-	gpu_gp_t(){};//:ipowfs(0),nwfs(0),jwfs(0),saptr(0),PTT(0),PDF(0),PDFTT(0),dsa(0),nsa(0),GPp(0),GPscale(0),pos(0),nxp(0),dxp(0),dyp(0),oxp(0),oyp(0){}
+	gpu_gp_t(){};
 }gpu_gp_t;
 struct lap_t{
 	int nxps, nyps;
@@ -46,8 +47,23 @@ struct lap_t{
 	int zzi;
 	Real zzv;
 };
-class cutomo_grid:public cusolve_r, public cusolve_cg{
-	const curecon_geom* grid;
+/**
+   Tomography in GPU, made from the inputs of the CPU operators (tomo_op_t of
+   lib/tomo.h, which must use ray tracing on square layer grids, xmap, and the
+   laplacian regularization L2 of laplacian_map()) and the subaperture
+   locations of each WFS. The gradient operator GP of a WFS aligned with its
+   subapertures is applied without the sparse matrix. The modes removed from
+   the gradients (TTF) must be the tip/tilt (and focus) of the subapertures;
+   only their projectors PTTF (and PTTF_LHS) are used. The data shared by WFS
+   (the same GP, NEA, or saloc) are copied once.
+*/
+class cutomo_t:public cusolve_r, public cusolve_cg{
+	cugrid_t pmap;     /**<Grid of the WFS OPD*/
+	cugridcell xmap;   /**<Grid of each layer, with the wind velocity for prediction*/
+	int npsr=0;        /**<Number of layers*/
+	Array<long> xnx;   /**<Size of each layer along x*/
+	Array<long> xny;   /**<Size of each layer along y*/
+	Array<long> ngrad; /**<Number of gradients of each WFS*/
 	curmat wfsrot;
 	/*Temporary data*/
 	curcell opdwfs;
@@ -58,7 +74,7 @@ class cutomo_grid:public cusolve_r, public cusolve_cg{
 	/*Configuration data*/
 	curcell neai;
 	curcell PTTF;  /**< Global tip/tilt and optionally focus*/
-	curcell PFF;  /**<Focal removal*/
+	curcell PLHS;  /**<Projector of the modes removed in L (PTTF_LHS)*/
 	NumCell<int, Gpu> saptr;
 	NumCell<short2, Gpu> GPp;
 	Array<Real> GPscale;
@@ -73,11 +89,14 @@ class cutomo_grid:public cusolve_r, public cusolve_cg{
 	void do_gp(curcell& grad, const curcell& opdwfs, int ptt, int lhs, stream_t& stream);
 	void do_gpt(curcell& opdwfs, curcell& grad, int ptt, stream_t& stream);
 public:
-	cutomo_grid(const parms_t* parms, const recon_t* recon, const curecon_geom* _grid);
-	void init_hx(const parms_t* parms, const recon_t* recon);
+	cutomo_t(const tomo_op_t* op, const loccell* saloc, int maxit, int cgwarm);
+	void update(const tomo_op_t* op);
 	void update_fdpcg(fdpcg_t* fdpcg){
 		dynamic_cast<cufdpcg_t*>(precond)->update(fdpcg);
 	}
+	int Npsr() const{ return npsr; }
+	const long* Xnx() const{ return xnx(); }
+	const long* Xny() const{ return xny(); }
 	void HX(const curcell& xin, Real alpha, stream_t& stream);
 	void HXT(curcell& xout, Real alpha, stream_t& stream);
 	virtual void R(curcell& out, Real beta,
@@ -86,7 +105,7 @@ public:
 		const curcell& xin, Real alpha, stream_t& stream);
 	virtual void Rt(curcell& out, Real beta,
 		const curcell& xin, Real alpha, stream_t& stream);
-	~cutomo_grid(){}
+	~cutomo_t(){}
 };
 
 

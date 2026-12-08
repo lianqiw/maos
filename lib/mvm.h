@@ -15,19 +15,18 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#include "../lib/aos.h"
-int main(){
-    ccell *psf;
-    int nsim=5000;
-    for(int iwfs=6; iwfs<64; iwfs++){
-	zfarr *ca=zfarr_init(nsim,1,"psfout_wfs%d.bin",iwfs);
-	for(int isim=0; isim<nsim; isim++){
-	    if(isim%100==0)
-		dbg("iwfs=%d, isim=%d\n",iwfs,isim);
-	    psf=ccellread("psfout/psfout_wfs%d_isim%d.bin",iwfs,isim);
-	    zfarr_push(ca, isim, psf);
-	    ccellfree(psf);
-	}
-	zfarr_close(ca);
-    }
-}
+#ifndef AOS_LIB_MVM_H
+#define AOS_LIB_MVM_H
+#include "muv.h"
+#include "tomo.h"
+#include "dmfit.h"
+/**
+   \file mvm.h
+   Assembly of the matrix vector multiply (MVM) control matrix of the minimum
+   variance reconstructor, a=FL^-1*FR*RL^-1*RR*g, from the operators of
+   tomography (RR, RL) and DM fitting (FR, FL), one actuator at a time.
+*/
+dmat *mvm_mvr(const muv_t *FL, const muv_t *FR, const muv_t *RL, const muv_t *RR,
+	const lmat *nact, const lmat *ngrad, const dcell *actcpl);
+dmat *mvm_tomo_fit(const dmfit_t *fit, const tomo_op_t *op, const fdpcg_t *fdpcg, int maxit);
+#endif

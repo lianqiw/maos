@@ -29,22 +29,22 @@
    be freed before it.
 */
 /**
-   Evaluation on an aperture in GPU, made by cuevl_new() and freed by
-   cuevl_free(). cuevl_ptt() works as loc_calc_ptt() and cuevl_psf() as the
+   Evaluation on an aperture in GPU, made by gpu_evl_new() and freed by
+   gpu_evl_free(). gpu_evl_ptt() works as loc_calc_ptt() and gpu_evl_psf() as the
    squared magnitude of locfft_psf() with sum2one=0 (the peak is the Strehl),
    for several frames at once.
 */
-typedef struct cuevl_t cuevl_t;
-cuevl_t *cuevl_new(const loc_t *loc, const dmat *amp, const locfft_t *locfft, const lmat *psfsize, int igpu);
-void cuevl_ptt(dmat **rms, dmat **coeff, cuevl_t *cuevl, const dmat *opd);
-void cuevl_psf(dcell **psf, cuevl_t *cuevl, const dmat *opd);
-void cuevl_free(cuevl_t *cuevl);
+typedef struct gpu_evl_t gpu_evl_t;
+gpu_evl_t *gpu_evl_new(const loc_t *loc, const dmat *amp, const locfft_t *locfft, const lmat *psfsize, int igpu);
+void gpu_evl_ptt(dmat **rms, dmat **coeff, gpu_evl_t *cuevl, const dmat *opd);
+void gpu_evl_psf(dcell **psf, gpu_evl_t *cuevl, const dmat *opd);
+void gpu_evl_free(gpu_evl_t *cuevl);
 /*
   Variants that take the OPD in GPU memory (device pointers of the GPU
-  floating point type, cuwfs_real_size() bytes) on the GPU of the handle, one
+  floating point type, gpu_real_size() bytes) on the GPU of the handle, one
   frame after another. The PSF of wavelength iwvl is accumulated into psf in
   GPU memory. Each call waits for its GPU work to finish.
 */
-void cuevl_ptt_dev(dmat **rms, dmat **coeff, cuevl_t *cuevl, const void *opd, long nframe);
-void cuevl_psf_dev(void *psf, cuevl_t *cuevl, const void *opd, long nframe, int iwvl);
+void gpu_evl_ptt_dev(dmat **rms, dmat **coeff, gpu_evl_t *cuevl, const void *opd, long nframe);
+void gpu_evl_psf_dev(void *psf, gpu_evl_t *cuevl, const void *opd, long nframe, int iwvl);
 #endif

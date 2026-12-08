@@ -296,10 +296,13 @@ def handle_output(funtype, funname):
             fun_rtn='Unknown'
     if ispointer:
         if str_def:
-            fun_val='out'
+            #make_class() gives None for a struct with a field that cannot be
+            #mapped (e.g., a function pointer): the result is then an opaque handle.
+            fun_val='out if '+str_def+' else c_void_p(out)'
+            fun_rtn='POINTER('+fun_rtn+') if '+str_def+' else c_void_p'
         else:
             fun_val='ct2py(out)'
-        fun_rtn='POINTER('+fun_rtn+')'
+            fun_rtn='POINTER('+fun_rtn+')'
     else:
         fun_val='out'
     if len(fun_rtn)==0:
@@ -385,7 +388,8 @@ for funname in funcs: #loop over functions
         fundef+='\n'+fun_rtn          #C function return type
     if len(prepin)>0:
         fundef+='\n'+prepin          #C function arguments
-    if funtype!='void' and (fun_val=='c_void_p(out)' or (fun_val=='out' and 'POINTER(' in fun_rtn)):
+    struct_rtn=fun_val.startswith('out if ') #a pointer to a struct, opaque if the struct cannot be mapped
+    if funtype!='void' and (fun_val=='c_void_p(out)' or (fun_val=='out' and 'POINTER(' in fun_rtn) or struct_rtn):
         #The returned C object may keep pointers to the converted arguments
         #(e.g., a struct that borrows its input). Keep them alive with it.
         fundef+='\n    _args=('+argin+(',' if argin else '')+')'
@@ -393,6 +397,9 @@ for funname in funcs: #loop over functions
         if fun_val=='c_void_p(out)':
             fundef+='\n    out=c_void_p(out)'
             pyargout=pyargout.replace('c_void_p(out)', 'out', 1)
+        elif struct_rtn:
+            fundef+='\n    if not '+fun_val.split(' ')[2]+': out=c_void_p(out)'
+            pyargout=pyargout.replace(fun_val, 'out', 1)
         fundef+='\n    if out: out._keep=_args'
     else:
         fundef+='\n    '+argout+'lib.'+funname2+'('+argin+')'

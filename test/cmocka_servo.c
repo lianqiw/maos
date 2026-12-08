@@ -20,6 +20,7 @@
   domain filtering, SHO) and the remaining parts of lib/kalman.c (SDE fitting
   variants, multi-rate kalman_test2).
 */
+#include "../lib/aos.h"
 #include "unittest.h"
 
 #define TOL (1000*TEPS)

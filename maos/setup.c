@@ -92,11 +92,6 @@ void maos_setup(const parms_t* parms){
 #if USE_CUDA
 	extern int cuda_dedup;
 	cuda_dedup=1;
-	
-	if(use_cuda){
-		extern dmat *(*pywfs_mkg_ext)(const pywfs_t*pywfs, const loc_t*locin, const loc_t*locfft, const dmat*mod, real displacex, real displacey);
-		pywfs_mkg_ext=gpu_pywfs_mkg;
-	}
 #endif
 	global->aper=aper=setup_aper(parms);
 	print_mem("After setup_aper");

@@ -18,6 +18,7 @@
 #define TIMING 0
 
 #include "pywfs.h"
+#include "draw.h"
 #include "accphi.h"
 #define triscalex 0.866025403784439 //sqrt(3.)/2;
 #define PYWFS4_GRAD_CALC\
@@ -503,4 +504,16 @@ dmat* cupywfs_t::mkg(const loc_t* locin, const loc_t* locfft, const dmat* mod, r
 	cellfree(opdin);
 	cellfree(mapinsq);
 	return ggd;
+}
+/**
+   The interaction matrix in GPU, as pywfs_mkg() (lib/wfs_gpu.h). Defined here,
+   not in aolib_gpu.cu, as pywfs_mkg() of aos calls it with pywfs_t.gpu: maos,
+   which makes the GPU pyramid WFS, always links this file, so this replaces
+   the weak placeholder of lib/gpu_ext.c.
+*/
+dmat* gpu_pywfs_mkg(gpu_pywfs_t* cupywfs, const loc_t* locin, const loc_t* locfft, const dmat* mod, real displacex, real displacey){
+	if(!cupywfs||!locin) return NULL;
+	cudevice_scope_t scope(cupywfs->Igpu());
+	if(!locin->map) loc_create_map(locin);
+	return cupywfs->mkg(locin, locfft?locfft:cupywfs->Pywfs()->locfft->loc, mod, displacex, displacey);
 }

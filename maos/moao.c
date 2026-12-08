@@ -41,12 +41,7 @@ void free_recon_moao(recon_t* recon, const parms_t* parms){
 		cellfree(recon->moao[imoao].aloc);
 		cellfree(recon->moao[imoao].amap);
 		cellfree(recon->moao[imoao].aimcc);
-		dspcellfree(recon->moao[imoao].HA);
-		dcellfree(recon->moao[imoao].NW);
-		dspcellfree(recon->moao[imoao].actslave);
-		dcellfree(recon->moao[imoao].actcpl);
-		dspfree(recon->moao[imoao].W0);
-		dfree(recon->moao[imoao].W1);
+		moaofit_free(recon->moao[imoao].fit);
 		lcellfree(recon->moao[imoao].actstuck);
 		lcellfree(recon->moao[imoao].actfloat);
 	}
@@ -88,52 +83,33 @@ void setup_recon_moao(recon_t* recon, const parms_t* parms){
 		P(recon->moao[imoao].amap,0)->iac=parms->moao[imoao].iac;
 		recon->moao[imoao].aimcc=loc_mcc_ptt(P(recon->moao[imoao].aloc,0), NULL);
 		dinvspd_inplace(recon->moao[imoao].aimcc);
-		recon->moao[imoao].HA=dspcellnew(1, 1);
-		P(recon->moao[imoao].HA,0)=mkh(ADDR((propdata_t){.locin=P(recon->moao[imoao].aloc,0), .locout=recon->floc}));
 		if(parms->moao[imoao].actstuck){
 			recon->moao[imoao].actstuck=lcellnew(1, 1);
 			P(recon->moao[imoao].actstuck,0)=loc_coord2ind(P(recon->moao[imoao].aloc,0), parms->moao[imoao].actstuck);
-			if(parms->dbg.recon_stuck){
-				act_stuck(recon->moao[imoao].aloc, recon->moao[imoao].HA, recon->moao[imoao].actstuck);
-			}
 		}
 		if(parms->moao[imoao].actfloat){
 			recon->moao[imoao].actfloat=lcellnew(1, 1);
 			P(recon->moao[imoao].actfloat,0)=loc_coord2ind(P(recon->moao[imoao].aloc,0), parms->moao[imoao].actfloat);
-			act_float(recon->moao[imoao].aloc, &recon->moao[imoao].HA, NULL, recon->moao[imoao].actfloat);
 		}
-
-		if(parms->moao[imoao].lrt_ptt){
-			recon->moao[imoao].NW=dcellnew(1, 1);
-			long nloc=P(recon->moao[imoao].aloc,0)->nloc;
-			P(recon->moao[imoao].NW,0)=dnew(nloc, 3);
-			dmat* pNW=P(recon->moao[imoao].NW,0)/*PDMAT*/;
-			real scl=1./nloc;
-			real scl2=scl*2./parms->aper.d;
-			const real* locx=P(recon->moao[imoao].aloc,0)->locx;
-			const real* locy=P(recon->moao[imoao].aloc,0)->locy;
-			for(long iloc=0; iloc<nloc; iloc++){
-			/*We don't want piston/tip/tilt on the mems. */
-				P(pNW, iloc, 0)=scl;/*piston; */
-				P(pNW, iloc, 1)=scl2*locx[iloc];/*tip */
-				P(pNW, iloc, 2)=scl2*locy[iloc];/*tilt */
-			}
-		}
-		recon->moao[imoao].W0=dspref(recon->W0);
-		recon->moao[imoao].W1=dref(recon->W1);
-		if(parms->moao[imoao].actslave){
-			recon->moao[imoao].actcpl=act_coupling(recon->moao[imoao].HA, recon->moao[imoao].W1);
-			recon->moao[imoao].actslave=slaving(recon->moao[imoao].aloc,
-				recon->moao[imoao].actcpl,
-				parms->dbg.recon_stuck?recon->moao[imoao].actstuck:0,
-				recon->moao[imoao].actfloat,
-				0.1, 1./recon->floc->nloc, 1);
-		}
+		recon->moao[imoao].fit=moaofit_new(ADDR((moaofit_cfg_t){
+			.aloc=recon->moao[imoao].aloc,
+			.floc=recon->floc,
+			.W0=recon->W0,
+			.W1=recon->W1,
+			.actstuck=recon->moao[imoao].actstuck,
+			.actfloat=recon->moao[imoao].actfloat,
+			.D=parms->aper.d,
+			.lrt_ptt=parms->moao[imoao].lrt_ptt,
+			.slave=parms->moao[imoao].actslave,
+			.stuck_fit=parms->dbg.recon_stuck,
+			.maxit=parms->fit.maxit,
+			.cgwarm=parms->fit.cgwarm,
+			.stroke=parms->moao[imoao].stroke}));
 		if(parms->save.setup){
 			writebin(recon->moao[imoao].aloc, "moao%d_aloc", imoao);
-			writebin(recon->moao[imoao].HA, "moao%d_HA", imoao);
-			writebin(recon->moao[imoao].NW, "moao%d_NW", imoao);
-			writebin(recon->moao[imoao].actslave, "moao%d_actslave", imoao);
+			writebin(recon->moao[imoao].fit->HA, "moao%d_HA", imoao);
+			writebin(recon->moao[imoao].fit->NW, "moao%d_NW", imoao);
+			writebin(recon->moao[imoao].fit->actslave, "moao%d_actslave", imoao);
 		}
 		if(parms->plot.setup){
 			plot_loc("FoV", parms, 0, 0, P(recon->moao[imoao].aloc,0), 0, "moao_aloc");
@@ -142,35 +118,26 @@ void setup_recon_moao(recon_t* recon, const parms_t* parms){
 }
 
 /**
-   Apply fit right hand side matrix in CG mode without using assembled matrix
-   for MOAO. subtract contributions from DMs that are in common path. Be careful
-   which time step the dmcommon is. The DM common should use the commands on the
-   step that you are going to apply the MOAO command for. That is the integrator
-   output after this computation.
+   The OPD on floc to fit with a MOAO DM in a direction: the tomography output
+   minus the correction of the common path DMs. Be careful which time step the
+   dmcommon is. The DM common should use the commands on the step that you are
+   going to apply the MOAO command for. That is the integrator output after
+   this computation.
 
-   @param[in,out] xout Right hand side vector to accumulate to. Allocated if NULL.
    @param[in] recon Reconstructor.
    @param[in] parms Simulation parameters.
-   @param[in] imoao MOAO type index.
    @param[in] thetax Direction along x (radian).
    @param[in] thetay Direction along y (radian).
    @param[in] hs Guide star or science source height (m).
    @param[in] opdr Tomography output on the reconstruction grid.
    @param[in] dmcommon Commands of the common path DMs.
-   @param[out] rhsout Residual OPD on floc to fit. Newly allocated if not NULL.
-   @param[in] alpha Scaling factor.
+   @return The OPD on floc.
 */
-
-static void
-moao_FitR(dcell** xout, const recon_t* recon, const parms_t* parms, int imoao,
-	real thetax, real thetay, real hs,
-	const dcell* opdr, const dcell* dmcommon, dcell** rhsout, const real alpha){
-
-	dcell* xp=dcellnew(1, 1);
-	P(xp,0)=dnew(recon->floc->nloc, 1);
-
+static dmat* moao_opd(const recon_t* recon, const parms_t* parms, real thetax, real thetay, real hs,
+	const dcell* opdr, const dcell* dmcommon){
+	dmat* xp=dnew(recon->floc->nloc, 1);
 	for(int ipsr=0; ipsr<recon->npsr; ipsr++){
-		propdata_t propdata={.phiin=P(P(opdr,ipsr)), .locout=recon->floc, .phiout=P(P(xp,0)), .alpha=1, .hs=hs,
+		propdata_t propdata={.phiin=P(P(opdr,ipsr)), .locout=recon->floc, .phiout=P(xp), .alpha=1, .hs=hs,
 				.thetax=thetax, .thetay=thetay};
 		if(parms->tomo.square){
 			propdata.mapin=P(recon->xmap,ipsr);
@@ -179,46 +146,12 @@ moao_FitR(dcell** xout, const recon_t* recon, const parms_t* parms, int imoao,
 		}
 		prop(&propdata);
 	}
-	//static int count=-1; count++;
-	//writebin(P(xp,0), "opdfit0_%d", count);
 	for(int idm=0; idm<parms->ndm; idm++){
 		prop(ADDR((propdata_t){.locin=P(recon->aloc,idm), .phiin=P(P(dmcommon,idm)),
-			.locout=recon->floc, .phiout=P(P(xp,0)), .alpha=-1, .hs=hs,
+			.locout=recon->floc, .phiout=P(xp), .alpha=-1, .hs=hs,
 			.thetax=thetax, .thetay=thetay}));
 	}
-	//writebin(P(xp,0), "opdfit1_%d", count);
-	if(rhsout){
-		*rhsout=dcelldup(xp);
-	}
-	mkw_apply(xp, recon->moao[imoao].W0, recon->moao[imoao].W1, NULL);
-	dcellmm(xout, recon->moao[imoao].HA, xp, "tn", alpha);
-	dcellfree(xp);
-}
-/**
-   Apply fit left hand side matrix in CG mode
-   without using assembled matrix. Slow. don't
-   use. Assembled matridx is faster because of multiple
-   directions.
-
-   @param[in,out] xout Output vector to accumulate to. Allocated if NULL.
-   @param[in] A The MOAO data (moao_t).
-   @param[in] xin Input MOAO DM commands.
-   @param[in] alpha Scaling factor.
-*/
-
-static void
-moao_FitL(dcell** xout, const void* A,
-	const dcell* xin, const real alpha){
-	const moao_t* moao=(const moao_t*)A;
-	dcell* xp=NULL;
-	dcellmm(&xp, moao->HA, xin, "nn", 1.);
-	mkw_apply(xp, moao->W0, moao->W1, NULL);
-	dcellmm(xout, moao->HA, xp, "tn", alpha);
-	dcellfree(xp);xp=NULL;
-	dcellmm(&xp, moao->NW, xin, "tn", 1);
-	dcellmm(xout, moao->NW, xp, "nn", alpha);
-	dcellfree(xp);
-	dcellmm(xout, moao->actslave, xin, "nn", alpha);
+	return xp;
 }
 /**
    moao_recon happens after the common DM fitting and its integrator output
@@ -259,23 +192,17 @@ void moao_recon(sim_t* simu){
 			dcellcp(&dmcommon, simu->dmerr);
 		}
 	}
-	dcell* rhs=NULL;
 	int iy=parms->sim.closeloop?1:0;
 	if(simu->dm_wfs){/*There is MOAO DM for WFS */
-		dcell* dmmoao=dcellnew(1, 1);
 		for(int iwfs=0; iwfs<nwfs; iwfs++){
 			int ipowfs=parms->wfs[iwfs].powfs;
 			int imoao=parms->powfs[ipowfs].moao;
-			dcell* rhsout=NULL;
 			if(imoao<0) continue;
 			real hs=parms->wfs[iwfs].hs;
-			P(dmmoao,0)=P(simu->dm_wfs,iwfs,iy);
-			dcellzero(rhs);
-			moao_FitR(&rhs, recon, parms, imoao,
-				parms->wfs[iwfs].thetax, parms->wfs[iwfs].thetay,
-				hs, simu->opdr, dmcommon, parms->plot.run?&rhsout:NULL, 1);
-			pcg(&dmmoao, moao_FitL, &recon->moao[imoao], NULL, NULL, rhs,
-				parms->fit.cgwarm, parms->fit.maxit);
+			dmat* opd=moao_opd(recon, parms, parms->wfs[iwfs].thetax, parms->wfs[iwfs].thetay,
+				hs, simu->opdr, dmcommon);
+			int nclip=moaofit_solve(&P(simu->dm_wfs,iwfs,iy), recon->moao[imoao].fit, opd);
+			dfree(opd);
 				/*if(parms->recon.split){//remove the tip/tilt form MEMS DM
 				  real ptt[3]={0,0,0};
 				  loc_t *aloc=recon->moao[imoao].aloc;
@@ -283,13 +210,8 @@ void moao_recon(sim_t* simu){
 				  loc_calc_ptt(NULL, ptt, aloc, 0, aimcc, NULL, P(P(dmmoao,0)));
 				  loc_sub_ptt(P(P(dmmoao,0)), ptt, aloc);
 				  }*/
-			if(!isinf(parms->moao[imoao].stroke)){
-				int nclip=dclip(P(dmmoao,0),
-					-parms->moao[imoao].stroke,
-					parms->moao[imoao].stroke);
-				if(nclip>0){
-					dbg("wfs %d: %d actuators clipped\n", iwfs, nclip);
-				}
+			if(nclip>0){
+				dbg("wfs %d: %d actuators clipped\n", iwfs, nclip);
 			}
 			/*if(parms->plot.run){
 				draw_opd("MOAO WFS RHS", recon->floc, P(rhsout,0),
@@ -298,30 +220,17 @@ void moao_recon(sim_t* simu){
 					(plot_opts_t){.zlim=parms->plot.opdmax, .title="MOAO for WFS", .xlabel="x (m)", .ylabel="y(m)"}, "Wfs %d", iwfs);
 			}*/
 			if(parms->save.dm){
-				zfarr_push(simu->save->dm_wfs[iwfs], simu->wfsisim, P(dmmoao,0));
+				zfarr_push(simu->save->dm_wfs[iwfs], simu->wfsisim, P(simu->dm_wfs,iwfs,iy));
 			}
-			dcellfree(rhsout);
-			P(dmmoao,0)=NULL;
 		}/*if wfs */
-		dcellfree(dmmoao);
 	}
 	if(simu->dm_evl){/*There is MOAO DM for Science */
 		int imoao=parms->evl.moao;
-		dcell* dmmoao=dcellnew(1, 1);
 		for(int ievl=0; ievl<nevl; ievl++){
-			P(dmmoao,0)=P(simu->dm_evl,ievl,iy);
-			dcell* rhsout=NULL;
-			dcellzero(rhs);
-			moao_FitR(&rhs, recon, parms, imoao,
-				P(parms->evl.thetax,ievl), P(parms->evl.thetay,ievl),
-				INFINITY, simu->opdr, dmcommon, &rhsout, 1);
-
-			pcg(&dmmoao, moao_FitL, &recon->moao[imoao], NULL, NULL, rhs,
-				parms->fit.cgwarm, parms->fit.maxit);
-			if(0){
-				writebin(P(rhsout,0), "evl_rhs_%d_%d", ievl, simu->perfisim);
-				writebin(P(dmmoao,0), "evl_dmrecon_%d_%d", ievl, simu->perfisim);
-			}
+			dmat* opd=moao_opd(recon, parms, P(parms->evl.thetax,ievl), P(parms->evl.thetay,ievl),
+				INFINITY, simu->opdr, dmcommon);
+			int nclip=moaofit_solve(&P(simu->dm_evl,ievl,iy), recon->moao[imoao].fit, opd);
+			dfree(opd);
 			/*if(parms->recon.split){//remove the tip/tilt form MEMS DM
 			  real ptt[3]={0,0,0};
 			  loc_t *aloc=recon->moao[imoao].aloc;
@@ -329,13 +238,8 @@ void moao_recon(sim_t* simu){
 			  loc_calc_ptt(NULL, ptt, aloc, 0, aimcc, NULL, P(P(dmmoao,0)));
 			  loc_sub_ptt(P(P(dmmoao,0)), ptt, aloc);
 			  }*/
-			if(!isinf(parms->moao[imoao].stroke)){
-				int nclip=dclip(P(dmmoao,0),
-					-parms->moao[imoao].stroke,
-					parms->moao[imoao].stroke);
-				if(nclip>0){
-					dbg("evl %d: %d actuators clipped\n", ievl, nclip);
-				}
+			if(nclip>0){
+				dbg("evl %d: %d actuators clipped\n", ievl, nclip);
 			}
 			/*if(parms->plot.run){
 				draw_opd("MOAO EVL RHS", recon->floc, P(rhsout,0),
@@ -344,13 +248,9 @@ void moao_recon(sim_t* simu){
 					(plot_opts_t){.zlim=parms->plot.opdmax, .title="MOAO for EVL", .xlabel="x (m)", .ylabel="y(m)"}, "Evl %d", ievl);
 			}*/
 			if(parms->save.dm){
-				zfarr_push(simu->save->dm_evl[ievl], simu->perfisim, P(dmmoao,0));
+				zfarr_push(simu->save->dm_evl[ievl], simu->perfisim, P(simu->dm_evl,ievl,iy));
 			}
-			dcellfree(rhsout);
-			P(dmmoao,0)=NULL;
 		}/*ievl */
-		dcellfree(dmmoao);
 	}
 	dcellfree(dmcommon);
-	dcellfree(rhs);
 }

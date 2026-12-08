@@ -18,9 +18,7 @@
 #define TIMING 0
 
 #include <float.h>
-#include "pcg.h"
-
-#include "recon.h" /*for  debugging */
+#include "solve.h"
 
 
 /**
@@ -115,7 +113,6 @@ static inline void pcg_residual(Real* r0r0, Real* rkzk, Real* rr0, curcell& r0, 
 		div_sqrt_do<<<1, 1, 0, stream>>>(r0r0, rkzk, rr0);
 	}
 }
-int pcg_save=0;
 #define PRINT_RES 0
 
 /**

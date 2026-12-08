@@ -105,9 +105,9 @@ SPMATDEF(real, dsp);
 SPMATDEF(comp, csp);
 
 /*
-  Types defined in lib (map.h and loc.h) that are derived from dmat. They are
+  Types derived from dmat whose functions are in libaos (map.h and loc.h). They are
   declared here so that the generic routines (anyarray) and cell arrays can
-  take them.
+  take them, and defined below.
 */
 typedef struct map_t map_t;
 typedef struct rmap_t rmap_t;
@@ -167,6 +167,8 @@ TYPE_ASSERT_SAME(dsp, nx, cell, nx);
 TYPE_ASSERT_SAME(dsp, ny, cell, ny);
 TYPE_ASSERT_SAME(dsp, keywords, cell, keywords);
 TYPE_ASSERT_SAME(dsp, fp, cell, fp);
+
+#include "geomtype.h" /*map_t, rmap_t, loc_t, pts_t*/
 
 //CELLDEF(cell, cell);
 /*

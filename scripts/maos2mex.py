@@ -45,7 +45,7 @@ if not os.path.isdir(srcdir+'/maos/'):
 
 simu_all=list();
 
-headerlist=glob.glob(srcdir+'/lib/*.h')
+headerlist=glob.glob(srcdir+'/lib/*.h')+[srcdir+'/math/geomtype.h'] #the structs of loc_t etc. are defined in math
 headerlist.append(srcdir+'/sys/scheduler_client.h')
 headerlist.append(srcdir+'/maos/parms.h')
 headerlist.append(srcdir+'/maos/types.h')

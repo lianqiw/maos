@@ -17,9 +17,11 @@
 */
 #define TIMING 0
 #define SAVE_TOMO 0
-#include "../sim/accphi.h"
-#include "../sim/cudata.h"
 #include "tomo.h"
+/**
+   \file cuda/lib/tomo.cu
+   Tomography operators in GPU. See cuda/lib/tomo.h.
+*/
 
 /**
    Prepare data for GP operation in GPU
@@ -111,7 +113,7 @@ void prep_GP(Array<short2, Gpu>& GPp, Real* GPscale, cusp& GPf, const dsp* GP, c
    @param[in] pmap Grid that the WFS OPD is defined on.
 */
 static void
-prep_saptr(cuimat& saptr_gpu, loc_t* saloc, map_t* pmap){
+prep_saptr(cuimat& saptr_gpu, const loc_t* saloc, const map_t* pmap){
 	/*saloc mapped onto pmap*/
 	int nsa=saloc->nloc;
 	int(*saptr)[2]=new int[nsa][2];
@@ -137,7 +139,7 @@ prep_saptr(cuimat& saptr_gpu, loc_t* saloc, map_t* pmap){
    on the diagonal and the x/y cross terms of each subaperture.
    @return The compact NEA array in GPU.
 */
-static curmat convert_neai(dsp* nea){
+static curmat convert_neai(const dsp* nea){
 	spint* pp=nea->pp;
 	spint* pi=nea->pi;
 	real* px=nea->px;
@@ -168,162 +170,181 @@ static curmat convert_neai(dsp* nea){
 }
 
 /**
-   Create the ray tracing operator HX from tomography layers to WFS directions
-   (with misregistration and prediction delay) and the laplacian regularization
-   coefficients. Called again when the turbulence profile is updated.
+   Make the ray tracing operator HX from the layers to the WFS (with
+   misregistration and, for prediction, the shift of each layer along its wind
+   by the delay of each WFS) and the laplacian regularization from op. Call
+   again when they change (the turbulence profile, or the wind of a new seed).
 
-   @param[in] parms Simulation parameters.
-   @param[in] recon Reconstruction data.
+   @param[in] op The inputs of the tomography operators.
 */
-void cutomo_grid::init_hx(const parms_t* parms, const recon_t* recon){
-	//dbg("create raytracing operator.\n");
+void cutomo_t::update(const tomo_op_t* op){
+	for(int ips=0; ips<npsr; ips++){
+		xmap[ips].vx=(op->delay&&op->vx)?P(op->vx, ips):0;
+		xmap[ips].vy=(op->delay&&op->vy)?P(op->vy, ips):0;
+	}
 	dir_t* dir=new dir_t[nwfs];
 	for(int iwfs=0; iwfs<nwfs; iwfs++){
-		const int ipowfs=parms->wfsr[iwfs].powfs;
-		dir[iwfs].skip=parms->powfs[ipowfs].skip;
-		dir[iwfs].hs=parms->wfsr[iwfs].hs;
-		dir[iwfs].thetax=parms->wfsr[iwfs].thetax;
-		dir[iwfs].thetay=parms->wfsr[iwfs].thetay;
-		if(parms->powfs[ipowfs].type==WFS_SH){
-			dir[iwfs].misregx=parms->wfsr[iwfs].misregx;
-			dir[iwfs].misregy=parms->wfsr[iwfs].misregy;
-		}
-		if(parms->tomo.predict){
-			dir[iwfs].delay=parms->sim.dt*(parms->powfs[ipowfs].dtrat+1+parms->sim.alhi);
-		}
+		dir[iwfs].skip=op->skip?P(op->skip, iwfs):0;
+		dir[iwfs].hs=P(op->hs, iwfs);
+		dir[iwfs].thetax=P(op->thetax, iwfs);
+		dir[iwfs].thetay=P(op->thetay, iwfs);
+		dir[iwfs].misregx=op->misregx?P(op->misregx, iwfs):0;
+		dir[iwfs].misregy=op->misregy?P(op->misregy, iwfs):0;
+		dir[iwfs].delay=op->delay?P(op->delay, iwfs):0;
 	}
-	hx.init_l2d(grid->pmap, dir, nwfs, grid->xmap);
+	hx.init_l2d(pmap, dir, nwfs, xmap);
 	delete[] dir;
-	Array<lap_t>lapc(recon->npsr);
-	for(int ips=0; ips<recon->npsr; ips++){
-		Real tmp=laplacian_coef(recon->r0, recon->wt->p[ips], recon->xmap->p[ips]->dx)*0.25f;
-		lapc[ips].nxps=recon->xmap->p[ips]->nx;
-		lapc[ips].nyps=recon->xmap->p[ips]->ny;
-		lapc[ips].l2c=tmp*tmp*parms->tomo.cxxscale*TOMOSCALE;
-		if(parms->tomo.piston_cr){
-			lapc[ips].zzi=loc_center(recon->xloc->p[ips]);
-			lapc[ips].zzv=lapc[ips].l2c*1e-6;
-		} else{
-			lapc[ips].zzi=-1;
+	Array<lap_t>lapc(npsr);
+	for(int ips=0; ips<npsr; ips++){
+		/*The laplacian_map() L2 has -cf on the diagonal and cf/4 on the 4
+		  neighbors (periodic), so that L2'*L2 is the stencil of
+		  gpu_laplacian_do() scaled by (cf/4)^2.*/
+		const dsp* L2=P(op->L2, ips, ips);
+		const map_t* xmapi=P(op->xmap, ips);
+		if(!L2||L2->nx!=xmapi->nx*xmapi->ny||L2->pp[1]-L2->pp[0]!=5){
+			error("L2 of layer %d should be made by laplacian_map() on xmap\n", ips);
+		}
+		real center=0;
+		for(spint ir=L2->pp[0]; ir<L2->pp[1]; ir++){
+			if(L2->pi[ir]==0) center=L2->px[ir];
+		}
+		lapc[ips].nxps=xmapi->nx;
+		lapc[ips].nyps=xmapi->ny;
+		lapc[ips].l2c=(Real)pow(center*0.25, 2);
+		lapc[ips].zzi=-1;
+		const dsp* ZZT=op->ZZT?P(op->ZZT, ips, ips):NULL;
+		if(ZZT){//piston constraint at the (only) point of ZZT, with its weight.
+			for(long ic=0; ic<ZZT->ny; ic++){
+				if(ZZT->pp[ic+1]>ZZT->pp[ic]){
+					lapc[ips].zzi=ic;
+					lapc[ips].zzv=(Real)ZZT->px[ZZT->pp[ic]];
+					break;
+				}
+			}
 		}
 	}
-	lap.init(recon->npsr, 1);
-	DO(cudaMemcpy(lap(), lapc, sizeof(lap_t)*recon->npsr, H2D));
+	lap.init(npsr, 1);
+	DO(cudaMemcpy(lap(), lapc, sizeof(lap_t)*npsr, H2D));
 }
 
 /**
-   Set up grid based tomography in GPU: gradient operator GP, NEA, tip/tilt and
-   focus removal (PTTF, PFF), ray tracing and regularization. Requires
-   tomo.square=1.
+   Set up tomography in GPU from the inputs of the CPU operators: gradient
+   operator GP, NEA, tip/tilt and focus removal (PTTF, PTTF_LHS), ray tracing
+   and regularization.
 
-   @param[in] parms Simulation parameters.
-   @param[in] recon Reconstruction data.
-   @param[in] _grid Reconstruction geometry on GPU. Kept as a reference.
+   @param[in] op The inputs of the tomography operators (lib/tomo.h). Ray tracing (xmap) and L2 are required.
+   @param[in] saloc Subaperture locations of each WFS (nwfs).
+   @param[in] maxit_ Maximum number of CG iterations.
+   @param[in] cgwarm_ Warm restart of CG.
 */
-cutomo_grid::cutomo_grid(const parms_t* parms, const recon_t* recon, const curecon_geom* _grid)
-	:cusolve_cg(parms?parms->tomo.maxit:0, parms?parms->tomo.cgwarm:0),
-	grid(_grid), rhs_nttf(0), lhs_nttf(0), nwfs(0){
-	if(!parms||!recon){
-		error("parms and recon must be set.\n");
+cutomo_t::cutomo_t(const tomo_op_t* op, const loccell* saloc, int maxit_, int cgwarm_)
+	:cusolve_cg(maxit_, cgwarm_), rhs_nttf(0), lhs_nttf(0), nwfs(0){
+	if(!op||!op->xmap||!op->L2||!op->GP||!op->neai||!saloc||!op->ploc||!op->ploc->map){
+		error("Invalid input: op with xmap, L2, GP, neai, and ploc->map, and saloc are required.\n");
 	}
-	nwfs=parms->nwfsr;
-	if(!parms->tomo.square){
-		error("cutomo_grid requires parms->tomo.square=1.\n");
+	nwfs=NX(op->GP);
+	if(NX(saloc)!=nwfs){
+		error("saloc should have %d elements (nwfs), but has %ld\n", nwfs, NX(saloc));
 	}
-	if(recon->PTTF&&!PTTF){//for t/t proj in 1)uplink t/t 2) recon
-		cp2gpu(PTTF, recon->PTTF);
+	const map_t* pmapc=op->ploc->map;
+	pmap=pmapc;
+	npsr=NX(op->xmap);
+	xmap=cugridcell(npsr, 1);
+	xnx.init(npsr, 1);
+	xny.init(npsr, 1);
+	for(int ips=0; ips<npsr; ips++){
+		xmap[ips]=P(op->xmap, ips);
+		xnx[ips]=P(op->xmap, ips)->nx;
+		xny[ips]=P(op->xmap, ips)->ny;
 	}
-	if(recon->PFF && !PFF){
-		cp2gpu(PFF, recon->PFF);
+	ngrad.init(nwfs, 1);
+	auto skip=[op](int iwfs){ return op->skip&&P(op->skip, iwfs); };
+	if(op->PTTF){//for t/t proj in 1)uplink t/t 2) recon
+		cp2gpu(PTTF, op->PTTF);
+	}
+	if(op->PTTF_LHS){
+		cp2gpu(PLHS, op->PTTF_LHS);
 	}
 	{
-		//dbg("Copying GP\n");
 		GPp=NumCell<short2, Gpu>(nwfs, 1);
 		GP=cuspcell(nwfs, 1);
 		GPscale.init(nwfs, 1);
 		saptr=NumCell<int, Gpu>(nwfs, 1);
 		for(int iwfs=0; iwfs<nwfs; iwfs++){
-			const int ipowfs=parms->wfsr[iwfs].powfs;
-			const int iwfs0=parms->powfs[ipowfs].wfsr->p[0];
-			if(parms->powfs[ipowfs].skip) continue;
-			if(iwfs==iwfs0||recon->GP->p[iwfs]->pp!=recon->GP->p[iwfs0]->pp){
-				prep_GP(GPp[iwfs], &GPscale[iwfs], GP[iwfs], recon->GP->p[iwfs], recon->saloc->p[ipowfs], recon->ploc);
-			} else{
-				GPp[iwfs]=GPp[iwfs0];
-				GPscale[iwfs]=GPscale[iwfs0];
-				GP[iwfs]=GP[iwfs0];
+			if(skip(iwfs)) continue;
+			const loc_t* salocw=P(saloc, iwfs);
+			ngrad[iwfs]=salocw->nloc*2;
+			int jwfs=0;//an earlier WFS with the same GP or saloc
+			for(jwfs=0; jwfs<iwfs; jwfs++){
+				if(!skip(jwfs)&&P(op->GP, jwfs)->pp==P(op->GP, iwfs)->pp&&P(saloc, jwfs)->locx==salocw->locx) break;
 			}
-			if(iwfs==iwfs0){
-				prep_saptr(saptr[iwfs], recon->saloc->p[ipowfs], recon->pmap);
+			if(jwfs==iwfs){
+				prep_GP(GPp[iwfs], &GPscale[iwfs], GP[iwfs], P(op->GP, iwfs), salocw, op->ploc);
 			} else{
-				saptr[iwfs]=saptr[iwfs0];
+				GPp[iwfs]=GPp[jwfs];
+				GPscale[iwfs]=GPscale[jwfs];
+				GP[iwfs]=GP[jwfs];
+			}
+			for(jwfs=0; jwfs<iwfs; jwfs++){
+				if(!skip(jwfs)&&P(saloc, jwfs)->locx==salocw->locx) break;
+			}
+			if(jwfs==iwfs){
+				prep_saptr(saptr[iwfs], salocw, pmapc);
+			} else{
+				saptr[iwfs]=saptr[jwfs];
 			}
 		}
 	}
-
 	{
-		//dbg("Copying neai\n");
-		neai=curcell(parms->nwfsr, 1);
-		/*convert recon->saneai to gpu. */
-		for(int iwfs=0; iwfs<parms->nwfsr; iwfs++){
-			int ipowfs=parms->wfsr[iwfs].powfs;
-			if(parms->powfs[ipowfs].skip) continue;
-			int iwfs0=parms->recon.glao?iwfs:parms->powfs[ipowfs].wfs->p[0];/*first wfs in this group. */
-			if(iwfs!=iwfs0&&P(recon->saneai,iwfs,iwfs)->pp==P(recon->saneai,iwfs0,iwfs0)->pp){
-				//dbg("reference neai from %d to %d\n", iwfs0, iwfs);
-				neai[iwfs]=neai[iwfs0];
+		/*convert the inverse NEA to gpu. */
+		neai=curcell(nwfs, 1);
+		for(int iwfs=0; iwfs<nwfs; iwfs++){
+			if(skip(iwfs)) continue;
+			int jwfs=0;//an earlier WFS with the same NEA
+			for(jwfs=0; jwfs<iwfs; jwfs++){
+				if(!skip(jwfs)&&P(op->neai, iwfs, iwfs)->pp==P(op->neai, jwfs, jwfs)->pp) break;
+			}
+			if(jwfs<iwfs){
+				neai[iwfs]=neai[jwfs];
 			} else{
-				//dbg("Copy neai from cpu for %d\n", iwfs);
-				neai[iwfs]=convert_neai(P(recon->saneai, iwfs, iwfs));
+				neai[iwfs]=convert_neai(P(op->neai, iwfs, iwfs));
 			}
 		}/*for iwfs */
 	}
 
-	init_hx(parms, recon);
+	update(op);
 
 	{
 		Array<gpu_gp_t> GPDATA(nwfs, 1);
-		//gpu_gp_t *GPDATA=new gpu_gp_t[nwfs];
 		for(int iwfs=0; iwfs<nwfs; iwfs++){
-			const int ipowfs=parms->wfsr[iwfs].powfs;
-			if(parms->powfs[ipowfs].skip) continue;
-			GPDATA[iwfs].ipowfs=ipowfs;
-			GPDATA[iwfs].nwfs=parms->powfs[ipowfs].nwfsr;
-			GPDATA[iwfs].jwfs=parms->powfs[ipowfs].wfsind->p[iwfs];//wfs index in this group
-			GPDATA[iwfs].dsa=recon->saloc->p[ipowfs]->dx;
-			GPDATA[iwfs].pos=parms->tomo.pos;
+			if(skip(iwfs)) continue;
+			const loc_t* salocw=P(saloc, iwfs);
+			GPDATA[iwfs].dsa=salocw->dx;
+			GPDATA[iwfs].pos=(int)round(salocw->dx/op->ploc->dx);
 			GPDATA[iwfs].saptr=(int(*)[2])saptr[iwfs]();
 			GPDATA[iwfs].GPp=(short2*)GPp[iwfs]();
 			GPDATA[iwfs].GPscale=GPscale[iwfs];
-			if(parms->powfs[ipowfs].trs || parms->powfs[ipowfs].frs){
+			if(PTTF&&PTTF(iwfs, iwfs)){
 				GPDATA[iwfs].PTTF=PTTF(iwfs, iwfs)();
 				if(!rhs_nttf) rhs_nttf=PTTF(iwfs, iwfs).Nx();
 				else if(rhs_nttf!=PTTF(iwfs, iwfs).Nx()){
 					error("PTTF for different WFS does not match: %d vs %ld\n", rhs_nttf, PTTF(iwfs, iwfs).Nx());
 				}
-
-				//Match setup_recon_tomo(): LHS uses PTTF if full, otherwise PFF.
-				//In AHST, the modes are not removed in the first wfs of each powfs.
-				const int skiplhs=parms->recon.split==1 && iwfs==P(parms->powfs[ipowfs].wfsr, 0);
-				if(!parms->recon.split || parms->tomo.splitlrt==2){
-					lhs_nttf=rhs_nttf;
-					if(!skiplhs) GPDATA[iwfs].PLHS=GPDATA[iwfs].PTTF;
-				}else if(parms->tomo.splitlrt&&parms->powfs[ipowfs].frs){
-					if(!lhs_nttf) lhs_nttf=PFF(iwfs, iwfs).Nx();
-					else if(lhs_nttf!=PFF(iwfs, iwfs).Nx()){
-						error("PFF for different WFS does not match: %d vs %ld\n", lhs_nttf, PFF(iwfs, iwfs).Nx());
-					}
-					if(!skiplhs) GPDATA[iwfs].PLHS=PFF(iwfs, iwfs)();
+			}
+			if(PLHS&&PLHS(iwfs, iwfs)){//The modes removed in L(). NULL for a WFS where they are not removed.
+				GPDATA[iwfs].PLHS=PLHS(iwfs, iwfs)();
+				if(!lhs_nttf) lhs_nttf=PLHS(iwfs, iwfs).Nx();
+				else if(lhs_nttf!=PLHS(iwfs, iwfs).Nx()){
+					error("PTTF_LHS for different WFS does not match: %d vs %ld\n", lhs_nttf, PLHS(iwfs, iwfs).Nx());
 				}
 			}
 			GPDATA[iwfs].neai=(const Real(*)[3])neai[iwfs]();
-			//dbg("GPU: nea[%d]=%p\n", iwfs, GPDATA[iwfs].neai);
-			GPDATA[iwfs].nsa=recon->saloc->p[ipowfs]->nloc;
-			GPDATA[iwfs].nxp=recon->pmap->nx;
-			GPDATA[iwfs].dxp=recon->pmap->dx;
-			GPDATA[iwfs].dyp=recon->pmap->dy;
-			GPDATA[iwfs].oxp=recon->pmap->ox;
-			GPDATA[iwfs].oyp=recon->pmap->oy;
+			GPDATA[iwfs].nsa=salocw->nloc;
+			GPDATA[iwfs].nxp=pmapc->nx;
+			GPDATA[iwfs].dxp=pmapc->dx;
+			GPDATA[iwfs].dyp=pmapc->dy;
+			GPDATA[iwfs].oxp=pmapc->ox;
+			GPDATA[iwfs].oyp=pmapc->oy;
 		}
 		dbg("GPU tomography: lhs_nttf=%d, rhs_nttf=%d\n", lhs_nttf, rhs_nttf);
 		gpdata.init(nwfs, 1);
@@ -331,29 +352,31 @@ cutomo_grid::cutomo_grid(const parms_t* parms, const recon_t* recon, const curec
 	}
 
 	{/**Initialize run time data*/
-		//dbg("init runtime temporary data\n");
-		int nxp=recon->pmap->nx;
-		int nyp=recon->pmap->ny;
+		int nxp=pmapc->nx;
+		int nyp=pmapc->ny;
 		NumArray<int> nxpw(nwfs), nypw(nwfs), ngw(nwfs);
 
 		smat* wfsrot2=0;
 		for(int iwfs=0; iwfs<nwfs; iwfs++){
-			if(parms->wfsr[iwfs].misregc){
-				if(!wfsrot2){
+			const real misregc=op->misregc?P(op->misregc, iwfs):0;
+			if(misregc){
+				if(!wfsrot2){//the WFS that are not rotated have cos=1 and sin=0
 					wfsrot2=snew(2, nwfs);
+					for(int jwfs=0; jwfs<nwfs; jwfs++){
+						P(wfsrot2, 0, jwfs)=1;
+					}
 				}
-				P(wfsrot2, 0, iwfs)=cos(parms->wfsr[iwfs].misregc);
-				P(wfsrot2, 1, iwfs)=sin(parms->wfsr[iwfs].misregc);
+				P(wfsrot2, 0, iwfs)=cos(misregc);
+				P(wfsrot2, 1, iwfs)=sin(misregc);
 			}
-			const int ipowfs=parms->wfsr[iwfs].powfs;
-			if(parms->powfs[ipowfs].skip){
+			if(skip(iwfs)){
 				nxpw[iwfs]=0;
 				nypw[iwfs]=0;
 				ngw[iwfs]=0;
 			} else{
 				nxpw[iwfs]=nxp;
 				nypw[iwfs]=nyp;
-				ngw[iwfs]=recon->saloc->p[ipowfs]->nloc*2;
+				ngw[iwfs]=ngrad[iwfs];
 			}
 		}
 		if(wfsrot2){
@@ -364,7 +387,7 @@ cutomo_grid::cutomo_grid(const parms_t* parms, const recon_t* recon, const curec
 		opdwfs=curcell(nwfs, 1, nxpw(), nypw());
 
 		grad=curcell(nwfs, 1, ngw(), (int*)NULL);
-		ttf=curmat(rhs_nttf,nwfs);
+		ttf=curmat(MAX(rhs_nttf, lhs_nttf), nwfs);//used for both R and L
 	}
 }
 
@@ -407,15 +430,14 @@ __global__ void gpu_laplacian_do(lap_t* datai, Real* const* outall, const Real* 
 			int ix2=ix+2; if(ix2>nx1) ix2-=nx;
 			int ix1p=ix-1; if(ix1p<0) ix1p+=nx;
 			int ix2p=ix-2; if(ix2p<0) ix2p+=nx;
-			out[ix+iy*nx]+=alpha2*(20.f*in[ix+iy*nx]
+			Real tmp=alpha2*(20.f*in[ix+iy*nx]
 				-8.f*(in[ix1p+iy*nx]+in[ix1+iy*nx]+in[ix+iy1p*nx]+in[ix+iy1*nx])
 				+2.f*(in[ix1p+iy1p*nx]+in[ix1+iy1p*nx]+in[ix1p+iy1*nx]+in[ix1+iy1*nx])
 				+(in[ix+iy2p*nx]+in[ix2p+iy*nx]+in[ix2+iy*nx]+in[ix+iy2*nx]));
-		}
-	}
-	if(datai->zzi>-1){/*piston constaint*/
-		if(threadIdx.x==0&&threadIdx.y==0&&blockIdx.x==0&&blockIdx.y==0){
-			out[datai->zzi]+=in[datai->zzi]*datai->zzv*alpha;
+			if(ix+iy*nx==datai->zzi){/*piston constaint, added by the same thread to avoid a race*/
+				tmp+=in[ix+iy*nx]*datai->zzv*alpha;
+			}
+			out[ix+iy*nx]+=tmp;
 		}
 	}
 }
@@ -560,7 +582,7 @@ __global__ static void gpu_gpt_do(gpu_gp_t* data, Real* const* wfsopd, const Rea
 	Real* restrict map=wfsopd?wfsopd[iwfs]:0;
 	Real GPscale=datai->GPscale;
 	Real ttx=0, tty=0, focus=0;
-	if(datai->PTTF&&nttf){
+	if(nttf){//ttfin is zero for a WFS without the projector (of R or L)
 		if(nttf>1){
 			ttx=ttfin[iwfs*nttf+0];
 			tty=ttfin[iwfs*nttf+1];
@@ -638,7 +660,7 @@ __global__ static void gpu_gpt_do(gpu_gp_t* data, Real* const* wfsopd, const Rea
    @param[in] lhs If set, use the left hand side modes (see gpu_gp_do).
    @param[in] stream CUDA stream.
 */
-void cutomo_grid::do_gp(curcell& _grad, const curcell& _opdwfs, int ptt2, int lhs, stream_t& stream){
+void cutomo_t::do_gp(curcell& _grad, const curcell& _opdwfs, int ptt2, int lhs, stream_t& stream){
 	if(_opdwfs){//Sparse based is only needed when _opdwfs is set.
 		for(int iwfs=0; iwfs<nwfs; iwfs++){
 			if(GPp[iwfs]||!GP[iwfs]) continue;
@@ -668,7 +690,7 @@ void cutomo_grid::do_gp(curcell& _grad, const curcell& _opdwfs, int ptt2, int lh
    @param[in] ptt2 Number of modes in ttf.
    @param[in] stream CUDA stream.
 */
-void cutomo_grid::do_gpt(curcell& _opdwfs, curcell& _grad, int ptt2, stream_t& stream){
+void cutomo_t::do_gpt(curcell& _opdwfs, curcell& _grad, int ptt2, stream_t& stream){
 	if(_opdwfs){
 		_opdwfs.Zero(stream);
 	}
@@ -693,7 +715,7 @@ void cutomo_grid::do_gpt(curcell& _opdwfs, curcell& _grad, int ptt2, stream_t& s
    @param[in] alpha Scaling factor.
    @param[in] stream CUDA stream.
 */
-void cutomo_grid::HX(const curcell& xin, Real alpha, stream_t& stream){
+void cutomo_t::HX(const curcell& xin, Real alpha, stream_t& stream){
 	if(wfsrot){
 		opdwfs2.M().Zero(stream);
 		hx.forward(opdwfs2.pm, xin.pm, alpha, NULL, stream);
@@ -710,7 +732,7 @@ void cutomo_grid::HX(const curcell& xin, Real alpha, stream_t& stream){
    @param[in] alpha Scaling factor.
    @param[in] stream CUDA stream.
 */
-void cutomo_grid::HXT(curcell& xout, Real alpha, stream_t& stream){
+void cutomo_t::HXT(curcell& xout, Real alpha, stream_t& stream){
 	if(wfsrot){
 		map_rot(opdwfs2, opdwfs, wfsrot, 1, stream);//map_rot zeros the output array
 		hx.backward(opdwfs2.pm, xout.pm, alpha, NULL, stream);
@@ -729,9 +751,9 @@ void cutomo_grid::HXT(curcell& xout, Real alpha, stream_t& stream){
    @param[in] alpha Scaling factor of the operator.
    @param[in] stream CUDA stream.
 */
-void cutomo_grid::R(curcell& xout, Real beta, curcell& _grad, Real alpha, stream_t& stream){
+void cutomo_t::R(curcell& xout, Real beta, curcell& _grad, Real alpha, stream_t& stream){
 	if(!xout){
-		xout=curcell(grid->npsr, 1, grid->xnx, grid->xny);
+		xout=curcell(npsr, 1, xnx(), xny());
 	} else{
 		curcellscale(xout, beta, stream);
 	}
@@ -758,10 +780,10 @@ void cutomo_grid::R(curcell& xout, Real beta, curcell& _grad, Real alpha, stream
    @param[in] alpha Scaling factor of the operator.
    @param[in] stream CUDA stream.
 */
-void cutomo_grid::Rt(curcell& gout, Real beta, const curcell& xin, Real alpha, stream_t& stream){
+void cutomo_t::Rt(curcell& gout, Real beta, const curcell& xin, Real alpha, stream_t& stream){
 	const int accumulate=gout&&beta!=0;
 	if(!gout){
-		gout=curcell(nwfs, 1, grid->ngrad, (long*)NULL);
+		gout=curcell(nwfs, 1, ngrad(), (long*)NULL);
 	}
 	//the GP operation overwrites its output. Use a temporary array to accumulate.
 	curcell gtmp=accumulate?gout.New():gout;
@@ -789,9 +811,9 @@ void cutomo_grid::Rt(curcell& gout, Real beta, const curcell& xin, Real alpha, s
    @param[in] alpha Scaling factor of the operator.
    @param[in] stream CUDA stream.
 */
-void cutomo_grid::L(curcell& xout, Real beta, const curcell& xin, Real alpha, stream_t& stream){
+void cutomo_t::L(curcell& xout, Real beta, const curcell& xin, Real alpha, stream_t& stream){
 	if(!xout){
-		xout=curcell(grid->npsr, 1, grid->xnx, grid->xny);
+		xout=curcell(npsr, 1, xnx(), xny());
 	} else{
 		Scale(xout.M(), beta, stream);
 	}
@@ -822,7 +844,7 @@ void cutomo_grid::L(curcell& xout, Real beta, const curcell& xin, Real alpha, st
 #endif
 	ctoc("HxT");
 	/*This could be in parallel to hx->forward, do_gp, do_gpt*/
-	gpu_laplacian_do<<<dim3(3, 3, grid->npsr), dim3(16, 16), 0, stream>>>
+	gpu_laplacian_do<<<dim3(3, 3, npsr), dim3(16, 16), 0, stream>>>
 		(lap(), xout.pm, xin.pm, nwfs, alpha);
 #if SAVE_TOMO
 	cuwrite(xout, stream, "tomo_L_xout2_%d", count);

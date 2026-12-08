@@ -139,7 +139,7 @@ static void cell_basic(void **state){
 	dcellfree(R);
 }
 
-/** cellref references every supported type, cellhash, cellconvert and cellfree of nested cells. */
+/** cellref references every supported type, cellhash and cellfree of nested cells (cellconvert is tested with map_convert_cell in cmocka_map). */
 static void cell_ref_hash(void **state){
 	(void)state;
 	rand_t rstat;
@@ -201,17 +201,6 @@ static void cell_ref_hash(void **state){
 	assert_int_equal(mem_nref(d->mem), 1);
 	cellfree(A);
 
-	//cellconvert converts nested elements in place
-	cell *C=cellnew(2, 1);
-	P(C, 0)=(cell *)randmat(3, 3, &rstat);
-	P(C, 1)=cellnew(1, 1);
-	P(P(C, 1), 0)=(cell *)dnew(2, 2);
-	mapcell *M=(mapcell *)cellconvert(C, map_convert_cell);
-	assert_ptr_equal(M, C);
-	assert_int_equal(P(M, 0)->id, M_MAP);
-	assert_int_equal(P(P(C, 1), 0)->id, M_MAP);
-	assert_null(cellconvert(NULL, map_convert_cell));
-	cellfree(M);
 }
 
 /** cellresize preserves overlapping blocks and frees the rest. */

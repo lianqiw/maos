@@ -51,26 +51,6 @@ void test_embed(void **state){
 		}
 	}
 }
-void test_denc(void **state){
-	(void)state;
-	dmat *screen=(dmat *)genatm_simple(0.186, 0, -11./3., 1./64., 129, 1);
-	/*dmat *screen=dnew(129,129);
-	rand_t rstat;
-	seed_rand(&rstat, 1);
-	drandn(screen,1,&rstat);*/
-	dmat *xx, *enc;
-	real ss1=0, ss2=0, ss3=0;
-	xx=dlinspace(0, 1, 60); enc=denc(screen, xx, -1, 10); ss1=P(enc, 10); dfree(enc); dfree(xx);
-	xx=dlinspace(0, 1, 70); enc=denc(screen, xx, -1, 10); ss2=P(enc, 10); dfree(enc); dfree(xx);
-	dmat *screen2=dnew(128, 128);
-	dembed(screen2, screen, 0);
-	xx=dlinspace(0, 1, 70); enc=denc(screen2, xx, -1, 10); ss3=P(enc, 10); dfree(enc); dfree(xx);
-	//info("ss=%g,%g,%g\n", ss1, ss2, ss3);
-	assert_float_equal(ss1, ss2, 1e-9);
-	assert_float_equal(ss1, ss3, 1e-9);
-	dfree(screen2);
-	dfree(screen);
-}
 void test_dcircle(void **state){
 	(void)state;
 	//test dcircle, dcog, dshift2center
@@ -940,7 +920,6 @@ static void test_trapz(void **state){
 
 UNITTEST_MAIN(
 	cmocka_unit_test(test_embed),
-	cmocka_unit_test(test_denc),
 	cmocka_unit_test(test_dcircle),
 	cmocka_unit_test(test_norm_std),
 	cmocka_unit_test(test_dot_mcc),

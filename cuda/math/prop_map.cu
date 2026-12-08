@@ -483,9 +483,14 @@ map_rot_do(Real* const* outs, const Real* const* ins, Real cx, Real cy, long nx,
 	long ny1=ny-1;
 	Real cs=wfsrot[blockIdx.z*2];
 	Real ss=wfsrot[blockIdx.z*2+1]*dir;
+	const int norot=(ss==0&&cs==1);//not rotated: copy all the points
 
 	for(int iy=threadIdx.y+blockDim.y*blockIdx.y; iy<ny; iy+=blockDim.y*gridDim.y){
 		for(int ix=threadIdx.x+blockDim.x*blockIdx.x; ix<nx; ix+=blockDim.x*gridDim.x){
+			if(norot){
+				out[ix+iy*nx]+=in[ix+iy*nx];
+				continue;
+			}
 			//Rotated index in the opposite direction
 			Real ixnew=(ix-cx)*cs+(iy-cy)*ss+cx;
 			Real iynew=-(ix-cx)*ss+(iy-cy)*cs+cy;

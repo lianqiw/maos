@@ -21,6 +21,7 @@
   offsets, CoG, and pixel noise (lib/shwfs.c) and launched beams such as the
   laser launch telescope (lib/beam.c).
 */
+#include "../lib/aos.h"
 #include "unittest.h"
 
 /** Subaperture grid for different orders, central obscuration, and misregistration. */

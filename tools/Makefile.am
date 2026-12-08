@@ -55,6 +55,12 @@ ___bin_mvm_cpu_SOURCES=mvm_cpu.c
 ___bin_drawbin_SOURCES=drawbin.c
 ___bin_drawres_SOURCES=drawres.c
 ___bin_readbin_SOURCES=readbin.c
+#These use only math and sys
+MATH_LDADD=../math/libaomath.la $(EXEFULL_LIBS)
+___bin_bin2fits_LDADD=$(MATH_LDADD)
+___bin_ethtest_LDADD=$(MATH_LDADD)
+___bin_mvm_cpu_LDADD=$(MATH_LDADD)
+___bin_readbin_LDADD=$(MATH_LDADD)
 bin_PROGRAMS=$(PROGS)
 
 resources.c:$(ICONS) resources.xml

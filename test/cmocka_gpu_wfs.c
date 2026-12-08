@@ -16,12 +16,13 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /**
-   \file gpu_wfs_test.c
+   \file cmocka_gpu_wfs.c
 
-   Compare the GPU WFS of lib/wfs_gpu.h (cuda/lib) with the CPU versions.
-   Returns 77 (skipped) if no GPU is available.
+   Compare the GPU WFS of lib/wfs_gpu.h (cuda/lib) with the CPU versions. Built
+   with CUDA; the tests are skipped if no GPU is available.
 */
-#include "../../lib/aos.h"
+#include "../lib/aos.h"
+#include "unittest.h"
 /**
    Maximum absolute difference of a and b relative to the maximum absolute
    value of a.
@@ -48,7 +49,7 @@ static int test_pywfs(void){
 	pycfg->dx=1./32.;
 	pycfg->wvl=dnew(1, 1); P(pycfg->wvl, 0)=0.7e-6;
 	pywfs_t *pywfs=pywfs_new(pycfg, NULL, NULL, NULL);
-	cupywfs_t *cupywfs=cupywfs_new(pywfs, 0);
+	gpu_pywfs_t *cupywfs=gpu_pywfs_new(pywfs, 0);
 	if(!cupywfs){
 		pywfs_free(pywfs);
 		pywfs_cfg_free(pycfg);
@@ -64,8 +65,8 @@ static int test_pywfs(void){
 		P(opd, i, 2)=40e-9*(2*(x*x+y*y)-1)-10e-9*x*y;
 	}
 	dmat *ints_gpu=NULL, *grad_gpu=NULL;
-	cupywfs_ints(&ints_gpu, cupywfs, opd, pycfg->siglev);
-	cupywfs_grad(&grad_gpu, cupywfs, ints_gpu);
+	gpu_pywfs_ints(&ints_gpu, cupywfs, opd, pycfg->siglev);
+	gpu_pywfs_grad(&grad_gpu, cupywfs, ints_gpu);
 	const long nsa=NX(ints_gpu);
 	const int nside=pycfg->nside;
 	const long ng=NX(grad_gpu);
@@ -93,7 +94,7 @@ static int test_pywfs(void){
 		P(mod, i, 1)=aloc->locy[i];
 		P(mod, i, 2)=aloc->locx[i]*aloc->locy[i];
 	}
-	dmat *gg_gpu=cupywfs_mkg(cupywfs, aloc, mod, 0, 0);
+	dmat *gg_gpu=gpu_pywfs_mkg(cupywfs, aloc, NULL, mod, 0, 0);
 	dmat *gg=dnew(nsa*2, NY(mod));
 	{
 		dmat *opd0=dnew(loc->nloc, 1);
@@ -120,9 +121,19 @@ static int test_pywfs(void){
 	real emkg=reldiff(gg, gg_gpu);
 	info("pywfs mkg: %ldx%ld error %.2e\n", NX(gg), NY(gg), emkg);
 	if(!(emkg<1e-3)) nfail++;//finite difference of single precision gradients
+	/*pywfs_mkg() (not cached for a few modes) computes in CPU, or in GPU with pywfs->gpu*/
+	dmat *gg_cpu2=pywfs_mkg(pywfs, aloc, NULL, mod, NULL, 0, 0);
+	pywfs->gpu=cupywfs;
+	dmat *gg_gpu2=pywfs_mkg(pywfs, aloc, NULL, mod, NULL, 0, 0);
+	pywfs->gpu=NULL;
+	real ecpu2=reldiff(gg, gg_cpu2), egpu2=reldiff(gg_gpu, gg_gpu2);
+	info("pywfs_mkg: CPU error %.2e, with pywfs->gpu error from GPU %.2e\n", ecpu2, egpu2);
+	if(!(ecpu2<(CPU_SINGLE?1e-3:1e-6))) nfail++;//the same computation in a different order
+	if(!(egpu2<1e-6)) nfail++;
+	dfree(gg_cpu2); dfree(gg_gpu2);
 	dfree(gg); dfree(gg_gpu); dfree(mod); locfree(aloc);
 	dfree(opd); dfree(ints_gpu); dfree(grad_gpu);
-	cupywfs_free(cupywfs);
+	gpu_pywfs_free(cupywfs);
 	pywfs_free(pywfs);
 	pywfs_cfg_free(pycfg);
 	return nfail;
@@ -157,7 +168,7 @@ static dcell *shwfs_ints_cpu(const shwfs_ints_cfg_t *cfg0, const dmat *opd, int 
 	return ints;
 }
 /**
-   The images of frame iframe of ints (as cushwfs_ints() and
+   The images of frame iframe of ints (as gpu_shwfs_ints() and
    shwfs_ints_frames() make them) as a cell of each subaperture, which
    references the data.
 */
@@ -184,7 +195,7 @@ static int test_shwfs(void){
 	dmat *wvlwts=dnew(1, 1); P(wvlwts, 0)=1;
 	shwfs_det_cfg_t detcfg={.pts=pts, .wvl=wvl, .pixpsax=8, .pixpsay=8, .pixthetax=pixtheta, .pixthetay=pixtheta, .pixblur=0.3};
 	shwfs_det_t *det=shwfs_det_new(&detcfg);
-	cushwfs_t *cushwfs=cushwfs_new(&lenslet, det, NULL, amp, 0, 0);
+	gpu_shwfs_t *cushwfs=gpu_shwfs_new(&lenslet, det, NULL, amp, 0, 0);
 	if(!cushwfs){
 		shwfs_det_free(det); ptsfree(lenslet.pts); locfree(saloc); dfree(amp); dfree(wvl); dfree(wvlwts);
 		return 77;
@@ -206,7 +217,7 @@ static int test_shwfs(void){
 		}
 	}
 	dmat *ints_gpu=NULL;
-	cushwfs_ints(&ints_gpu, cushwfs, opd, NULL, 0, siglev, wvlwts);
+	gpu_shwfs_ints(&ints_gpu, cushwfs, opd, NULL, 0, siglev, wvlwts);
 	shwfs_ints_cfg_t cfg={.lenslet=&lenslet, .amp=amp, .det=det, .siglev=siglev, .wvlwts=wvlwts};
 	shwfs_ints_work_t *work=shwfs_ints_work_new();
 	int nfail=0;
@@ -232,7 +243,7 @@ static int test_shwfs(void){
 	for(int it=0; it<3; it++){
 		shwfs_grad_cfg_t gcfg={.type=types[it], .saa=saa, .det=det, .model=&model, .sigmatch=1, .siglev=siglev};
 		dmat *grad_gpu=NULL;
-		cushwfs_grad(&grad_gpu, cushwfs, ints_gpu, &gcfg);
+		gpu_shwfs_grad(&grad_gpu, cushwfs, ints_gpu, &gcfg);
 		for(int iframe=0; iframe<2; iframe++){
 			dcell *gpui=ints_frame(ints_gpu, iframe, nsa, 8, 8);
 			dmat *grad=NULL;
@@ -253,14 +264,14 @@ static int test_shwfs(void){
 		shwfs_det_cfg_t detcfg2={.pts=pts, .wvl=wvl, .pixpsax=8, .pixpsay=8,
 			.pixthetax=pixtheta, .pixthetay=pixtheta, .pixblur=0.3, .rne=rne, .bkgrnd=bk, .bkgrndc=bk};
 		shwfs_det_t *det2=shwfs_det_new(&detcfg2);
-		cushwfs_t *cu2=cushwfs_new(&lenslet, det2, NULL, amp, 0, 0);
+		gpu_shwfs_t *cu2=gpu_shwfs_new(&lenslet, det2, NULL, amp, 0, 0);
 		dmat *opd2=dnew(nopd, nf);
 		dmat *i1=NULL, *i2=NULL;
-		cushwfs_noise(cu2, 5);
-		cushwfs_ints(&i1, cu2, opd2, NULL, 0, siglev, wvlwts);
-		cushwfs_noise(cu2, 5);
+		gpu_shwfs_noise(cu2, 5);
+		gpu_shwfs_ints(&i1, cu2, opd2, NULL, 0, siglev, wvlwts);
+		gpu_shwfs_noise(cu2, 5);
 		dmat *opd3=drefcols(opd2, 0, 2);
-		cushwfs_ints(&i2, cu2, opd3, NULL, 0, siglev, wvlwts);
+		gpu_shwfs_ints(&i2, cu2, opd3, NULL, 0, siglev, wvlwts);
 		int same=1;
 		for(int k=0; k<2; k++){
 			for(long i=0; i<NX(i1); i++) if(P(i1, i, k)!=P(i2, i, k)) same=0;
@@ -279,28 +290,30 @@ static int test_shwfs(void){
 		}
 		info("shwfs noise: %ld of %ld pixels with mean outside 5 sigma; same seed reproduces: %d\n", nbad, npix, same);
 		if(nbad>npix/1000||!same) nfail++;
-		dfree(opd3); dfree(opd2); dfree(i1); dfree(i2); cushwfs_free(cu2); shwfs_det_free(det2);
+		dfree(opd3); dfree(opd2); dfree(i1); dfree(i2); gpu_shwfs_free(cu2); shwfs_det_free(det2);
 	}
 	cellfree(model.mtche); dfree(model.i0sum); dfree(model.i0sumsum);
 	dcellfree(gx); dcellfree(gy); dfree(saa);
 	for(int iframe=0; iframe<5; iframe++) dcellfree(ints_cpu[iframe]);
 	shwfs_ints_work_free(work);
 	dfree(ints_gpu); dfree(opd);
-	cushwfs_free(cushwfs);
+	gpu_shwfs_free(cushwfs);
 	shwfs_det_free(det); ptsfree(lenslet.pts); locfree(saloc); dfree(amp); dfree(wvl); dfree(wvlwts);
 	return nfail;
 }
-/**
-   Run the tests.
-
-   @return 0 if all passed, 77 if no GPU is available, otherwise 1.
-*/
-int main(void){
-	int ans=test_pywfs();
-	if(ans==77){
-		info("No GPU is available. Skipped.\n");
-		return 77;
-	}
-	ans+=test_shwfs();
-	return ans?1:0;
+/** The pyramid WFS in GPU agrees with the CPU. */
+static void gpu_pywfs_test(void **state){
+	(void)state;
+	if(!gpu_count()) skip();
+	assert_int_equal(test_pywfs(), 0);
 }
+/** The Shack-Hartmann WFS in GPU agrees with the CPU. */
+static void gpu_shwfs_test(void **state){
+	(void)state;
+	if(!gpu_count()) skip();
+	assert_int_equal(test_shwfs(), 0);
+}
+UNITTEST_MAIN(
+	cmocka_unit_test(gpu_pywfs_test),
+	cmocka_unit_test(gpu_shwfs_test),
+)

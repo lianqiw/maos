@@ -27,16 +27,20 @@
    (fractal_t). invpsd_apply() and fractal_apply() are the functions of a
    muv_t (exfun) for its diagonal blocks.
 
-   Each struct keeps work arrays, so a struct must not be used by several
-   threads at the same time. Make a copy for each thread with invpsd_dup() or
-   fractal_dup(), which shares the data and has its own work arrays.
+   Each struct keeps work arrays, used by one caller at a time (locked);
+   concurrent callers use temporary arrays, so a struct can be used by several
+   threads at the same time.
 */
+/**
+   Locked work arrays of invpsd_t and fractal_t.
+*/
+typedef struct turbreg_work_t turbreg_work_t;
 /**
    The inverse turbulence PSD. Made by invpsd_new(), freed by invpsd_free().
 */
 typedef struct invpsd_t{
 	dcell *invpsd;      /**<Inverse PSD of each layer on the FFT grid of its xloc->map, with the scaling.*/
-	ccell *fftxopd;     /**<Work array: the OPD of each layer embedded for the FFT.*/
+	turbreg_work_t *work;/**<Work arrays: the OPD of each layer embedded for the FFT.*/
 	loccell *xloc;/**<The grid of each layer.*/
 	int square;         /**<Each xloc is the full square grid of its map.*/
 }invpsd_t;
@@ -44,7 +48,7 @@ typedef struct invpsd_t{
    The fractal operator. Made by fractal_new(), freed by fractal_free().
 */
 typedef struct fractal_t{
-	dcell *xopd;        /**<Work array: the OPD of each layer embedded in a square of (ninit-1)*2^k+1 points.*/
+	turbreg_work_t *work;/**<Work arrays: the OPD of each layer embedded in a square of (ninit-1)*2^k+1 points.*/
 	loccell *xloc;/**<The grid of each layer.*/
 	dmat *wt;           /**<Weight of each layer.*/
 	real r0;            /**<Fried parameter (m) of all the layers.*/
@@ -54,11 +58,9 @@ typedef struct fractal_t{
 }fractal_t;
 dcell *invpsd_layers(loccell *xloc, real r0, real L0, const dmat *wt);
 invpsd_t *invpsd_new(loccell *xloc, const dcell *invpsd, int square);
-invpsd_t *invpsd_dup(const invpsd_t *A);
 void invpsd_free(invpsd_t *A);
 void invpsd_apply(dcell **xout, const void *A, const dcell *xin, real alpha, int xb, int yb);
 fractal_t *fractal_new(loccell *xloc, real r0, real L0, const dmat *wt, real scale, long ninit);
-fractal_t *fractal_dup(const fractal_t *A);
 void fractal_free(fractal_t *A);
 void fractal_apply(dcell **xout, const void *A, const dcell *xin, real alpha, int xb, int yb);
 #endif

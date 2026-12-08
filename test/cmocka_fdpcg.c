@@ -22,6 +22,7 @@
   application of the preconditioner. Ported from test_fd.c, which read
   saloc.bin and SAA.bin and wrote the results to files.
 */
+#include "../lib/aos.h"
 #include "unittest.h"
 
 #define TOL (1000*TEPS)

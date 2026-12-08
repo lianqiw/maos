@@ -15,6 +15,31 @@ bin_PROGRAMS=cmocka_sys cmocka_threadpool cmocka_readstr cmocka_fits \
 	cmocka_servo cmocka_cfg cmocka_libmisc cmocka_scheduler cmocka_shwfs cmocka_wfsutil
 LDADD+=$(CMOCKA_LIBS)
 AM_CFLAGS+=$(CMOCKA_CFLAGS)
+#The tests of sys and math link only them (unittest.h includes math; the tests of libaos include aos.h)
+MATH_LDADD=../math/libaomath.la $(EXEFULL_LIBS) $(CMOCKA_LIBS)
+cmocka_blas_LDADD=$(MATH_LDADD)
+cmocka_cmat_LDADD=$(MATH_LDADD)
+cmocka_fft_LDADD=$(MATH_LDADD)
+cmocka_fits_LDADD=$(MATH_LDADD)
+cmocka_mat_LDADD=$(MATH_LDADD)
+cmocka_mathmisc_LDADD=$(MATH_LDADD)
+cmocka_rand_LDADD=$(MATH_LDADD)
+cmocka_readstr_LDADD=$(MATH_LDADD)
+cmocka_scheduler_LDADD=$(MATH_LDADD)
+cmocka_sock_LDADD=$(MATH_LDADD)
+cmocka_sparse_LDADD=$(MATH_LDADD)
+cmocka_sys_LDADD=$(MATH_LDADD)
+cmocka_sysutil_LDADD=$(MATH_LDADD)
+cmocka_threadpool_LDADD=$(MATH_LDADD)
+cmocka_cell_LDADD=$(MATH_LDADD)
+cmocka_matmath_LDADD=$(MATH_LDADD)
+if USE_CUDA
+#The GPU functions of lib/*_gpu.h (cuda/lib) compared with the CPU (skipped without a GPU).
+bin_PROGRAMS+=cmocka_gpu_wfs cmocka_gpu_recon
+GPU_LDADD=../cuda/lib/libcuaos.la $(LDADD) $(CUDA_LIBS)
+cmocka_gpu_wfs_LDADD=$(GPU_LDADD)
+cmocka_gpu_recon_LDADD=$(GPU_LDADD)
+endif
 endif
 #python_wfs: the Python WFS classes and bindings with aolib.so (skipped without numpy and scipy; PYTHON selects the interpreter).
 TESTS=$(bin_PROGRAMS) python_wfs

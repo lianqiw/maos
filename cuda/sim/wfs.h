@@ -98,5 +98,4 @@ void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim);
 
 __global__ void cpcenter_do(Comp* restrict out, int noutx, int nouty,
 	const Comp* restrict in, int ninx, int niny);
-//dsp *gpu_pywfs_mkg(const parms_t *parms, const powfs_t *powfs, loc_t *aloc, int iwfs, int idm);
 #endif

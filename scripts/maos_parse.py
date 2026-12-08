@@ -110,9 +110,9 @@ def parse_structs(srcdir, files):
 
         Parsing of a file stops at the first struct with a nested '{'
         (union or inner struct); see the module docstring. A 'struct'
-        keyword that is not followed by its own body (forward declaration)
-        picks up the next body, giving an entry with a garbage name; these
-        entries are harmless because nothing looks them up.
+        keyword without its own body (a forward declaration such as
+        "typedef struct foo_t foo_t;", or a field "struct foo_t *p;") is
+        skipped.
 
     Raises:
         OSError: if a file cannot be read.
@@ -129,6 +129,10 @@ def parse_structs(srcdir, files):
             start=ln.find('{', struct)
             if start==-1:
                 break
+            semi=ln.find(';', struct)
+            if semi!=-1 and semi<start: #a declaration without a body ("typedef struct foo_t foo_t;" or a field)
+                end=semi
+                continue
             name=ln[struct+1:start]
             end0=ln.find('{', start+1)
             end=ln.find('}', start+1)
@@ -146,9 +150,12 @@ def parse_structs(srcdir, files):
             name=name.lstrip().rstrip()
             structs[name]=dict()
             for fi in fields:
-                tmp=fi.replace('struct','').replace('const','').lstrip().rstrip().split(' ')
+                tmp=fi.replace('struct','').replace('const','').split()
                 if len(tmp)>=2:
-                    structs[name][tmp[-1]]=tmp[0]
+                    fname=tmp[-1].lstrip('*')
+                    #the stars of a pointer to pointer, e.g. "char *const *p" is char**
+                    stars=''.join(t for t in tmp[1:-1] if set(t)<=set('*'))+'*'*(len(tmp[-1])-len(fname))
+                    structs[name][fname]=tmp[0]+stars
     return structs
 
 #parse C functions

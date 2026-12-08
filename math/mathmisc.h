@@ -18,10 +18,16 @@
 #ifndef AOS_MATH_MATHMISC_H
 #define AOS_MATH_MATHMISC_H
 #include "../sys/sys.h"
+#include "numtype.h"
 /**
    \file mathmisc.h
    A few math routines
 */
+/*Angle units*/
+extern const real RAD2AS;
+extern const real RAD2MAS;
+extern const real MAS2RAD;
+extern const real AS2RAD;
 long double factorial(long n1, long n2);
 long gcd(long a, long b);
 long lcm(long a, long b);

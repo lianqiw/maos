@@ -28,7 +28,7 @@
 #define IN_EXTERN_C
 extern "C" {
 #endif
-#include "../../lib/aos.h"
+#include "../../math/mathdef.h"
 void gpu_mvm_daemon(int port);
 void mvm_iwfs(int *gpus, int ngpu, int nstep);
 void mvm_only(int *gpus, int ngpu, int nstep);
