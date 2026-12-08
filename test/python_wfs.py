@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the Python interface to the WFS (scripts/maos_wfs.py) and of the
+"""Tests of the Python interface to the WFS, science evaluation, and turbulence (scripts/maos_wfs.py) and of the
 bindings it uses (scripts/libaos.py, scripts/interface.py), on CPU and, when
 aolib.so has CUDA and a GPU is available, on GPU, also with CuPy and PyTorch
 arrays when they are installed. Run by test/python_wfs from make check. The
@@ -10,7 +10,7 @@ import os, sys, gc, ctypes, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import numpy as np
 import libaos as aos
-from maos_wfs import SHWFS, PWFS, Dither
+from maos_wfs import SHWFS, PWFS, Dither, Evl, Atm
 
 AS2RAD=np.pi/180/3600
 NGS=dict(order=6, D=3, pixtheta=0.5, pixpsa=6, wvl=[0.7e-6], siglev=1000)
@@ -305,6 +305,61 @@ class ShwfsGpu(unittest.TestCase):
     def test_lgs_radpix(self):
         self.check(LGS_RADPIX)
 
+EVL=dict(D=4, wvl=[0.8e-6, 1.6e-6], psfsize=[32, 1])
+def evl_opd(e):
+    '''OPD of 2 frames: piston and tip/tilt, and a smooth aberration.'''
+    x, y=e.loc
+    return np.stack([1e-7*x+2e-7*y+3e-8, 5e-8*np.sin(3*x)*np.cos(2*y)+1e-8*x])
+
+class Evaluation(unittest.TestCase):
+    def test_cpu(self):
+        e=Evl(**EVL)
+        x, y=e.loc
+        rms, coeff=e.wfe(1e-7*x+2e-7*y+3e-8)
+        np.testing.assert_allclose(coeff, [3e-8, 1e-7, 2e-7], rtol=1e-10)
+        self.assertLess(abs(rms[2]), 1e-25) #PTTR of a tilt
+        psf=e.psf(np.zeros(e.nopd)) #diffraction limited: peak and Strehl are 1
+        self.assertEqual(psf[0].shape, (32, 32))
+        self.assertAlmostEqual(psf[0].max(), 1, 10)
+        self.assertAlmostEqual(float(psf[1][0]), 1, 10)
+        e.close()
+    @need_gpu
+    def test_cpu_gpu(self):
+        e=Evl(**EVL)
+        g=Evl(gpu=0, **EVL)
+        opd=evl_opd(e)
+        r1, c1=e.wfe(opd)
+        r2, c2=g.wfe(opd)
+        self.assertLess(rel(r1[:, :2], r2[:, :2]), 1e-5)
+        self.assertLess(rel(c1, c2), 1e-5)
+        for p1, p2 in zip(e.psf(opd), g.psf(opd)):
+            self.assertLess(rel(p1, p2), 1e-5)
+        e.close(); g.close()
+
+ATM=dict(r0=0.15, ht=[0, 5e3], wt=[0.7, 0.3], ws=[10, 20], wdir=[0, 1], nx=256, dx=1/32)
+ATM_ARGS=dict(nframe=3, dt=0.01, isim0=1000, thetax=1e-5, thetay=-2e-5, hs=90e3)
+
+class Turbulence(unittest.TestCase):
+    def test_cpu(self):
+        a=Atm(**ATM)
+        e=Evl(D=2, wvl=[1e-6], dx=1/32)
+        o=a.opd(e.loc, nframe=2, dt=0.01)
+        self.assertEqual(o.shape, (2, e.nopd))
+        #frozen flow: the ground layer alone moves by its wind
+        a1=Atm(**dict(ATM, ht=[0], wt=[1], ws=[16], wdir=[0]))
+        o1=a1.opd(e.loc, nframe=3, dt=1/32/16) #one sample per step
+        x, y=e.loc
+        o2=a1.opd(np.stack([x-1/32, y])) #the screen moves along +x
+        self.assertLess(rel(o1[1], o2), 1e-12)
+        a.close(); a1.close(); e.close()
+    @need_gpu
+    def test_cpu_gpu(self):
+        a=Atm(**ATM)
+        g=Atm(gpu=0, **ATM)
+        e=Evl(D=2, wvl=[1e-6], dx=1/32)
+        self.assertLess(rel(a.opd(e.loc, **ATM_ARGS), g.opd(e.loc, **ATM_ARGS)), 1e-4)
+        a.close(); g.close(); e.close()
+
 class DeviceArrays(unittest.TestCase):
     '''GPU arrays (__cuda_array_interface__) give the same results as host arrays.'''
     def check(self, lib, to_dev, to_host):
@@ -318,6 +373,20 @@ class DeviceArrays(unittest.TestCase):
         with self.assertRaises(ValueError): #float64 is not the GPU type
             w.ints(to_dev(opd).astype(lib.float64) if lib.__name__=='cupy' else to_dev(opd).double())
         w.close()
+        e=Evl(gpu=0, **EVL)
+        opd=evl_opd(e)
+        rh, ch=e.wfe(opd)
+        rd, cd=e.wfe(to_dev(opd))
+        self.assertEqual(rel(ch, cd), 0)
+        for ph, pd in zip(e.psf(opd), e.psf(to_dev(opd))):
+            self.assertLess(rel(ph, to_host(pd).reshape(ph.shape)), 1e-6)
+        a=Atm(gpu=0, **ATM)
+        oh=a.opd(e.loc, **ATM_ARGS)
+        od=to_dev(np.zeros_like(oh))
+        a.opd(e.loc, out=od, **ATM_ARGS)
+        self.assertEqual(rel(oh, to_host(od)), 0)
+        a.close()
+        e.close()
     @need_gpu
     def test_cupy(self):
         try:

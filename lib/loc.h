@@ -182,6 +182,7 @@ int loc_center(const loc_t* loc);
 loc_t* locnew(long nloc, real dx, real dy);
 loc_t* locref(const loc_t* in);
 pts_t* ptsnew(long nsa, real dsax, real dsay, long nxsa, long nysa, real dx, real dy);
+int loc_ptt_post(real* rmsout, real* coeffout, real ipcc, const dmat* imcc, real tot, const real* inn);
 void loc_calc_ptt(real rmsout[3], real coeffout[3],
 	const loc_t* loc, real ipcc,
 	const dmat* imcc, const real* amp, const real* opd);

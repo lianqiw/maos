@@ -53,4 +53,20 @@ real turb_theta0(real r0, int nht, real *ht, real *wt);
 real turb_greenwood(real r0, int nps, real *ws, real *wt);
 real turb_theta2(real r0, int nht, real *ht, real *wt, real hc1, real hc2);
 int atm_interp(real *wt, int ips, int isim, int dtrat, int natm, int interp);
+/**
+   Moving turbulence layers given by their screens, for atm_new() and atm_opd().
+   The screens are periodic, sampled at dx, and centered on the origin as made by
+   genscreen() (ox=-(nx/2)*dx). Each layer moves with the wind: at time t, the
+   screen is shifted by (-vx*t, -vy*t).
+*/
+typedef struct atm_screen_cfg_t{
+	const dcell *screen; /**<Phase screen (m) of each layer, nx*ny*/
+	const dmat *ht;      /**<Height (m) of each layer*/
+	const dmat *vx;      /**<Wind velocity (m/s) along x of each layer. NULL for 0*/
+	const dmat *vy;      /**<Wind velocity (m/s) along y of each layer. NULL for 0*/
+	real dx;             /**<Sampling (m) of the screens*/
+}atm_screen_cfg_t;
+mapcell *atm_new(const atm_screen_cfg_t *cfg);
+void atm_opd(dmat **opd, const atm_screen_cfg_t *cfg, const loc_t *loc, real hs, real thetax, real thetay,
+	real dt, long isim0, long nframe);
 #endif

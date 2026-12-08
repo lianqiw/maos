@@ -21,8 +21,9 @@
 #include "perf.h"
 
 /**
-   Initialize performance evaluation in GPU: copy aperture loc, amplitude and
-   per-DM loc to the GPUs, create FFT plans for PSF computation, and allocate
+   Initialize performance evaluation in GPU: make the evaluation (cuevl_t of
+   cuda/lib, with the aperture and the FFT plans for PSF computation) of each
+   direction on its GPU, copy the per-DM loc to the GPUs, and allocate
    per-direction accumulation arrays. Does nothing if parms->gpu.evl is not set.
 
    @param[in] parms Simulation parameters.
@@ -34,33 +35,19 @@ void gpu_perfevl_init(const parms_t* parms, aper_t* aper){
 	}
 	const int nevl=parms->evl.nevl;
 	const int nwvl=parms->evl.nwvl;
-	/*The following lives in CPU. */
-	if(parms->evl.psfmean||parms->evl.psfhist){
-		cuglobal->perf.nembed.init(nwvl, 1);
-		cuglobal->perf.psfsize.init(nwvl, 1);
-		cuglobal->perf.wvls.init(nwvl, 1);
-
-		for(int iwvl=0; iwvl<nwvl; iwvl++){
-			cuglobal->perf.nembed[iwvl]=(int)aper->locfft->nembed->p[iwvl];
-			cuglobal->perf.psfsize[iwvl]=parms->evl.psfsize->p[iwvl];
-			cuglobal->perf.wvls[iwvl]=parms->evl.wvl->p[iwvl];
-		}
-	}
-	/*The following lives in GPU. */
+	const int dopsf=parms->evl.psfmean||parms->evl.psfhist;
 	for(int im=0; im<NGPU; im++){
 		gpu_set(im);
-		cudata->perf.locs=culoc_t(aper->locs);
 		if(aper->hpetal) cudata->perf.hpetal=cusp(aper->hpetal);
 		if(aper->hseg) cudata->perf.hseg=cusp(aper->hseg);
-		cp2gpu(cudata->perf.amp, aper->amp);
-		cp2gpu(cudata->perf.imcc, aper->imcc);
-		if(parms->evl.psfmean||parms->evl.psfhist){
-			cudata->perf.embed.init(nwvl, 1);//(int**) calloc(nwvl, sizeof(int*));
-			for(int iwvl=0; iwvl<nwvl; iwvl++){
-				cp2gpu(cudata->perf.embed[iwvl], P(aper->locfft->embed->p[iwvl]), aper->locs->nloc, 1);
-			}
-		}
 	}/*for igpu */
+	cuglobal->perf.evl.init(nevl, 1);
+	for(int ievl=0; ievl<nevl; ievl++){
+		gpu_set(cuglobal->evlgpu[ievl]);
+		//Use the stream per GPU in order to share resource within GPU between different evl dir.
+		cuglobal->perf.evl[ievl]=new cuevl_t(aper->locs, aper->amp, dopsf?aper->locfft:NULL,
+			parms->evl.psfsize, &cudata->perf_stream);
+	}
 	for(int ievl=0; ievl<nevl; ievl++){
 		gpu_set(cuglobal->evlgpu[ievl]);
 		if(!cudata->perf.locs_dm){
@@ -75,22 +62,6 @@ void gpu_perfevl_init(const parms_t* parms, aper_t* aper){
 				loc_dm=aper->locs;
 			}
 			cudata->perf.locs_dm[ievl][idm]=culoc_t(loc_dm);
-		}
-	}
-	if(parms->evl.psfmean||parms->evl.psfhist){
-		cuglobal->perf.plan.init(nwvl*nevl, 1);
-	}
-	for(int ievl=0; ievl<nevl; ievl++){
-		gpu_set(cuglobal->evlgpu[ievl]);
-		//STREAM_NEW(cuglobal->perf.stream[ievl]);
-		//Use stream created per GPU in order to share resource within GPU between different evl dir.
-		//cuglobal->perf.stream[ievl]=cudata->perf_stream;
-		if(parms->evl.psfmean||parms->evl.psfhist){
-			for(int iwvl=0; iwvl<nwvl; iwvl++){
-				DO(cufftPlan2d(&cuglobal->perf.plan[iwvl+nwvl*ievl], cuglobal->perf.nembed[iwvl],
-					cuglobal->perf.nembed[iwvl], FFT_T_C2C));
-				DO(cufftSetStream(cuglobal->perf.plan[iwvl+nwvl*ievl], cudata->perf_stream));
-			}/*for iwvl */
 		}
 	}
 	cuglobal->perf.nevl=nevl;
@@ -158,8 +129,8 @@ void gpu_perfevl_init_sim(const parms_t* parms, aper_t* aper){
 				} else{
 					cudata->perf.psfol.init(nwvl, 1);
 					for(int iwvl=0; iwvl<nwvl; iwvl++){
-						cudata->perf.psfol[iwvl].init(cuglobal->perf.psfsize[iwvl],
-							cuglobal->perf.psfsize[iwvl]);
+						const int psfsize=P(parms->evl.psfsize, iwvl);
+						cudata->perf.psfol[iwvl].init(psfsize, psfsize);
 					}
 				}
 			}
@@ -190,13 +161,12 @@ void gpu_perfevl_init_sim(const parms_t* parms, aper_t* aper){
 			}
 			gpu_set(cuglobal->evlgpu[ievl]);
 			for(int iwvl=0; iwvl<nwvl; iwvl++){
+				const int psfsize=P(parms->evl.psfsize, iwvl);
 				if((parms->evl.psf->p[ievl]&2)){//ngs mode removed PSF
-					initzero(cuglobal->perf.psfcl_ngsr[iwvl+nwvl*ievl],
-						cuglobal->perf.psfsize[iwvl], cuglobal->perf.psfsize[iwvl]);
+					initzero(cuglobal->perf.psfcl_ngsr[iwvl+nwvl*ievl], psfsize, psfsize);
 				}
 				if((parms->evl.psf->p[ievl]&1)){//regular PSF
-					initzero(cuglobal->perf.psfcl[iwvl+nwvl*ievl],
-						cuglobal->perf.psfsize[iwvl], cuglobal->perf.psfsize[iwvl]);
+					initzero(cuglobal->perf.psfcl[iwvl+nwvl*ievl], psfsize, psfsize);
 				}
 			}
 		}

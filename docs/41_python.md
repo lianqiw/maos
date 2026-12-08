@@ -158,7 +158,8 @@ Ai=aos.pinv(np.random.rand(40, 30), None)   # pseudo inverse, (30, 40)
 
 # Wavefront sensors on CPU and GPU {#python-wfs}
 
-`maos_wfs.py` has two classes. Both compute on CPU with `gpu=None` (default)
+`maos_wfs.py` has classes for the WFS (`SHWFS`, `PWFS`, and `Dither`), for
+science evaluation (`Evl`), and for turbulence (`Atm`). They compute on CPU with `gpu=None` (default)
 or on the CUDA device `gpu`. The GPU keeps the WFS data, work arrays, and FFT
 plans between calls and computes in single precision (relative differences
 from the CPU of about 1e-6 for images and 1e-4 for gradients). Call `close()`
@@ -333,9 +334,76 @@ grads=py.grad(py.ints(np.stack([20e-9*x, 15e-9*(x*x-y*y)])))    # (2, 512)
 py.close()
 ```
 
+## Science evaluation {#python-evl}
+
+`Evl(D, wvl, ...)`: wavefront error and PSF of OPDs on an annular aperture
+with uniform amplitude (normalized to sum to 1), as `maos` evaluates the
+science field (`loc_calc_ptt()` and `locfft_psf()`).
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `D`       |         | Aperture diameter (m) |
+| `wvl`     |         | Wavelengths (m) of the PSF, a list |
+| `dx`      | 1/64    | OPD sampling (m) |
+| `Din`     | 0       | Diameter (m) of the central obscuration |
+| `psfsize` | None    | Size of the PSF of each wavelength; 1: Strehl only; None: the FFT grid |
+| `oversize`| 2       | Size of the FFT grid relative to the aperture (2: Nyquist sampled) |
+| `gpu`     | None    | CUDA device index, or None for CPU |
+
+Attributes: `loc` (`(2, nopd)` OPD coordinates), `nopd`, `amp`.
+
+- `wfe(opd)`: the piston removed, tip/tilt, and piston/tip/tilt removed
+  variance (m^2) and the piston, tip, and tilt coefficients, each `(3,)` or
+  `(nframe, 3)`.
+- `psf(opd)`: list of the PSF of each wavelength, summed over the frames,
+  with the peak normalized to the Strehl.
+
+```
+from maos_wfs import Evl
+evl=Evl(D=10, wvl=[1.25e-6, 1.65e-6], psfsize=[128, 1], gpu=0)
+rms, ptt=evl.wfe(opds)          # opds: (nframe, evl.nopd)
+psf, strehl=evl.psf(opds)       # (128, 128) and (1,): sums over the frames
+evl.close()
+```
+
+## Turbulence {#python-atm}
+
+`Atm(r0, ...)`: moving (frozen flow) turbulence layers with von Karman
+statistics, made with `genatm_simple()`, and their OPD seen from a source in
+a given direction, as `maos` ray traces them (`atm_opd()` in
+`lib/turbulence.c`).
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `r0`      |         | Fried parameter (m) at 0.5 micron of all layers together |
+| `L0`      | 30      | Outer scale (m) |
+| `ht`      | (0,)    | Height (m) of each layer |
+| `wt`      | (1,)    | Weight of each layer (normalized) |
+| `ws`      | (10,)   | Wind speed (m/s) of each layer |
+| `wdir`    | (0,)    | Wind direction (radian) of each layer |
+| `dx`      | 1/64    | Sampling (m) of the screens |
+| `nx`      | 2048    | Size of the periodic square screens |
+| `seed`    | 1       | Seed of the first layer (seed+1, ... for the others) |
+| `gpu`     | None    | CUDA device index, or None for CPU |
+
+Attributes: `screen` (list of the screens), `ht`, `vx`, `vy`.
+
+- `opd(loc, nframe=1, dt=1e-3, isim0=0, thetax=0, thetay=0, hs=inf)`: the
+  OPD on the points `loc` (`(2, nloc)`, e.g., `wfs.loc` or `evl.loc`) at time
+  steps `isim0` to `isim0+nframe-1`, `(nframe, nloc)`. With `gpu`, `out=` a
+  GPU array adds the OPD to it in the GPU.
+
+```
+from maos_wfs import Atm, Evl
+atm=Atm(r0=0.15, ht=[0, 5e3], wt=[0.7, 0.3], ws=[10, 20], wdir=[0, 1], gpu=0)
+evl=Evl(D=10, wvl=[1.65e-6], psfsize=[128], gpu=0)
+opd=atm.opd(evl.loc, nframe=100, dt=1e-3)       # (100, evl.nopd)
+psf,=evl.psf(opd)                               # open loop PSF of 0.1 s
+```
+
 ## Keep the data in the GPU {#python-gpu-arrays}
 
-With `gpu` set, `ints()` and `grad()` also take GPU arrays from CuPy, PyTorch,
+With `gpu` set, `ints()`, `grad()`, `wfe()`, and `psf()` also take GPU arrays from CuPy, PyTorch,
 or any library with `__cuda_array_interface__`, and return GPU arrays from the
 same library. Nothing is copied through the host, so a simulation loop in
 CuPy or PyTorch can call the WFS directly:
@@ -351,8 +419,9 @@ ints=wfs.ints(opd)                              # torch tensor
 ```
 The arrays must be C contiguous, on the GPU of the WFS, and of the GPU
 floating point type: `float32`, or `float64` if MAOS is configured with
-`--enable-cuda-double` (`aos.lib.cuwfs_real_size()` gives the size in bytes). Pass `out=` to reuse an output array; `ints()` adds to it,
-`grad()` replaces it.
+`--enable-cuda-double` (`aos.lib.cuwfs_real_size()` gives the size in bytes). Pass `out=` to reuse an output array; `ints()` and `psf()` (a
+list of arrays) add to it, `grad()` replaces it. `wfe()` returns numpy
+arrays.
 
 ## Performance {#python-performance}
 
@@ -382,7 +451,16 @@ pyramid WFS from `pywfs_new()` with a custom amplitude or pupil:
   `shwfs_grad()`; the matched filter, CoG, and correlation), `aos.cushwfs_noise(cu, seed)` (noise with the levels of the
   detector), `aos.cushwfs_free(cu)`. The pyramid WFS has
   `aos.cupywfs_noise(cu, seed, rne, bkgrnd)`.
-- The `*_dev` variants (`cupywfs_ints_dev`, `cushwfs_grad_dev`, ...) take GPU
+- Science evaluation (`lib/evl_gpu.h`): `cu=aos.cuevl_new(loc, amp, locfft, psfsize, igpu)`
+  (`locfft` from `locfft_new()` on the same `loc` and `amp`, or None without PSF),
+  `aos.cuevl_ptt(cu, opd)` (as `loc_calc_ptt()` for each frame, `(nframe, 3)`
+  variances and coefficients), `aos.cuevl_psf(cu, opd)` (as the squared
+  magnitude of `locfft_psf()`, summed over the frames), `aos.cuevl_free(cu)`.
+- Turbulence (`lib/atm_gpu.h`): `cu=aos.cuatm_new(cfg, igpu)` (the screens,
+  heights, wind velocities, and sampling in an `atm_screen_cfg_t`, copied to
+  the GPU), `aos.cuatm_opd(cu, loc, hs, thetax, thetay, dt, isim0, nframe)`
+  (as `atm_opd()`), `aos.cuatm_free(cu)`.
+- The `*_dev` variants (`cupywfs_ints_dev`, `cushwfs_grad_dev`, `cuevl_psf_dev`, `cuatm_opd_dev`, ...) take GPU
   arrays (device pointers) for the inputs and outputs; `libaos` passes a GPU
   array given for a `void*` argument by its device pointer.
 
