@@ -9,12 +9,15 @@ and writes the RMS WFE (nm) table to {resdir}/res_{fov}.txt (also printed).
 A negative difference (within the statistical noise) is reported as a
 negative RMS value.
 
-Usage: edit resdir, seeds, zas, profs, fovs, onas below to match launch.sh,
-then run in this folder: python3 proc.py
+Usage: python3 proc.py [resdir] [--seeds 1 10 20 30] [--zas 0 30 45 60]
+[--profs 25 50 75] [--fov 34] [--start 0.2]
+The defaults match launch.sh with test=0 (NFIRAOS); for its test=1 mode use
+--seeds 1 --zas 30 --profs 50, and --fov 34 or 52 for the ELT.
 
 Requirements: numpy; maos_result.py and readbin.py (in the scripts folder,
 added to the module search path automatically).
 """
+import argparse
 import os
 import sys
 import numpy as np
@@ -40,19 +43,27 @@ names = [
 # Truncate steps if needed
 #steps = steps[:13]
 
-resdir = '202507/'
-start = 0.2
-seeds = [1,10,20,30]
-zas=[0, 30, 45, 60]
-profs=[25, 50, 75]
+parser = argparse.ArgumentParser(description='Error budget table from the results of launch.sh.')
+parser.add_argument('resdir', nargs='?', default='202507', help='result folder (dest in launch.sh)')
+parser.add_argument('--seeds', type=int, nargs='+', default=[1, 10, 20, 30], help='simulation seeds (sim.seeds)')
+parser.add_argument('--zas', type=int, nargs='+', default=[0, 30, 45, 60], help='zenith angles (zas)')
+parser.add_argument('--profs', type=int, nargs='+', default=[25, 50, 75], help='Cn2 profiles in percentile (profs)')
+parser.add_argument('--fov', type=int, default=34, help='field of view (fovs) in arcsec')
+parser.add_argument('--start', type=float, default=0.2, help='fraction of the steps skipped before averaging')
+args = parser.parse_args()
+resdir = args.resdir
+start = args.start
+seeds = args.seeds
+zas = args.zas
+profs = args.profs
 
-fovs = [34, 34] #field of view (arcsec) in the folder name
+fovs = [args.fov, args.fov] #field of view (arcsec) in the folder name
 onas = [1, 0] #1: use the on axis direction (first evaluation direction). 0: use the field average.
 extras = ['', ''] #extra suffix of the folder name
 ressuffix = str(fovs[0])
 
 if not os.path.isdir(resdir):
-    raise SystemExit(f'Result folder {resdir} does not exist. Please update resdir.')
+    raise SystemExit(f'Result folder {resdir} does not exist.')
 
 
 # Initialize result array

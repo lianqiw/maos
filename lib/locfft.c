@@ -101,11 +101,13 @@ void locfft_free(locfft_t* locfft){
 */
 static comp strehlcomp(const dmat* iopdevl, const dmat* amp, const real wvl){
 	real wvk=TWOPI/wvl;
-	comp strehl=0;
+	double sr=0, si=0;//accumulated in double: the many small terms lose precision in float
 	for(int iloc=0; iloc<NX(iopdevl); iloc++){
-		strehl+=P(amp, iloc)*EXPI(wvk*P(iopdevl, iloc));
+		const real phase=wvk*P(iopdevl, iloc);
+		sr+=P(amp, iloc)*cos(phase);
+		si+=P(amp, iloc)*sin(phase);
 	}
-	return strehl;
+	return COMPLEX((real)sr, (real)si);
 }
 /**
    Computes PSF from OPD by FFT. The PSF is computed as

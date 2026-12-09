@@ -451,7 +451,7 @@ void gpu_evl_psf(dcell** psf, gpu_evl_t* cuevl, const dmat* opd){
 	curcell cupsf(nwvl, 1);
 	for(long iframe=0; iframe<NY(opd); iframe++){
 		curmat opdi(nloc, 1, cuopd, iframe*nloc);
-		cuevl->psf_add(cupsf(), opdi, 0);
+		cuevl->psf_add(cupsf(), opdi);
 	}
 	add2cpu(psf, 1, cupsf, 1./(cuevl->Ampsum()*cuevl->Ampsum()), stream);//as locfft_psf() with sum2one=0
 }
@@ -478,7 +478,7 @@ void gpu_evl_psf_dev(void* psf, gpu_evl_t* cuevl, const void* opd, long nframe, 
 	curmat psf1(psfsize, psfsize);
 	for(long iframe=0; iframe<nframe; iframe++){
 		curmat opdi(nloc, 1, cuopd, iframe*nloc);
-		cuevl->psf_add(&psf1, opdi, 0, iwvl);
+		cuevl->psf_add(&psf1, opdi, iwvl);
 	}
 	cudaStream_t stream=cuevl->Stream();
 	Add(cupsf, (Real)1, psf1, (Real)(1./(cuevl->Ampsum()*cuevl->Ampsum())), stream);//as locfft_psf() with sum2one=0

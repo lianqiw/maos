@@ -506,9 +506,11 @@ static void shwfs_notf_pixoff_test(void **state){
 	dmat *pox=NULL, *poy=NULL;
 	shwfs_pixoff_rot(&pox, &poy, saloc, dsa, angle, pixtheta, 0);
 	for(long isa=0; isa<nsa; isa++){
-		real cx=saloc->locx[isa]+dsa*0.5, cy=saloc->locy[isa]+dsa*0.5;
-		assert_float_equal(P(pox, isa), (cx*cos(angle)-cy*sin(angle)-cx)/pixtheta, 1e-9);
-		assert_float_equal(P(poy, isa), (cx*sin(angle)+cy*cos(angle)-cy)/pixtheta, 1e-9);
+		//the reference in double, with cos-1=-2sin^2(angle/2) to avoid the cancellation
+		double cx=saloc->locx[isa]+dsa*0.5, cy=saloc->locy[isa]+dsa*0.5;
+		double cm1=-2*pow(sin(0.5*(double)angle), 2), sn=sin((double)angle);
+		assert_float_equal(P(pox, isa), (cx*cm1-cy*sn)/pixtheta, 1e-9);
+		assert_float_equal(P(poy, isa), (cx*sn+cy*cm1)/pixtheta, 1e-9);
 	}
 	dmat *rox=NULL, *roy=NULL;//radial pixels: the magnitude along y
 	shwfs_pixoff_rot(&rox, &roy, saloc, dsa, angle, pixtheta, 1);
@@ -523,8 +525,8 @@ static void shwfs_notf_pixoff_test(void **state){
 	assert_float_equal(dmin(soy), -0.1, 0); assert_float_equal(dmax(soy), -0.1, 0);
 	dmat *srot=dnew(nsa, 1); dset(srot, M_PI/2);
 	shwfs_pixoff_shift(&sox, &soy, nsa, 0.3, 0, srot);//reuses the arrays
-	assert_float_equal(P(sox, 0), 0, 1e-15);
-	assert_float_equal(P(soy, 0), -0.3, 1e-15);
+	assert_float_equal(P(sox, 0), 0, 10*TEPS);//cos(pi/2) is about TEPS
+	assert_float_equal(P(soy, 0), -0.3, 10*TEPS);
 	dfree(srot); dfree(sox); dfree(soy); dfree(rox); dfree(roy); dfree(pox); dfree(poy);
 	locfree(saloc);
 }

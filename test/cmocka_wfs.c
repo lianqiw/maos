@@ -919,7 +919,7 @@ static void wfs_shwfs_utils(void **state){
 	dcell *i0s=NULL;
 	gensei(&i0s, NULL, NULL, NULL, sepsf, dtf, NULL, NULL, NULL, siglev, wvlwts, goff, 0, 0);
 	shwfs_fotf_ints(&im, 0, sx, sy, 1, &model);
-	assert_dmat_near(im, P(i0s, 0), 1e-8*isum);
+	assert_dmat_near(im, P(i0s, 0), (CPU_SINGLE?1e-6:1e-8)*isum);
 	/*MaxAP recovers the shift and scaling*/
 	dmat *saa=dnew(nsa, 1); dset(saa, 1);
 	const shwfs_maxap_cfg_t maxap={.model=&model, .saa=saa};
@@ -950,13 +950,14 @@ static void wfs_shwfs_utils(void **state){
 	const long nsep=NX(gx);
 	assert_int_equal(nsep, 41);
 	assert_int_equal(NY(gx), nsa*2);
-	assert_float_equal(P(gx, nsep/2, 0), 0, 1e-10);
+	const real gtol=CPU_SINGLE?1e-6:1e-10;//the gradients are in pixel, up to about 2
+	assert_float_equal(P(gx, nsep/2, 0), 0, gtol);
 	for(long isep=1; isep<nsep; isep++){
 		assert_true(P(gx, isep, 0)>P(gx, isep-1, 0));
-		assert_float_equal(P(gx, isep, 0), -P(gx, nsep-1-isep, 0), 1e-8);
-		assert_float_equal(P(gx, isep, nsa), 0, 1e-8);//y gradient of x shift
+		assert_float_equal(P(gx, isep, 0), -P(gx, nsep-1-isep, 0), 100*gtol);
+		assert_float_equal(P(gx, isep, nsa), 0, 100*gtol);//y gradient of x shift
 	}
-	assert_dmat_near(P(res, 2, 0), gx, 1e-12);//radial is x without srot
+	assert_dmat_near(P(res, 2, 0), gx, CPU_SINGLE?1e-6:1e-12);//radial is x without srot
 	dcellfree(res);
 	/*linearity of MaxAP follows the shift*/
 	dmat *sep=dnew(3, 1); P(sep, 0)=-0.5; P(sep, 1)=0.1; P(sep, 2)=0.7;

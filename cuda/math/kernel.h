@@ -369,8 +369,6 @@ __global__ void corner2center_do(Comp* restrict out, int noutx, int nouty,
 	const Comp* restrict in, int ninx, int niny);
 __global__ void corner2center_abs2_do(Real* restrict out, int noutx, int nouty,
 	const Comp* restrict in, int ninx, int niny);
-__global__ void corner2center_abs2_atomic_do(Real* restrict out, int noutx, int nouty,
-	const Comp* restrict in, int ninx, int niny);
 __global__ void fftshift_do(Comp* wvf, const int nx, const int ny);
 __global__ void add_tilt_do(Real* opd, int nx, int ny, Real ox, Real oy, Real dx, Real ttx, Real tty);
 /**

@@ -260,7 +260,7 @@ cufit_t::cufit_t(const dmfit_t* fit, const mapcell* amap_, const mapcell* xmap_,
 		dotNW=curmat(fitNW.Ny(), 1);
 	}
 	if(fit->actslave){
-		cp2gpu(actslave, fit->actslave, 1);
+		cp2gpu(actslave, fit->actslave, SP_CSR);
 	}
 	tikcr=0;
 	if(fabs(cfg->tikcr)>1.e-15){/*same as in setup_fit_matrix()*/
@@ -271,7 +271,7 @@ cufit_t::cufit_t(const dmfit_t* fit, const mapcell* amap_, const mapcell* xmap_,
 		tikcr=cfg->tikcr*4./nact;
 	}
 	if(fit->actT){//HA in CPU includes actT, which the ray tracing below does not.
-		cp2gpu(actT, fit->actT, 1);
+		cp2gpu(actT, fit->actT, SP_CSR|SP_CSC);//y=actT*x and y=actT'*x
 		dmact=curcell(ndm, 1, anx(), any());
 	}
 	if(acmap){

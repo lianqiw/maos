@@ -697,7 +697,7 @@ static void matops_expm(void **state){
 		dmat *EJ=NULL;
 		dexpm(&EJ, 0, J, 1);
 		const real off=(exp(c*n)-1)/n;
-		const real rtol=(sizeof(real)==sizeof(float)?1e-4:1e-9)*off;
+		const real rtol=(sizeof(real)==sizeof(float)?1e-3:1e-9)*off;//the rounding of the 100x100 products grows with the squarings
 		assert_float_equal(P(EJ, 0, 1), off, rtol);
 		assert_float_equal(P(EJ, 3, 3), 1+off, rtol);
 		dfree(J); dfree(EJ);

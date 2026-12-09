@@ -70,41 +70,47 @@ void cp2gpu(cumapcell& dest, const mapcell* source){
 }
 
 /**
-   Convert a host dsp array to GPU sparse array, optionally converted to CSR
-   and/or transposed. Index and value arrays are deduplicated if cuda_dedup is
-   set.
+   Convert a host dsp array to GPU sparse array, in CSC (for y+=A'*x and
+   Pp()/Pi()/Px()), CSR (for y+=A*x), or both, optionally transposed. Index
+   and value arrays are deduplicated if cuda_dedup is set.
 
    @param[in] src_csc Source dsp in CSC. Nothing is done if NULL.
-   @param[in] tocsr 0: Keep in CSC. 1: Convert to CSR.
-   @param[in] transp 1: transpose.
+   @param[in] type What to store: TYPE_SP flags SP_CSC and/or SP_CSR.
+   @param[in] transp 1: store the transpose of src_csc.
 */
-cusp::cusp(const dsp* src_csc, int tocsr, int transp){
+cusp::cusp(const dsp* src_csc, int type, int transp){
 	if(!src_csc) return;
-	dsp* src_trans=0;
-	const dsp* src=0;
-	if(tocsr!=transp){
-		src_trans=dsptrans(src_csc);
-		src=src_trans;
-	} else{
-		src=src_csc;
+	if(!(type&(SP_CSC|SP_CSR))){
+		error("type=%d should have SP_CSC and/or SP_CSR\n", type);
 	}
+	dsp* src_trans=transp?dsptrans(src_csc):NULL;
+	const dsp* src=transp?src_trans:src_csc;//A in CSC
 	ref=new cusp_ref;
-	cp2gpu_dedup(&ref->p, src->pp, src->ny+1, 1);
-	cp2gpu_dedup(&ref->i, src->pi, src->nzmax, 1);
-	cp2gpu_dedup(&ref->x, src->px, src->nzmax, 1);
-	ref->nx=transp?src_csc->ny:src_csc->nx;//dimension of the stored matrix
-	ref->ny=transp?src_csc->nx:src_csc->ny;
-	ref->nzmax=src->nzmax;
-	ref->type=tocsr?SP_CSR:SP_CSC;
+	ref->nx=src->nx;
+	ref->ny=src->ny;
+	ref->nzmax=src->pp[src->ny];
+	ref->type=type;
 	ref->count=1;
-	if(src_trans){
-		dspfree(src_trans);
+	if(type&SP_CSC){
+		cp2gpu_dedup(&ref->p, src->pp, src->ny+1, 1);
+		cp2gpu_dedup(&ref->i, src->pi, ref->nzmax, 1);
+		cp2gpu_dedup(&ref->x, src->px, ref->nzmax, 1);
 	}
-
+	if(type&SP_CSR){
+		dsp* srct=dsptrans(src);//The CSC of A' is the CSR of A
+		cp2gpu_dedup(&ref->pt, srct->pp, srct->ny+1, 1);
+		cp2gpu_dedup(&ref->it, srct->pi, ref->nzmax, 1);
+		cp2gpu_dedup(&ref->xt, srct->px, ref->nzmax, 1);
+		dspfree(srct);
+	}
+	dspfree(src_trans);
 #if CUDA_VERSION >= 10000
-	int nrow=(ref->type==SP_CSR?ref->nx:ref->ny);
-	int ncol=(ref->type==SP_CSR?ref->ny:ref->nx);
-	cusparseCreateCsr(&ref->desc, nrow, ncol, ref->nzmax, ref->p, ref->i, ref->x, CUSPARSE_INDEX, CUSPARSE_INDEX, CUSPARSE_INDEX_BASE_ZERO, CUDA_R);
+	if(type&SP_CSR){//A in CSR: nx rows
+		DO(cusparseCreateCsr(&ref->desc[0], ref->nx, ref->ny, ref->nzmax, ref->pt, ref->it, ref->xt, CUSPARSE_INDEX, CUSPARSE_INDEX, CUSPARSE_INDEX_BASE_ZERO, CUDA_R));
+	}
+	if(type&SP_CSC){//A' in CSR: ny rows
+		DO(cusparseCreateCsr(&ref->desc[1], ref->ny, ref->nx, ref->nzmax, ref->p, ref->i, ref->x, CUSPARSE_INDEX, CUSPARSE_INDEX, CUSPARSE_INDEX_BASE_ZERO, CUDA_R));
+	}
 #endif
 }
 /**
@@ -112,11 +118,11 @@ cusp::cusp(const dsp* src_csc, int tocsr, int transp){
 
    @param[out] dest GPU sparse matrix. Replaced.
    @param[in] srcc CPU sparse cell array.
-   @param[in] tocsr 0: Keep in CSC. 1: Convert to CSR.
+   @param[in] type What to store: TYPE_SP flags (see cusp::cusp()).
 */
-void cp2gpu(cusp& dest, const dspcell* srcc, int tocsr){
+void cp2gpu(cusp& dest, const dspcell* srcc, int type){
 	dsp* src=dspcell2sp(srcc);
-	dest=cusp(src, tocsr);
+	dest=cusp(src, type);
 	dspfree(src);
 }
 /**
@@ -124,15 +130,15 @@ void cp2gpu(cusp& dest, const dspcell* srcc, int tocsr){
 
    @param[in,out] dest GPU sparse cell array. Allocated if empty; each block is replaced.
    @param[in] src CPU sparse cell array. Nothing is done if NULL.
-   @param[in] tocsr 0: Keep in CSC. 1: Convert to CSR.
+   @param[in] type What to store: TYPE_SP flags (see cusp::cusp()).
 */
-void cp2gpu(cuspcell& dest, const dspcell* src, int tocsr){
+void cp2gpu(cuspcell& dest, const dspcell* src, int type){
 	if(!src) return;
 	if(!dest){
 		dest=cuspcell(src->nx, src->ny);
 	}
 	for(int i=0; i<src->nx*src->ny; i++){
-		dest[i]=cusp(src->p[i], tocsr);
+		dest[i]=cusp(src->p[i], type);
 	}
 }
 /**

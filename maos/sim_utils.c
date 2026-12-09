@@ -669,6 +669,9 @@ static void init_simu_evl(sim_t* simu){
 		}
 	}
 
+	if(parms->evl.psfol==2&&!parms->gpu.evl&&(parms->evl.psfmean||parms->evl.cov||parms->evl.opdmean)){
+		simu->evlopdol=dcellnew(nevl, 1);
+	}
 	if(parms->evl.psfmean||parms->evl.psfhist||parms->evl.cov||parms->evl.opdmean){
 		//The saved PSF and COVs are padded by empty cells.
 		long nframepsf=parms->sim.end;
@@ -1090,17 +1093,18 @@ static void init_simu_wfs(sim_t* simu){
 			data->mapin=(map_t*)1;/*need to update this in genatm. */
 			data->phiout=(real*)1;/*replace later in simulation. */
 			long tot=0;
+			int nthread=isinf(data->hs)?2:8;//use more threads for LGS as ray tracing is slow due to cone coordinate.
+			//The choice of output must not depend on NTHREAD, as the paths round differently.
 			if(powfs[ipowfs].loc_tel){/*misregistration. */
 				data->locout=P(powfs[ipowfs].loc_tel, wfsind);
 				tot=data->locout->nloc;
-			} else if(parms->powfs[ipowfs].type==WFS_PY||powfs[ipowfs].saloc->nloc<NTHREAD){
+			} else if(parms->powfs[ipowfs].type==WFS_PY||powfs[ipowfs].saloc->nloc<nthread){
 				data->locout=powfs[ipowfs].loc;
 				tot=data->locout->nloc;
 			} else{
 				data->ptsout=powfs[ipowfs].lenslet->pts;
 				tot=data->ptsout->nsa;
 			}
-			int nthread=isinf(data->hs)?2:8;//use more threads for LGS as ray tracing is slow due to cone coordinate.
 			simu->wfs_prop_atm[iwfs+nwfs*ips]=thread_prep(0, tot, nthread, prop_thread, data);
 		}
 		for(int idm=0; idm<parms->ndm; idm++){
@@ -1124,17 +1128,17 @@ static void init_simu_wfs(sim_t* simu){
 			}
 			data->phiout=(real*)1;/*replace later in simulation */
 			long tot;
+			int nthread=isinf(data->hs)?2:4;//use more threads for LGS as ray tracing is slow due to cone coordinate.
 			if(powfs[ipowfs].loc_dm || powfs[ipowfs].loc_tel){/*distortion or rotation. */
 				data->locout=(powfs[ipowfs].loc_dm&&P(powfs[ipowfs].loc_dm, wfsind, idm))?P(powfs[ipowfs].loc_dm, wfsind, idm):(powfs[ipowfs].loc_tel?P(powfs[ipowfs].loc_tel, wfsind):powfs[ipowfs].loc);
 				tot=data->locout->nloc;
-			} else if(parms->powfs[ipowfs].type==WFS_PY||powfs[ipowfs].saloc->nloc<NTHREAD){
+			} else if(parms->powfs[ipowfs].type==WFS_PY||powfs[ipowfs].saloc->nloc<nthread){
 				data->locout=powfs[ipowfs].loc;
 				tot=data->locout->nloc;
 			} else{
 				data->ptsout=powfs[ipowfs].lenslet->pts;
 				tot=data->ptsout->nsa;
 			}
-			int nthread=isinf(data->hs)?2:4;//use more threads for LGS as ray tracing is slow due to cone coordinate.
 			simu->wfs_prop_dm[iwfs+nwfs*idm]=thread_prep(0, tot, nthread, prop_thread, data);
 		}/*idm */
 	}/*iwfs */
@@ -1886,6 +1890,7 @@ void sim_free(sim_t* simu){
 	zfarr_close_n(save->evlpsfhist_ngsr, nevl);
 	dcellfree(simu->evlpsfmean);
 	dcellfree(simu->evlpsfolmean);
+	dcellfree(simu->evlopdol);
 	dcellfree(simu->evlopdcov);
 	dcellfree(simu->evlopdmean);
 	dfree(simu->evlopdcovol);

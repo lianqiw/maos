@@ -268,6 +268,12 @@ static void tomo_test_free(tomo_test_t *t){
 	locfree(t->saloc); locfree(t->ploc);
 }
 /**
+   The preconditioner as prefun_t for pcg().
+*/
+static void fdpcg_pre(dcell **xout, const void *A, const dcell *xin){
+	fdpcg_apply(xout, (const fdpcg_t *)A, xin, 1);
+}
+/**
    Tomography: R, R', L, CG without and with FDPCG, and FDPCG alone.
 */
 static int test_tomo(void){
@@ -319,6 +325,34 @@ static int test_tomo(void){
 	tomo_L(&c, &op2, x, 1);
 	gpu_tomo_L(&d, gtomo, x, 1);
 	nfail+=compare("tomo L with TTF_LHS only", c, d, 1e-4);
+	gpu_tomo_free(gtomo);
+	/*a WFS not used (skip)*/
+	tomo_op_t op3=t.op;
+	lmat *skip=lnew(NWFS, 1);
+	P(skip, 1)=1;
+	op3.skip=skip;
+	gtomo=gpu_tomo_new(&op3, t.salocs, NULL, maxit, 0, 0);
+	cellfree(c); cellfree(d);
+	tomo_R(&c, &op3, g, 1);
+	gpu_tomo_R(&d, gtomo, g, 1);
+	nfail+=compare("tomo R with skip", c, d, 1e-4);
+	cellfree(c); cellfree(d);
+	tomo_Rt(&c, &op3, x, 1);
+	gpu_tomo_Rt(&d, gtomo, x, 1);
+	nfail+=compare("tomo Rt with skip", c, d, 1e-4);
+	cellfree(c); cellfree(d);
+	tomo_L(&c, &op3, x, 1);
+	gpu_tomo_L(&d, gtomo, x, 1);
+	nfail+=compare("tomo L with skip", c, d, 1e-4);
+	gpu_tomo_free(gtomo);
+	lfree(skip);
+	/*with the preconditioner*/
+	gtomo=gpu_tomo_new(&t.op, t.salocs, t.fdpcg, maxit, 0, 0);
+	dcellzero(c);
+	pcg(&c, tomo_L, &t.op, fdpcg_pre, t.fdpcg, rhs, 0, maxit);
+	cellfree(d);
+	gpu_tomo_solve(&d, gtomo, rhs);
+	nfail+=compare("tomo CG with FDPCG", c, d, 5e-3);//CG in GPU stops when r'z is below FLT_EPSILON of the start
 	gpu_tomo_free(gtomo);
 	gpu_fdpcg_t *gfdpcg=gpu_fdpcg_new(t.fdpcg, 0);
 	cellfree(c); cellfree(d);

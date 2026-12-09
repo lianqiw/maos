@@ -23,6 +23,7 @@
  * \file cublas.h
 */
 void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncol, char trans, Real alpha, stream_t &stream);
+void cuspmv_csr(curmat &y, const cusp &A, const curmat &x, Real alpha, cudaStream_t stream);
 //int cusvd(curmat &U, curmat &S, curmat &VT, curmat &A);
 /**
    Templated cublas dgmm: C=A*diag(x) or C=diag(x)*A depending on mode.

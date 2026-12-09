@@ -504,33 +504,6 @@ __global__ void corner2center_abs2_do(Real* restrict out, int noutx, int nouty,
 }
 
 /**
-   Same as corner2center_abs2_do(), but accumulates with atomicAdd so that
-   multiple kernels can add to out concurrently.
-
-   @param[in,out] out Real output array of noutx*nouty, accumulated into.
-   @param[in] noutx Size along x (contiguous dimension) of out.
-   @param[in] nouty Size along y of out.
-   @param[in] in Complex input array of ninx*niny.
-   @param[in] ninx Size along x (contiguous dimension) of in.
-   @param[in] niny Size along y of in.
-*/
-__global__ void corner2center_abs2_atomic_do(Real* restrict out, int noutx, int nouty,
-	const Comp* restrict in, int ninx, int niny){
-	int nx, ny;
-	ny=MIN(niny, nouty)>>1;
-	nx=MIN(ninx, noutx)>>1;
-	int noutx2=noutx>>1;
-	int nouty2=nouty>>1;
-	for(int iy=threadIdx.y+blockDim.y*blockIdx.y; iy<ny; iy+=blockDim.y*gridDim.y){
-		for(int ix=threadIdx.x+blockDim.x*blockIdx.x; ix<nx; ix+=blockDim.x*gridDim.x){
-			atomicAdd(&out[(iy+nouty2)*noutx+(ix+noutx2)], CABS2(in[iy*ninx+ix]));
-			atomicAdd(&out[(iy+nouty2)*noutx+(noutx2-1-ix)], CABS2(in[iy*ninx+(ninx-1-ix)]));
-			atomicAdd(&out[(nouty2-1-iy)*noutx+(noutx2-1-ix)], CABS2(in[(niny-1-iy)*ninx+(ninx-1-ix)]));
-			atomicAdd(&out[(nouty2-1-iy)*noutx+(ix+noutx2)], CABS2(in[(niny-1-iy)*ninx+(ix)]));
-		}
-	}
-}
-/**
    FFT shift of an nx*ny complex array in place by swapping quadrants. nx and
    ny must be even. Uses a 2-d grid-stride loop over the first quadrant.
 
@@ -677,9 +650,12 @@ mvm_do(const Real* restrict mvm, Real* restrict a, const Real* restrict g, int n
 }
 /**
    Matrix vector multiply a+=mvm*g with the gradients split among multiple
-   threads per actuator, combined with atomicAdd. The number of total threads
-   should be multiple times of nact, to maximize occupancy. The caller should
-   setup shared memory to contain blockDim.x*sizeof(Real).
+   threads per actuator. Each block handles a range of actuators (whole warps)
+   with all the threads of them, whose partial sums are added in a fixed order,
+   so that the result does not change between runs (unlike atomicAdd). The
+   number of total threads should be multiple times of nact, to maximize
+   occupancy. The caller should setup shared memory to contain
+   blockDim.x*sizeof(Real).
 
    @param[in] mvm Matrix of size nact*ng.
    @param[in,out] a Vector of size nact*1, accumulated into.
@@ -690,17 +666,40 @@ mvm_do(const Real* restrict mvm, Real* restrict a, const Real* restrict g, int n
 __global__ void
 multimv_do(const Real* restrict mvm, Real* restrict a, const Real* restrict g, int nact, int ng){
 	extern __shared__ Real acc[];
-	const int ind=threadIdx.x+blockIdx.x*blockDim.x;//max at blockDim.x*gridDim.x
-	const int nset=(blockDim.x*gridDim.x)/nact;//total number of over runs
-	const int iset=ind/nact;
-	if(iset>=nset) return;
-	const int iact=ind-nact*iset;//actual actuator
-	acc[threadIdx.x]=0;
-	/*This block handle grads from igi to ngi.*/
-	const int igi=(iset*ng)/nset;
-	const int ngi=((iset+1)*ng)/nset;
-	for(int ig=igi; ig<ngi; ig++){
-		acc[threadIdx.x]+=mvm[nact*ig+iact]*g[ig];
+	if(nact<=0) return;
+	const int nab=((nact+gridDim.x-1)/gridDim.x+31)/32*32;//actuators of this block, whole warps for coalesced access
+	if(nab>(int)blockDim.x){//fewer threads than actuators: each thread handles whole actuators.
+		for(int ia=threadIdx.x; ia<nab; ia+=blockDim.x){
+			const int iact=blockIdx.x*nab+ia;
+			if(iact<nact){
+				Real sum=0;
+				for(int ig=0; ig<ng; ig++){
+					sum+=mvm[nact*ig+iact]*g[ig];
+				}
+				a[iact]+=sum;
+			}
+		}
+		return;
 	}
-	atomicAdd(&a[iact], acc[threadIdx.x]);
+	const int nset=blockDim.x/nab;//threads of each actuator, each for a range of gradients
+	const int ia=threadIdx.x%nab;
+	const int iset=threadIdx.x/nab;
+	const int iact=blockIdx.x*nab+ia;
+	Real sum=0;
+	if(iset<nset&&iact<nact){
+		/*This thread handles grads from igi to ngi.*/
+		const int igi=(iset*ng)/nset;
+		const int ngi=((iset+1)*ng)/nset;
+		for(int ig=igi; ig<ngi; ig++){
+			sum+=mvm[nact*ig+iact]*g[ig];
+		}
+	}
+	acc[threadIdx.x]=sum;
+	__syncthreads();
+	if(iset==0&&iact<nact){
+		for(int is=1; is<nset; is++){
+			sum+=acc[ia+is*nab];
+		}
+		a[iact]+=sum;
+	}
 }

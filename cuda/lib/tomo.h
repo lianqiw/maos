@@ -27,6 +27,7 @@
 
 typedef struct gpu_gp_t{
 	int(*saptr)[2];//index in ploc for lower left corner of subaperture
+	int* saind;//subaperture whose lower left corner is at each point of the grid, or -1
 	Real* PTTF;
 	Real* PLHS;//PTTF or PFF for the left hand side; NULL to skip.
 	Real dsa;
@@ -34,7 +35,7 @@ typedef struct gpu_gp_t{
 	short2* GPp;
 	Real GPscale;
 	int pos;
-	int nxp;
+	int nxp, nyp;
 	Real dxp, dyp;/*pmap dx*/
 	Real oxp, oyp;/*pmap origin*/
 	const Real(*neai)[3];
@@ -76,6 +77,7 @@ class cutomo_t:public cusolve_r, public cusolve_cg{
 	curcell PTTF;  /**< Global tip/tilt and optionally focus*/
 	curcell PLHS;  /**<Projector of the modes removed in L (PTTF_LHS)*/
 	NumCell<int, Gpu> saptr;
+	NumCell<int, Gpu> saind;//see gpu_gp_t
 	NumCell<short2, Gpu> GPp;
 	Array<Real> GPscale;
 	cuspcell GP;

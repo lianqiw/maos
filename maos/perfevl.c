@@ -46,7 +46,6 @@
 #define TIM(A)
 #endif
 extern int KEEP_MEM;
-PNEW(mutex_psfol);//protects open loop PSF/OPD accumulation shared by directions (evl.psfol==2)
 /**
    Propagate only controllable component of turbulence to evaluation grid.
 
@@ -103,6 +102,52 @@ static void perfevl_psfcl(const parms_t* parms, const aper_t* aper, const char* 
 		plot_psf(psf2s, psfname, 1, ievl, parms->evl.wvl, parms->plot.psf!=2, parms->plot.psfmin);
 	}
 	ccellfree(psf2s);
+}
+/**
+   Add the open loop OPD (piston or piston/tip/tilt removed) of a direction to
+   the open loop PSF and OPD statistics (evl.psfol).
+
+   @param[in,out] simu Simulation data. The accumulators are updated.
+   @param[in] ievl The evaluation direction.
+   @param[in] opd The open loop OPD.
+*/
+static void perfevl_ol_add(sim_t* simu, int ievl, const dmat* opd){
+	const parms_t* parms=simu->parms;
+	if(parms->evl.cov){
+		dmm(&simu->evlopdcovol, 1, opd, opd, "nt", 1);
+	}
+	if(parms->evl.cov || parms->evl.opdmean){
+		dadd(&simu->evlopdmeanol, 1, opd, 1);
+	}
+	if(parms->evl.psfmean){
+		ccell* psf2s=0;
+		locfft_psf(&psf2s, simu->aper->locfft, opd, parms->evl.psfsize, 0);
+		for(int iwvl=0; iwvl<parms->evl.nwvl; iwvl++){
+			cabs2_to(&P(simu->evlpsfolmean,iwvl), 1, P(psf2s,iwvl), 1);
+		}
+		if(parms->plot.run){
+			plot_psf(psf2s, "OL", 0, ievl, parms->evl.wvl, parms->plot.psf!=2, parms->plot.psfmin);
+		}
+		ccellfree(psf2s);
+	}
+}
+/**
+   With evl.psfol=2, add the open loop OPD of each direction, saved by
+   perfevl_ievl(), to the open loop PSF and OPD statistics in the order of the
+   directions, after all directions are done, so that the result does not
+   depend on the order the threads finish.
+
+   @param[in,out] simu Simulation data.
+*/
+static void perfevl_ol(sim_t* simu){
+	const parms_t* parms=simu->parms;
+	if(!simu->evlopdol||simu->perfisim<parms->evl.psfisim) return;
+	for(int ievl=0; ievl<parms->evl.nevl; ievl++){
+		if(P(simu->evlopdol, ievl)){
+			perfevl_ol_add(simu, ievl, P(simu->evlopdol, ievl));
+			dfree(P(simu->evlopdol, ievl));
+		}
+	}
 }
 /**
    Compute the wavefront error and mode coefficients of opd when evl.rmax>1.
@@ -268,28 +313,10 @@ void* perfevl_ievl(thread_t* info){
 			} else{
 				opdevlcopy=dref(iopdevl);
 			}
-			//With evl.psfol==2, several directions (threads) accumulate into the same arrays.
-			LOCK(mutex_psfol);
-			if(parms->evl.cov){
-				dmm(&simu->evlopdcovol, 1, opdevlcopy, opdevlcopy, "nt", 1);
-			}
-			if(parms->evl.cov || parms->evl.opdmean){
-				dadd(&simu->evlopdmeanol, 1, opdevlcopy, 1);
-			}/*opdcov*/
-			UNLOCK(mutex_psfol);
-			if(parms->evl.psfmean){
-				ccell* psf2s=0;
-				locfft_psf(&psf2s, aper->locfft, opdevlcopy, parms->evl.psfsize, 0);
-				int nwvl=parms->evl.nwvl;
-				LOCK(mutex_psfol);
-				for(int iwvl=0; iwvl<nwvl; iwvl++){
-					cabs2_to(&P(simu->evlpsfolmean,iwvl), 1, P(psf2s,iwvl), 1);
-				}
-				UNLOCK(mutex_psfol);
-				if(parms->plot.run){
-					plot_psf(psf2s, "OL", 0, ievl, parms->evl.wvl, parms->plot.psf!=2, parms->plot.psfmin);
-				}
-				ccellfree(psf2s);
+			if(parms->evl.psfol==2){//added in the order of the directions by perfevl_ol()
+				dcp(&P(simu->evlopdol, ievl), opdevlcopy);
+			} else{
+				perfevl_ol_add(simu, ievl, opdevlcopy);
 			}
 			dfree(opdevlcopy);
 		}
@@ -761,6 +788,12 @@ void* perfevl(sim_t* simu){
 	if(simu->perfevl_post){//only in GPU mode
 		CALL_THREAD(simu->perfevl_post, 0);
 	}
+#if USE_CUDA
+	if(parms->gpu.evl){
+		gpu_perfevl_ol(simu);
+	} else
+#endif
+		perfevl_ol(simu);
 	perfevl_mean(simu);
 #if USE_CUDA
 	if(parms->gpu.evl&&parms->gpu.psf){

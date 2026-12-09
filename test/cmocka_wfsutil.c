@@ -124,6 +124,7 @@ static void dither_acc_test(void **state){
 			P(P(gy, isa), i)=(i/3-1)*7.;
 		}
 	}
+	const real tol=CPU_SINGLE?1e-4:1e-10;//the values are about 10
 	dither_acc_t acc={0}, accg={0};
 	dcell *ints=dcellnew_same(nsa, 1, 3, 3);
 	dmat *grad=dnew(nsa*2, 1);
@@ -145,11 +146,11 @@ static void dither_acc_test(void **state){
 		}
 	}
 	for(long isa=0; isa<nsa; isa++){
-		assert_dmat_near(P(acc.i0, isa), P(i0, isa), 1e-10);
-		assert_dmat_near(P(acc.gx, isa), P(gx, isa), 1e-10);
-		assert_dmat_near(P(acc.gy, isa), P(gy, isa), 1e-10);
-		assert_float_equal(P(accg.gg0, isa), gain[isa], 1e-10);
-		assert_float_equal(P(accg.gg0, isa+nsa), gain[isa], 1e-10);
+		assert_dmat_near(P(acc.i0, isa), P(i0, isa), tol);
+		assert_dmat_near(P(acc.gx, isa), P(gx, isa), tol);
+		assert_dmat_near(P(acc.gy, isa), P(gy, isa), tol);
+		assert_float_equal(P(accg.gg0, isa), gain[isa], tol);
+		assert_float_equal(P(accg.gg0, isa+nsa), gain[isa], tol);
 	}
 	assert_null(accg.imb);//gradients only
 	dither_acc_reset(&acc);

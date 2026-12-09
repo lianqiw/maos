@@ -103,6 +103,73 @@ static void save_cov_opdmean(curmat& opdcov, curmat& opdmean, curmat& iopdevl, d
 
 }
 /**
+   Add the open loop OPD (piston or piston/tip/tilt removed) of a direction to
+   the open loop PSF and OPD statistics (evl.psfol).
+
+   @param[in,out] simu Simulation data. The CPU accumulators are updated if
+   gpu.psf=0.
+   @param[in] ievl The evaluation direction.
+   @param[in] opdcopy The open loop OPD.
+   @param[in] stream Stream of the GPU of the direction.
+*/
+static void gpu_perfevl_ol_add(sim_t* simu, int ievl, curmat& opdcopy, stream_t& stream){
+	const parms_t* parms=simu->parms;
+	const int nwvl=parms->evl.nwvl;
+	cuevl_t* evl=cuglobal->perf.evl[ievl];
+	if(parms->evl.cov||parms->evl.opdmean){
+		save_cov_opdmean(cudata->perf.opdcovol, cudata->perf.opdmeanol, opdcopy,
+						&simu->evlopdcovol, &simu->evlopdmeanol,
+						parms->gpu.psf, parms->evl.cov, parms->evl.opdmean, stream);
+	}
+	if(parms->evl.psfmean){
+		evl->psf_add(cudata->perf.psfol(), opdcopy);
+		if(parms->plot.run){
+			int count=parms->gpu.psf?(simu->perfisim+1-parms->evl.psfisim):1;
+			if(parms->evl.psfol==2){
+				count*=parms->evl.npsf;//number of directions accumulated, as for saving. evl.psf is a bitmask.
+			}
+
+			for(int iwvl=0; iwvl<nwvl; iwvl++){
+				char topname[64];
+				mysnprintf(topname, sizeof(topname), "PSF %.2f", P(parms->evl.wvl,iwvl)*1e6);
+				drawpsf_gpu(topname, cudata->perf.psfol[iwvl], count, stream,
+					parms->plot.psf!=2?1:0, parms->plot.psfmin, "Science Open Loop PSF",
+					"x", "y", "OL%2d", ievl);
+			}
+		}
+		if(!parms->gpu.psf){ //need to move psf from GPU to CPU for accumulation.
+			for(int iwvl=0; iwvl<nwvl; iwvl++){
+				add2cpu(&simu->evlpsfolmean->p[iwvl], 1, cudata->perf.psfol[iwvl], 1, stream);
+				cuzero(cudata->perf.psfol[iwvl]); //do not accumulate in gpu.
+			} 
+		}
+	}
+}
+/**
+   With evl.psfol=2, add the open loop OPD of each direction, saved by
+   gpu_perfevl_queue(), to the open loop PSF and OPD statistics in the order of
+   the directions, after all directions are done. The directions are queued by
+   several threads, so adding them as they are queued would make the result
+   depend on the order of the threads.
+
+   @param[in,out] simu Simulation data.
+*/
+void gpu_perfevl_ol(sim_t* simu){
+	const parms_t* parms=simu->parms;
+	if(parms->evl.psfol!=2||!(parms->evl.psfmean||parms->evl.cov||parms->evl.opdmean)
+		||simu->perfisim<parms->evl.psfisim) return;
+	for(int ievl=0; ievl<parms->evl.nevl; ievl++){
+		if(!parms->evl.psf->p[ievl]) continue;
+		gpu_set(cuglobal->evlgpu[ievl]);
+		gpu_perfevl_ol_add(simu, ievl, cuglobal->perf.opdol[ievl], cudata->perf_stream);
+	}
+	for(int im=0; im<NGPU; im++){//done before saving, which uses another stream
+		gpu_set(im);
+		cudaStream_t stream=cudata->perf_stream;
+		CUDA_SYNC_STREAM;
+	}
+}
+/**
    Performance evaluation. Designed to replace perfevl_ievl in maos/perfevl.c
    Queues the ray tracing, wavefront error and PSF computation for directions
    info->start to info->end without waiting for the results. Used with thread_t.
@@ -179,33 +246,10 @@ void* gpu_perfevl_queue(thread_t* info){
 			} else{//remove piston only
 				curaddptt(opdcopy, locs(), cuglobal->perf.coeff[ievl](), -1, 0, 0, stream);
 			}
-			if(parms->evl.cov||parms->evl.opdmean){
-				save_cov_opdmean(cudata->perf.opdcovol, cudata->perf.opdmeanol, opdcopy,
-								&simu->evlopdcovol, &simu->evlopdmeanol,
-								parms->gpu.psf, parms->evl.cov, parms->evl.opdmean, stream);
-			}
-			if(parms->evl.psfmean){
-				evl->psf_add(cudata->perf.psfol(), opdcopy, parms->evl.psfol==2?1:0);
-				if(parms->plot.run){
-					int count=parms->gpu.psf?(simu->perfisim+1-parms->evl.psfisim):1;
-					if(parms->evl.psfol==2){
-						count*=parms->evl.npsf;//number of directions accumulated, as for saving. evl.psf is a bitmask.
-					}
-
-					for(int iwvl=0; iwvl<nwvl; iwvl++){
-						char topname[64];
-						mysnprintf(topname, sizeof(topname), "PSF %.2f", P(parms->evl.wvl,iwvl)*1e6);
-						drawpsf_gpu(topname, cudata->perf.psfol[iwvl], count, stream,
-							parms->plot.psf!=2?1:0, parms->plot.psfmin, "Science Open Loop PSF",
-							"x", "y", "OL%2d", ievl);
-					}
-				}
-				if(!parms->gpu.psf){ //need to move psf from GPU to CPU for accumulation.
-					for(int iwvl=0; iwvl<nwvl; iwvl++){
-						add2cpu(&simu->evlpsfolmean->p[iwvl], 1, cudata->perf.psfol[iwvl], 1, stream);
-						cuzero(cudata->perf.psfol[iwvl]); //do not accumulate in gpu.
-					} 
-				}
+			if(parms->evl.psfol==2){//added in the order of the directions by gpu_perfevl_ol()
+				Copy(cuglobal->perf.opdol[ievl], opdcopy, stream);
+			} else{
+				gpu_perfevl_ol_add(simu, ievl, opdcopy, stream);
 			}
 		}
 		if(parms->sim.evlol) continue;
@@ -270,7 +314,7 @@ void* gpu_perfevl_queue(thread_t* info){
 						}
 					}
 				} else if(parms->evl.psfmean){
-					evl->psf_add(cuglobal->perf.psfcl+nwvl*ievl, iopdevl, 0);
+					evl->psf_add(cuglobal->perf.psfcl+nwvl*ievl, iopdevl);
 				}
 				if(parms->plot.run){
 					int count=parms->gpu.psf?(simu->perfisim+1-parms->evl.psfisim):1;
@@ -396,7 +440,7 @@ OMP_TASK_FOR(4)
 						}
 					}
 				} else if(parms->evl.psfmean){
-					evl->psf_add(cuglobal->perf.psfcl_ngsr+nwvl*ievl, iopdevl, 0);
+					evl->psf_add(cuglobal->perf.psfcl_ngsr+nwvl*ievl, iopdevl);
 				}
 				if(parms->plot.run){
 					int count=parms->gpu.psf?(simu->perfisim+1-parms->evl.psfisim):1;

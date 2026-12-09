@@ -429,6 +429,13 @@ typedef struct{
 	const dmat* y;
 }CHOLSOLVE_T;
 /**
+   The cholmod simplicial solver solves the columns in blocks of 4, which
+   round differently from the remaining 1 to 3 columns. Splitting the columns
+   between threads at multiples of it makes the results independent of the
+   number of threads.
+*/
+#define CHOL_SOLVE_NB 4
+/**
    Solve A*x=y for columns start to end of y using the cholmod solver.
 
    @param[in,out] x Solution. Allocated if NULL; otherwise columns start to end are overwritten.
@@ -634,12 +641,13 @@ static void chol_solve_each(dmat** x, spchol_t* A, const dmat* y, long start, lo
 /**
   Solve section of the columns in multi-threaded way.
 
-   @param[in] info Thread data with data pointing to CHOLSOLVE_T and the column range in start, end.
+   @param[in] info Thread data with data pointing to CHOLSOLVE_T and the range of the blocks of CHOL_SOLVE_NB columns in start, end.
    @return NULL.
 */
 static void* chol_solve_thread(thread_t* info){
 	CHOLSOLVE_T* data=(CHOLSOLVE_T*)info->data;
-	chol_solve_each(&data->x, data->A, data->y, info->start, info->end, 1);
+	long end=MIN(info->end*CHOL_SOLVE_NB, NY(data->y));
+	chol_solve_each(&data->x, data->A, data->y, info->start*CHOL_SOLVE_NB, end, 1);
 	return NULL;
 }
 /**
@@ -655,7 +663,8 @@ void chol_solve(dmat** x, spchol_t* A, const dmat* y){
 	} else{//Multi-threaded call
 		if(!*x) *x=dnew(y->nx, y->ny);
 		CHOLSOLVE_T data={*x,A,y};
-		thread_t *tdata=thread_prep(0, y->ny, NTHREAD, chol_solve_thread, &data);
+		//The threads take blocks of CHOL_SOLVE_NB columns so that each column is solved as without threads.
+		thread_t *tdata=thread_prep(0, (y->ny+CHOL_SOLVE_NB-1)/CHOL_SOLVE_NB, NTHREAD, chol_solve_thread, &data);
 		CALL_THREAD(tdata, 1);
 		free(tdata);
 	}

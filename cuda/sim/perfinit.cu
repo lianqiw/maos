@@ -66,6 +66,9 @@ void gpu_perfevl_init(const parms_t* parms, aper_t* aper){
 	}
 	cuglobal->perf.nevl=nevl;
 	cuglobal->perf.opd.init(nevl, 1);
+	if(parms->evl.psfol==2){
+		cuglobal->perf.opdol.init(nevl, 1);//allocated by Copy() in the GPU of each direction
+	}
 	cuglobal->perf.cc_cl.init(nevl, 1);
 	cuglobal->perf.cc_ol.init(nevl, 1);
 	cuglobal->perf.coeff.init(nevl, 1);
@@ -216,8 +219,9 @@ void gpu_segment_cmd2gpu(const dmat* segment_cmd){
 	mode2gpu(&cudata_t::segment_cmd, segment_cmd);
 }
 /**
-   Add the OPD of the modes of time step isim, scaled by alpha. Temporary views
-   are used so that concurrent streams do not share cusparse descriptors.
+   Add the OPD of the modes of time step isim, scaled by alpha. It uses
+   cuspmv_csr(), as hmode is shared by the concurrent streams of the WFS or the
+   directions (the work buffer of cuspmul() is not, making results vary).
 
    @param[in,out] opd The OPD to add to.
    @param[in] hmode Mapping from the modes to OPD on the grid of opd.
@@ -231,5 +235,5 @@ void gpu_mode_screen_add(curmat &opd, const cusp &hmode, const curmat &ts, int i
 	const long nmod=ts.Nx();
 	const long icol=ts.Ny()==1?0:isim;
 	curmat mode(nmod, 1, (Real*)ts()+nmod*icol, 0);
-	cuspmul(opd, hmode, mode, 1, 'n', alpha, stream);
+	cuspmv_csr(opd, hmode, mode, alpha, stream);
 }
