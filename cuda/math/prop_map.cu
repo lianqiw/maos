@@ -16,6 +16,92 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "prop_map.h"
+#if !CUDA_ATOMIC_TRANSPOSE
+/**
+   Interpolation weight of an input point at offset k from the point (floor) of
+   the fractional position f: bilinear (k=0, 1) or cubic (k=-1 to 2) with
+   coefficients cc.
+*/
+__device__ static inline Real map2map_wt(Real f, int k, const Real* cc){
+	if(!cc) return k==0?(1.f-f):f;
+	switch(k){
+	case -1: return (1.f-f)*(1.f-f)*(cc[3]+cc[4]*(1.f-f));
+	case 0: return cc[0]+f*f*(cc[1]+cc[2]*f);
+	case 1: return cc[0]+(1.f-f)*(1.f-f)*(cc[1]+cc[2]*(1.f-f));
+	default: return f*f*(cc[3]+cc[4]*f);
+	}
+}
+/**
+   Transpose of the interpolation of map2map_do() (bilinear with any ratio, or
+   cubic) as a gather: each point of pps sums, in a fixed order, the points of
+   pdir that the forward operation interpolates from it, instead of each point
+   of pdir adding to pps with atomicAdd. The result does not change between
+   runs. The input points of an output point are found by recomputing their
+   position as the forward operation does.
+
+   @param[in,out] pps Phase screen (output), accumulated into.
+   @param[in] pdir Direction (input).
+   @param[in] datai Propagation parameters.
+   @param[in] alpha Scaling factor.
+   @param[in] ix0, iy0 First output point of this thread.
+   @param[in] stepx, stepy Stride between the points of this thread.
+*/
+__device__ static void map2map_gather(Real* pps, const Real* pdir, const map2map_t* datai, Real alpha,
+	int ix0, int iy0, int stepx, int stepy){
+	const Real* cc=datai->cc;
+	const int kmin=cc?-1:0;//stencil around the point
+	const int kmax=cc?2:1;
+	const Real dispx=datai->dispx;
+	const Real dispy=datai->dispy;
+	const Real xratio=datai->xratio;
+	const Real yratio=datai->yratio;
+	const int nx=datai->nx;
+	const int ny=datai->ny;
+	const int ndirx=datai->nxdir;
+	const int npsx=datai->nxps;
+	//range of output points touched by the forward operation, within the screen.
+	int pxmin=(int)Z(floor)(dispx)+kmin;
+	int pxmax=(int)Z(floor)(dispx+(nx-1)*xratio)+kmax;
+	int pymin=(int)Z(floor)(dispy)+kmin;
+	int pymax=(int)Z(floor)(dispy+(ny-1)*yratio)+kmax;
+	if(pxmin<-datai->offpsx) pxmin=-datai->offpsx;
+	if(pymin<-datai->offpsy) pymin=-datai->offpsy;
+	if(pxmax>=npsx-datai->offpsx) pxmax=npsx-datai->offpsx-1;
+	if(pymax>=datai->nyps-datai->offpsy) pymax=datai->nyps-datai->offpsy-1;
+	for(int py=pymin+iy0; py<=pymax; py+=stepy){
+		//input rows whose point is within py-kmax to py-kmin, with one more on each side for round off.
+		int mylo=(int)Z(ceil)((py-kmax-dispy)/yratio)-1;
+		int myhi=(int)Z(floor)((py-kmin+1-dispy)/yratio)+1;
+		if(mylo<0) mylo=0;
+		if(myhi>ny-1) myhi=ny-1;
+		for(int px=pxmin+ix0; px<=pxmax; px+=stepx){
+			int mxlo=(int)Z(ceil)((px-kmax-dispx)/xratio)-1;
+			int mxhi=(int)Z(floor)((px-kmin+1-dispx)/xratio)+1;
+			if(mxlo<0) mxlo=0;
+			if(mxhi>nx-1) mxhi=nx-1;
+			Real sum=0;
+			for(int my=mylo; my<=myhi; my++){
+				Real jy;
+				const Real y=Z(modf)(dispy+my*yratio, &jy);
+				const int ky=py-(int)jy;
+				if(ky<kmin||ky>kmax) continue;
+				const Real wty=map2map_wt(y, ky, cc);
+				for(int mx=mxlo; mx<=mxhi; mx++){
+					Real jx;
+					const Real x=Z(modf)(dispx+mx*xratio, &jx);
+					const int kx=px-(int)jx;
+					if(kx<kmin||kx>kmax) continue;
+					const Real wt=map2map_wt(x, kx, cc)*wty;
+					if(Z(fabs)(wt)>EPS){
+						sum+=wt*pdir[mx+my*ndirx];
+					}
+				}
+			}
+			pps[px+py*npsx]+=alpha*sum;
+		}
+	}
+}
+#endif
 
 /**
   One kernel that maximizes parallelism for map to map propagation, linear or
@@ -114,6 +200,12 @@ map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss, int ii, int n
 		iy0=blockIdx.y*blockDim.y+threadIdx.y;
 	}
 	__syncthreads();
+#if !CUDA_ATOMIC_TRANSPOSE
+	if(trans=='t'&&(cc||!match)){
+		map2map_gather(pps, pdir, datai, alpha, ix0, iy0, stepx, stepy);
+		return;
+	}
+#endif
 	if(!cc&&match){
 		/* Matched bilinear propagation.  Reverse propagation is converted
 			into forward ray tracing. But atomic operation is necessary

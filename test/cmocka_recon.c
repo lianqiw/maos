@@ -269,7 +269,7 @@ static void recon_pcg(void **state){
 	dcell *x=NULL;
 	real res=pcg(&x, muv, &A, NULL, NULL, b, 0, n);
 	assert_cell_near_vec(x, p.xref, 1e3*TOL);
-	assert_true(res<1e-6);
+	assert_true(res<(CPU_SINGLE?1e-3:1e-6));//CG stops when r'z is below the rounding of real
 	/*Jacobi preconditioner*/
 	dcell *D=dcellnew(2, 1);
 	for(int ib=0; ib<2; ib++){
@@ -445,7 +445,7 @@ static void recon_muv_bgs(void **state){
 			}
 			dcell *x=NULL;
 			muv_solve(&x, &A, NULL, b);
-			assert_cell_near_vec(x, p.xref, 1e-6);
+			assert_cell_near_vec(x, p.xref, CPU_SINGLE?1e-4:1e-6);
 			/*block solve agrees with dense block inverse*/
 			if(alg!=1&&!lowrank){
 				dmat *blk=dsub(p.Afull, 0, NB1, 0, NB1);

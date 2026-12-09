@@ -81,7 +81,7 @@ static void check_factor(const dsp *L, const long *p, const dsp *A){
 	dfree(FL); dfree(FA); dfree(LLt);
 }
 
-/** chol_factorize + chol_solve with the native cholmod factor: small residual, multi-column solve matches column solves, reuse of x. */
+/** chol_factorize + chol_solve with the native cholmod factor: small residual, multi-column solve matches column solves and does not depend on the number of threads, reuse of x. */
 static void chol_cholmod(void **state){
 	(void)state;
 	dsp *A=mklaplacian(NGRID, 1);
@@ -129,6 +129,24 @@ static void chol_cholmod(void **state){
 		dfree(xc); dfree(yc); dfree(Xc);
 	}
 	dfree(X); dfree(Y);
+	//The multi-column solve does not depend on the number of threads.
+	const long nrhs2=13;
+	dmat *Y2=dnew(N, nrhs2);
+	drandn(Y2, 1, &rstat);
+	dmat *X1=NULL;
+	const int nthread=NTHREAD;
+	NTHREAD=1;
+	chol_solve(&X1, R, Y2);
+	const int nthreads[]={2, 3, 8};
+	for(unsigned int it=0; it<sizeof(nthreads)/sizeof(nthreads[0]); it++){
+		NTHREAD=nthreads[it];
+		dmat *X2=NULL;
+		chol_solve(&X2, R, Y2);
+		assert_dmat_near(X2, X1, 0);
+		dfree(X2);
+	}
+	NTHREAD=nthread;
+	dfree(X1); dfree(Y2);
 	dfree(xs); dfree(xt); dfree(yt);
 	dfree(x0); dfree(x); dfree(y);
 	chol_free(R);

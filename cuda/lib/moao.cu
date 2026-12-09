@@ -54,7 +54,7 @@ cumoao_t::cumoao_t(const moaofit_t* fit, const map_t* amap_, const dir_t* dir, i
 		dotNW=curmat(NW.Ny(), 1);
 	}
 	if(fit->actslave){
-		actslave=cusp(P(fit->actslave, 0), 1);
+		actslave=cusp(P(fit->actslave, 0), SP_CSR);
 	}
 
 	dir_t dir0;

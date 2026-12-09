@@ -45,6 +45,7 @@ int    readcfg_peek_override(const char *key1, const char *key2);
 int    readcfg_peek_priority(const char *format, ...) CHECK_ARG(1);
 int    readcfg_peek_index(const char *format, ...) CHECK_ARG(1);
 void   readcfg_ignore(const char *format, ...) CHECK_ARG(1);
+void   readcfg_ignore_match(const char *pattern);
 
 const char*  readcfg_raw(const char*format,...) CHECK_ARG(1);
 char*  readcfg_str(const char*format,...) CHECK_ARG(1);

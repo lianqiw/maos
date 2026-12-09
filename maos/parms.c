@@ -488,8 +488,10 @@ static void readcfg_powfs(parms_t *parms){
 	}
 	if(nllt){
 		READ_POWFS_RELAX(str, fnllt);
-	} else{
+	} else{//no LGS: the LLT parameters, e.g., of a system conf whose WFS types are replaced by powfs_none.conf, are not used.
 		readcfg_ignore("powfs.fnllt");
+		readcfg_ignore_match("llt.*");
+		readcfg_ignore_match("powfs*.llt.*");
 	}
 	dbg("There are %d LGS powfs. \n", nllt);
 

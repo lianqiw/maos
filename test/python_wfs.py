@@ -11,6 +11,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import numpy as np
 import libaos as aos
 from maos_wfs import SHWFS, PWFS, Dither, Evl, Atm, Tomo, Fit, Moao
+#the library computes in single precision with --disable-double: looser tolerances
+SINGLE=aos.real_size==4
+PLACES=6 if SINGLE else 12 #decimal places of assertAlmostEqual for values about 1
+RTOL=1e-5 if SINGLE else 1e-10 #relative tolerance of a CPU result
 
 AS2RAD=np.pi/180/3600
 NGS=dict(order=6, D=3, pixtheta=0.5, pixpsa=6, wvl=[0.7e-6], siglev=1000)
@@ -56,7 +60,7 @@ class Bindings(unittest.TestCase):
     def test_scalar_outputs(self):
         #leading real* arguments are returned
         cs, ss=aos.dither_position(0, 1, 4, 1, 0.)
-        self.assertAlmostEqual(cs, -1, 12); self.assertAlmostEqual(ss, 0, 12)
+        self.assertAlmostEqual(cs, -1, PLACES); self.assertAlmostEqual(ss, 0, PLACES)
     def test_rand_addnoise(self):
         a=np.full((6, 5), 100.)
         r=aos.rand_new(5); b=a.copy(); aos.addnoise(b, r, 0, 0, None, None, None, 0, 1); aos.rand_free(r)
@@ -285,6 +289,26 @@ class Pwfs(unittest.TestCase):
             i=p.ints(np.stack([20e-9*x, 15e-9*(x*x-y*y)])); res.append((i, p.grad(i))); p.close()
         self.assertLess(rel(res[0][0], res[1][0]), 1e-4)
         self.assertLess(rel(res[0][1], res[1][1]), 1e-4)
+    @need_gpu
+    def test_mkg_gpu(self):
+        '''GPU interaction matrix of points only in the pupil, edge ones included:
+        the OPD of a poke is interpolated with the weights normalized by those of
+        the points present, as prop_nongrid() does on CPU.'''
+        p=PWFS(gpu=0, **PYR); x, y=p.loc
+        dx=PYR['D']/PYR['order']
+        g1=np.arange(-PYR['order']//2-1, PYR['order']//2+2)*dx
+        xx, yy=np.meshgrid(g1, g1); m=np.hypot(xx, yy)<=PYR['D']/2+0.5*dx
+        loc=np.vstack((xx[m], yy[m]))
+        hat=lambda j: np.clip(1-np.abs(x-loc[0,j])/dx, 0, None)*np.clip(1-np.abs(y-loc[1,j])/dx, 0, None)
+        wt=sum(hat(j) for j in range(loc.shape[1]))
+        ipoke=[np.argmin(np.hypot(loc[0]-a, loc[1]-b)) for a, b in ((1, 0), (0, 1), (0.25, 0.25))]
+        mod=np.zeros((len(ipoke), loc.shape[1])); mod[np.arange(len(ipoke)), ipoke]=1
+        gg=np.asarray(aos.gpu_pywfs_mkg(p._cu, loc, None, mod, 0., 0.))
+        poke=1e-7
+        opd=np.stack([np.zeros_like(x)]+[poke*np.where(wt>1e-6, hat(j)/np.maximum(wt, 1e-6), 0) for j in ipoke])
+        g=p.grad(p.ints(opd))
+        self.assertLess(rel(gg, (g[1:]-g[0])/poke), 1e-2)
+        p.close()
 
 class ShwfsGpu(unittest.TestCase):
     def check(self, kw):
@@ -316,12 +340,12 @@ class Evaluation(unittest.TestCase):
         e=Evl(**EVL)
         x, y=e.loc
         rms, coeff=e.wfe(1e-7*x+2e-7*y+3e-8)
-        np.testing.assert_allclose(coeff, [3e-8, 1e-7, 2e-7], rtol=1e-10)
-        self.assertLess(abs(rms[2]), 1e-25) #PTTR of a tilt
+        np.testing.assert_allclose(coeff, [3e-8, 1e-7, 2e-7], rtol=RTOL)
+        self.assertLess(abs(rms[2]), 1e-17 if SINGLE else 1e-25) #PTTR of a tilt (the tilt variance is about 1e-14)
         psf=e.psf(np.zeros(e.nopd)) #diffraction limited: peak and Strehl are 1
         self.assertEqual(psf[0].shape, (32, 32))
-        self.assertAlmostEqual(psf[0].max(), 1, 10)
-        self.assertAlmostEqual(float(psf[1][0]), 1, 10)
+        self.assertAlmostEqual(psf[0].max(), 1, PLACES-2)
+        self.assertAlmostEqual(float(psf[1][0]), 1, PLACES-2)
         e.close()
     @need_gpu
     def test_cpu_gpu(self):
@@ -330,10 +354,11 @@ class Evaluation(unittest.TestCase):
         opd=evl_opd(e)
         r1, c1=e.wfe(opd)
         r2, c2=g.wfe(opd)
-        self.assertLess(rel(r1[:, :2], r2[:, :2]), 1e-5)
-        self.assertLess(rel(c1, c2), 1e-5)
+        tol=1e-4 if SINGLE else 1e-5 #the GPU computes in single precision; with --disable-double also the CPU
+        self.assertLess(rel(r1[:, :2], r2[:, :2]), tol)
+        self.assertLess(rel(c1, c2), tol)
         for p1, p2 in zip(e.psf(opd), g.psf(opd)):
-            self.assertLess(rel(p1, p2), 1e-5)
+            self.assertLess(rel(p1, p2), tol)
         e.close(); g.close()
 
 ATM=dict(r0=0.15, ht=[0, 5e3], wt=[0.7, 0.3], ws=[10, 20], wdir=[0, 1], nx=256, dx=1/32)
@@ -380,7 +405,7 @@ class Reconstruction(unittest.TestCase):
         x=[rng.standard_normal(l.shape[-1]) for l in t.xloc]
         y=[rng.standard_normal(l.shape[-1]) for l in t.xloc]
         a=sum(np.dot(u, v) for u, v in zip(x, t.L(y))); b=sum(np.dot(u, v) for u, v in zip(t.L(x), y))
-        self.assertLess(abs(a-b)/abs(a), 1e-7) #L is symmetric
+        self.assertLess(abs(a-b)/abs(a), RTOL*1e3) #L is symmetric
         g=[rng.standard_normal(n)*1e-6 for n in t.ngrad]
         _, r1=t.solve(t.R(g))
         t.maxit=100
@@ -450,9 +475,12 @@ class Reconstruction(unittest.TestCase):
         self.assertEqual(mvm.shape, (13*13, sum(t.ngrad)))
         am=mvm@np.concatenate(g)
         b=f.rhs(t.reconstruct(g))[0]
-        self.assertLess(np.linalg.norm(f.lhs([am])[0]-b)/np.linalg.norm(b), 1e-6)
-        a=f.solve(t.reconstruct(g))[0]
-        self.assertLess(np.abs(am-a).max()/np.abs(a).max(), 1e-4)
+        #CG stops at a residual of sqrt(epsilon); the fitting is ill conditioned, so in single precision
+        #the commands differ in the modes it hardly constrains, while both solve the normal equation
+        self.assertLess(np.linalg.norm(f.lhs([am])[0]-b)/np.linalg.norm(b), 1e-2 if SINGLE else 1e-6)
+        if not SINGLE:
+            a=f.solve(t.reconstruct(g))[0]
+            self.assertLess(np.abs(am-a).max()/np.abs(a).max(), 1e-4)
         f.close(); t.close()
     def test_moao(self):
         '''MOAO of a ground layer tilt without common DMs reproduces the tilt, the same on GPU.'''

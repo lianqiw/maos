@@ -1219,9 +1219,14 @@ class dtype{
 	int operator()();
 };
 
+/**
+   What a cusp stores, as flags. Both may be stored. The products of cuspmul()
+   are always done by cuSPARSE without transpose on a CSR matrix, which is
+   faster and, with the algorithms used, gives the same result in every run.
+*/
 enum TYPE_SP{
-	SP_CSC,//compressed sparse column major. 
-	SP_CSR,//compressed sparse row major. 
+	SP_CSC=1,//A in compressed sparse column (the CSR of A'), for y+=A'*x and Pp(), Pi(), Px().
+	SP_CSR=2,//A in compressed sparse row, for y+=A*x.
 };
 class cusp;
 /**
@@ -1231,38 +1236,45 @@ class cusp;
 struct cusp_ref{
 	friend class cusp;
 	friend void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncolvec, char trans, Real alpha, stream_t &stream);
-	Spint *p=NULL;
+	Spint *p=NULL;//CSC of A (SP_CSC)
 	Spint *i=NULL;
 	Real *x=NULL;
+	Spint *pt=NULL;//CSR of A (SP_CSR)
+	Spint *it=NULL;
+	Real *xt=NULL;
 	long nx=0;
 	long ny=0;
 	long nzmax=0;
-	mutable void *bspmv=NULL; //buffer for spmv cuda-version 12.4 and 12.5 crash if a different buffer is used for spmv with the same matrix.
-	mutable void *bspmm=NULL; //buffer for spmm
-	mutable long nbspmm=0; //number of columns for the bspmm
-	enum TYPE_SP type=SP_CSC;
+	//The following are for y+=A*x ([0], CSR of A) and y+=A'*x ([1], CSC of A as the CSR of A').
+	mutable void *bspmv[2]={NULL,NULL}; //buffer for spmv cuda-version 12.4 and 12.5 crash if a different buffer is used for spmv with the same matrix.
+	mutable void *bspmm[2]={NULL,NULL}; //buffer for spmm
+	mutable long nbspmm[2]={0,0}; //number of columns for the bspmm
+	mutable cudaStream_t stream[2]={NULL,NULL}; //stream of the last product, to detect sharing of the work buffers between streams
+	int type=0;//TYPE_SP flags of what is stored
 	unsigned int count=1;
 #if CUDA_VERSION>=10000
-	cusparseSpMatDescr_t desc=NULL;
-#else
-	void *desc=NULL;
+	cusparseSpMatDescr_t desc[2]={NULL,NULL};
 #endif
 	/**
-	   Free the device data, buffers and descriptor.
+	   Free the device data, buffers and descriptors.
 	*/
 	~cusp_ref(){
 		if(count){
 			warning("Deleted while count is %d which should be 0\n", count);
 		}
+		for(int it2=0; it2<2; it2++){
 #if CUDA_VERSION >= 10000
-		if(desc) cusparseDestroySpMat(desc);
-#endif			
-		if(bspmv) cudaFree(bspmv);
-		if(bspmm) cudaFree(bspmm);
-
+			if(desc[it2]) cusparseDestroySpMat(desc[it2]);
+#endif
+			if(bspmv[it2]) cudaFree(bspmv[it2]);
+			if(bspmm[it2]) cudaFree(bspmm[it2]);
+		}
 		cudaFree(p);
 		cudaFree(i);
 		cudaFree(x);
+		cudaFree(pt);
+		cudaFree(it);
+		cudaFree(xt);
 	}
 };
 class cusp{
@@ -1271,9 +1283,9 @@ public:
 	friend void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncolvec, char trans, Real alpha, stream_t &stream);
 	//The following operations assume the caller have checked that the cusp is not empty.
 	/**
-	   @return Storage format (SP_CSC or SP_CSR).
+	   @return What is stored: TYPE_SP flags.
 	*/
-	enum TYPE_SP Type()const{
+	int Type()const{
 		return ref->type;
 	}
 	/**
@@ -1295,48 +1307,67 @@ public:
 		return ref->nzmax;
 	}
 	/**
-	   @return Device pointer to the column (CSC) or row (CSR) pointers.
+	   @return Device pointer to the column pointers of the CSC (SP_CSC).
 	*/
 	Spint* Pp(){
 		return ref->p;
 	}
 	/**
-	   @return Device pointer to the column (CSC) or row (CSR) pointers.
+	   @return Device pointer to the column pointers of the CSC (SP_CSC).
 	*/
 	const Spint* Pp() const{
 		return ref->p;
 	}
 	/**
-	   @return Device pointer to the row (CSC) or column (CSR) indices.
+	   @return Device pointer to the row indices of the CSC (SP_CSC).
 	*/
 	Spint* Pi(){
 		return ref->i;
 	}
 	/**
-	   @return Device pointer to the row (CSC) or column (CSR) indices.
+	   @return Device pointer to the row indices of the CSC (SP_CSC).
 	*/
 	const Spint* Pi() const{
 		return ref->i;
 	}
 
 	/**
-	   @return Device pointer to the values.
+	   @return Device pointer to the values of the CSC (SP_CSC). The values
+	   must not be changed, as the CSR (SP_CSR) is a separate copy.
 	*/
 	Real* Px(){
 		return ref->x;
 	}
 	/**
-	   @return Device pointer to the values.
+	   @return Device pointer to the values of the CSC (SP_CSC).
 	*/
 	const Real* Px() const{
 		return ref->x;
+	}
+	/**
+	   @return Device pointer to the row pointers of the CSR (SP_CSR).
+	*/
+	const Spint* Ppt() const{
+		return ref->pt;
+	}
+	/**
+	   @return Device pointer to the column indices of the CSR (SP_CSR).
+	*/
+	const Spint* Pit() const{
+		return ref->it;
+	}
+	/**
+	   @return Device pointer to the values of the CSR (SP_CSR).
+	*/
+	const Real* Pxt() const{
+		return ref->xt;
 	}
 	/**
 	   Create an empty sparse matrix.
 	*/
 	cusp(){}
 	/** Copy a CPU sparse matrix to GPU. See utils.cu. */
-	cusp(const dsp* src_csc, int tocsr=0, int transp=0);
+	cusp(const dsp* src_csc, int type=SP_CSR, int transp=0);
 	/**
 	   Create a reference to an existing sparse matrix.
 
@@ -1373,11 +1404,6 @@ public:
 			delete ref;
 		}
 	}
-
-	/**
-	   Convert to CSR mode by transpose.
-	*/
-	void trans();
 
 	/**
 	   @return Whether the sparse matrix is not empty.

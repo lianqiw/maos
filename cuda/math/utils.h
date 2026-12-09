@@ -246,9 +246,8 @@ static inline void cp2gpu_dedup(Real** dest, const dmat* src, cudaStream_t strea
 	cp2gpu_dedup(dest, src->p, src->nx, src->ny, stream);
 }
 void cp2gpu(cumapcell& dest, const mapcell* source);
-void cp2gpu(cusp& dest, const dsp* src, int tocsr);
-void cp2gpu(cusp& dest, const dspcell* src, int tocsr);
-void cp2gpu(cuspcell& dest, const dspcell* src, int tocsr);
+void cp2gpu(cusp& dest, const dspcell* src, int type=SP_CSR);
+void cp2gpu(cuspcell& dest, const dspcell* src, int type=SP_CSR);
 //void cp2gpu(curmat& dest, const loc_t* src);
 void cp2gpu(curmat &dest, const_anyarray src_, cudaStream_t stream=0);
 void cp2gpu(cucmat &dest, const_anyarray src_, cudaStream_t stream=0);

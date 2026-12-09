@@ -81,9 +81,11 @@ except AttributeError: #aolib.so from before aolib_real_size()
     real_size=8
 if real_size==4:
     c_real=c_float
+    np_real=np.float32
     M_DMAT, M_CMAT, M_DSP, M_CSP=0x6408, 0x6409, 0x6430, 0x6432
 else:
     c_real=c_double
+    np_real=np.double
     M_DMAT, M_CMAT, M_DSP, M_CSP=0x6402, 0x6404, 0x6401, 0x6400
 
 #ctypes provides complex types in Python>=3.14. Otherwise, complex numbers are
@@ -178,6 +180,8 @@ id2ctype={
     0x36402: (c_double,0,1),#M_LOC64 (not used because lookups mask the id)
 }
 M_LOC64=0x36402 #loc_t (sys/bin.h)
+M_LOC32=0x36408 #loc_t with float data (--disable-double)
+M_LOC=M_LOC32 if real_size==4 else M_LOC64 #loc_t of the library
 id2dtype={#numpy dtype of MAOS id
     0x6400: np.complex128,
     0x6401: np.float64,
@@ -191,6 +195,10 @@ id2dtype={#numpy dtype of MAOS id
     0x6409: np.complex64,
     0x640A: np.uint8,
     0x640B: np.int16,
+    0x6430: np.float32,
+    0x6431: np.float32,
+    0x6432: np.complex64,
+    0x6433: np.complex64,
 }
 dtype2id={#Conversion from numpy dtype to maos id
     np.double:  0x6402,
@@ -210,6 +218,22 @@ spdtype2id={#Conversion from sparse type to maos id. maos uses 64 bit index (DLO
     np.complex128:0x6400, #M_CSP64
 }
 np_long=np.dtype('i{}'.format(sizeof(c_long))) #numpy type of C long
+#The type id of the arrays of a struct field from its C type (without * and the cell
+#suffix), so that dict_to_struct() converts them as the functions do with their arguments:
+#dmat and its cells hold real (float with --disable-double).
+_ctype2id={'dmat':M_DMAT, 'cmat':M_CMAT, 'smat':0x6408, 'zmat':0x6409, 'lmat':0x6403,
+    'imat':0x6405, 'dsp':M_DSP, 'csp':M_CSP, 'ssp':0x6430, 'zsp':0x6432, 'map_t':M_DMAT, 'map':M_DMAT}
+#The numpy type of a pointer to numbers in a struct field from its C type.
+_cptr2dtype={'real*':np_real, 'double*':np.double,
+    'float*':np.float32, 'long*':np_long, 'int*':np.int32}
+def _field_tid(ctype):
+    '''The type id of the arrays of a struct field of C type ctype (e.g., dcell*), 0 if not known.'''
+    base=ctype.rstrip('*')
+    if base.endswith('cell') and base!='cell':
+        base=base[:-4]
+        if base in ('d', 'c', 's', 'z', 'l', 'i'):
+            base+='mat'
+    return _ctype2id.get(base, 0)
 def py2cell(arr, tid=0):
     '''Convert numpy array to C array adaptively (based on its type).
 
@@ -284,6 +308,10 @@ def py2loccellref(arr):
 def py2locref(arr):
     '''Reference (pointer) to arr converted to loc_t (see loc), or None (NULL) if arr is None.'''
     return None if arr is None else byref(loc(arr))
+
+def py2charp(s):
+    '''Convert a str (or bytes) to a char* argument, or None (NULL) if s is None.'''
+    return c_char_p(s if s is None or isinstance(s, bytes) else s.encode("utf-8"))
 
 def py2ref(obj):
     '''Reference (pointer) to a converted C object, or None (NULL). A ctypes
@@ -405,7 +433,7 @@ def c2array(ctypes_pointer, owner=None):
         res=np.array([])
     elif kind==0: #dense matrix
         res=_c2np(ctypes_array.p, id2dtype[ctypes_array.id&0xFFFF], ctypes_array.shape(), owner)
-        if ctypes_array.id==M_LOC64: #loc_t keeps dx, dy, ht, iac in the struct
+        if ctypes_array.id==M_LOC: #loc_t keeps dx, dy, ht, iac in the struct
             ctypes_loc=cast(ctypes_pointer, POINTER(loc)).contents
             keys=parse_header(header)
             extra=';'.join(f'{key}={getattr(ctypes_loc, key)!r}' for key in ('dx', 'dy', 'ht', 'iac') if key not in keys)
@@ -636,7 +664,8 @@ class loc(Structure):
     '''To interface numpy.array with C loc_t (lib/loc.h).
 
     loc(arr) wraps arr of shape (2, n) (row 0: x, row 1: y coordinates in
-    meter) as loc_t. The data is borrowed if it is C contiguous double,
+    meter) as loc_t. The data is borrowed if it is C contiguous real (double,
+    or float with --disable-double),
     otherwise a converted copy is kept in the object. dx, dy, ht, and iac are
     taken from the header keys (aoarray) if present; otherwise dx and dy are
     estimated as the median of the nonzero spacing between consecutive points
@@ -661,24 +690,24 @@ class loc(Structure):
         ('locy', c_void_p),
         ('locstat_t', c_void_p),
         ('map',  c_void_p),
-        ('dx',   c_double),
-        ('dy',   c_double),
-        ('ht',   c_double),
-        ('iac',  c_double),
-        ('dratio',c_double),
-        ('aoi',c_double),
+        ('dx',   c_real),
+        ('dy',   c_real),
+        ('ht',   c_real),
+        ('iac',  c_real),
+        ('dratio',c_real),
+        ('aoi',c_real),
         ('npad', c_int),
         ]
     def __init__(self, arr=None): #convert from numpy to C. Memory is borrowed
-        self.id=M_LOC64
+        self.id=M_LOC
         if arr is not None:
             header=header2str(getattr(arr, 'header', None))
             arr=np.asarray(arr)
             if len(arr.shape)!=2 or arr.shape[0] !=2 :
                 raise(ValueError(f'loc: array has to be of shape 2xn, got {arr.shape}'))
             else:
-                if arr.flags['C']==False or arr.dtype!=np.double:
-                    arr=np.ascontiguousarray(arr, dtype=np.double)
+                if arr.flags['C']==False or arr.dtype!=np_real:
+                    arr=np.ascontiguousarray(arr, dtype=np_real)
                 self.arr=arr #keep a reference so that the memory is valid while the object is alive
                 dlocx=np.abs(arr[0,1:]-arr[0,0:-1])
                 dlocy=np.abs(arr[1,1:]-arr[1,0:-1])
@@ -832,7 +861,7 @@ def make_class(name, fields):
     fields_type=convert_fields(fields)
     if fields_type:
         loccells=set(k for k, v in fields.items() if v=='loccell*')
-        return type(name, (Structure,), {"_fields_": fields_type, "_loccell_": loccells})
+        return type(name, (Structure,), {"_fields_": fields_type, "_loccell_": loccells, "_ctype_": dict(fields)})
     else:
         return None
 
@@ -904,13 +933,14 @@ def dict_to_struct(data, struct=None, name='struct'):
             refs.append(obj)
             values[k]=cast(pointer(obj), vtype)
         elif vtype is c_void_p and isinstance(v, np.ndarray) and v.dtype!=object:
-            #pointer to numbers such as real*: pass the data
-            if v.dtype!=np.double or not v.flags['C']:
-                v=np.ascontiguousarray(v, dtype=np.double)
+            #pointer to numbers such as real*: pass the data in the type of the field
+            dtype=_cptr2dtype.get(getattr(struct, '_ctype_', {}).get(k, ''), np.double)
+            if v.dtype!=dtype or not v.flags['C']:
+                v=np.ascontiguousarray(v, dtype=dtype)
             refs.append(v)
             values[k]=v.ctypes.data_as(c_void_p)
         elif vtype is c_void_p or issubclass(vtype, ctypes._Pointer):
-            obj=py2cell(v)
+            obj=py2cell(v, _field_tid(getattr(struct, '_ctype_', {}).get(k, '')))
             if obj is None: #empty array
                 values[k]=None
                 continue

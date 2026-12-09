@@ -588,6 +588,7 @@ typedef struct sim_t{
     dmat  *evlopdground;  /**<evaluation opd for ground layer turbulence to save ray tracing.*/
     dcell *evlpsfmean;    /**<science field psf time average*/
     dcell *evlpsfolmean;  /**<science field OL PSF time averging*/
+    dcell *evlopdol;      /**<OL OPD of each direction for evl.psfol=2 in CPU, added in order by perfevl_ol()*/
     dcell *evlopdcov;     /**<science field opd covariance*/
 
     dmat *evlopdcovol;   /**<science field opd covariance (open loop)*/

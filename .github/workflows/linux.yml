@@ -177,3 +177,28 @@ jobs:
         path: |
           */config.*
           ubsan/test/*.log
+
+  single: #single precision (--disable-double), which the other jobs do not build: the CPU math, the unit tests, and the Python bindings with float.
+    if: github.repository == 'lianqiw/maos'
+    runs-on: ubuntu-latest
+    concurrency: #a newer push to the same branch cancels this job
+      group: ${{ github.workflow }}-single-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+    - *setup
+    - *checkout
+    - *autogen
+    - name: single precision build and unit tests
+      run: |
+        mkdir single && cd single
+        ../maos/configure --enable-werror --disable-double --prefix=$(pwd)/../external --without-cuda
+        make -j8
+        make check
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: maos-linux-single
+        retention-days: 30
+        path: |
+          */config.*
+          single/test/*.log

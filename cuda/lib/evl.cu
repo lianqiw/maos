@@ -350,10 +350,9 @@ void cuevl_t::psf(cuccell& psfs, const curmat& opd){
 
    @param[in,out] psf Array of nwvl PSFs. Allocated if empty, otherwise accumulated into. An array of one PSF if iwvl0>=0.
    @param[in] opd OPD (m) on the aperture.
-   @param[in] atomic Use atomic add, when several streams accumulate into the same PSF.
    @param[in] iwvl0 Only do this wavelength if not negative.
 */
-void cuevl_t::psf_add(curmat* psf, const curmat& opd, int atomic, int iwvl0){
+void cuevl_t::psf_add(curmat* psf, const curmat& opd, int iwvl0){
 	const int nwvl=Nwvl();
 	const int nloc=loc.Nloc();
 	stream_t& stream=*pstream;
@@ -374,13 +373,8 @@ void cuevl_t::psf_add(curmat* psf, const curmat& opd, int atomic, int iwvl0){
 			embed_wvf_do<<<DIM(nloc, 256), 0, stream>>>
 				(wvf(), opd(), amp(), embed[iwvl](), nloc, wvl[iwvl]);
 			CUFFT(plan[iwvl], wvf(), CUFFT_FORWARD);
-			if(atomic){
-				corner2center_abs2_atomic_do<<<DIM2(pp.Nx(), pp.Ny(), 16), 0, stream>>>
-					(pp(), pp.Nx(), pp.Ny(), wvf(), wvf.Nx(), wvf.Ny());
-			} else{
-				corner2center_abs2_do<<<DIM2(pp.Nx(), pp.Ny(), 16), 0, stream>>>
-					(pp(), pp.Nx(), pp.Ny(), wvf(), wvf.Nx(), wvf.Ny());
-			}
+			corner2center_abs2_do<<<DIM2(pp.Nx(), pp.Ny(), 16), 0, stream>>>
+				(pp(), pp.Nx(), pp.Ny(), wvf(), wvf.Nx(), wvf.Ny());
 		}
 	}
 }

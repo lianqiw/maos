@@ -650,9 +650,10 @@ static inline mxArray *dtf2mx(dtf_t *dtf){
    Convert a Matlab char array to a C string.
 
    @param[in] A Matlab char array.
-   @return Newly allocated string; the caller frees it.
+   @return Newly allocated string; the caller frees it. NULL if A is empty ([] or '').
 */
 static inline char *mx2str(const mxArray *A){
+    if(!A || mxIsEmpty(A)) return NULL;
     int nlen=mxGetNumberOfElements(A)+1;
     char *fn=(char*)malloc(nlen);
     mxGetString(A, fn, nlen);

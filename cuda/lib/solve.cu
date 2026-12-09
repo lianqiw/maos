@@ -145,7 +145,7 @@ void cusolve_muv::init(const muv_t* in){
 	dspcell *inM=NULL;
 	if((inM=dspcell_cast(in->M))){
 		dsp* Mc=dspcell2sp(inM);
-		M=cusp(Mc);
+		M=cusp(Mc, SP_CSR|SP_CSC);//y=M*x and y=M'*x
 		dspfree(Mc); 
 	}else{
 		dmat *MM=dcell2m(in->M);
@@ -203,9 +203,9 @@ cusolve_cbs::cusolve_cbs(const muv_t* _A):A(_A){
 	const dmat* _Vp=_A->Vp;
 	chol_convert(_C, 1);
 	if(_C->Cl){
-		Cl=cusp(_C->Cl, 0, 0);
+		Cl=cusp(_C->Cl, SP_CSC, 0);//chol_solve() uses the CSC
 	} else{
-		Cl=cusp(_C->Cu, 0, 1);
+		Cl=cusp(_C->Cu, SP_CSC, 1);
 	}
 	cp2gpu(Cp, _C->Cp, Cl.Nx(), 1);
 	if(_Up){
@@ -230,7 +230,7 @@ Real cusolve_cbs::solve(curcell& xout, const curcell& xin, stream_t& stream){
 		if(!Vr)	Vr=curmat(Vp.Ny(), 1);
 		curmv(Vr(), 0, Vp, xin.M()(), 't', -1, stream);
 	}
-	if(Cl.Type()==SP_CSC){
+	if(Cl.Type()&SP_CSC){
 		chol_solve(xout.M()(), xin.M()(), stream);
 	} else{
 		error("To implement.\n");

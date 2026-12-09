@@ -66,6 +66,6 @@ public:
 	void ptt_coeff(Real *coeff, const Real *cc);
 	int ptt_post(real *rmsout, real *coeffout, const Real *ccb) const;
 	void psf(cuccell &psfs, const curmat &opd);
-	void psf_add(curmat *psf, const curmat &opd, int atomic, int iwvl=-1);
+	void psf_add(curmat *psf, const curmat &opd, int iwvl=-1);
 };
 #endif

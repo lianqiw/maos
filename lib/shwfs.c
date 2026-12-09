@@ -453,13 +453,13 @@ void shwfs_pixoff_rot(dmat **pixoffx, dmat **pixoffy, const loc_t *saloc, real d
 	dinit(pixoffx, nsa, 1);
 	dinit(pixoffy, nsa, 1);
 	const real dsah=dsa*0.5;
-	const real ct=cos(angle);
+	const real ctm1=-2*pow(sin(angle*0.5), 2);//cos(angle)-1 without cancellation for small angles
 	const real st=sin(angle);
 	for(long isa=0; isa<nsa; isa++){
 		real ox=saloc->locx[isa]+dsah;
 		real oy=saloc->locy[isa]+dsah;
-		real dx=ox*ct-oy*st-ox;
-		real dy=ox*st+oy*ct-oy;
+		real dx=ox*ctm1-oy*st;
+		real dy=ox*st+oy*ctm1;
 		if(radpix){//radial coordinate.
 			dy=sqrt(dx*dx+dy*dy);
 			dx=0;

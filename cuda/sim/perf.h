@@ -44,6 +44,7 @@ public:
 	Array<cuevl_t*> evl; /**<Evaluation of each direction (cuda/lib), on its GPU, uses cudata->perf_stream*/
 	curcell surf;
 	curcell opd;
+	curcell opdol; /**<Open loop OPD of each direction for evl.psfol=2, added in order by gpu_perfevl_ol()*/
 	curcell psfcl;
 	curcell psfcl_ngsr;
 	curcell opdcov;

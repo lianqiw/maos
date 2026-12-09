@@ -416,6 +416,25 @@ void cupywfs_t::ints(curmat& ints, const curmat& phiout, Real siglev){
 	//cuwrite(ints, stream, "gpu_ints"); exit(0);
 }
 /**
+   Invert the interpolation weight of the points of the input grid where it is
+   less than 1 (near the edge), 0 where it is negligible (no point of the input
+   grid nearby), as prop_nongrid() and prop_nongrid_cubic() do.
+*/
+__global__ static void pywfs_mkg_wtinv_do(Real* wt, int n){
+	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+		wt[i]=wt[i]>EPS?(wt[i]+EPS<1?1./wt[i]:1):0;
+	}
+}
+/**
+   out=out*wtinv+out0: normalize the interpolation by the weight of the points
+   of the input grid and add the unpoked OPD.
+*/
+__global__ static void pywfs_mkg_norm_do(Real* out, const Real* out0, const Real* wtinv, int n){
+	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+		out[i]=out[i]*wtinv[i]+out0[i];
+	}
+}
+/**
    Compute the pyramid WFS interaction matrix numerically in GPU by poking each
    mode in mod (or each point of locin if mod is NULL) and differencing against
    the gradient of the unpoked (opdadd) wavefront. GPU version of pywfs_mkg.
@@ -434,17 +453,42 @@ dmat* cupywfs_t::mkg(const loc_t* locin, const loc_t* locfft, const dmat* mod, r
 	dcell* opdin=dcellnew(1, 1);
 	const Real siglev=100;//irrelevant in noise free case.
 	for(int i=0; i<1; i++){
-		mapinsq->p[i]=map_new_like(locin->map);
+		//zero filled with one point of padding on each side (loc_embed centers
+		//locin in it), so that the interpolation reaches the edge of locin
+		if(!locin->map) loc_create_map(locin);
+		const map_t* map=locin->map;
+		map_t* mapi=mapnew(map->nx+2, map->ny+2, map->dx, map->dy);
+		mapi->ox=map->ox-map->dx;
+		mapi->oy=map->oy-map->dy;
+		mapi->ht=map->ht;
+		mapi->iac=map->iac;
+		mapi->dratio=map->dratio;
+		mapi->aoi=map->aoi;
+		mapinsq->p[i]=mapi;
 		opdin->p[i]=dnew(locin->nloc, 1);
 	}
+	culoc_t culocout(locfft);
+	//displacex/y are displacements in meters (shiftx/y in the CPU version), not
+	//directions. mapcell2loc scales misregistration by the cone effect factor.
+	const Real scale=1.-(P(mapinsq,0)->ht-pycfg->hc)/(pycfg->hs-pycfg->hc);
 	cumapcell cumapin(1, 1);
-	cp2gpu(cumapin, mapinsq);
+	//Interpolation weight of the points of locin, whose inverse normalizes the
+	//interpolation near the edge of locin as prop_nongrid() does in CPU.
+	curmat wtinv(locfft->nloc, 1);
+	{
+		dmat* one=dnew(locin->nloc, 1);
+		dset(one, 1);
+		loc_embed(P(mapinsq, 0), locin, one, 1, 1);
+		dfree(one);
+		cp2gpu(cumapin, mapinsq);
+		mapcell2loc(wtinv, culocout, cumapin, pycfg->hs, pycfg->hc, 0, 0, displacex/scale, displacey/scale, 1, stream);
+		pywfs_mkg_wtinv_do<<<DIM(locfft->nloc, 256), 0, stream>>>(wtinv, locfft->nloc);
+	}
 	curmat phiout(locfft->nloc, 1);
 	curmat phiout0(locfft->nloc, 1);
 	if(pywfs->opdadd){
 		cp2gpu(phiout0, pywfs->opdadd);
 	}
-	culoc_t culocout(locfft);
 	const int nsa=saloc.Nloc();
 	curmat ints(nsa, pycfg->nside);
 	const int ng=pywfs_ng(pycfg);
@@ -458,9 +502,6 @@ dmat* cupywfs_t::mkg(const loc_t* locin, const loc_t* locfft, const dmat* mod, r
 	//cuwrite(grad0, stream, "grad0_gpu");
 	//cuwrite(ints, stream, "ints0_gpu");
 	const int nmod=mod?mod->ny:locin->nloc;
-	//displacex/y are displacements in meters (shiftx/y in the CPU version), not
-	//directions. mapcell2loc scales misregistration by the cone effect factor.
-	const Real scale=1.-(P(mapinsq,0)->ht-pycfg->hc)/(pycfg->hs-pycfg->hc);
 	dmat* ggd=dnew(nsa*ng, nmod);
 
 	for(int imod=0; imod<nmod; imod++){
@@ -479,12 +520,13 @@ dmat* cupywfs_t::mkg(const loc_t* locin, const loc_t* locfft, const dmat* mod, r
 				opdin->p[0]->p[imod-1]=0;
 			}
 		}
-		loc_embed(P(mapinsq,0), locin, P(opdin,0), 1, 0);
+		dzero((dmat*)P(mapinsq, 0));
+		loc_embed(P(mapinsq,0), locin, P(opdin,0), 1, 1);
 		CUDA_SYNC_STREAM;
 		cp2gpu(cumapin, mapinsq);
-		//cuzero(phiout, stream);
-		Copy(phiout, phiout0, stream);
+		cuzero(phiout, stream);
 		mapcell2loc(phiout, culocout, cumapin, pywfs->cfg->hs, pywfs->cfg->hc, 0, 0, displacex/scale, displacey/scale, 1, stream);
+		pywfs_mkg_norm_do<<<DIM(locfft->nloc, 256), 0, stream>>>(phiout, phiout0, wtinv, locfft->nloc);
 		//cuwrite(cumapin[0].p, stream, "gpu_cumapin_%d", imod);
 		//cuwrite(phiout, stream, "gpu_phiout_%d", imod);
 		cuzero(ints, stream);

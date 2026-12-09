@@ -23,6 +23,7 @@
 #include <search.h>
 #include <ctype.h>
 #include <limits.h>
+#include <fnmatch.h>
 #include "readcfg.h"
 /**
    Routines to read .conf type config files. Each entry is composed of a key and
@@ -1294,6 +1295,31 @@ void readcfg_ignore(const char *format, ...){
 	}else if(getrecord(key,0)){
 		getrecord(key, 1);//mark as used.
 	}//else: silently ignore non-existant input.
+}
+static const char *ignore_pattern=NULL;//pattern of readcfg_ignore_match().
+/**
+   twalk() callback that marks the unused records that match ignore_pattern as used.
+*/
+static void ignore_match(const void *key, VISIT which, int level){
+	(void)level;
+	if(which==leaf||which==postorder){
+		STORE_T *store=*((STORE_T **)key);
+		if(!store->flag&&!fnmatch(ignore_pattern, store->key, 0)){
+			store->flag=1;
+			nused++;
+		}
+	}
+}
+/**
+   Ignore all unused entries whose keys match a shell wildcard pattern (fnmatch()),
+   e.g., the parameters of a component that is not present.
+
+   @param[in] pattern The pattern, e.g., "powfs*.llt.*".
+*/
+void readcfg_ignore_match(const char *pattern){
+	ignore_pattern=pattern;
+	if(MROOT) twalk(MROOT, ignore_match);
+	ignore_pattern=NULL;
 }
 /**
    Return priority value of the record

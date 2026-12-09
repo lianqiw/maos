@@ -101,7 +101,7 @@ void prep_GP(Array<short2, Gpu>& GPp, Real* GPscale, cusp& GPf, const dsp* GP, c
 		myfree(partxys);
 	} else{/*use sparse */
 		dbg("GP uses sparse matrix: pos=%g, xdiff=%g, ydiff=%g.\n", pos, xdiff, ydiff);
-		GPf=cusp(GP);
+		GPf=cusp(GP, SP_CSR|SP_CSC);//y=GP*x and y=GP'*x
 	}
 }
 /**
@@ -109,11 +109,13 @@ void prep_GP(Array<short2, Gpu>& GPp, Real* GPscale, cusp& GPf, const dsp* GP, c
    indices to GPU.
 
    @param[out] saptr_gpu Grid indices (x, y) of each subaperture, 2*nsa.
+   @param[out] saind_gpu The subaperture whose lower left corner is at each
+   point of pmap, or -1 (for gpu_gpt_gather_do()).
    @param[in] saloc Subaperture locations.
    @param[in] pmap Grid that the WFS OPD is defined on.
 */
 static void
-prep_saptr(cuimat& saptr_gpu, const loc_t* saloc, const map_t* pmap){
+prep_saptr(cuimat& saptr_gpu, cuimat& saind_gpu, const loc_t* saloc, const map_t* pmap){
 	/*saloc mapped onto pmap*/
 	int nsa=saloc->nloc;
 	int(*saptr)[2]=new int[nsa][2];
@@ -129,6 +131,20 @@ prep_saptr(cuimat& saptr_gpu, const loc_t* saloc, const map_t* pmap){
 	}
 	saptr_gpu.init(2, nsa);
 	DO(cudaMemcpy(saptr_gpu, saptr, nsa*2*sizeof(int), H2D));
+	const long np=pmap->nx*pmap->ny;
+	int* saind=new int[np];
+	for(long ip=0; ip<np; ip++){
+		saind[ip]=-1;
+	}
+	for(int isa=0; isa<nsa; isa++){
+		if(saptr[isa][0]<0||saptr[isa][1]<0||saptr[isa][0]>=pmap->nx||saptr[isa][1]>=pmap->ny){
+			error("Subaperture %d is outside of pmap\n", isa);
+		}
+		saind[saptr[isa][0]+saptr[isa][1]*pmap->nx]=isa;
+	}
+	saind_gpu.init(pmap->nx, pmap->ny);
+	DO(cudaMemcpy(saind_gpu, saind, np*sizeof(int), H2D));
+	delete[] saind;
 	delete[] saptr;
 }
 /**
@@ -270,6 +286,7 @@ cutomo_t::cutomo_t(const tomo_op_t* op, const loccell* saloc, int maxit_, int cg
 		GP=cuspcell(nwfs, 1);
 		GPscale.init(nwfs, 1);
 		saptr=NumCell<int, Gpu>(nwfs, 1);
+		saind=NumCell<int, Gpu>(nwfs, 1);
 		for(int iwfs=0; iwfs<nwfs; iwfs++){
 			if(skip(iwfs)) continue;
 			const loc_t* salocw=P(saloc, iwfs);
@@ -289,9 +306,10 @@ cutomo_t::cutomo_t(const tomo_op_t* op, const loccell* saloc, int maxit_, int cg
 				if(!skip(jwfs)&&P(saloc, jwfs)->locx==salocw->locx) break;
 			}
 			if(jwfs==iwfs){
-				prep_saptr(saptr[iwfs], salocw, pmapc);
+				prep_saptr(saptr[iwfs], saind[iwfs], salocw, pmapc);
 			} else{
 				saptr[iwfs]=saptr[jwfs];
+				saind[iwfs]=saind[jwfs];
 			}
 		}
 	}
@@ -322,6 +340,7 @@ cutomo_t::cutomo_t(const tomo_op_t* op, const loccell* saloc, int maxit_, int cg
 			GPDATA[iwfs].dsa=salocw->dx;
 			GPDATA[iwfs].pos=(int)round(salocw->dx/op->ploc->dx);
 			GPDATA[iwfs].saptr=(int(*)[2])saptr[iwfs]();
+			GPDATA[iwfs].saind=saind[iwfs]();
 			GPDATA[iwfs].GPp=(short2*)GPp[iwfs]();
 			GPDATA[iwfs].GPscale=GPscale[iwfs];
 			if(PTTF&&PTTF(iwfs, iwfs)){
@@ -341,6 +360,7 @@ cutomo_t::cutomo_t(const tomo_op_t* op, const loccell* saloc, int maxit_, int cg
 			GPDATA[iwfs].neai=(const Real(*)[3])neai[iwfs]();
 			GPDATA[iwfs].nsa=salocw->nloc;
 			GPDATA[iwfs].nxp=pmapc->nx;
+			GPDATA[iwfs].nyp=pmapc->ny;
 			GPDATA[iwfs].dxp=pmapc->dx;
 			GPDATA[iwfs].dyp=pmapc->dy;
 			GPDATA[iwfs].oxp=pmapc->ox;
@@ -552,11 +572,15 @@ __global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, double* ttfp
 	}
 }
 /**
-   Todo: Improve by removing atomic operation.
    This functions two tasks:
    1) gin=nea*(gin + ttf)
    2) wfsopd = GP' * gin #if GP' is available.
    Be carefull about the ptt flag. It is always 1 for Right hand side, but may be zero for Left hand side.
+
+   The stencils of neighboring subapertures in wfsopd overlap, so 2) adds with
+   atomicAdd and the result may change between runs. It is used with
+   CUDA_ATOMIC_TRANSPOSE. Otherwise, it is called without wfsopd, and
+   gpu_gpt_gather_do() does 2).
 
    @param[in] data Per WFS GP data.
    @param[in,out] wfsopd Per WFS OPD to accumulate into, or NULL.
@@ -649,6 +673,47 @@ __global__ static void gpu_gpt_do(gpu_gp_t* data, Real* const* wfsopd, const Rea
 		}
 	}
 }
+#if !CUDA_ATOMIC_TRANSPOSE
+/**
+   wfsopd = GP' * gin as a gather, after gpu_gpt_do() without wfsopd applied
+   the NEA to gin: each point of wfsopd sums, in a fixed order, the terms of
+   the (up to 4) subapertures whose stencil covers it, found by saind, so that
+   the result does not change between runs. Only for WFS with GPp (the others
+   use the sparse GP). WFS index is blockIdx.z.
+
+   @param[in] data Per WFS GP data.
+   @param[in,out] wfsopd Per WFS OPD to accumulate into.
+   @param[in] gin Per WFS gradients, after the NEA.
+*/
+__global__ static void gpu_gpt_gather_do(gpu_gp_t* data, Real* const* wfsopd, const Real* const* gin){
+	const gpu_gp_t* datai=data+blockIdx.z;
+	Real* restrict map=wfsopd[blockIdx.z];
+	const short2* restrict pxy=datai->GPp;
+	if(!datai->pos||!pxy||!map) return;
+	const int pos=datai->pos;
+	const int ns=pos+1;//stencil size
+	const int nx=datai->nxp;
+	const int ny=datai->nyp;
+	const int nsa=datai->nsa;
+	const int* restrict saind=datai->saind;
+	const Real* restrict g=gin[blockIdx.z];
+	for(int iy=blockIdx.y*blockDim.y+threadIdx.y; iy<ny; iy+=blockDim.y*gridDim.y){
+		for(int ix=blockIdx.x*blockDim.x+threadIdx.x; ix<nx; ix+=blockDim.x*gridDim.x){
+			Real sum=0;
+			for(int ky=0; ky<ns&&ky<=iy; ky++){
+				for(int kx=0; kx<ns&&kx<=ix; kx++){
+					const int isa=saind[(iy-ky)*nx+(ix-kx)];//subaperture with lower left corner at this point
+					if(isa>=0){
+						const short2 p=pxy[isa*ns*ns+ky*ns+kx];
+						sum+=g[isa]*p.x+g[isa+nsa]*p.y;
+					}
+				}
+			}
+			map[iy*nx+ix]+=datai->GPscale*sum;
+		}
+	}
+}
+#endif
 
 /**
    If _opdwfs is set, compute _grad=GP*_opdwfs. Also accumulate in ttf the
@@ -695,8 +760,17 @@ void cutomo_t::do_gpt(curcell& _opdwfs, curcell& _grad, int ptt2, stream_t& stre
 		_opdwfs.Zero(stream);
 	}
 	//Does  GP'*NEA*(1-TTDF) if _opdwfs!=0 and GPp!=0 or NEA*(1-TTDF)
+#if CUDA_ATOMIC_TRANSPOSE
 	gpu_gpt_do<<<dim3(24, 1, nwfs), dim3(DIM_GP, 1), 0, stream>>>
 		(gpdata(), _opdwfs?_opdwfs.pm():0, ttf(), _grad.pm(), ptt2);
+#else
+	gpu_gpt_do<<<dim3(24, 1, nwfs), dim3(DIM_GP, 1), 0, stream>>>
+		(gpdata(), 0, ttf(), _grad.pm(), ptt2);
+	if(_opdwfs){
+		gpu_gpt_gather_do<<<dim3(8, 8, nwfs), dim3(16, 16), 0, stream>>>
+			(gpdata(), _opdwfs.pm(), _grad.pm());
+	}
+#endif
 
 	if(_opdwfs){//Does GP' for GP with sparse
 		for(int iwfs=0; iwfs<nwfs; iwfs++){

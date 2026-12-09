@@ -564,7 +564,7 @@ class PWFS:
         if not self._py:
             raise RuntimeError('pywfs_new failed')
         loc=self._py.contents.loc.contents #owned by pywfs: copy the coordinates (x then y)
-        self.loc=np.ctypeslib.as_array((ctypes.c_double*(2*loc.nloc)).from_address(loc.locx)).reshape(2, loc.nloc).copy()
+        self.loc=np.ctypeslib.as_array((aos.c_real*(2*loc.nloc)).from_address(loc.locx)).reshape(2, loc.nloc).copy()
         self.nopd=self.loc.shape[-1]
         self._cu=None
         self._rand=None

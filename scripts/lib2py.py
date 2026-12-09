@@ -238,10 +238,10 @@ def handle_type(argtype, argname, leading, isconst=False):
                 py2c='py2locref('+argname+')'
             elif pytype in ('c_double', 'c_float', 'c_real') and isout: #scalar output
                 py2c='byref('+argname+')'
-            elif pytype=='c_double' or pytype=='c_float': #array input
+            elif pytype in ('c_double', 'c_float', 'c_real'): #array input, in the type of the library (c_real: float with --disable-double)
                 py2c='np.ascontiguousarray({},dtype={}).ctypes.data_as(c_void_p)'.format(argname, pytype)
             elif pytype=='c_char':
-                py2c='c_char_p('+argname+'.encode("utf-8"))'
+                py2c='py2charp('+argname+')' #None is NULL
             elif pytype=='': #void*: a C object or the data of a numpy array
                 py2c='py2voidp('+argname+')'
             else:

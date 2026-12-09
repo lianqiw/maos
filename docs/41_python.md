@@ -114,7 +114,7 @@ Ai=aos.pinv(np.random.rand(40, 30), None)   # pseudo inverse, (30, 40)
   `cpinv`, `zpinv`) and without the prefix (`pinv`), which selects it by the
   dtype of the data (float64, float32, complex128, complex64, int64, int32).
 - **NULL.** Pass `None` for an optional pointer argument (arrays, `loc_t*`,
-  structs).
+  structs, strings: `const char*` takes a `str`).
 - **Outputs.** A C output argument (`dmat **out`) is returned instead; several
   outputs are returned as a tuple in the order of the declaration. Arrays
   returned by C share the C memory, which is freed when no Python array uses
