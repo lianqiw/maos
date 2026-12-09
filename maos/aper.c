@@ -151,6 +151,9 @@ aper_t* setup_aper(const parms_t* const parms){
 					iwvl, nembed, P(aper->psftot, iwvl));
 			}
 		}
+		if(parms->evl.psfmean&&parms->evl.psfcrop>0&&parms->evl.psfcrop<1){
+			info2("Time averaged PSFs are cropped to %g ensquared energy (size determined at the first save).\n", parms->evl.psfcrop);
+		}
 	}
 	toc2("setup_aper");
 	return aper;

@@ -202,6 +202,7 @@ static void yaml_evl_cfg_t(FILE *fp, int indent, const parms_t *parms, const evl
 	yaml_key(fp, indent, "fovas");yaml_real(fp, p->fovas);
 	yaml_key(fp, indent, "hs");yaml_dmat(fp, p->hs);
 	yaml_key(fp, indent, "indoa");yaml_int(fp, p->indoa);
+	yaml_key(fp, indent, "isim");yaml_real(fp, p->isim);
 	yaml_key(fp, indent, "moao");yaml_int(fp, p->moao);
 	yaml_key(fp, indent, "nevl");yaml_int(fp, p->nevl);
 	yaml_key(fp, indent, "nmod");yaml_int(fp, p->nmod);

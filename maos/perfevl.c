@@ -648,7 +648,7 @@ static void perfevl_save(sim_t* simu){
 					free(P(pcl, iwvl, ievl)->keywords);//update keywords for exposure time.
 					P(pcl, iwvl, ievl)->keywords=evl_keywords(simu->parms, simu->aper, ievl, iwvl, isim);
 					evl_psf_push(simu->save->evlpsfmean[ievl], isim*parms->evl.nwvl+iwvl, P(pcl, iwvl, ievl),
-						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl));
+						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl), evl_psf_strehl(simu, ievl, iwvl));
 				}
 			}
 			dcellscale(simu->evlpsfmean, 1./scale);
@@ -663,7 +663,7 @@ static void perfevl_save(sim_t* simu){
 					free(P(pcl, iwvl, ievl)->keywords);
 					P(pcl, iwvl, ievl)->keywords=evl_keywords(simu->parms, simu->aper, ievl, iwvl, isim);
 					evl_psf_push(simu->save->evlpsfmean_ngsr[ievl], isim*parms->evl.nwvl+iwvl, P(pcl, iwvl, ievl),
-						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl));
+						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl), NULL);
 				}
 			}
 			dcellscale(simu->evlpsfmean_ngsr, 1./scale);
@@ -677,7 +677,7 @@ static void perfevl_save(sim_t* simu){
 				free(pcl[iwvl]->keywords);
 				pcl[iwvl]->keywords=evl_keywords(simu->parms, simu->aper, -1, iwvl, isim);
 				evl_psf_push(simu->save->evlpsfolmean, isim*parms->evl.nwvl+iwvl, pcl[iwvl],
-					parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfolcrop, iwvl));
+					parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfolcrop, iwvl), evl_psf_strehl(simu, -1, iwvl));
 			}
 			dcellscale(simu->evlpsfolmean, 1./scaleol);
 		}

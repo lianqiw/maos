@@ -1637,6 +1637,7 @@ static void readcfg_evl(parms_t *parms){
 	}
 	READ_INT(evl.psfol);
 	READ_INT(evl.psfisim);
+	READ_DBL(evl.isim);
 
 	READ_INT(evl.psfmean);
 	READ_INT(evl.psfhist);
@@ -3858,6 +3859,20 @@ static void setup_parms_postproc_misc(parms_t *parms){
 	}
 	if(parms->evl.psfisim<parms->sim.start){
 		parms->evl.psfisim=parms->sim.start;
+	}
+	if(parms->evl.isim<=0){
+		parms->evl.isim=parms->sim.end/2;
+	}else if(parms->evl.isim<1){
+		parms->evl.isim=round(parms->sim.end*parms->evl.isim);
+	}else{
+		parms->evl.isim=round(parms->evl.isim);
+	}
+	if(parms->sim.end>parms->sim.start&&parms->evl.isim>=parms->sim.end){
+		warning("evl.isim=%g is not before sim.end=%d. Changed to %d.\n", parms->evl.isim, parms->sim.end, parms->sim.end/2);
+		parms->evl.isim=parms->sim.end/2;
+	}
+	if(parms->evl.isim<=parms->sim.start){//also avoids -0 when sim.end<0
+		parms->evl.isim=parms->sim.start;
 	}
 
 	if(parms->evl.psfmean||parms->evl.psfhist){

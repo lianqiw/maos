@@ -669,6 +669,10 @@ static void init_simu_evl(sim_t* simu){
 		}
 	}
 
+	if(parms->evl.psfmean){
+		simu->psfstrehl=dnew(parms->evl.nwvl, 2);
+		dset(simu->psfstrehl, NAN);
+	}
 	if(parms->evl.psfol==2&&!parms->gpu.evl&&(parms->evl.psfmean||parms->evl.cov||parms->evl.opdmean)){
 		simu->evlopdol=dcellnew(nevl, 1);
 	}
@@ -1890,6 +1894,7 @@ void sim_free(sim_t* simu){
 	zfarr_close_n(save->evlpsfhist_ngsr, nevl);
 	dcellfree(simu->evlpsfmean);
 	dcellfree(simu->evlpsfolmean);
+	dfree(simu->psfstrehl);
 	dcellfree(simu->evlopdol);
 	dcellfree(simu->evlopdcov);
 	dcellfree(simu->evlopdmean);
