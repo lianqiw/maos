@@ -43,22 +43,28 @@ esac
 
 case $D in
     5)
-	REF_GPU=(1203.2 106.9 107.3 125.3 122.5 120.1 116.6 127.7 136.6 562.1 147.6 142.4 143.1 124.2 122.4 155.5 166.3 153.5 153.5 151.9 145.4 152.6 158.1 0.3 13.4 1.1 2.1) #2026-12-05 hesperus D=5, mean from the quarter of the simulation after convergence
-	REF_GPU_TT=(1082.1 19.9 23.3 23.8 23.4 24.9 16.9 29.7 26.1 384.5 62.5 54.8 46.3 26.9 35.8 60.1 81.0 54.3 54.2 53.8 45.8 53.4 58.6 0.2 1.1 0.0 0.0) #2026-12-05 hesperus D=5, mean from the quarter of the simulation after convergence
-	REF_CPU=(1203.2 106.6 107.8 125.4 121.6 120.0 116.6 127.3 136.9 567.1 147.6 142.9 142.8 124.1 120.1 156.8 165.9 153.5 154.0 152.4 146.1 153.1 159.0 0.3 13.3 1.3 2.7) #2026-12-05 hesperus D=5, mean from the quarter of the simulation after convergence
-	REF_CPU_TT=(1082.1 19.9 23.8 23.9 19.0 24.5 16.8 28.1 27.2 385.1 63.6 56.2 45.2 27.0 30.5 62.9 80.0 54.4 55.2 54.1 46.2 54.4 61.2 0.2 1.2 0.0 0.0) #2026-12-05 hesperus D=5, mean from the quarter of the simulation after convergence
+	REF_GPU=(1203.15 106.98 108.57 125.35 122.53 119.09 116.15 126.28 136.18 562.13 147.91 142.41 143.36 119.65 124.24 142.97 146.21 155.96 165.19 153.56 154.12 152.29 145.73 152.69 158.70 0.29 13.21 1.02 2.07) #2026-12-09 hesperus D=5
+	REF_GPU_TT=(1082.10 20.31 26.22 23.80 23.39 23.57 15.16 26.16 28.00 384.57 63.68 55.20 46.76 30.89 26.91 44.06 44.06 60.89 77.95 54.71 55.25 54.08 46.26 54.16 60.52 0.13 1.09 0.01 0.01) #2026-12-09 hesperus D=5
+	REF_CPU=(1203.15 106.57 107.81 125.37 121.61 118.30 115.94 127.98 136.90 567.13 147.60 142.89 142.79 120.08 124.14 143.56 146.15 155.77 165.90 153.49 153.99 152.54 146.07 153.06 159.72 0.29 13.07 1.25 2.62) #2026-12-09 hesperus D=5
+	REF_CPU_TT=(1082.10 19.90 23.79 23.92 19.03 22.50 15.36 28.71 27.20 385.13 63.64 56.17 45.21 30.81 26.96 44.71 43.21 60.90 80.03 54.44 55.22 53.89 46.21 54.36 61.54 0.12 1.13 0.01 0.01) #2026-12-09 hesperus D=5
+	REF_CPU_SR=(0.1189 0.7514 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.8061 0 0 0 0 0 0 0 0 0 0 0) #2026-12-09 hesperus D=5
+	REF_GPU_SR=(0.1189 0.7497 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.8076 0 0 0 0 0 0 0 0 0 0 0) #2026-12-09 hesperus D=5
 	;;
     10)
-	REF_GPU=(1494.0 111.4 110.6 126.2 117.6 127.1 114.9 193.2 197.7 769.1 149.1 136.3 141.7 127.9 116.7 153.4 162.9 154.0 153.6 152.5 146.7 152.9 157.4 1.9 21.2 46.7 20.1 3.0 7.8) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
-	REF_GPU_TT=(1133.8 26.6 25.0 22.2 22.9 24.0 23.6 52.9 38.2 514.7 30.4 43.9 30.2 12.5 18.9 35.2 60.2 33.4 32.5 32.7 22.4 32.4 39.3 1.0 3.3 7.6 3.1 0.1 0.2) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
-	REF_CPU=(1494.0 111.2 111.1 126.4 117.5 127.2 114.9 191.6 198.4 769.8 150.3 135.7 141.6 127.9 116.3 153.6 162.2 153.1 153.3 153.0 146.6 152.6 157.2 1.8 20.9 46.8 20.0 4.6 10.9) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
-	REF_CPU_TT=(1133.8 25.9 25.7 24.9 23.0 23.8 23.9 51.3 39.9 514.7 32.0 43.0 30.3 12.6 18.4 36.5 57.2 31.1 32.3 33.7 21.5 31.9 37.5 0.9 3.2 7.6 3.0 0.1 0.2) #2026-12-05 hesperus D=10, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
+	REF_GPU=(1494.00 110.32 110.29 126.17 117.56 121.94 110.67 192.04 197.68 769.03 149.72 135.91 141.53 116.65 127.94 138.88 146.07 153.60 163.73 153.46 153.54 152.55 146.54 153.15 157.31 1.62 21.29 46.07 19.25 2.90 7.77) #2026-12-09 hesperus D=10
+	REF_GPU_TT=(1133.85 23.38 25.23 22.23 22.90 24.36 22.30 52.07 37.12 514.71 32.81 44.15 30.16 18.88 12.53 17.18 19.88 35.73 60.61 32.83 32.70 32.58 21.22 33.32 37.41 0.79 3.54 7.57 2.89 0.06 0.17) #2026-12-09 hesperus D=10
+	REF_CPU=(1494.00 111.16 111.14 126.37 117.52 121.84 110.66 191.97 198.44 769.79 150.29 135.73 141.59 116.35 127.92 138.66 146.41 153.23 162.16 153.13 153.32 153.04 146.57 152.64 157.18 1.62 21.03 46.12 19.18 4.43 10.74) #2026-12-09 hesperus D=10
+	REF_CPU_TT=(1133.85 25.93 25.72 24.88 22.99 23.82 21.72 50.32 39.93 514.71 32.05 43.00 30.31 17.62 12.55 17.38 20.65 34.60 57.15 31.14 32.30 33.41 21.48 31.94 37.52 0.77 3.49 7.55 2.87 0.08 0.24) #2026-12-09 hesperus D=10
+	REF_CPU_SR=(0.01136 0.7325 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.7927 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-09 hesperus D=10
+	REF_GPU_SR=(0.01136 0.7359 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.7926 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-09 hesperus D=10
 	;;
     30)
-	REF_GPU=(1835.9 119.3 118.9 125.4 123.0 149.5 133.0 391.9 407.4 763.9 134.8 135.9 146.1 131.3 123.7 158.6 175.9 159.7 158.6 156.4 160.7 207.9 167.4 0.9 48.8 26.6 14.9 4.7 109.4) #2026-12-05 hesperus D=30, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
-	REF_GPU_TT=(826.4 36.5 35.0 34.9 32.5 55.0 53.9 49.3 63.7 161.4 24.1 24.5 30.4 3.0 11.4 20.6 37.8 18.4 17.1 15.6 22.3 53.5 49.2 0.4 28.7 7.6 1.6 0.6 1.4) #2026-12-05 hesperus D=30, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
-	REF_CPU=(1835.9 119.0 118.8 125.7 122.6 000.0 133.1 391.0 406.4 763.5 134.6 136.6 145.6 131.3 123.7 158.9 173.7 159.4 000.0 156.8 159.9 208.2 000.0 1.0 49.3 26.7 14.8 4.4 118.9) #2026-12-05 hesperus D=30, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
-	REF_CPU_TT=(826.4 35.6 34.2 34.5 32.1 000.0 54.3 48.3 61.2 161.5 23.5 26.7 30.4 3.0 11.1 22.1 34.8 18.0 000.0 17.4 20.6 58.0 000.0 0.4 29.5 7.6 1.9 0.6 1.4) #2026-12-05 hesperus D=30, mean from the quarter of the simulation after convergence; petal and segment control with LTAO
+	REF_GPU=(1835.90 118.28 118.70 125.38 123.02 125.64 113.99 390.87 405.95 763.93 135.28 135.50 146.00 124.29 131.28 141.86 153.46 158.70 175.80 159.54 158.84 157.26 160.76 207.63 167.30 0.91 47.66 25.54 14.12 4.80 113.18) #2026-12-09 hesperus D=30
+	REF_GPU_TT=(826.39 33.18 34.28 34.87 32.50 31.99 32.48 45.00 63.44 161.45 24.32 22.67 30.16 11.58 3.02 7.78 11.60 20.76 39.48 17.79 17.62 19.04 21.58 52.71 49.13 0.42 27.14 7.41 1.47 0.60 0.94) #2026-12-09 hesperus D=30
+	REF_CPU=(1835.90 119.02 118.76 125.65 122.60 000.0 113.98 392.04 406.39 763.52 134.60 136.57 145.60 123.78 131.26 141.78 153.68 158.89 173.66 159.44 000.0 156.77 159.93 208.17 000.0 0.96 48.02 25.66 14.01 4.39 123.22) #2026-12-09 hesperus D=30
+	REF_CPU_TT=(826.39 35.58 34.16 34.54 32.11 000.0 32.50 49.42 61.24 161.46 23.46 26.67 30.40 11.39 3.03 7.86 11.31 22.12 34.79 18.01 000.0 17.38 20.58 58.03 000.0 0.44 27.78 7.37 1.84 0.60 0.93) #2026-12-09 hesperus D=30
+	REF_CPU_SR=(0.003331 0.7 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.765 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-09 hesperus D=30
+	REF_GPU_SR=(0.003331 0.7031 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.7661 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-09 hesperus D=30
 	;;
     *)
 	REF_GPU=()
@@ -81,6 +87,14 @@ else
 	REF_TT=(${REF_CPU_TT[@]})
 	REF_TT2=(${REF_GPU_TT[@]})
 fi
+#Strehl ratio of the time averaged PSF (cases with evl.psfmean; 0 for others) references, in the same order.
+if [ "$ARCH" = GPU ];then
+	REF_SR=(${REF_GPU_SR[@]})
+	REF_SR2=(${REF_CPU_SR[@]})
+else
+	REF_SR=(${REF_CPU_SR[@]})
+	REF_SR2=(${REF_GPU_SR[@]})
+fi
 fnpre=maos_check_${ARCH}_${D}
 fnall=${fnpre}.all #log of all simulations
 fnfail=${fnpre}.failed #log of all simulations
@@ -88,6 +102,7 @@ fnerr=${fnpre}.err #log of all failed simulations
 fnlog=${fnpre}.log #log of current simulation
 fnres=${fnpre}.res #result summary
 fnref=maos_check.ref #all ference values
+fnout=${fnpre}.out #output folder of the cases that need one (evl.psfmean), removed after each case
 #Lock the result file so that another run with the same ARCH and D in this
 #folder waits instead of mixing up the output files. A separate lock file is
 #used as $fnres is renamed below. fd 9 is closed for maos (see run_maos) so
@@ -107,16 +122,22 @@ ii=0
 s_start0=`date +%s`
 #Columns: total WFE (Res) and its references (Ref for this ARCH, Ref2 for the
 #other), difference in %, tip/tilt WFE (TT) and its references (RefTT and
-#RefTT2), difference in %, number of warnings, time, and flags: F: failed
-#(difference >10% or maos failed), ?: difference >3% (check), L: memory leak
-#>64 kB (fails),
+#RefTT2), difference in %, Strehl ratio of the time averaged PSF at the first
+#wavelength (SR, closed loop of the first direction with evl.psf, or open loop
+#with sim.evlol; printed by maos as "PSF Strehl:") and its references, difference
+#in %, number of warnings, time, and flags: F: failed (difference >10% or maos
+#failed), ?: difference >3% (check), L: memory leak >64 kB (fails),
 #l: smaller memory leak (reported only; a few kB from worker threads is common).
-#Only Ref and RefTT set the flags. The tip/tilt is not compared when there is
-#no reference for it.
-printf "%-20s    Res    Ref   Ref2     %%     %%     TT  RefTT RefTT2     %%     %%  Warn  time  total\n" "D=${D}m" | tee $fnres
+#Only Ref, RefTT, and RefSR set the flags. The tip/tilt and Strehl ratio are not
+#compared when there is no reference for them.
+printf "%-20s     Res     Ref    Ref2     %%     %%      TT   RefTT  RefTT2     %%     %%       SR    RefSR   RefSR2     %%     %%  Warn  time  total\n" "D=${D}m" | tee $fnres
 #Relative difference in % (integer) between $1 and $2.
 function reldiff(){
 	echo "200*($1-$2)/($1+$2+10)" | bc
+}
+#Relative difference in % (integer) between Strehl ratios $1 and $2. 0 if either is 0.
+function srdiff(){
+	awk -v a="$1" -v b="$2" 'BEGIN{if(a>0&&b>0) printf "%.0f", 200*(a-b)/(a+b); else print 0}'
 }
 function run_maos(){
 	aotype=$1
@@ -124,10 +145,16 @@ function run_maos(){
 	s_start=`date +%s`
 	a=
 	t=
+	sr=
 	flag=
-    if ../bin/maos sim.end=200 $* $args >$fnlog 2>$fnerr 9>&-;then
-		a=`printf %.1f $(grep 'Mean:' $fnlog |tail -n1 |cut -d ' ' -f 2)`
-		t=`printf %.1f $(grep 'Mean:' $fnlog |tail -n1 |cut -d ' ' -f 3)`
+	#The reported mean starts at step 50 (evl.isim), as the loops converge in
+	#15-30 steps with split or integrated tomography; cases without turbulence,
+	#whose slower updates take a fraction of the simulation to converge, set
+	#evl.isim=0.9 (a later key on the command line wins).
+    if ../bin/maos sim.end=200 evl.isim=50 $* $args >$fnlog 2>$fnerr 9>&-;then
+		a=`printf %.2f $(grep 'Mean:' $fnlog |tail -n1 |cut -d ' ' -f 2)`
+		t=`printf %.2f $(grep 'Mean:' $fnlog |tail -n1 |cut -d ' ' -f 3)`
+		sr=$(sed -n 's/^PSF Strehl[A-Z ]*: \([0-9.e+-]*\).*/\1/p' $fnlog | head -n1) #closed loop is printed first
 	else
 		echo Failed to run maos sim.end=200 $* $args
 	fi
@@ -136,6 +163,7 @@ function run_maos(){
 		t=000.0
 		flag+=F
 	fi
+	sr=${sr:-0}
 	#memory leak reported by MAOS_MEM_DEBUG, e.g., "6 (312 B) allocated memory not freed."
 	leak=$(cat $fnlog $fnerr | sed -n 's/.*(\([0-9,]*\) B) allocated memory not freed.*/\1/p' | tr -d , | sort -n | tail -n1)
 	if [ -n "$leak" ];then
@@ -148,6 +176,7 @@ function run_maos(){
 	nwarn=$(cat $fnlog $fnerr | grep -c 'Warning(')
 	RMS[ii]=$a
 	RMS_TT[ii]=$t
+	RMS_SR[ii]=$sr
     s_end=`date +%s`
 	s_diff=$((s_end-s_start)) #time per simulation
 	s_diff2=$((s_end-s_start0)) #cumulative time
@@ -163,9 +192,16 @@ function run_maos(){
 	diff2=$(reldiff $a $b2)
 	difft=$(reldiff $t $bt)
 	difft2=$(reldiff $t $bt2)
+	bs=${REF_SR[$ii]:-0}
+	bs2=${REF_SR2[$ii]:-0}
+	diffs_sr=$(srdiff $sr $bs)
+	diffs_sr2=$(srdiff $sr $bs2)
 	diffs=$diff
 	if [ "$bt" != 0 -a "$bt" != 000.0 ];then
 		diffs+=" $difft"
+	fi
+	if [ "$bs" != 0 ];then
+		diffs+=" $diffs_sr"
 	fi
 	for d in $diffs;do
 		if [ $d -gt 10 -o $d -lt -10 ];then
@@ -184,7 +220,8 @@ function run_maos(){
 	esac
 	rm $fnlog
 	rm $fnerr
-	printf "%-20s %6.1f %6.1f %6.1f %5.1f %5.1f %6.1f %6.1f %6.1f %5.1f %5.1f %5d %5d %6d %s\n" "$aotype" "$a" "$b" "$b2" "$diff" "$diff2" "$t" "$bt" "$bt2" "$difft" "$difft2" "$nwarn" "$s_diff" "$s_diff2" "$flag"| tee -a $fnres
+	rm -rf $fnout
+	printf "%-20s %7.2f %7.2f %7.2f %5.1f %5.1f %7.2f %7.2f %7.2f %5.1f %5.1f %8.4g %8.4g %8.4g %5.1f %5.1f %5d %5d %6d %s\n" "$aotype" "$a" "$b" "$b2" "$diff" "$diff2" "$t" "$bt" "$bt2" "$difft" "$difft2" "$sr" "$bs" "$bs2" "$diffs_sr" "$diffs_sr2" "$nwarn" "$s_diff" "$s_diff2" "$flag"| tee -a $fnres
 	ii=$((ii+1))
 }
 function run_maos_gpu(){
@@ -194,13 +231,14 @@ function run_maos_gpu(){
 		printf "%-20s   skipped in CPU mode.\n" "$1" | tee -a $fnres
 		RMS[ii]=000.0
 		RMS_TT[ii]=000.0
+		RMS_SR[ii]=0
 		ii=$((ii+1))
 	fi
 }
 {
-run_maos "Openloop:        " -cmcao_lgs.conf sim.evlol=1 evl.opdmean=10 evl.psfisim=50 evl.rmax=2 evl.pttr=[1] #also OPD mean with evlol and Zernike modes with pttr
+run_maos "Openloop:        " -cmcao_lgs.conf sim.evlol=1 evl.opdmean=10 evl.psfisim=50 evl.rmax=2 evl.pttr=[1] evl.psfmean=1 evl.psfol=2 evl.psf=[1 1 0 0 0 0 0 0 1] evl.wvl=[2.2e-6] -o $fnout #also OPD mean with evlol, Zernike modes with pttr, and the open loop PSF averaged over 3 directions
 
-run_maos "NGS SCAO (inte): " -cscao_ngs.conf recon.split=0 powfs.pistatout=[1] powfs.pistatstart=[50] #also PSF statistics
+run_maos "NGS SCAO (inte): " -cscao_ngs.conf recon.split=0 powfs.pistatout=[1] powfs.pistatstart=[50] evl.psfmean=1 evl.psfisim=50 evl.wvl=[1.25e-6] -o $fnout #also WFS PSF statistics and the science PSF
 
 run_maos "NGS SCAO (ahst): " -cscao_ngs.conf recon.split=1 powfs.phytype_sim=[3] #also correlation centroiding
 
@@ -208,13 +246,17 @@ run_maos "NGS SCAO (lsq):  " -cscao_ngs.conf recon.alg=1
 
 run_maos "NGS SCAO (modal):" -cscao_ngs.conf recon.modal=1 recon.alg=1
 
+#Pyramid WFS: the optical gain is updated from the tip/tilt dithering every 40
+#frames (10 dither cycles) from step 20 instead of after 2048 frames (the
+#default), so that it is tested. The gradient scaling rises from 1 to ~1.75
+#(D=10) by step ~180 and lowers the error by 4%, so the mean starts at step 200.
 if [ ${D%.*} -ge 30 ];then #too slow in CPU (12 minutes)
-	run_maos_gpu "NGS PWFS (zonal):" -cscao_pywfs.conf recon.modal=0 powfs.dx=[1/16] sim.end=500
+	run_maos_gpu "NGS PWFS (zonal):" -cscao_pywfs.conf recon.modal=0 powfs.dx=[1/16] sim.end=500 powfs.dither_pllskip=[20] powfs.dither_pllrat=[40] evl.isim=200
 else
-	run_maos "NGS PWFS (zonal):" -cscao_pywfs.conf recon.modal=0 powfs.dx=[1/16] sim.end=500
+	run_maos "NGS PWFS (zonal):" -cscao_pywfs.conf recon.modal=0 powfs.dx=[1/16] sim.end=500 powfs.dither_pllskip=[20] powfs.dither_pllrat=[40] evl.isim=200
 fi
 
-run_maos "NGS PWFS (modal):" -cscao_pywfs.conf recon.modal=1 powfs.dx=[1/16] sim.end=500 powfs.nwvl=[2] powfs.wvl=[0.6e-6 0.8e-6] powfs.wvlwts=[0.5 0.5]
+run_maos "NGS PWFS (modal):" -cscao_pywfs.conf recon.modal=1 powfs.dx=[1/16] sim.end=500 powfs.dither_pllskip=[20] powfs.dither_pllrat=[40] evl.isim=200 powfs.nwvl=[2] powfs.wvl=[0.6e-6 0.8e-6] powfs.wvlwts=[0.5 0.5]
 
 run_maos "LGS SCAO (inte): " -cscao_lgs.conf recon.split=0 evl.split=0 #also evl.split=0
 
@@ -229,12 +271,15 @@ run_maos "LGS MOAO (ahst): " -cmcao_lgs.conf recon.split=1 evl.moao=0 moao.dx=[1
 
 run_maos "NGS MCAO (ahst): " -cmcao_ngs.conf recon.split=1
 
+run_maos "LGS MCAO (tomo): " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] recon.split=0 tomo.assemble=1 fit.assemble=1 powfs.dtrat=[2 2 2] evl.tomo=1 #also test assembled matrices, pseudo open loop with dtrat>1, and the science evaluated with the tomography output instead of the DM (no fitting error)
+
 run_maos "LGS MCAO (fit):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] sim.idealtomo=1
 
+run_maos "LGS MCAO (OL):   " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] sim.closeloop=0 recon.split=0 powfs.noisy=[0] powfs.phystep=[-1] #open loop correction without servo lag (DM commands applied in the same step) with noise free geometric WFS: tomography and fitting error, as in ErrorBudget
 
-run_maos "LGS MCAO (inte): " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] recon.split=0 tomo.assemble=1 fit.assemble=1 powfs.dtrat=[2 2 2] evl.tomo=1 #also test assembled matrices, pseudo open loop with dtrat>1, and evaluation of the tomography output
+run_maos "LGS MCAO (inte): " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] recon.split=0 tomo.assemble=1 fit.assemble=1 powfs.dtrat=[2 2 2] #the same as tomo with the science evaluated with the DM
 
-run_maos "LGS MCAO (CG):   " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] tomo.precond=0 tomo.assemble=1 fit.assemble=1 powfs.dtrat=[1 4 2] recon.psd=1 #also test assembled matrices and servo gain update
+run_maos "LGS MCAO (CG):   " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] tomo.precond=0 tomo.assemble=1 fit.assemble=1 powfs.dtrat=[1 4 2] recon.psd=1 evl.psfmean=1 evl.psfisim=50 evl.psf=[1 0 0 0 0 0 0 0 1] evl.wvl=[1.65e-6] evl.psfsize=[256] -o $fnout #also test assembled matrices, servo gain update, and the science PSF in 2 directions, cut to 256 pixels
 
 run_maos "LGS MCAO (FDPCG):" -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] tomo.precond=1 sim.fuseint=0 powfs.dtrat=[1 4 2] powfs.phytype_sim=[2 2 2] powfs.phystep=[0 0 0] #also thresholded CoG (default cogthres) for all WFS with physical optics
 
@@ -256,20 +301,21 @@ run_maos "NFIRAOS LGS:    " -cnfiraos_lgs.conf
 run_maos_gpu "NFIRAOS PYWFS:" -cnfiraos_ngs.conf
 fi
 
-run_maos "LGS NCPA noatm: " -cmcao_lgs.conf sim.noatm=1 ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;'"] sim.wspsd= powfs.noisy=[0] atm.r0z=10 powfs0.llt.fnsurf="'rms=150;mode=5;D=0.5;dx=1/64'" #should be close to 0.
+run_maos "LGS NCPA noatm: " -cmcao_lgs.conf sim.noatm=1 evl.isim=0.9 ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;'"] sim.wspsd= powfs.noisy=[0] atm.r0z=10 powfs0.llt.fnsurf="'rms=150;mode=5;D=0.5;dx=1/64'" #should be close to 0.
 
-run_maos "LGS NCPA TWFS:  " -cmcao_lgs.conf powfs_shtwfs.conf ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;SURFWFS=[1,0,0,0]'"] powfs.dtrat=[1 1 1 10] sim.noatm=1 ncpa.calib=0 powfs.step=[0 2 2 10] powfs.noisy=[0] sim.eptwfs=0.5
+run_maos "LGS NCPA TWFS:  " -cmcao_lgs.conf powfs_shtwfs.conf ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;SURFWFS=[1,0,0,0]'"] powfs.dtrat=[1 1 1 10] sim.noatm=1 evl.isim=0.9 ncpa.calib=0 powfs.step=[0 2 2 10] powfs.noisy=[0] sim.eptwfs=0.5
 if [ "$D" = 30 -o "$D" = 10 ];then #segmented apertures (TMT or Keck)
-run_maos "Petal control:  " -ctest_petal.conf sim.end=400 #random petal piston corrected with recon.petal (deterministic with recon.petalasync=0), LTAO without turbulence
-run_maos "Segment control:" -ctest_segment.conf #random segment piston corrected with recon.segment, LTAO without turbulence
+run_maos "Petal control:  " -ctest_petal.conf evl.isim=0.9 sim.end=400 #random petal piston corrected with recon.petal (deterministic with recon.petalasync=0), LTAO without turbulence
+run_maos "Segment control:" -ctest_segment.conf evl.isim=0.9 #random segment piston corrected with recon.segment, LTAO without turbulence
 fi
 
 #Update of the LGS matched filter whose model has a Gaussian sodium profile while the simulation has NapMean, which biases the gradients, with NCPA in the WFS path (known, in the model images), without turbulence, sodium range variation, or noise, which would dominate with the fast updates here (without update: 1.2, 6.2, and 110 nm at D=5, 10, and 30; 0 with the actual profile)
-run_maos "LGS Na fitting: " -cscao_lgs.conf sim.noatm=1 powfs.noisy=[0] atm.r0z=10 powfs0.llt.fnrange= ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;'"] powfs0.llt.fnprep=NapGaussian.bin powfs0.dither=-1 powfs0.dither_pllskip=0 powfs0.dither_pllrat=50 powfs0.dither_npoint=1 powfs0.dither_ogskip=0 powfs0.dither_ograt=1 #sodium profile fitting every 50 steps, which removes the bias (most of it at D=10 and 30)
-run_maos "LGS TT dithering:" -cscao_lgs.conf sim.noatm=1 powfs.noisy=[0] atm.r0z=10 powfs0.llt.fnrange= ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;'"] powfs0.llt.fnprep=NapGaussian.bin sim.end=400 powfs0.dither=1 powfs0.dither_pllskip=0 powfs0.dither_pllrat=40 powfs0.dither_ogskip=4 powfs0.dither_ograt=1 #i0, gx, gy measured with tip/tilt dithering every 40 steps after the PLL locks (4 cycles; an update before it diverges); they are measured where the loop holds the spots, so the bias stays
+run_maos "LGS Na fitting: " -cscao_lgs.conf sim.noatm=1 evl.isim=0.9 powfs.noisy=[0] atm.r0z=10 powfs0.llt.fnrange= ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;'"] powfs0.llt.fnprep=NapGaussian.bin powfs0.dither=-1 powfs0.dither_pllskip=0 powfs0.dither_pllrat=50 powfs0.dither_npoint=1 powfs0.dither_ogskip=0 powfs0.dither_ograt=1 #sodium profile fitting every 50 steps, which removes the bias (most of it at D=10 and 30)
+run_maos "LGS TT dithering:" -cscao_lgs.conf sim.noatm=1 evl.isim=0.9 powfs.noisy=[0] atm.r0z=10 powfs0.llt.fnrange= ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;'"] powfs0.llt.fnprep=NapGaussian.bin sim.end=400 powfs0.dither=1 powfs0.dither_pllskip=0 powfs0.dither_pllrat=40 powfs0.dither_ogskip=4 powfs0.dither_ograt=1 #i0, gx, gy measured with tip/tilt dithering every 40 steps after the PLL locks (4 cycles; an update before it diverges); they are measured where the loop holds the spots, so the bias stays
 
 echo "REF_${ARCH}=(${RMS[*]}) #$(date +%Y-%m-%d) $HOSTNAME D=$D" | tee -a $fnres >> $fnref
 echo "REF_${ARCH}_TT=(${RMS_TT[*]}) #$(date +%Y-%m-%d) $HOSTNAME D=$D" | tee -a $fnres >> $fnref
+echo "REF_${ARCH}_SR=(${RMS_SR[*]}) #$(date +%Y-%m-%d) $HOSTNAME D=$D" | tee -a $fnres >> $fnref
 if [ $ans -ne 0 ];then
 	echo "$ans tests failed"
 fi

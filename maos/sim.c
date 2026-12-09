@@ -342,6 +342,8 @@ void maos_sim(){
 	dbg("PARALLEL=%d, NTHREAD=%d\n", PARALLEL, NTHREAD);
 	long rescount=0;
 	dmat* restot=dnew(parms->evl.nmod, 1);
+	dmat* psfstrehl=NULL;//Strehl ratio of the time averaged PSF summed over seeds
+	long nstrehl=0;
 	for(int iseed=0; iseed<parms->sim.nseed&&!signal_caught; iseed++){
 		sim_t* simu=NULL;
 		while(iseed<parms->sim.nseed&&!(simu=maos_iseed(iseed))){//skip seeds locked by another maos
@@ -358,52 +360,16 @@ void maos_sim(){
 			}
 		}/*isim */
 		const long nsim=simu->perfisim+1;//number of steps evaluated (less than sim.end if the run stopped early)
-		long isim0=simstart;//steps before sim.start are not simulated (NAN)
-		if(!parms->sim.evlol){//determine starting point
-			/*Going backward from the end, stop when the RMS error before isim0,
-			  averaged over nwin steps, exceeds 1.2 times the RMS average from
-			  isim0 to the end (1.44 in variance, which cle holds). Using an
-			  average instead of a single step makes the starting point, and
-			  therefore the reported mean, insensitive to the noise of individual
-			  steps. At least the last quarter is averaged so that a peak of the
-			  error near the end (e.g., a turbulence event) does not exclude the
-			  rest of the simulation. A threshold of 1.2 in variance was reached
-			  by the slow variation of the turbulence (1.1-1.2 before step 100 in
-			  LGS LTAO/MCAO with integrated tomography), so that rounding
-			  differences changed the number of steps averaged from 100 to 183
-			  and the tip/tilt by 30%.*/
-			const long nwin=10;
-			const long imin=MAX(1, simstart);
-			const long nmin=MAX(25, (nsim-imin)/4);
-			double sumc=0;
-			for(isim0=nsim-1; isim0>imin; isim0--){
-				sumc+=P(simu->cle, 0, isim0);
-				if((nsim-isim0)>nmin){
-					const long nw=MIN(nwin, isim0-imin);//at least 1 as isim0>imin
-					double sumw=0;
-					for(long iw=1; iw<=nw; iw++){
-						sumw+=P(simu->cle, 0, isim0-iw);
-					}
-					if(sumw/nw>1.44*sumc/(nsim-isim0)){
-						break;
-					}
-				}
-			}
-			/*Round the starting point up to a quarter of the simulation (1/4,
-			  1/2, or 3/4 as at least the last quarter is averaged), so that the
-			  number of steps averaged, and the reported mean, only changes when
-			  the detected starting point crosses a quarter. Small differences
-			  (e.g., GPU vs CPU or the number of threads) moved it by a few
-			  steps, which changed the mean tip/tilt by 10-20%.*/
-			const long nq=(nsim-simstart)/4;
-			if(nq>0){
-				isim0=simstart+((isim0-simstart+nq-1)/nq)*nq;
-				if(isim0>simstart+3*nq) isim0=simstart+3*nq;
-			}
-		}
+		/*The mean is averaged from evl.isim (0.2 of sim.end by default), or over
+		  all steps in open loop. A fixed starting point keeps the number of
+		  steps averaged, and therefore the reported mean, independent of
+		  rounding differences (e.g., GPU vs CPU or the number of threads),
+		  which moved a starting point detected from the convergence of the
+		  error.*/
+		long isim0=parms->sim.evlol?simstart:(long)parms->evl.isim;//at least sim.start: steps before it are not simulated (NAN)
+		if(isim0>=nsim) isim0=(simstart+nsim)/2;//the run stopped early
 		if(isim0>nsim) isim0=nsim;//nothing evaluated
 		/*Compute average performance*/
-		//const long isim0=parms->sim.closeloop?MIN(MAX(20, nsim/5), nsim/2):0;
 		const dmat* cle=parms->sim.evlol?simu->ole:simu->cle;
 		for(long i=isim0; i<nsim; i++){
 			for(long imod=0; imod<parms->evl.nmod; imod++){
@@ -418,6 +384,10 @@ void maos_sim(){
 #if defined(__linux__) || defined(__APPLE__)
 		scheduler_report(simu->status);
 #endif
+		if(simu->psfstrehl){
+			dadd(&psfstrehl, 1, simu->psfstrehl, 1);
+			nstrehl++;
+		}
 		sim_free(simu);
 		remove_lock(parms->fdlock, parms->fnlock, P(parms->sim.seeds), PN(parms->sim.seeds), iseed, signal_caught==0);
 		global->simu=NULL;
@@ -429,4 +399,19 @@ void maos_sim(){
 	}
 	info3(" nm (%ld points).\n", rescount);
 	dfree(restot);
+	if(psfstrehl){/*Strehl ratio of the time averaged PSF (center value) averaged over seeds*/
+		for(int icol=0; icol<2; icol++){
+			if(isnan(P(psfstrehl, 0, icol))) continue;//not computed
+			info3("PSF Strehl%s: ", icol?" OL":"");
+			for(long iwvl=0; iwvl<NX(psfstrehl); iwvl++){
+				info3("%.4g ", P(psfstrehl, iwvl, icol)/nstrehl);
+			}
+			info3("(%s, wavelength", icol?"open loop":"closed loop");
+			for(long iwvl=0; iwvl<NX(psfstrehl); iwvl++){
+				info3(" %g", P(parms->evl.wvl, iwvl)*1e6);
+			}
+			info3(" um).\n");
+		}
+		dfree(psfstrehl);
+	}
 }

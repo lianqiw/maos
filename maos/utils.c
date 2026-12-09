@@ -257,9 +257,15 @@ char* evl_keywords(const parms_t* parms, const aper_t* aper, int ievl, int iwvl,
    @param[in] psfcrop Fraction of the total intensity to keep. Disabled if 0 or 1.
    @param[in] psftot Theoretical total intensity of the PSF.
    @param[in,out] pcrop Size of the cropped PSF. Determined if 0.
+   @param[out] strehl If not NULL, set to the Strehl ratio, the value at the
+   center of the PSF, which is 1 for the diffraction limited PSF as the
+   aperture amplitude sums to 1 (see evl_psf_strehl()).
 */
-void evl_psf_push(zfarr *ca, long i, const dmat *psf, real psfcrop, real psftot, long *pcrop){
+void evl_psf_push(zfarr *ca, long i, const dmat *psf, real psfcrop, real psftot, long *pcrop, real *strehl){
 	const long nx=NX(psf);
+	if(strehl&&nx>0){
+		*strehl=P(psf, nx/2, NY(psf)/2);
+	}
 	if(!(psfcrop>0&&psfcrop<1)||!pcrop||nx<=1||NY(psf)!=nx){
 		zfarr_push(ca, i, psf);
 		return;
@@ -279,6 +285,25 @@ void evl_psf_push(zfarr *ca, long i, const dmat *psf, real psfcrop, real psftot,
 	}
 }
 
+/**
+   Where evl_psf_push() records the Strehl ratio of a time averaged PSF for
+   the report at the end of maos_sim(): the closed loop PSF of the first
+   direction with evl.psf (regular), or the open loop PSF.
+
+   @param[in,out] simu Simulation data.
+   @param[in] ievl The evaluation direction, or -1 for the open loop PSF.
+   @param[in] iwvl The wavelength.
+   @return Pointer to the entry in simu->psfstrehl, or NULL if not reported.
+*/
+real *evl_psf_strehl(sim_t *simu, int ievl, int iwvl){
+	const parms_t *parms=simu->parms;
+	if(!simu->psfstrehl) return NULL;
+	if(ievl<0) return &P(simu->psfstrehl, iwvl, 1);
+	for(int jevl=0; jevl<ievl; jevl++){
+		if(P(parms->evl.psf, jevl)&1) return NULL;//not the first one
+	}
+	return (P(parms->evl.psf, ievl)&1)?&P(simu->psfstrehl, iwvl, 0):NULL;
+}
 
 /**
    Obtain the focus adjustment caused by sodium profile range variation.

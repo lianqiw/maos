@@ -594,6 +594,7 @@ typedef struct sim_t{
     dmat *evlopdcovol;   /**<science field opd covariance (open loop)*/
     dmat *evlopdmeanol;  /**<science field opd mean (open loop)*/
     dcell *evlpsfmean_ngsr;    /**<science field psf time average with NGS mode removed.*/
+    dmat *psfstrehl;      /**<Strehl ratio of the latest saved time averaged PSF (nwvl x 2): closed loop of the first direction with evl.psf, and open loop. NAN if not computed. See evl_psf_strehl().*/
     dcell *evlopdcov_ngsr;     /**<science field opd covariance with NGS mode removed.*/
     dcell *evlopdmean_ngsr;    /**<science field opd mean with NGS mode removed.*/
 

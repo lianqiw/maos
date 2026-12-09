@@ -491,7 +491,7 @@ void gpu_perfevl_save(sim_t* simu){
 				free(temp->p[iwvl]->keywords);
 				temp->p[iwvl]->keywords=evl_keywords(simu->parms, simu->aper, -1, iwvl, isim);
 				evl_psf_push(simu->save->evlpsfolmean, isim*nwvl+iwvl, temp->p[iwvl],
-					parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfolcrop, iwvl));
+					parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfolcrop, iwvl), evl_psf_strehl(simu, -1, iwvl));
 			}
 			dcellfree(temp);
 		}
@@ -510,7 +510,7 @@ void gpu_perfevl_save(sim_t* simu){
 					dmat* tmp=NULL;
 					add2cpu(&tmp, 0, pp, scale, stream);
 					evl_psf_push(simu->save->evlpsfmean[ievl], isim*nwvl+iwvl, tmp,
-						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl));
+						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl), evl_psf_strehl(simu, ievl, iwvl));
 					dfree(tmp);
 				}
 			}
@@ -530,7 +530,7 @@ void gpu_perfevl_save(sim_t* simu){
 					dmat* tmp=NULL;
 					add2cpu(&tmp, 0, pp, scale, stream);
 					evl_psf_push(simu->save->evlpsfmean_ngsr[ievl], isim*nwvl+iwvl, tmp,
-						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl));
+						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl), NULL);
 					dfree(tmp);
 				}
 			}

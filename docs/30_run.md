@@ -38,7 +38,15 @@ with piston removed (`PR`) and the tip/tilt part (`TT`). With
 `evl.split=1` (the default), the `ST` group shows the high order, tip/tilt,
 and low order residual. The last columns are the time per step and the
 estimated remaining time. The first steps of a closed loop simulation are not
-representative, as the loop is still converging.
+representative, as the loop is still converging. At the end, maos prints the
+`Mean:` of the field averaged wavefront error (piston removed, tip/tilt, and
+piston/tip/tilt removed, in nm) from step `evl.isim` to the end (a value below 1
+is a fraction of `sim.end`; the default 0.2 skips the convergence of the loop,
+0 or less starts at `sim.end/2`). With `evl.psfmean`, it also prints the
+`PSF Strehl:` of the time averaged closed loop PSF (from `evl.psfisim`) of the
+first direction with `evl.psf`, and `PSF Strehl OL:` of the open loop PSF, for
+each wavelength in `evl.wvl`: the value at the center of the PSF, which is 1
+for the diffraction limited PSF.
 
 The progress can also be followed, and the job managed, in the browser or
 `monitor` (see \ref compile-tools). The results are saved in the folder given
@@ -535,7 +543,7 @@ describes it.
 | `powfs` | `powfs_*.conf`, \ref powfs_common | per WFS type: `powfs.type` (0: SHWFS, 1: pyramid), `powfs.dsa`, `powfs.nwfs`, `powfs.hs`, `powfs.wvl`, `powfs.dtrat`, `powfs.siglev`, `powfs.bkgrnd`, `powfs.rne`, `powfs.noisy`, `powfs.phystep`, `powfs.phytype_recon`, `powfs.pixtheta`, `powfs.pixpsa`, `powfs.nearecon`, `powfs.neasim`, `powfs.fnllt` |
 | `wfs` | `powfs_*.conf` | per WFS: `wfs.thetax`, `wfs.thetay` (arcsec, concatenated for all WFS types), `wfs.siglev` |
 | `llt` | \ref llt_CL, \ref llt_SL | laser launch telescope and sodium layer: `llt.d`, `llt.ox`, `llt.oy`, `llt.fnprof`, `llt.fnrange` |
-| `evl` | \ref sim, `evl_*.conf` | `evl.thetax`, `evl.thetay`, `evl.wt`, `evl.fov`, `evl.wvl`, `evl.psfmean`, `evl.psfisim`, `evl.psfsize`, `evl.psfcrop`, `evl.psfgridsize` |
+| `evl` | \ref sim, `evl_*.conf` | `evl.thetax`, `evl.thetay`, `evl.wt`, `evl.fov`, `evl.wvl`, `evl.psfmean`, `evl.psfisim`, `evl.isim`, `evl.psfsize`, `evl.psfcrop`, `evl.psfgridsize` |
 | `fit` | \ref recon, `fit_*.conf` | `fit.thetax`, `fit.thetay`, `fit.wt`, `fit.fov`, `fit.alg`, `fit.actslave` |
 | `recon`, `tomo`, `lsr` | \ref recon | `recon.alg` (0: MVR, 1: LSR), `recon.split` (1), `recon.glao`, `recon.mvm`, `recon.modal`, `recon.psd`, `tomo.alg`, `tomo.precond`, `tomo.maxit`, `lsr.alg`, `lsr.actslave` |
 | `ncpa` | \ref sim | `ncpa.surf`, `ncpa.calib` (1), `ncpa.thetax`, `ncpa.thetay` |
