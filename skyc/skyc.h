@@ -38,7 +38,7 @@
 #define DEBUG_SAVE 1
 #endif
 #define skyc_done(A) ({scheduler_finish(A);skyc_signal_handler(A);if(A!=0) exit(A);})
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 extern char *dirsetup;
 extern char *dirstart;
 #endif

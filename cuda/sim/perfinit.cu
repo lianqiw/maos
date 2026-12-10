@@ -22,7 +22,7 @@
 
 /**
    Initialize performance evaluation in GPU: make the evaluation (cuevl_t of
-   cuda/lib, with the aperture and the FFT plans for PSF computation) of each
+   cuda/aos, with the aperture and the FFT plans for PSF computation) of each
    direction on its GPU, copy the per-DM loc to the GPUs, and allocate
    per-direction accumulation arrays. Does nothing if parms->gpu.evl is not set.
 

@@ -24,7 +24,7 @@
 /**
    Compute pixel intensity i0, and gradient of pixel intensity gx, gy from the
    PSF. The results are accumulated into i0, gx, gy.
-   \todo merge this file with maos/mtch.c and put in lib folder.
+   \todo merge this file with maos/mtch.c and put in aos folder.
 
    @param[in,out] i0 Pixel intensity, accumulated.
    @param[in,out] gx Gradient of pixel intensity along x, accumulated. Used only if deriv is set.

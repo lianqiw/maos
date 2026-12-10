@@ -3,7 +3,7 @@
 \tableofcontents
 
 MAOS comes with Python modules in the `scripts` folder to read the results,
-call the C routines of `lib` and `math`, and simulate wavefront sensors on CPU
+call the C routines of `aos` and `math`, and simulate wavefront sensors on CPU
 or GPU. This page starts with the common tasks; the reference follows.
 
 # Quick start {#python-quick}
@@ -81,7 +81,7 @@ grads=wfs.grad(wfs.ints(opds), algo='mf')                # (100, 2*nsa)
 
 # Calling the C routines {#python-libaos}
 
-`libaos.py` exposes the functions of `lib/*.h` and the math routines of
+`libaos.py` exposes the functions of `aos/*.h` and the math routines of
 `math/*.h` that numpy and scipy do not provide (e.g., `pinv` with weights,
 `svd_pow`, `embed`, `cog`, `gauss_fit`, `enc`). `help(aos.name)` shows the C
 declaration. A wrapper is compiled when it is first used, so the import is
@@ -171,7 +171,7 @@ from the CPU of about 1e-6 for images and 1e-4 for gradients). Call `close()`
 `SHWFS(order, D, pixtheta, pixpsa, wvl, ...)`: square subapertures in an
 annular aperture with uniform amplitude, for a natural guide star or, with
 `llt`, a laser guide star elongated by the sodium layer. The subapertures, the
-detector, and the laser guide star are made by the same lib routines as in
+detector, and the laser guide star are made by the same aos routines as in
 `maos` (`shwfs_lenslet_new()`, `shwfs_det_new()`, `shwfs_lgs_new()`,
 `shwfs_lgs_etf()`).
 
@@ -284,7 +284,7 @@ for i in range(nstep):
 ```
 
 `commands(n)` gives the tip/tilt of the next `n` frames, so that `ints()` and
-`update()` can take several frames at once. The lib routines that `maos`
+`update()` can take several frames at once. The aos routines that `maos`
 uses do the work: every frame, the phase locked loop (`dither_pll_add()`, with
 the dithering position of `dither_position()`) locks the phase of the measured
 dithering to the command, and every `pllrat` frames its estimate (`deltam`)
@@ -372,7 +372,7 @@ evl.close()
 `Atm(r0, ...)`: moving (frozen flow) turbulence layers with von Karman
 statistics, made with `genatm_simple()`, and their OPD seen from a source in
 a given direction, as `maos` ray traces them (`atm_opd()` in
-`lib/turbulence.c`).
+`aos/turbulence.c`).
 
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
@@ -406,7 +406,7 @@ psf,=evl.psf(opd)                               # open loop PSF of 0.1 s
 
 `Tomo(D, dsa, ht, wt, r0, thetax, thetay, hs, nea, ...)`: minimum variance
 tomography of turbulence layers from the gradients of Shack-Hartmann WFS, made
-by `tomo_geom_new()` of `lib/tomo.h` (the subapertures of size `dsa` whose
+by `tomo_geom_new()` of `aos/tomo.h` (the subapertures of size `dsa` whose
 centers are inside the aperture, the WFS OPD grid and the layers sampled at
 `dsa/pos`, the biharmonic regularization for `r0`, a diagonal NEA, and the
 global tip/tilt removed from the gradients of the WFS with `ttr`, e.g., laser
@@ -438,13 +438,13 @@ gradients of each WFS, x then y).
 - `reconstruct(grad)`: `solve(R(grad))`.
 - `mvm(fit)`: the control matrix of the minimum variance reconstructor with
   the DM fitting `fit` (a `Fit` made with `assemble=True`), computed in CPU
-  one actuator per thread (`mvm_tomo_fit()` of `lib/mvm.h`): the commands of
+  one actuator per thread (`mvm_tomo_fit()` of `aos/mvm.h`): the commands of
   all DMs are `mvm@np.concatenate(grad)`.
 
 `Fit(xloc, aloc, aht, D, ...)`: the commands of DMs (actuator grids `aloc` at
 heights `aht`) that minimize the residual OPD of the layers on `xloc` over the
 aperture in the directions `thetax`, `thetay` (default on axis), weighted by
-`wt`, with Tikhonov regularization `tikcr` (`dmfit_new()` of `lib/dmfit.h`;
+`wt`, with Tikhonov regularization `tikcr` (`dmfit_new()` of `aos/dmfit.h`;
 `gpu_dmfit_new()` with `gpu`). `rhs(x)`, `lhs(a)`, and `solve(x)` take and
 return lists of vectors. Give the DMs a ring of actuators outside the aperture,
 as `maos` does: the GPU ray tracing leaves out the points on the last row and
@@ -454,7 +454,7 @@ column of the actuator grid, while the CPU uses the edge actuators there.
 commands of a multi-object adaptive optics (MOAO) DM (actuator grid `aloc`) in
 each direction, fitting the OPD of the layers minus that of the common DMs
 (grids `dmloc` at heights `dmht`) in that direction (`moaofit_new()` and
-`moaofit_solve_dirs()` of `lib/moaofit.h`; `gpu_moaofit_new()` with `gpu`).
+`moaofit_solve_dirs()` of `aos/moaofit.h`; `gpu_moaofit_new()` with `gpu`).
 `solve(x, ac=None)` takes the layers and the commands of the common DMs and
 returns the commands in each direction.
 
@@ -533,8 +533,8 @@ arrays.
 
 # Lower level GPU interface {#python-gpu-c}
 
-The classes call the C functions of `lib/wfs_gpu.h`, which can also be used
-directly from Python (or C) for WFS made with the lib routines, e.g., a
+The classes call the C functions of `aos/wfs_gpu.h`, which can also be used
+directly from Python (or C) for WFS made with the aos routines, e.g., a
 pyramid WFS from `pywfs_new()` with a custom amplitude or pupil:
 
 - Pyramid WFS: `cu=aos.gpu_pywfs_new(py, igpu)`, `aos.gpu_pywfs_ints(cu, opd, siglev)`,
@@ -550,16 +550,16 @@ pyramid WFS from `pywfs_new()` with a custom amplitude or pupil:
   `shwfs_grad()`; the matched filter, CoG, and correlation), `aos.gpu_shwfs_noise(cu, seed)` (noise with the levels of the
   detector), `aos.gpu_shwfs_free(cu)`. The pyramid WFS has
   `aos.gpu_pywfs_noise(cu, seed, rne, bkgrnd)`.
-- Science evaluation (`lib/evl_gpu.h`): `cu=aos.gpu_evl_new(loc, amp, locfft, psfsize, igpu)`
+- Science evaluation (`aos/evl_gpu.h`): `cu=aos.gpu_evl_new(loc, amp, locfft, psfsize, igpu)`
   (`locfft` from `locfft_new()` on the same `loc` and `amp`, or None without PSF),
   `aos.gpu_evl_ptt(cu, opd)` (as `loc_calc_ptt()` for each frame, `(nframe, 3)`
   variances and coefficients), `aos.gpu_evl_psf(cu, opd)` (as the squared
   magnitude of `locfft_psf()`, summed over the frames), `aos.gpu_evl_free(cu)`.
-- Turbulence (`lib/atm_gpu.h`): `cu=aos.gpu_atm_new(cfg, igpu)` (the screens,
+- Turbulence (`aos/atm_gpu.h`): `cu=aos.gpu_atm_new(cfg, igpu)` (the screens,
   heights, wind velocities, and sampling in an `atm_screen_cfg_t`, copied to
   the GPU), `aos.gpu_atm_opd(cu, loc, hs, thetax, thetay, dt, isim0, nframe)`
   (as `atm_opd()`), `aos.gpu_atm_free(cu)`.
-- Reconstruction (`lib/recon_gpu.h`), the equivalents of the CPU routines
+- Reconstruction (`aos/recon_gpu.h`), the equivalents of the CPU routines
   with the layers, DMs, and fitting pupil on square grids:
   `cu=aos.gpu_dmfit_new(fit, acmap, xcmap, maxit, cgwarm, igpu)` (from `dmfit_new()`;
   `acmap`/`xcmap` the optional cache grids of the DMs and layers, or None; without `xloc`,

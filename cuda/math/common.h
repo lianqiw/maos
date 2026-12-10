@@ -50,7 +50,7 @@ typedef float2 fcomplex;
 #define REDUCE_WRAP 8
 #define DIM_REDUCE (WRAP_SIZE*REDUCE_WRAP)
 /*The transposed ray tracing (map2map_do) and the gradient operator transpose
-  (gpu_gpt_do in cuda/lib/tomo.cu) accumulate with atomicAdd when 1. When 0
+  (gpu_gpt_do in cuda/aos/tomo.cu) accumulate with atomicAdd when 1. When 0
   (default), each output point is summed by one thread in a fixed order, so the
   result does not change between runs. Set with -DCUDA_ATOMIC_TRANSPOSE=1.*/
 #ifndef CUDA_ATOMIC_TRANSPOSE

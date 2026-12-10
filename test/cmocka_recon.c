@@ -15,10 +15,10 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 /*
-  Tests of the reconstruction building blocks in lib/: preconditioned
+  Tests of the reconstruction building blocks in aos/: preconditioned
   conjugate gradient (pcg.c), sparse plus low rank operators and solvers
   (muv.c), laplacian regularization (laplacian.c), and actuator slaving,
   stuck/floating actuator handling and extrapolation (actuator.c), DM

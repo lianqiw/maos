@@ -385,7 +385,7 @@ void setup_recon_tomo_matrix(recon_t* recon, const parms_t* parms){
    @param[in] powfs The powfs struct array.
 */
 /**
-   Set the inputs of the tomography operators (recon->tomo, lib/tomo.h) from
+   Set the inputs of the tomography operators (recon->tomo, aos/tomo.h) from
    recon and parms: references to the operators in recon, and the parameters of
    each WFS in recon->tomo_wfs. Called whenever the referenced arrays are
    replaced (setup_recon_tomo(), setup_recon_tomo_reg()) and, for predictive

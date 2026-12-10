@@ -23,7 +23,7 @@
 #if defined(__cplusplus) && !USE_CPP
 extern "C"{
 #endif
-#include "../../lib/aos.h"
+#include "../../aos/aos.h"
 #include "../../maos/parms.h"
 #include "../../maos/types.h"
 #include "../../maos/mvm_client.h"

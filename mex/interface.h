@@ -24,7 +24,7 @@
 typedef int16_t char16_t;
 #endif
 #include <mex.h>
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 
 /*
   2020-03-24: removed data reference from C to matlab capability. 

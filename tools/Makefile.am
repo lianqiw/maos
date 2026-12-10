@@ -45,7 +45,7 @@ ___bin_drawdaemon_LDADD=../sys/libaosys.la $(CAIRO_LIBS) $(GTK_LIBS) $(MAC_LIBS)
 endif
 endif
 
-LDADD=../lib/libaos.la $(EXEFULL_LIBS)
+LDADD=../aos/libaos.la $(EXEFULL_LIBS)
 PROGS+=../bin/bin2fits ../bin/psfiris ../bin/psfgc ../bin/ethtest ../bin/mvm_cpu ../bin/drawbin ../bin/drawres ../bin/readbin
 ___bin_bin2fits_SOURCES=bin2fits.c
 ___bin_psfiris_SOURCES=psfiris.c

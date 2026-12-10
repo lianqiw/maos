@@ -3,7 +3,7 @@
 
 This module is imported (not run) by lib2py.py, lib2mex.py and maos2mex.py,
 which use it to extract struct and function declarations from MAOS headers
-(lib/*.h, sys/scheduler_client.h, maos/parms.h, maos/types.h), and the
+(aos/*.h, sys/scheduler_client.h, maos/parms.h, maos/types.h), and the
 declarations of the type generic math routines from the macros in math/*.h.
 
 It is not a real C parser. Each header is flattened to a single line with
@@ -18,7 +18,7 @@ MAOS headers:
   joining '*' to the type), or is a literal number, a string literal without
   spaces, or "...".
 - A declaration "pyname=cname(args);" exports the C function cname under a
-  different name. Functions named aolib_X (lib/aolib.h) are exported as X.
+  different name. Functions named aolib_X (aos/aolib.h) are exported as X.
 
 Functions:
     parse_file(srcdir, files): read and normalize header text.
@@ -270,7 +270,7 @@ def parse_func_lines(files, lines):
                     msg=fn+': ill argument:('+arg+') in '+ln[end:closep+1].strip()
                     raise(Exception(msg))
             if len(funname)>0:
-                if funname==funname2 and funname.startswith('aolib_'): #lib/aolib.h: exported without the prefix
+                if funname==funname2 and funname.startswith('aolib_'): #aos/aolib.h: exported without the prefix
                     funname=funname[len('aolib_'):]
                 funcs[funname]=[funtype, funarg, funname2, retconst]
             #else:

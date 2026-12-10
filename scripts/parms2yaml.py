@@ -4,17 +4,17 @@
 Usage:
     parms2yaml.py [srcdir [output]]
 
-    srcdir: MAOS source tree (the directory containing maos/, lib/). Default:
+    srcdir: MAOS source tree (the directory containing maos/, aos/). Default:
         the parent directory of this script.
     output: file to write. Default: srcdir/maos/parms_yaml_gen.h.
 
     Run it after changing a struct in maos/parms.h (or pywfs_cfg_t in
-    lib/pywfs.h) and commit the output. CI checks that the committed file is
+    aos/pywfs.h) and commit the output. CI checks that the committed file is
     up to date.
 
 Inputs:
     Struct definitions parsed (with maos_parse.py) from maos/parms.h and
-    lib/*.h. Starting from parms_t, every member is written, including the
+    aos/*.h. Starting from parms_t, every member is written, including the
     ones derived in setup_parms(). Members whose length is not stored in the
     member itself (arrays of structs and of strings) use the counts in
     ARRAY_COUNT. Members in SKIP (run time state and counts that equal the
@@ -39,7 +39,7 @@ fnout=sys.argv[2] if len(sys.argv)>2 else srcdir+'/maos/parms_yaml_gen.h'
 if not os.path.isdir(srcdir+'/maos/'):
     sys.exit('parms2yaml.py: '+srcdir+' is not the maos source dir (no maos/ subdirectory)')
 
-headers=sorted(glob.glob(srcdir+'/lib/*.h'))+[srcdir+'/maos/parms.h']
+headers=sorted(glob.glob(srcdir+'/aos/*.h'))+[srcdir+'/maos/parms.h']
 structs=maos_parse.parse_structs('', headers)
 
 #Number of elements of members that are arrays (struct arrays and char**),

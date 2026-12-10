@@ -20,7 +20,7 @@
 #include "../math/cumath.h"
 #include "../../maos/parms.h"
 #include "../../maos/types.h"
-#include "../lib/fit.h"
+#include "../aos/fit.h"
 
 
 

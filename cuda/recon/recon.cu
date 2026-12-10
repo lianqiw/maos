@@ -17,8 +17,8 @@
 */
 #include <signal.h>
 #include "../sim/cudata.h"
-#include "../lib/tomo.h"
-#include "../lib/fit.h"
+#include "../aos/tomo.h"
+#include "../aos/fit.h"
 #include "recon.h"
 //#include "perf.h"
 #if !USE_CPP

@@ -18,10 +18,10 @@
 /**
    \file cmocka_gpu_wfs.c
 
-   Compare the GPU WFS of lib/wfs_gpu.h (cuda/lib) with the CPU versions. Built
+   Compare the GPU WFS of aos/wfs_gpu.h (cuda/aos) with the CPU versions. Built
    with CUDA; the tests are skipped if no GPU is available.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 /**
    Maximum absolute difference of a and b relative to the maximum absolute

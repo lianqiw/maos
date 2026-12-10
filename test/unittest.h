@@ -19,7 +19,7 @@
    \file unittest.h
    Common header for the cmocka based unit tests.
 
-   It includes math (and sys); the tests of libaos include ../lib/aos.h before it,
+   It includes math (and sys); the tests of libaos include ../aos/aos.h before it,
    and link libaos (Makefile.am), the others link only math and sys. cmocka.h
    must be included after aos.h, because its fail() macro breaks
    std::basic_ios::fail() in the C++ headers when compiled as C++. Wrap

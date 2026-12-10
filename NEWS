@@ -1,3 +1,20 @@
+2026-12-09:
+Fixes that change results:
+- GPU fft2 of arrays with more than 1024 rows, which the CPU math routines use in maos
+  runs with GPUs, had the dimensions and the direction reversed.
+- GPU tomography: with a rotated WFS (misregc), the WFS without rotation were dropped
+  from R and R'; the modes removed only in L (PTTF_LHS without PTTF) were not removed;
+  the piston constraint used a weight 16 times smaller than ZZT.
+- CPU tomography (not assembled): the gradients of a WFS not used in tomography
+  (powfs.skip, e.g., a truth WFS) were included in the right hand side.
+Interface changes:
+- The folder lib is renamed aos (and cuda/lib cuda/aos), after the libaos library.
+- The GPU functions callable from C and Python have gpu_ in front of their names
+  (gpu_pywfs_*, gpu_shwfs_*, gpu_evl_*, gpu_atm_*; were cupywfs_*, ...), with the
+  reconstruction in GPU (aos/recon_gpu.h: gpu_tomo_*, gpu_dmfit_*, gpu_moaofit_*,
+  gpu_fdpcg_*, gpu_muv_*), also from Python. gpu_pywfs_mkg() takes locfft as
+  pywfs_mkg() does, and pywfs_t.gpu makes pywfs_mkg() compute in GPU.
+
 2011-01-01:
 Happy New Year!
 Fractal generation of atmospheric turbulence is implemented

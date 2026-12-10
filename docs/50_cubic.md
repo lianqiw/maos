@@ -53,13 +53,13 @@ and #map_t: 0 uses the bilinear influence function, and a positive value uses
 the cubic influence function with \f$c=\f$\c iac.
 
 - Ray tracing from a grid or point set with \c iac set uses the cubic
-  interpolation in \c lib/accphi.c (\c prop_grid_cubic(),
+  interpolation in \c aos/accphi.c (\c prop_grid_cubic(),
   \c prop_nongrid_cubic(), and related functions, called by prop()). Transpose ray
   tracing of a #map_t is not available with the cubic influence function.
-- The sparse ray tracing operators built by mkh() and mkht() (\c lib/mkh.c)
+- The sparse ray tracing operators built by mkh() and mkht() (\c aos/mkh.c)
   use mkht_cubic() automatically when the input #loc_t has \c iac set.
 - The coefficients \f$c_0\f$ to \f$c_4\f$ of the two polynomial pieces are
-  computed in the macro \c PREP_CUBIC_PARAM (\c lib/accphi.c) and in
+  computed in the macro \c PREP_CUBIC_PARAM (\c aos/accphi.c) and in
   mkht_cubic().
 
 The coupling is set by the following parameters:

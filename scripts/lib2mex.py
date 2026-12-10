@@ -4,7 +4,7 @@
 Usage:
     lib2mex.py [srcdir output]
 
-    srcdir: MAOS source tree (the directory containing maos/, lib/, mex/).
+    srcdir: MAOS source tree (the directory containing maos/, aos/, mex/).
     output: file to write.
     Without arguments, srcdir is the parent directory of this script and the
     output is aolib.c in the current directory.
@@ -13,12 +13,12 @@ Usage:
         scripts/lib2mex.py $(SRC_DIR) aolib.c
 
 Inputs:
-    The functions to export are those of lib/*.h (functions named aolib_X in
-    lib/aolib.h are exported as X) and the type generic math routines of
+    The functions to export are those of aos/*.h (functions named aolib_X in
+    aos/aolib.h are exported as X) and the type generic math routines of
     math/*.h except maos_parse.MATH_SKIP, the same as for Python (lib2py.py),
     parsed with maos_parse.py. Functions with an argument or return type that
     has no Matlab conversion in handle_type() are skipped. Struct definitions
-    are also parsed from lib/*.h, sys/scheduler_client.h, maos/parms.h and
+    are also parsed from aos/*.h, sys/scheduler_client.h, maos/parms.h and
     maos/types.h, but are currently not used.
 
 Output:
@@ -53,11 +53,11 @@ else:
 if not os.path.isdir(srcdir+'/maos/'):
     sys.exit('lib2mex.py: '+srcdir+' is not the maos source dir (no maos/ subdirectory)')
 simu_all=list()
-libheaders=sorted(glob.glob(srcdir+'/lib/*.h'))
+libheaders=sorted(glob.glob(srcdir+'/aos/*.h'))
 headerlist=libheaders+[srcdir+'/sys/scheduler_client.h', srcdir+'/maos/parms.h', srcdir+'/maos/types.h']
 structs=maos_parse.parse_structs('', headerlist)
 funcs=maos_parse.parse_func('', libheaders)
-for name, val in maos_parse.parse_math(srcdir)[0].items(): #the lib functions take precedence
+for name, val in maos_parse.parse_math(srcdir)[0].items(): #the aos functions take precedence
     funcs.setdefault(name, val)
 
 fpout=io.StringIO() #written to fnout at the end, so a failure leaves no partial file

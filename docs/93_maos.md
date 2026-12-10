@@ -18,7 +18,7 @@ layers above it (this is also the \c SUBDIRS build order in \c Makefile.am):
    #dsp/#csp, #cell arrays) with BLAS, LAPACK, FFTW, and
    CHOLMOD wrappers. The functions are type generic (see
    \ref sect-type-generic).
-3. \c lib/: physics and AO building blocks reusable outside of \c maos, built
+3. \c aos/: physics and AO building blocks reusable outside of \c maos, built
    into \c libaos together with \c sys and \c math: the point and grid
    types #loc_t, #pts_t, and #map_t derived from #dmat (\c loc.c, \c map.c),
    turbulence generation,
@@ -28,13 +28,13 @@ layers above it (this is also the \c SUBDIRS build order in \c Makefile.am):
    (\c nea.c), dithering (\c dither.c), the Fourier domain preconditioner of
    the tomography (\c fdpcg.c), the configuration file parser
    (\c readcfg.c), and the plotting client (\c draw.c). Functions here take
-   basic types, not \c maos structs. \c lib/aolib.c builds \c bin/aolib.so,
+   basic types, not \c maos structs. \c aos/aolib.c builds \c bin/aolib.so,
    which is used by the Python (\c scripts/libaos.py) and Matlab interfaces.
 4. \c cuda/: GPU versions of the simulation and reconstruction, organized as
-   \c cuda/math, \c cuda/lib, \c cuda/sim, and \c cuda/recon. They mirror
+   \c cuda/math, \c cuda/aos, \c cuda/sim, and \c cuda/recon. They mirror
    the CPU code paths and are compiled only when CUDA is found (\c USE_CUDA).
-   \c cuda/lib mirrors \c lib/: generic GPU routines and classes made from the
-   \c lib structs (such as \c cupywfs_t for the pyramid WFS) that own their
+   \c cuda/aos mirrors \c aos/: generic GPU routines and classes made from the
+   \c aos structs (such as \c cupywfs_t for the pyramid WFS) that own their
    GPU data and do not depend on \c maos; \c cuda/sim is the \c maos glue.
 5. \c maos/: the simulator.
 6. \c skyc/: sky coverage post processing, a separate executable with its own
@@ -194,7 +194,7 @@ a parameter:
    \c powfs_common.conf.
 5. Free any allocated memory in free_parms().
 
-The configuration parser (\c lib/readcfg.c) checks the keys when it is closed
+The configuration parser (\c aos/readcfg.c) checks the keys when it is closed
 in setup_parms(): a key that is supplied by the user (on the command line or
 in a user \c .conf file) but never read is an error, and so is a key that is
 read more than once. Unused keys in the default configuration files only
@@ -269,7 +269,7 @@ goes to the terminal (unless detached) and to the log file.
 - The \c monitor (\c tools/monitor*.c, or \c monitor.html in a browser)
   connects to the schedulers on the hosts listed in \c ~/.aos/hosts, shows the
   jobs, and can kill jobs or request plots.
-- Plotting uses \c lib/draw.c. When plotting is requested (\c plot.* options or
+- Plotting uses \c aos/draw.c. When plotting is requested (\c plot.* options or
   from the monitor), \c maos sends the data over a socket to \c drawdaemon
   (\c tools/drawdaemon*.c), which is either launched locally or connected
   through the monitor and the scheduler.

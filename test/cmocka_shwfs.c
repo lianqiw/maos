@@ -18,10 +18,10 @@
 /*
   Test the Shack-Hartmann WFS subaperture geometry and selection, geometric
   gradients, polar coordinate from the launch location, OTF size, pixel
-  offsets, CoG, and pixel noise (lib/shwfs.c) and launched beams such as the
-  laser launch telescope (lib/beam.c).
+  offsets, CoG, and pixel noise (aos/shwfs.c) and launched beams such as the
+  laser launch telescope (aos/beam.c).
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 
 /** Subaperture grid for different orders, central obscuration, and misregistration. */

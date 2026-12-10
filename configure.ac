@@ -353,9 +353,9 @@ DX_INIT_DOXYGEN($PACKAGE_NAME, doxygen.cfg)
 AC_CONFIG_FILES( [Makefile
 	sys/Makefile
 	math/Makefile
-	lib/Makefile
+	aos/Makefile
 	cuda/math/Makefile
-	cuda/lib/Makefile
+	cuda/aos/Makefile
 	cuda/sim/Makefile
 	cuda/recon/Makefile
 	cuda/test/Makefile

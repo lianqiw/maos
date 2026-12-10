@@ -20,9 +20,9 @@
 #include <cufft.h>
 #include "../math/cumath.h"
 #include "gpu_sim.h"
-#include "../lib/pywfs.h"
-#include "../lib/shwfs.h"
-#include "../lib/noise.h"
+#include "../aos/pywfs.h"
+#include "../aos/shwfs.h"
+#include "../aos/noise.h"
 struct cullt_t{
 	cupts_t pts;
 	culoc_t loc;
@@ -75,21 +75,21 @@ public:
 	int msa;            /**<Number of subapertures in each batch (matched filter)*/
 	curmat opdadd;     /**<The ncpa and surface aberration.*/
 	/*For random number of this wfs. */
-	cunoise_t noise;    /**<Noise of the measurements (cuda/lib)*/
+	cunoise_t noise;    /**<Noise of the measurements (cuda/aos)*/
 	/*Run time data that changes */
 	curmat phiout;
 	curmat gradacc;    /**<For accumulating grads*/
 	curmat gradcalc;   /**<For outputing grads*/
 	curmat lltopd;
 	Array<Real, Pinned> lltg; //pinned memory.
-	cushwfs_t *shwfs;   /**<Physical optics images (cuda/lib), uses stream*/
+	cushwfs_t *shwfs;   /**<Physical optics images (cuda/aos), uses stream*/
 	curcell ints;       /**<For accumulating subaperture image.*/
 	curcell pistatout;  /**<For output pistatout*/
 	curcell intsout;    /**<For output time averaged subaperture iamges*/
 	cuccell wvfout;
 	/*For matched filter update*/
 	Dither_t dither;
-	cupywfs_t *pywfs;   /**<Pyramid WFS (cuda/lib), uses stream*/
+	cupywfs_t *pywfs;   /**<Pyramid WFS (cuda/aos), uses stream*/
 	cuwfs_t():powfs(0), msa(0), shwfs(0), pywfs(0){}
 	~cuwfs_t(){ delete shwfs; delete pywfs; }
 };

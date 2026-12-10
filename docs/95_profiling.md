@@ -58,7 +58,7 @@ compile with gcov instrumentation. Then:
   \c test/coverage/ in the build directory.
 - \c make \c doc runs the unit tests from a clean coverage state, and
   \c test/unittest_coverage.sh summarizes the line coverage of \c sys,
-  \c math, and \c lib using \c gcov. The summary is included in the unit test
+  \c math, and \c aos using \c gcov. The summary is included in the unit test
   page of the manual (\ref page96_unittest). If \c lcov and \c genhtml are
   installed, \c scripts/gcov.sh also generates the line by line HTML report
   of these folders, which is copied to \c coverage/ of the HTML manual and

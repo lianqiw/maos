@@ -1,11 +1,11 @@
 #!/bin/sh
-#Print the line coverage of sys/, math/, and lib/ by the unit tests as a markdown
+#Print the line coverage of sys/, math/, and aos/ by the unit tests as a markdown
 #table. Requires a build configured with --enable-gcov, and make check to have
 #been run. Only gcov is used. Called by unittest_report.sh.
 #Usage: unittest_coverage.sh TOP_SRCDIR TOP_BUILDDIR
 top_srcdir=$(cd "$1" && pwd -P)
 top_builddir=$(cd "$2" && pwd -P)
-dirs="sys math lib"
+dirs="sys math aos"
 
 if ! command -v gcov >/dev/null 2>&1 ;then
 	echo "Not available: gcov is not found."

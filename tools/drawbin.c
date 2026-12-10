@@ -16,7 +16,7 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include <unistd.h>
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 
 /**
    Print usage information.

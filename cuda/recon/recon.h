@@ -18,9 +18,9 @@
 #ifndef AOS_CUDA_RECON_H
 #define AOS_CUDA_RECON_H
 #include "../math/cumath.h"
-#include "../lib/solve.h"
+#include "../aos/solve.h"
 #include "recon_geom.h"
-#include "../lib/moao.h"
+#include "../aos/moao.h"
 #include "gpu_recon.h"
 class curecon_t:public nonCopyable{
 public:

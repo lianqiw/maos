@@ -1,8 +1,8 @@
-AM_CFLAGS=$(MEXOPT) -I$(SRC_DIR)/lib -I$(SRC_DIR)/math 
+AM_CFLAGS=$(MEXOPT) -I$(SRC_DIR)/aos -I$(SRC_DIR)/math 
 AM_LDFLAGS=$(LDMEX) $(LDSO)
 #LDFLAGS goes before LDADD. Must put maos libraries before matlab libraries.
 #The following should be in LDADD instead of AM_LDFLAGS to recompile exes when they are updated
-LDADD=../lib/libaos.la $(LIBMEX) 
+LDADD=../aos/libaos.la $(LIBMEX) 
 EXTRA_DIST=io.h interface.h Makefile.mex compile.sh 
 EXEEXT=.$(MEXEXT) #Automatic add suffix
 
@@ -36,14 +36,14 @@ maos_LDADD+=$(MEXCHOL_LIBS) $(LIBMEX)
 endif
 
 BUILT_SOURCES=maos2mex.h aolib.c
-#The generators parse the lib headers and the declarations of the math routines
-MEX_PARSED=$(top_srcdir)/lib/*.h $(top_srcdir)/math/*.h $(top_srcdir)/sys/scheduler_client.h $(top_srcdir)/maos/parms.h $(top_srcdir)/maos/types.h
+#The generators parse the aos headers and the declarations of the math routines
+MEX_PARSED=$(top_srcdir)/aos/*.h $(top_srcdir)/math/*.h $(top_srcdir)/sys/scheduler_client.h $(top_srcdir)/maos/parms.h $(top_srcdir)/maos/types.h
 maos2mex.h: $(top_srcdir)/scripts/maos2mex.py $(top_srcdir)/scripts/maos_parse.py $(MEX_PARSED)
 	@$(SRC_DIR)/scripts/maos2mex.py $(SRC_DIR) maos2mex.h
 aolib.c: $(top_srcdir)/scripts/lib2mex.py $(top_srcdir)/scripts/maos_parse.py $(MEX_PARSED)
 	@$(SRC_DIR)/scripts/lib2mex.py $(SRC_DIR) aolib.c
 aolib_SOURCES=soversion.c
-aolib_LDADD=../lib/libaolib.la $(LDADD)
+aolib_LDADD=../aos/libaolib.la $(LDADD)
 nodist_aolib_SOURCES=maos2mex.h aolib.c
 
 CLEANFILES=aolib.c maos2mex.h

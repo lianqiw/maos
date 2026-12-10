@@ -19,7 +19,7 @@
 #include "accphi.h"
 #include "cudata.h"
 #include "perf.h"
-#include "../lib/draw.h"
+#include "../aos/draw.h"
 #if  defined(__cplusplus) && !USE_CPP
 extern "C"{
 #endif

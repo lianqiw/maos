@@ -18,12 +18,12 @@
 /**
    \file cmocka_gpu_recon.c
 
-   Compare the GPU reconstruction of lib/recon_gpu.h (cuda/lib) with the CPU
+   Compare the GPU reconstruction of aos/recon_gpu.h (cuda/aos) with the CPU
    versions: tomography, the Fourier domain preconditioner, DM fitting, MOAO
    fitting, and the solvers of assembled matrices. Built with CUDA; the tests
    are skipped if no GPU is available.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 /*Geometry: 8x8 subapertures of 0.5 m, the pupil grid at 0.25 m with a guard band, and two
   layers of 32x32 points at 0.25 m.*/

@@ -17,9 +17,9 @@
 */
 #include "../sim/accphi.h"
 #include "../sim/cudata.h"
-#include "../lib/moao.h"
+#include "../aos/moao.h"
 #include "recon.h"
-#include "../lib/pcg.h"
+#include "../aos/pcg.h"
 //#include "perf.h"
 
 

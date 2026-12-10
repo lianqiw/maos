@@ -1,5 +1,5 @@
 AM_CFLAGS=-I $(top_srcdir) -g -O0
-LDADD=../lib/libaos.la $(EXEFULL_LIBS)
+LDADD=../aos/libaos.la $(EXEFULL_LIBS)
 EXTRA_DIST=unittest.h unittest_driver.sh unittest_report.sh unittest_coverage.sh \
 	scheduler/run.sh scheduler/common.py scheduler/test_commands.py scheduler/test_auth.py scheduler/test_websocket.py \
 	python_wfs python_wfs.py
@@ -34,9 +34,9 @@ cmocka_threadpool_LDADD=$(MATH_LDADD)
 cmocka_cell_LDADD=$(MATH_LDADD)
 cmocka_matmath_LDADD=$(MATH_LDADD)
 if USE_CUDA
-#The GPU functions of lib/*_gpu.h (cuda/lib) compared with the CPU (skipped without a GPU).
+#The GPU functions of aos/*_gpu.h (cuda/aos) compared with the CPU (skipped without a GPU).
 bin_PROGRAMS+=cmocka_gpu_wfs cmocka_gpu_recon
-GPU_LDADD=../cuda/lib/libcuaos.la $(LDADD) $(CUDA_LIBS)
+GPU_LDADD=../cuda/aos/libcuaos.la $(LDADD) $(CUDA_LIBS)
 cmocka_gpu_wfs_LDADD=$(GPU_LDADD)
 cmocka_gpu_recon_LDADD=$(GPU_LDADD)
 endif
@@ -51,7 +51,7 @@ LOG_DRIVER=$(SHELL) $(srcdir)/unittest_driver.sh "$(top_srcdir)" "$(top_builddir
 #and use the network, so they are not part of make check. Run make check-scheduler.
 EXTRA_PROGRAMS=scheduler_probe
 scheduler_probe_SOURCES=scheduler/probe.c
-scheduler_probe_LDADD=../lib/libaos.la $(EXEFULL_LIBS)
+scheduler_probe_LDADD=../aos/libaos.la $(EXEFULL_LIBS)
 if HAS_LWS
 SCHEDULER_LWS=1
 endif

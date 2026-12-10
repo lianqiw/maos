@@ -19,7 +19,7 @@
 #define AOS_CUDA_PERF_H
 #include "../math/cumath.h"
 #include "gpu_sim.h"
-#include "../lib/evl.h"
+#include "../aos/evl.h"
 
 /**
    Data per GPU
@@ -41,7 +41,7 @@ public:
 class cuperf_g{
 public:
 	int nevl;
-	Array<cuevl_t*> evl; /**<Evaluation of each direction (cuda/lib), on its GPU, uses cudata->perf_stream*/
+	Array<cuevl_t*> evl; /**<Evaluation of each direction (cuda/aos), on its GPU, uses cudata->perf_stream*/
 	curcell surf;
 	curcell opd;
 	curcell opdol; /**<Open loop OPD of each direction for evl.psfol=2, added in order by gpu_perfevl_ol()*/

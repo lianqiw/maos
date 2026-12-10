@@ -17,7 +17,7 @@
 */
 #ifndef AOS_MAOS_PARMS_H
 #define AOS_MAOS_PARMS_H
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 /**
    \file maos/parms.h
 

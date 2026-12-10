@@ -21,7 +21,7 @@
   loc_from_map, ...).
 */
 #include <unistd.h>
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 
 /** mapnew, map_new_like, mapref, mapdup and map_convert. */
