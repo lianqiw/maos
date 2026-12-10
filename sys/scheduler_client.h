@@ -188,9 +188,11 @@ char *scheduler_password(int create);
 int scheduler_auth(int sock);
 int scheduler_connect(const char* hostname);
 int scheduler_connect_self(int block);
+int scheduler_socket_path(char *fn, size_t n);
 pthread_t scheduler_listen(thread_fun fun);
 void scheduler_report_path(const char* path);
 void scheduler_start(int nthread, int ngpu, int waiting);
+void scheduler_update_resource(int nthread, int ngpu);
 void scheduler_finish(int status);
 void scheduler_report(status_t *status);
 /*called by monitor */

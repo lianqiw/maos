@@ -1175,7 +1175,14 @@ void print_version(void){
 #endif
 	info("Launched at %s in %s with PID %ld.\n", myasctime(0), HOST, (long)getpid());
 #if !MAOS_DISABLE_SCHEDULER
-	info("The browser based job monitor and drawdaemon can be accessed at http://localhost:%d\n", PORT);
+	{
+		char fn[PATH_MAX];
+		if(scheduler_socket_path(fn, PATH_MAX)&&!getenv("MAOS_SCHEDULER_PORT")){
+			info("Using the separate scheduler at %s (MAOS_SCHEDULER_SOCKET), without the browser based monitor.\n", fn);
+		}else{
+			info("The browser based job monitor and drawdaemon can be accessed at http://localhost:%d\n", PORT);
+		}
+	}
 #endif	
 }
 /**

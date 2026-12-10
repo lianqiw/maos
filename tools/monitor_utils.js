@@ -25,6 +25,16 @@ function get_hostname() {
   }
   return u;
 }
+//Websocket URL of the scheduler at hostname (host:port). For the host that served this page, it is relative to the
+//folder of the page, so that the page can be served in a sub folder (e.g., /monitor/ by a reverse proxy that strips
+//it); other hosts are connected to directly. The "xxx" bit is for IE10 workaround.
+function ws_url(hostname) {
+  if (hostname === window.location.host) {
+    return window.pcol + hostname + window.location.pathname.replace(/[^/]*$/, '') + "xxx";
+  } else {
+    return window.pcol + hostname + "/xxx";
+  }
+}
 //Short name of a host: the IP address, or the host name without the domain, protocol, and port.
 function split_hostname(hostname) {
   let host = hostname.split('://').pop().split(':')[0];
@@ -210,6 +220,7 @@ function FloatInput({
 }
 //Use global function instead of import to avoid error with in-browser babel transformer
 window.get_hostname=get_hostname;
+window.ws_url=ws_url;
 window.split_hostname=split_hostname;
 window.splitText=splitText
 window.Menu=Menu;

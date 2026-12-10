@@ -587,6 +587,8 @@ them in the shell.
 | `MAOS_MEM_FUNTRACE` | 0 | Set to 1 to record the allocating function name instead of a backtrace in memory accounting. |
 | `MAOS_GPU_DISABLE_<i>` | (unset) | Set to a nonzero value to exclude GPU `<i>` (nvidia-smi index). |
 | `MAOS_MISREG_SEQ` | 1 | Random seed used to randomize WFS misregistration set by `powfs.misregx`, `powfs.misregy`, and `powfs.misregc`. |
+| `MAOS_SCHEDULER_SOCKET` | (unset) | Absolute path of the unix socket of a separate scheduler instance, e.g., for a test build, used instead of the default one (see \ref sched-conn). The scheduler launched by maos serves it, without TCP ports unless `MAOS_SCHEDULER_PORT` is set. Set it in the shell. |
+| `MAOS_SCHEDULER_PORT` | (unset) | TCP port of the scheduler, replacing `~/.aos/port` or the one computed from the user name (the browser monitor uses it, and libwebsockets the port + 100). Set it in the shell. |
 | `MAOS_DRAW_NOREUSE` | 0 | Set to 1 to start a new `drawdaemon` window instead of reusing an existing one. |
 | `OMP_NUM_THREADS` | (unset) | When smaller than the number of online processors, sets the default number of threads (see `-n`). |
 | `CUDA_LAUNCH_BLOCKING` | (unset) | When nonzero, maos uses only the default CUDA stream. |

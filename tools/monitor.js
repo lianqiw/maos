@@ -49,18 +49,19 @@ function App() {
   const [job, setJob] = useState([]);//save received jobs
   const [wss, setWss] = useState({});//save websocket connection status. true: connected, false: disconnected, undefined: removed
   const [active, setActive] = useState('');//current active host
-  const [text, setText] = useState('');//text for input
   const [drawInfo, setDrawInfo] = useState([]);//set for draw
   //useRef are persistent and is not a new variable for every render.
   const wssRef = useRef({});//save wss information in mutatble reference.
   //window.wssRef=wssRef;//for debugging in js console
-  const wssReconnectRef = useRef({});//to track reconnection attempts
+  const wssReconnectRef = useRef({});//per host retry state {delay, since, timer} after an open connection is interrupted
+  const wsPendingRef = useRef({});//per host websocket that is still connecting
   const drawPrevActiveRef = useRef({});//the active tab before each drawing tab was opened (requestDraw)
   const drawOpenRef = useRef({});//drawing jobs (keys of drawInfo) with a websocket that is open or being opened. Updated by DrawDaemon.
   const jobRef = useRef(job);
   const activeRef = useRef(active);
   const [expandedCell, setExpandedCell]=useState(null); //handle row expansion
   const [selectedRows, setSelectedRows] = useState(new Set());//handle row select
+  const selectedRowsRef = useRef(selectedRows);//for the keyboard handler
   const [dragging, setDragging] = useState(false);//handle dragging
   const [dragStart, setDragStart] = useState(null);//handle dragging
   const [shiftAnchor, setShiftAnchor] = useState(null);//handle shift click
@@ -104,16 +105,30 @@ function App() {
     return {...defaultWidth, ...width};
   })
   //useEffect(()=>{//Effect function runs after React updates the DOM.
-  function reconnect(host){
-    if (wssReconnectRef.current[host] > 0 && wssReconnectRef.current[host] < 100) { //try to reconnect only 100 times max
-      console.log(now(), `Monitor trying reconnect to ${host} after ${wssReconnectRef.current[host]} seconds`);
-      wssReconnectRef.current[host] *= 2;//exponential backoff
-      if(!connect(host)){
-        setTimeout(() => {
-          reconnect(host);
-        }, wssReconnectRef.current[host] * 1000);//in ms 
-      }
+  //Reconnection: only after an open connection is interrupted, not when the first connection fails. The
+  //tries are spaced 1, 2, 4, ... up to RECONNECT_MAX_DELAY seconds, for RECONNECT_MAX_TIME ms at most;
+  //after that (or for a host that never connected) clicking the red dot connects.
+  const RECONNECT_MAX_DELAY = 60;
+  const RECONNECT_MAX_TIME = 3600 * 1000;
+  function cancelReconnect(host) {//stop retrying host
+    const r = wssReconnectRef.current[host];
+    if (r && r.timer) clearTimeout(r.timer);
+    delete wssReconnectRef.current[host];
+  }
+  function scheduleReconnect(host) {//try to connect host again after the current delay
+    const r = wssReconnectRef.current[host];
+    if (!r) return;
+    if (Date.now() - r.since > RECONNECT_MAX_TIME) {
+      console.log(now(), `Monitor stops trying to reconnect to ${host}`);
+      cancelReconnect(host);
+      return;
     }
+    console.log(now(), `Monitor will try to reconnect to ${host} in ${r.delay} seconds`);
+    r.timer = setTimeout(() => {
+      r.timer = null;
+      if (!connect(host, true)) scheduleReconnect(host);//the websocket cannot be created
+    }, r.delay * 1000);
+    r.delay = Math.min(r.delay * 2, RECONNECT_MAX_DELAY);//exponential backoff
   }
   //Open the monitor websocket (maos-monitor-protocol) to the scheduler of host. Returns false if it cannot be
   //created, true otherwise (including when it is already open). The scheduler sends text messages, each terminated
@@ -121,8 +136,9 @@ function App() {
   //  pid&PATH&command line: the start directory, arguments, and -o output directory of the job are extracted.
   //  pid&STATUS&pidnew&status&start time&errhi&errlo&iseed&nseed&isim&nsim&rest&tot&step time: status 14 removes the job.
   //  id&DRAW: open a drawing tab for maos pid (>0) or the drawing id of a waiting draw() request (<=0).
-  //A job is matched by PID and host. A closed connection is retried with exponential backoff (reconnect).
-  function connect(host) {
+  //A job is matched by PID and host. A connection that was open and closes is retried with exponential
+  //backoff (scheduleReconnect); retry is true for those tries. Any other call stops pending retries.
+  function connect(host, retry) {
     if (!host || host.length == 0) return false;
     var hostname=hosts[host]
     if(!hostname) return false;
@@ -130,26 +146,30 @@ function App() {
       hostname += port;
     }
     let ws;
-    if (!(wssReconnectRef.current[host] > 0)) wssReconnectRef.current[host] = 1;//retry also if the first attempt fails (removeHost disables it)
+    if (!retry) cancelReconnect(host);
     if (wssRef.current[host] && wssRef.current[host].readyState === WebSocket.OPEN) {
       return true;//no need to setup event handlers again
-    } else {
-      try {
-        ws = new WebSocket(pcol + hostname + "/xxx", "maos-monitor-protocol");	/* + "/xxx" bit is for IE10 workaround */
-     } catch (err) {
-        console.log(now(), `Monitor cannot create WebSocket to ${host}:`, err);
-        return false;
-      }
     }
+    if (wsPendingRef.current[host]) {
+      return true;//already connecting
+    }
+    try {
+      ws = new WebSocket(ws_url(hostname), "maos-monitor-protocol");
+    } catch (err) {
+      console.log(now(), `Monitor cannot create WebSocket to ${host}:`, err);
+      return false;
+    }
+    wsPendingRef.current[host] = ws;
 
     ws.onopen = () => {
       console.log(now(), `Monitor connected to ${host}`);
+      if (wsPendingRef.current[host] === ws) delete wsPendingRef.current[host];
       ws.binaryType = 'arraybuffer';
       //saveHost(hostname);//save to localStorage only after successful connection.
       //fullName.current[host] = hostname;//for translation from host to hostname
       wssRef.current[host] = ws;//save the ws object only after successful connection.
       setWss((oldVal) => ({ ...oldVal, [host]: true }));
-      wssReconnectRef.current[host] = 1;//reset reconnction counter
+      cancelReconnect(host);//connected: no more retries
       setActive((oldVal) => oldVal ? oldVal : host);
       setJob((oldVal) => oldVal.filter((v) => v.Host != host));//remove jobs of the host
       if (preferUntilRef.current > Date.now()) {//e.g., the scheduler restarted: it learns "Send plots here" again
@@ -160,11 +180,20 @@ function App() {
         sendActivity(ACTIVE_HIDDEN, host);//not asked for plots while another monitor is visible
       }
     };
-    ws.onclose = () => {
-      console.log(now(), `Monitor disconnected from ${host}`);
-      delete wssRef.current[host];//websocket cannot be reused.
+    ws.onclose = (event) => {
+      console.log(now(), `Monitor disconnected from ${host} (code ${event.code}${event.reason ? ' ' + event.reason : ''}, ${event.wasClean ? 'clean' : 'not clean'})`);
+      const wasOpen = wssRef.current[host] === ws;
+      if (wasOpen) delete wssRef.current[host];//websocket cannot be reused.
+      if (wsPendingRef.current[host] === ws) delete wsPendingRef.current[host];
       setWss((oldVal) => ({ ...oldVal, [host]: oldVal[host] === undefined ? undefined : false }))//undefined: remove. we keep ws for reconnction
-      reconnect(host)
+      if (wasOpen) {//an open connection is interrupted: retry
+        wssReconnectRef.current[host] = { delay: 1, since: Date.now(), timer: null };
+        scheduleReconnect(host);
+      } else if (wssReconnectRef.current[host] && !wssReconnectRef.current[host].timer) {//a retry failed: keep trying
+        scheduleReconnect(host);
+      } else {
+        console.log(now(), `Monitor cannot connect to ${host}; click the red dot to try again`);
+      }
     };
     ws.onerror = (err) => {
       console.log(now(), `Monitor connection error from ${host}: `, err);
@@ -251,8 +280,9 @@ function App() {
   function removeHost(host) {//remove a host from localStorage.hosts
     if (!host) return;
     //const hostname = fullName.current[host];
+    cancelReconnect(host);//prevent auto reconnection
     if (wssRef.current[host]) wssRef.current[host].close();
-    wssReconnectRef.current[host] = 0;//prevent auto reconnection
+    if (wsPendingRef.current[host]) wsPendingRef.current[host].close();
     setWss((oldVal) => ({ ...oldVal, [host]: undefined }));//hide from list
     //const hosts = [...new Set(localStorage.hosts.split(";"))];//unique entries
     //localStorage.hosts = hosts.filter((v) => v != hostname && v.length > 0).join(";");
@@ -286,12 +316,14 @@ function App() {
   useEffect(()=>{
     localStorage.setItem("savedWidth", JSON.stringify(widths))
   }, [widths])
+  const prevHostsRef = useRef({});//hosts at the last change, to connect only the new ones
   useEffect(()=>{
     Object.keys(hosts).map(host=>{
-      if(hosts[host] && !wssRef.current[host]){
-        connect(host)
+      if(hosts[host] && !prevHostsRef.current[host]){
+        connect(host)//a new host (saved ones at page load); one that failed is left alone
       }
     })
+    prevHostsRef.current = hosts;
     localStorage.setItem("savedHosts", JSON.stringify(hosts))
   }, [hosts])
   //Open a drawing tab with a new websocket for pid (a maos pid, or the drawing id that maos
@@ -438,12 +470,19 @@ function App() {
     });
   }
 
-  const filteredJobs = job.filter(
-    row => (active.length === 0 && row.status < 10) || row.Host === active
+  //The jobs shown in the table: running jobs of all hosts, or all jobs of the active host.
+  const jobsShown = (jobs, act) => jobs.filter(
+    row => (act.length === 0 && row.status < 10) || row.Host === act
   );
+  const filteredJobs = jobsShown(job, active);
+  //The text selected in the page, and clearing it (no optional chaining: Babel 6 of monitor.html does not know it)
+  const textSelected = () => { const sel = window.getSelection(); return sel ? sel.toString() : ''; };
+  const clearTextSelection = () => { const sel = window.getSelection(); if (sel) sel.removeAllRanges(); };
+  useEffect(() => { selectedRowsRef.current = selectedRows; }, [selectedRows]);
 
   const handleMouseDown = (e, index) => {
-    e.preventDefault();
+    e.preventDefault();//no text selection while selecting rows
+    clearTextSelection();//nor a text selection left from before (e.g., Ctrl+A)
     didDrag.current = false;
     setDragStart(index);
     setDragging(true);
@@ -508,7 +547,7 @@ function App() {
     }
   };
   const copySelectedRows = async () => {
-    const selected = filteredJobs.filter(job => selectedRows.has(job.PID));
+    const selected = jobsShown(jobRef.current, activeRef.current).filter(job => selectedRowsRef.current.has(job.PID));
 
     const text = selected
       .map(job => Object.values(job).join("\t"))
@@ -517,8 +556,26 @@ function App() {
     await navigator.clipboard.writeText(text);
   };
   useEffect(() => {
+    //Whether keys go to a text field (where Ctrl+A and Ctrl+C keep their meaning)
+    const isEditable = (el) => el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
     const handleKeyDown = (e) => {
+      const jobTab = !activeRef.current.includes(':');//the job table is shown (not a drawing)
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && jobTab && !isEditable(e.target)) {
+        const key = e.key.toLowerCase();
+        if (key === 'a') {//select all the jobs shown instead of the text of the page
+          e.preventDefault();
+          clearTextSelection();
+          setSelectedRows(new Set(jobsShown(jobRef.current, activeRef.current).map(row => row.PID)));
+          setShiftAnchor(null);
+          return;
+        } else if (key === 'c' && selectedRowsRef.current.size > 0 && !textSelected()) {
+          e.preventDefault();//copy the selected jobs, unless some text is selected
+          copySelectedRows();
+          return;
+        }
+      }
       if (e.key === 'Escape') {
+        clearTextSelection();
         setSelectedRows(new Set());
         setExpandedCell(null);
         setDragging(false);
@@ -546,6 +603,14 @@ function App() {
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, []);
+  //Ask for a host name and add it as a tab, which connects to it
+  const connectHostPrompt = () => {
+    const name = window.prompt("Host name (host or host:port)", "");
+    const host = name ? name.trim() : "";
+    if (host.length) {
+      setHosts((oldVal) => ({...oldVal, [split_hostname(host)]: host}));
+    }
+  };
   const columns = ["Time", "Host", "PID", "Arguments","▹", "Low", "High", "Step", " ", "Progress"];
   try{
     return (
@@ -560,6 +625,7 @@ function App() {
               <li onClick={() => { cmdHost(active, "clear_crashed"); }}>❌ Clear Crashed Jobs on {active === "" || wss[active] === undefined ? "all" : active}</li>
               <li onClick={() => { cmdHost(active, selectedRows.size>0?"kill_selected":"kill_all"); }}>🛑 Kill {selectedRows.size>0?"Selected":"All"} Jobs on {active === "" || wss[active] === undefined ? "all" : active}</li>
               {selectedRows.size>0 && <li onClick={() => { cmdHost(active, "restart_selected"); }}>🔄 Restart Selected Jobs on {active === "" || wss[active] === undefined ? "all" : active}</li>}
+              <li title="Connect to the scheduler of another host" onClick={connectHostPrompt}>🔗 Connect to Host…</li>
               <li title="Plots requested by maos are opened in this monitor for one hour, instead of the monitor used last, on all connected hosts" onClick={togglePrefer}>📌 {preferUntil > Date.now() ? `Stop Sending Plots Here (until ${new Date(preferUntil).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})})` : "Send Plots Here for One Hour"}</li>
               {job.filter((row) => (row.status == 1 || row.status == 3)).map((row) =>
                 (<li key={row.Host + row.PID} onClick={() => { cmdHostPid(row.Host, row.PID, "DRAW") }}>📊 Plot {row.PID} at {row.Host}</li>))}
@@ -575,10 +641,6 @@ function App() {
               <span className="cross" title="Remove Host" onClick={() => { setActive(""); removeHost(host); }}>✖</span>
             </li>
           ))}
-          <li><form onSubmit={(e) => { e.preventDefault(); setText(''); if (text.length) { setHosts((oldVal)=>({...oldVal, [split_hostname(text)]:text}))}}}>
-            <input title="Connect to additional host" style={{ width: '10em' }} id="add_host" value={text} onChange={e => setText(e.target.value)}></input>
-            <button title="Click to connect" type="submit">Connect</button></form>
-          </li>
           {Object.keys(drawInfo).filter((job) => (drawInfo[job])).map((job) => (
             <li key={job} className={active === job ? "active" : ""}>
               <span onClick={() => { setActive(job) }}>📊{drawInfo[job].jobname}&nbsp; </span>

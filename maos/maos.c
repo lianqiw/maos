@@ -21,6 +21,7 @@
 #include "maos.h"
 #include "plot_utils.h"
 #include "mvm_client.h"
+extern int use_cuda;/*number of GPUs used, set by setup_parms_gpu() (setup.c)*/
 
 //PRINT_MACRO(USE_CUDA)
 /**
@@ -429,13 +430,23 @@ int main(int argc, const char* argv[]){
 	/*Launch the scheduler if it is not running and report about our process */
 	int ngpu;
 #if USE_CUDA
-	ngpu=arg->ngpu;
-	if(!ngpu) ngpu=0xFFFFFF;//default is use as many GPU as possible.
-	else if(ngpu<0) ngpu=0;//no gpu is used.
-	else for(int ig=0; ig<ngpu; ig++){
-		if(arg->gpus && arg->gpus[ig]<0){
-			ngpu=0;break;//gpu is disabled.
+	if(arg->gpus){//-g: the distinct GPUs after the last negative entry, which disables the earlier ones
+		int i0=0;
+		for(int ig=0; ig<arg->ngpu; ig++){
+			if(arg->gpus[ig]<0) i0=ig+1;
 		}
+		ngpu=0;
+		for(int ig=i0; ig<arg->ngpu; ig++){
+			int dup=0;
+			for(int jg=i0; jg<ig; jg++){
+				if(arg->gpus[jg]==arg->gpus[ig]) dup=1;
+			}
+			if(!dup) ngpu++;
+		}
+	}else{
+		ngpu=arg->ngpu;
+		if(!ngpu) ngpu=0xFFFFFF;//default is use as many GPU as possible.
+		else if(ngpu<0) ngpu=0;//no gpu is used.
 	}
 #else
 	ngpu=0;
@@ -458,6 +469,9 @@ int main(int argc, const char* argv[]){
 			info2("Failed to start maos_listener\n");
 		}
 		setup_parms_gpu(parms, arg->gpus, arg->ngpu);//only do this after start running
+		if(use_cuda!=ngpu){//the GPUs actually used: frees the rest in the scheduler
+			scheduler_update_resource(NTHREAD, use_cuda);
+		}
 		/*Output the parameters after the checks and adjustments in
 		  setup_parms() and setup_parms_gpu(), which can differ from the input
 		  in the .conf files.*/

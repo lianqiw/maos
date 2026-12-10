@@ -149,6 +149,10 @@ void init_hosts(){
 	if(PORT<1000){ //user dependent PORT to avoid conflict
 		PORT=(uint16_t)((uint16_t)(hashlittle(USER, strlen(USER), 0)&0x2FFF)|10000);
 	}
+	const char *envport=getenv("MAOS_SCHEDULER_PORT");
+	if(envport&&envport[0]){//overrides the port, e.g., for a separate scheduler instance (MAOS_SCHEDULER_SOCKET)
+		PORT=(uint16_t)strtol(envport, NULL, 10);
+	}
 
 	snprintf(fn, PATH_MAX, "%s/.aos/hosts", HOME);
 	fp=fopen(fn, "r");
@@ -200,6 +204,30 @@ const char *lookup_hostname(const char *hostaddr){
 
    @param[in] junk Unused.
 */
+/**
+   The unix socket of the scheduler on this host: MAOS_SCHEDULER_SOCKET (an
+   absolute path) if set, for a separate scheduler instance (e.g., of a test
+   build), otherwise TEMP/scheduler. The scheduler launched by maos inherits the
+   environment, so it serves the same socket. Its lock file is the same path
+   with .pid appended.
+
+   @param[out] fn The path.
+   @param[in] n Size of fn.
+   @return 1 if MAOS_SCHEDULER_SOCKET sets the path, 0 otherwise.
+*/
+int scheduler_socket_path(char *fn, size_t n){
+	const char *env=getenv("MAOS_SCHEDULER_SOCKET");
+	if(env&&env[0]){
+		if(env[0]!='/'){
+			error("MAOS_SCHEDULER_SOCKET=%s must be an absolute path.\n", env);
+		}
+		snprintf(fn, n, "%s", env);
+		return 1;
+	}else{
+		snprintf(fn, n, "%s/scheduler", TEMP);
+		return 0;
+	}
+}
 static void launch_scheduler_do(void* junk){
 	(void)junk;
 #if defined(__CYGWIN__)
@@ -225,8 +253,12 @@ static void launch_scheduler_do(void* junk){
 */
 static void launch_scheduler(int retry){
 	dbg_time("launch_scheduler\n");
-	/*launch scheduler if it is not already running. */
-	while(single_instance_daemonize(TEMP, "scheduler", scheduler_version,
+	/*launch scheduler if it is not already running. The lock is the socket path with .pid.*/
+	char dir[PATH_MAX];
+	scheduler_socket_path(dir, sizeof(dir));
+	char *base=strrchr(dir, '/');
+	*base='\0';
+	while(single_instance_daemonize(dir[0]?dir:"/", base+1, scheduler_version,
 		launch_scheduler_do, NULL)&&retry>-1){
 		retry--;
 		sleep(1);
@@ -338,9 +370,7 @@ int scheduler_connect_self(int block){
 	char fn[PATH_MAX];
 	int retry=block?100:2;
 	do{
-		if(TEMP[0]=='/'){//Use local connection .
-			snprintf(fn, PATH_MAX, "%s/scheduler", TEMP);
-		}else{//use socket connection
+		if(!scheduler_socket_path(fn, PATH_MAX)&&TEMP[0]!='/'){//no local socket: use the TCP connection
 			snprintf(fn, PATH_MAX, "localhost");
 		}
 		sock=connect_port(fn, PORT, 0, 0);
@@ -438,6 +468,27 @@ void scheduler_start(int nthread, int ngpu, int waiting){
 #endif
 }
 
+/**
+   Called by maos after scheduler_start() when it knows the resources it
+   uses, e.g., the GPUs after their initialization, to correct the count of
+   the scheduler, which frees the rest for other jobs. Sent only if connected
+   (the scheduler counts a repeated CMD_START of a job once).
+
+   @param[in] nthread Number of threads the job uses.
+   @param[in] ngpu Number of GPUs the job uses.
+*/
+void scheduler_update_resource(int nthread, int ngpu){
+#if MAOS_DISABLE_SCHEDULER
+	(void)nthread; (void)ngpu;
+#else
+	LOCK(mutex_psock);
+	if(psock>=0){
+		int cmd[4]={CMD_START, getpid(), nthread, ngpu<<1};
+		CATCH_ERR(stwriteintarr(psock, cmd, 4));
+	}
+	UNLOCK(mutex_psock);
+#endif
+}
 /**
    Called by maos to notify scheduler the completion of a job
 

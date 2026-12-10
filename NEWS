@@ -31,6 +31,10 @@ New features:
   ground DM (recon.petal=1).
 - recon.petalgain sets the integrator gain of petal mode control, 1 by default (was
   fixed at 1, or 0.5 with recon.petaldtrat=1).
+- When a browser plotting connection drops without closing (e.g., on a network change), the
+  scheduler keeps the link to maos for 60 seconds, queuing the plots, and the browser
+  reconnects (after 0.5 s, was 3 s) and takes it over, so that maos keeps drawing and the
+  final plots of a run are not lost.
 Interface changes:
 - Detector images from an OTF are formed by dtf_otf2ints() and, with the derivatives
   for matched filters, dtf_otf2i0g() (aos/mkdtf.h), used by maos, skyc, and the tools;

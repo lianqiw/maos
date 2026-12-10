@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test the browser interface over websocket. Usage: test_websocket.py HOME [lws]
 Without lws, the built-in server on PORT is tested. With lws, libwebsockets on PORT+100."""
-import re, ssl, subprocess, threading
+import re, select, ssl, subprocess, threading
 from common import *
 LWS = len(sys.argv) > 2 and sys.argv[2] == "lws"
 WSPORT = PORT + 100 if LWS else PORT
@@ -375,6 +375,45 @@ check(any(b"-4&DRAW" in p for op, p in ws_msgs(w, 1)) and any(b"-4&DRAW" in p fo
       "a drawing request is sent to all browser monitors")
 m.close(); w.close(); w2.close()
 alive("drawing requests")
+
+# 6b3. A browser that drops without a websocket close (e.g., it loses the network) and asks DRAW again for the
+# pid of maos takes over the drawing link, which the scheduler keeps for a minute with the plots sent
+# meanwhile, so that maos keeps drawing. A clean close ends the link.
+def maos_alive(fd, t=0.5):
+    """Whether the scheduler keeps the drawing socket fd of maos open: it sends nothing here, so it is
+    readable only at EOF."""
+    r, _, _ = select.select([fd], [], [], t)
+    return not r
+if not LWS:
+    w, r = ws_connect(port=WSPORT); ws_msgs(w, 1)
+    ok_req, m, d, fd = drawing_link(w, 8)
+    check(ok_req and fd >= 0, "drawing link for the reconnect tests")
+    if fd >= 0:
+        os.write(fd, entry(ints(424242), 24))  # DRAW_PID, as draw_hello()
+        ws_msgs(d, 0.5)
+        d.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)); d.close()  # reset
+        time.sleep(0.2)
+        plot = entry(b"p" * 100); os.write(fd, plot)
+        check(maos_alive(fd), "the drawing link is kept when the browser drops")
+        d, r = ws_connect("maos-drawdaemon-protocol", port=WSPORT)
+        d.sendall(frame(b"424242&DRAW;"))
+        got = [p for op, p in ws_msgs(d, 1) if op == 2]
+        check(got == [plot], "the reconnecting browser receives the plot sent while it was away")
+        plot = entry(b"q" * 100); os.write(fd, plot)
+        got = [p for op, p in ws_msgs(d, 1) if op == 2]
+        check(got == [plot], "and the following plots")
+        d.sendall(frame(b"", opcode=8)); ws_msgs(d, 0.5); d.close()
+        check(not maos_alive(fd, 2), "a clean close of the browser ends the drawing link")
+        os.close(fd)
+    m.close()
+    ok_req, m, d, fd = drawing_link(w, 9)
+    if fd >= 0:
+        os.write(fd, entry(ints(424243), 24)); ws_msgs(d, 0.5); d.close()
+        check(maos_alive(fd, 55) and not maos_alive(fd, 10),
+              "the drawing link is closed when no browser reconnects within a minute")
+        os.close(fd)
+    m.close(); w.close()
+    alive("drawing reconnect")
 
 # 6c. A drawing request goes to the monitor in use (ACTIVE), or the one chosen with "send plots here".
 def request(did, monitors, t=1):

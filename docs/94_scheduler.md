@@ -59,7 +59,14 @@ is queued and sent to the monitor that the user is using
 The monitors report the activity with \c CMD_ACTIVE (GTK) or \c ACTIVE
 (browser). The first browser that answers with \c DRAW is used; the
 connections of the others are closed. When the drawing link to \c maos ends,
-or cannot be set up, the browser connection is closed too.
+or cannot be set up, the browser connection is closed too. When the browser
+connection drops without a websocket close (e.g., the browser loses the
+network), the scheduler keeps the drawing link for 60 seconds, so that \c maos
+keeps drawing, and queues what \c maos sends (dropping the oldest large
+messages beyond 32 MB). A browser that asks \c DRAW for the pid of that
+\c maos (from its \c DRAW_PID message) within this time takes the link over
+and receives the queue; the browser does so 0.5, 3, 6, ... seconds after the
+drop.
 
 When \c maos exits, \c draw() saves its drawing connections in the scheduler,
 and the next \c maos reuses one instead of asking for a new one, so plots stay
@@ -83,6 +90,14 @@ another process accepts connections on the unix socket or holds \c PORT or
 \c PORT+100 (libwebsockets), e.g., a scheduler started with another \c HOME
 but the same port. \c maos that cannot connect launches the scheduler, which
 exits if one is already running.
+
+A separate scheduler instance, e.g., for the jobs of a test build, is selected
+by \c MAOS_SCHEDULER_SOCKET (an absolute path): \c maos and \c skyc connect to
+that unix socket instead of \c $TEMP/scheduler, and the scheduler they launch
+inherits the variable and serves it, with the lock file at the same path with
+\c .pid appended. Such a scheduler opens no TCP port (so there is no browser
+monitor, and it does not conflict with the default scheduler) unless
+\c MAOS_SCHEDULER_PORT is also set, which replaces \c PORT.
 
 The unix socket is protected by file permissions and is not authenticated.
 A TCP connection must first authenticate with \c CMD_AUTH; any other command
@@ -112,7 +127,7 @@ follows the header and the reply. Commands without a reply get none.
 
 | Command | Value | Sent by | arg | Payload | Reply |
 |---|---|---|---|---|---|
-| CMD_START   | 1  | maos | pid | int nthread, int flag: bit 0 to wait for the scheduler, bits 1 and up the number of GPUs | int S_START when it may start, if waiting |
+| CMD_START   | 1  | maos | pid | int nthread, int flag: bit 0 to wait for the scheduler, bits 1 and up the number of GPUs (all if not given). Sent again without bit 0 after the GPUs are initialized, with the number used, which replaces the count (scheduler_update_resource()). A GPU job counts as max(GPUs, 2) CPUs | int S_START when it may start, if waiting |
 | CMD_FINISH  | 2  | maos | pid | | |
 | CMD_STATUS  | 3  | maos | pid | status_t | |
 | CMD_CRASH   | 4  | maos | pid | | |

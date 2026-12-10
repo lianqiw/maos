@@ -426,15 +426,61 @@ function updateclim(data, layout, tau, drawData) {
 //An image becomes a heatmap with manual (zlim) or automatic (updateclim) color limits, optionally in log scale.
 //Points with ny==2 are x-y pairs (markers if square), others are lines versus index times dx (or xRange), which may
 //be cumulative (makeCumu). Circles are added as closed lines. Returns the array of traces.
-function makeTraces(drawData, layout) {
-  Object.assign(layout.title, {'text':('title' in drawData?drawData['title']:"")})
+//Position {x, y, len} (paper units) of the colorbar of each layout, next to the plot area (see adjustSide())
+const colorbarX=new WeakMap();
+const SIDE_GAP=0.01;//gap between the plot area and the colorbar or legend, in paper units
+const COLORBAR_PX=90;//width of the colorbar with its tick labels, in pixels
+//Keep the title centered on the plot area and the colorbar and legend next to it,
+//which square pixels shrink toward the left (constraintoward), instead of at the
+//full width. Called after each draw and resize; changes only what moved.
+function adjustSide(gd, layout) {
+  const fl=gd && gd._fullLayout;
+  if(!fl || !fl.xaxis || !gd.data || !layout) return;
+  const d=fl.xaxis.domain;
+  const dy=fl.yaxis?fl.yaxis.domain:[0, 1];
+  const x=d[1]+SIDE_GAP;
+  const pw=(fl._size && fl._size.w>0)?fl._size.w:1;//plot width in pixels (paper units are fractions of it)
+  const cb={x: x, y: dy[1], len: dy[1]-dy[0]};//as tall as the plot area
+  colorbarX.set(layout, cb);
+  let xlegend=x;
+  for(let i=0; i<gd.data.length; i++){
+    const tr=gd.data[i];
+    if(tr.type==='heatmap'){
+      const c=tr.colorbar||{};
+      const moved=(v, v0)=>(v0===undefined || Math.abs(v-v0)>0.002);
+      if(moved(cb.x, c.x) || moved(cb.y, c.y) || moved(cb.len, c.len)){
+        Plotly.restyle(gd, {'colorbar.x': cb.x, 'colorbar.y': cb.y, 'colorbar.len': cb.len}, [i]);
+      }
+      if(tr.showscale!==false) xlegend=x+COLORBAR_PX/pw;//legend after the colorbar
+    }
+  }
+  const upd={};
+  const xtitle=(d[0]+d[1])/2;
+  if(layout.title && Math.abs((layout.title.x===undefined?0.5:layout.title.x)-xtitle)>0.002) upd['title.x']=xtitle;
+  if(!layout.legend || layout.legend.x===undefined || Math.abs(layout.legend.x-xlegend)>0.002) upd['legend.x']=xlegend;
+  if(Object.keys(upd).length) Plotly.relayout(gd, upd);
+}
+//Plotly writes the plot area that square pixels shrink (constrain: 'domain') back
+//into the layout, from which the next plot would shrink further: start from the full one.
+function fullDomain(layout) {
+  if(layout && layout.xaxis) layout.xaxis.domain=[0, 1];
+  if(layout && layout.yaxis) layout.yaxis.domain=[0, 1];
+}
+//Parts of all plots hidden from the Options menu: {title, legend, colorbar, xlabel, ylabel}
+function makeTraces(drawData, layout, hide) {
+  hide=hide||{};
+  Object.assign(layout.title, {'text':(!hide.title && 'title' in drawData?drawData['title']:""),
+    xref: 'paper', xanchor: 'center', //centered on the plot area (adjustSide)
+    yref: 'paper', y: 1, yanchor: 'bottom', pad: {b: 8}})//just above the plot area
+  if(!layout.legend) layout.legend={xanchor: 'left'};
+  layout.showlegend=!hide.legend;
   Object.assign(layout.xaxis, { showgrid: true, showline: true, mirror: true, ticks: "inside", zeroline: false, 
       type: ('xylog' in drawData && drawData.xylog[0]==='y'.charCodeAt(0))?'log':'linear', 
-      title: {'text':('xlabel' in drawData?drawData['xlabel']:"")}, 
+      title: {'text':(!hide.xlabel && 'xlabel' in drawData?drawData['xlabel']:"")}, 
     });
   Object.assign(layout.yaxis, { showgrid: true, showline: true, mirror: true, ticks: "inside", zeroline: false,
       type: ('xylog' in drawData && drawData.xylog[1]==='y'.charCodeAt(0))?'log':'linear', 
-      title: {'text':('ylabel' in drawData?drawData['ylabel']:"")}, 
+      title: {'text':(!hide.ylabel && 'ylabel' in drawData?drawData['ylabel']:"")}, 
     });
   Object.assign(layout.margin.autoexpand, drawData.data?false:true)
   let traces = [];
@@ -462,7 +508,9 @@ function makeTraces(drawData, layout) {
       if(zmin==null || zmax==null || !(zmin<zmax)){//automatic limits (0 is a valid limit)
         [zmin, zmax] = updateclim(zdata, layout, drawData.climTau, drawData);
       }
-      let trace={z: zdata, type: 'heatmap', colorscale: 'Jet', showlegend: false, zmin: zmin, zmax: zmax};
+      const cb=colorbarX.get(layout)||{x: 1.02, y: 1, len: 1};
+      let trace={z: zdata, type: 'heatmap', colorscale: 'Jet', showlegend: false, zmin: zmin, zmax: zmax, showscale: !hide.colorbar,
+        colorbar: {x: cb.x, xanchor: 'left', xpad: 0, y: cb.y, yanchor: 'top', len: cb.len, lenmode: 'fraction', ypad: 0}};
       if (drawData.limit) {
         const x = linspace(drawData.limit[0], drawData.limit[1], nx)
         const y = linspace(drawData.limit[2], drawData.limit[3], ny)
@@ -504,23 +552,35 @@ function makeTraces(drawData, layout) {
     traces = traces.concat(mkCircles(drawData.circle));
   }
   if (square) {
-    if(square==1){//shrink domain
+    if(square==1){//shrink domain, toward the top left: the title, colorbar, and legend follow it (adjustSide)
       layout.xaxis.constrain='domain';
       layout.yaxis.constrain='domain';
+      layout.xaxis.constraintoward='left';
+      layout.yaxis.constraintoward='top';
     }else{//adjust range
       layout.xaxis.constrain='range';
       layout.yaxis.constrain='range';
+      layout.xaxis.constraintoward=null;
+      layout.yaxis.constraintoward=null;
     }
     layout.yaxis.scaleanchor='x';
     layout.yaxis.scaleratio =1;//1 for square pixels
   }else{//free
     layout.xaxis.constrain=null;
     layout.yaxis.constrain=null;
+    layout.xaxis.constraintoward=null;
+    layout.yaxis.constraintoward=null;
     layout.yaxis.scaleanchor=null;
     layout.yaxis.scaleratio =null;
   }
+  fullDomain(layout);
+  //Margins: room for the title and the colorbar only when shown
+  layout.margin.t=hide.title?20:40;
+  layout.margin.r=(drawData.data && !hide.colorbar)?90:30;
   return traces;
 }
 window.procBuffer=procBuffer;
 window.makeTraces=makeTraces;
+window.adjustSide=adjustSide;
+window.fullDomain=fullDomain;
 

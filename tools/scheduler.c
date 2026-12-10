@@ -46,6 +46,7 @@
 #include <poll.h>
 #include <ctype.h>
 #include "../sys/sys.h"
+#include <dlfcn.h>
 #include "scheduler.h"
 #include "scheduler_job.h"
 
@@ -763,6 +764,77 @@ static void sock_closed(int sock){
 
    Each returns 0 to keep the connection or -1 to close it.
 */
+/**
+   Number of GPUs from nvidia-smi, which in WSL is in /usr/lib/wsl/lib, not
+   always in PATH.
+
+   @return The number of GPUs, or -1 if nvidia-smi is not found.
+*/
+static int count_gpus_smi(void){
+	const char *cmds[]={"nvidia-smi -L 2>/dev/null", "/usr/lib/wsl/lib/nvidia-smi -L 2>/dev/null"};
+	for(size_t ic=0; ic<sizeof(cmds)/sizeof(cmds[0]); ic++){
+		FILE* fpcmd=popen(cmds[ic], "r");
+		if(!fpcmd) continue;
+		int n=0;
+		char line[4096];
+		while(fgets(line, sizeof(line), fpcmd)){
+			if(!strncmp(line, "GPU", 3)) n++;
+		}
+		if(!pclose(fpcmd)) return n;//the command exists and succeeded
+	}
+	return -1;
+}
+/**
+   Number of GPUs from the CUDA driver library, loaded at run time, for when
+   nvidia-smi is not available.
+
+   @return The number of GPUs, 0 if the driver is not available.
+*/
+static int count_gpus_driver(void){
+	int n=0;
+	void *lib=dlopen("libcuda.so.1", RTLD_NOW|RTLD_LOCAL);
+	if(!lib) lib=dlopen("/usr/lib/wsl/lib/libcuda.so.1", RTLD_NOW|RTLD_LOCAL);
+	if(lib){
+		int (*cu_init)(unsigned int)=NULL;
+		int (*cu_count)(int *)=NULL;
+		*(void**)(&cu_init)=dlsym(lib, "cuInit");
+		*(void**)(&cu_count)=dlsym(lib, "cuDeviceGetCount");
+		if(!cu_init||!cu_count||cu_init(0)||cu_count(&n)) n=0;
+		//the library is kept loaded: unloading a CUDA driver that is initialized is not safe.
+	}
+	return n;
+}
+/**
+   The number of GPUs that maos can use: from nvidia-smi or else the CUDA
+   driver, limited by CUDA_VISIBLE_DEVICES, less those disabled by
+   MAOS_GPU_DISABLE_<i> (see gpu_init()).
+
+   @return The number of GPUs.
+*/
+static int count_gpus(void){
+	int n=count_gpus_smi();
+	if(n<0) n=count_gpus_driver();
+	const char *vis=getenv("CUDA_VISIBLE_DEVICES");
+	if(vis){//a list of indices or UUIDs; empty hides all
+		int nv=0;
+		for(const char *p=vis; *p; ){
+			while(*p==' '||*p==',') p++;
+			if(!*p) break;
+			if(*p=='-') break;//an invalid entry hides it and the following ones
+			nv++;
+			while(*p&&*p!=',') p++;
+		}
+		if(nv<n) n=nv;
+	}
+	const int n0=n;
+	for(int ig=0; ig<n0; ig++){
+		char tmp[64];
+		snprintf(tmp, sizeof(tmp), "MAOS_GPU_DISABLE_%d", ig);
+		const char *ctmp=getenv(tmp);
+		if(ctmp&&ctmp[0]!='0') n--;
+	}
+	return n;
+}
 /**CMD_START (1): called by maos when job starts. payload: int nthread, int waiting (bit 0: wait for the scheduler to start the job. bit 1 and up: number of GPUs).*/
 static int respond_start(int sock, int pid){
 	set_sockname(sock, "maos");
@@ -778,8 +850,8 @@ static int respond_start(int sock, int pid){
 	}else if(ngpu<0){
 		ngpu=0;
 	}
-	if(ngpu)//maos restrict number of threads to ngpu+1 when gpu is in use.
-		nthread=ngpu;
+	if(ngpu)//a GPU job mostly waits for the GPUs: count one CPU per GPU, at least 2, for its CPU work.
+		nthread=MIN(MAX(ngpu, 2), NCPU);
 	else if(nthread<1)
 		nthread=1;
 	else if(nthread>NCPU)
@@ -1215,6 +1287,7 @@ static void scheduler_timeout(void){
 	//Process job queue
 	process_queue();
 	draw_wait_fallback();
+	ws_proxy_expire();//close the drawing links kept for clients that did not reconnect
 	//respond to heatbeat of saved sockets
 
 	if(thistime>=(lasttime3+3)){
@@ -1570,10 +1643,14 @@ int main(int argc, const char* argv[]){
 		}
 	}
 	//Handle different ways of launching drawdaemon
+	char slocal[PATH_MAX];//local port
+	if(scheduler_socket_path(slocal, PATH_MAX)&&!getenv("MAOS_SCHEDULER_PORT")){
+		PORT=0;//a separate instance (MAOS_SCHEDULER_SOCKET) does not open TCP ports unless MAOS_SCHEDULER_PORT is set
+	}
 	switch(flag){
 	case 0:{
 		char fnlock[PATH_MAX];
-		snprintf(fnlock, PATH_MAX, "%s/scheduler.pid", TEMP);
+		snprintf(fnlock, PATH_MAX, "%s.pid", slocal);
 		int fd=0;
 		if((fd=lock_file_version(fnlock, 0, scheduler_version))<0){
 			dbg_time("Failed to lock_file. exit\n");
@@ -1591,15 +1668,17 @@ int main(int argc, const char* argv[]){
 		//do not close fd.
 	}
 		break;
-	case 1:{//daemonize
-		single_instance_daemonize(TEMP, "scheduler", scheduler_version, NULL, NULL);
+	case 1:{//daemonize. The lock is slocal.pid
+		char dir[PATH_MAX];
+		snprintf(dir, PATH_MAX, "%s", slocal);
+		char *base=strrchr(dir, '/');
+		*base='\0';
+		single_instance_daemonize(dir[0]?dir:"/", base+1, scheduler_version, NULL, NULL);
 	}
 		break;
 	case 2://do nothing
 		break;
 	}
-	char slocal[PATH_MAX];//local port
-	snprintf(slocal, PATH_MAX, "%s/scheduler", TEMP);
 	/*The lock file is per HOME (TEMP), so it does not stop a scheduler with another HOME but the same port. And
 	  listen_port() replaces the socket file. Do not start if another process serves the socket or holds the ports.*/
 	if(listen_in_use(slocal, 0)){
@@ -1607,7 +1686,7 @@ int main(int argc, const char* argv[]){
 		return 1;
 	}
 #if HAS_LWS
-	const int ports[2]={PORT, PORT+100};//PORT+100 is used by libwebsockets
+	const int ports[2]={PORT, PORT?PORT+100:0};//PORT+100 is used by libwebsockets
 #else
 	const int ports[2]={PORT, 0};
 #endif
@@ -1621,29 +1700,13 @@ int main(int argc, const char* argv[]){
 	is_scheduler=1;
 	setbuf(stdout, NULL);
 	signal(SIGPIPE, SIG_IGN);//a client that disconnects while being written to would otherwise kill the scheduler
-	{
-		//Find out number of gpus.
-		FILE* fpcmd=popen("nvidia-smi -L 2>/dev/null", "r");
-		if(!fpcmd){
-			NGPU=0;
-		}else{
-			char line[4096];
-			while(fgets(line, sizeof(line), fpcmd)){
-				if(!strncmp(line, "GPU", 3)){
-					NGPU++;
-				} else{
-					warning_time("unknown entry: %s\n", line);
-				}
-			}
-			pclose(fpcmd);
-		}
-		dbg("NGPU=%d\n", NGPU);
-	}
+	NGPU=count_gpus();
+	info_time("%d GPUs are available for jobs.\n", NGPU);
 
 	//Use ws_service in a separate thread does not update job status.
 	//We call it in scheduler_timeout using poll. no need for LOCK in this case
 #if HAS_LWS
-	start_lws(PORT+100);
+	if(PORT) start_lws(PORT+100);
 #endif
 	//Must acquire mutex_sch before handling run_t
 	//still need time out to handle process queue.
