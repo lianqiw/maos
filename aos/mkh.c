@@ -272,8 +272,9 @@ dsp* mkht_cubic(propdata_t *propdata, real cubic_iac){
 			for(int ix=-1; ix<+3; ix++){
 				real weight=fx[ix+1]*fy[iy+1];
 				long iphi;
-				/*The test on weight fixes the right/top boundary defect*/
-				if(weight>EPS&&(iphi=labs(loc_map_get(map, nplocx+ix, nplocy+iy)))>0){
+				/*The test on weight fixes the right/top boundary defect. Cubic weights are negative near
+				  the edge of the stencil with iac<0.25.*/
+				if(fabs(weight)>EPS&&(iphi=labs(loc_map_get(map, nplocx+ix, nplocy+iy)))>0){
 					long ic;//look for duplicates
 					for(ic=bp[iloc]; ic<count; ic++){
 						if(bi[ic]+1==iphi){
@@ -290,7 +291,7 @@ dsp* mkht_cubic(propdata_t *propdata, real cubic_iac){
 				}
 			}
 		}
-		if(wtsum>EPS){
+		if(fabs(wtsum)>EPS){
 			wtsum=alpha/wtsum;
 			for(long ip=bp[iloc]; ip<count; ip++){
 				bx[ip]*=wtsum;

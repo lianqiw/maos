@@ -89,10 +89,13 @@ static real inner(const curmat& a, const curmat& b){
 	return res;
 }
 /**
-   Ray tracing from a coarse grid at a height (like a DM or a layer) to a fine
-   pupil grid along a direction (map2map), with linear and cubic interpolation:
-   the transpose ray tracing (backward(), a gather) must be the adjoint of the
-   forward one, <y, H x> = <H' y, x>.
+   Ray tracing from a grid at a height (like a DM or a layer) to a pupil grid
+   along a direction (map2map), with linear and cubic interpolation: the
+   transpose ray tracing (backward(), a gather or, for matched sampling, the
+   reverse interpolation) must be the adjoint of the forward one,
+   <y, H x> = <H' y, x>. The cases cover an input that covers the output, one
+   that does not (points beyond its edge are clamped or the cubic stencil cut),
+   and matched sampling with and without clamped points.
 
    @return Number of failures.
 */
@@ -101,27 +104,38 @@ static int test_prop(){
 	seed_rand(&rstat, 1);
 	int nfail=0;
 	stream_t stream;
-	for(int icubic=0; icubic<2; icubic++){
-		cugridcell gin(1, 1);
-		gin[0]=mkgrid(30, 0.5, 1000);
-		if(icubic) gin[0].cubic_cc=iac2cc(0.3);
-		const cugrid_t gout=mkgrid(100, 0.1, 0);
-		dir_t dir;
-		dir.thetax=0.13/1000;//displacement of 0.13 m at the height of the grid
-		dir.thetay=-0.07/1000;
-		map2map h;
-		h.init_l2d(gout, &dir, 1, gin);
-		curcell x(1, 1, gin[0].nx, gin[0].ny), hty(1, 1, gin[0].nx, gin[0].ny);
-		curcell y(1, 1, gout.nx, gout.ny), hx(1, 1, gout.nx, gout.ny);
-		fill_random(x[0], &rstat);
-		fill_random(y[0], &rstat);
-		h.forward(hx.pm, x.pm, 1, NULL, stream);//hx=H*x
-		h.backward(y.pm, hty.pm, 1, NULL, stream);//hty=H'*y
-		CUDA_SYNC_STREAM;
-		const real a=inner(y[0], hx[0]), b=inner(hty[0], x[0]);
-		const real err=fabs(a-b)/fabs(a);
-		info("map2map %s: <y,Hx>=%g <H'y,x>=%g, relative difference %.2e\n", icubic?"cubic":"linear", a, b, err);
-		if(!(err<1e-5)||a==0) nfail++;
+	const struct{
+		long nin; Real dxin; long nout; Real dxout; const char* name;
+	} cases[]={
+		{30, 0.5, 100, 0.1, "covered"},
+		{18, 0.5, 100, 0.1, "edge"},
+		{95, 0.1, 100, 0.1, "matched edge"},
+		{104, 0.1, 100, 0.1, "matched"},
+	};
+	for(unsigned int ic=0; ic<sizeof(cases)/sizeof(cases[0]); ic++){
+		for(int icubic=0; icubic<3; icubic++){//linear, cubic with iac 0.3 and 0.223 (negative weights)
+			cugridcell gin(1, 1);
+			gin[0]=mkgrid(cases[ic].nin, cases[ic].dxin, 1000);
+			if(icubic) gin[0].cubic_cc=iac2cc(icubic==1?0.3:0.223);
+			const cugrid_t gout=mkgrid(cases[ic].nout, cases[ic].dxout, 0);
+			dir_t dir;
+			dir.thetax=0.13/1000;//displacement of 0.13 m at the height of the grid
+			dir.thetay=-0.07/1000;
+			map2map h;
+			h.init_l2d(gout, &dir, 1, gin);
+			curcell x(1, 1, gin[0].nx, gin[0].ny), hty(1, 1, gin[0].nx, gin[0].ny);
+			curcell y(1, 1, gout.nx, gout.ny), hx(1, 1, gout.nx, gout.ny);
+			fill_random(x[0], &rstat);
+			fill_random(y[0], &rstat);
+			h.forward(hx.pm, x.pm, 1, NULL, stream);//hx=H*x
+			h.backward(y.pm, hty.pm, 1, NULL, stream);//hty=H'*y
+			CUDA_SYNC_STREAM;
+			const real a=inner(y[0], hx[0]), b=inner(hty[0], x[0]);
+			const real err=fabs(a-b)/fabs(a);
+			info("map2map %s %s: <y,Hx>=%g <H'y,x>=%g, relative difference %.2e\n", cases[ic].name,
+				icubic?(icubic==1?"cubic 0.3":"cubic 0.223"):"linear", a, b, err);
+			if(!(err<1e-5)||a==0) nfail++;
+		}
 	}
 	return nfail;
 }

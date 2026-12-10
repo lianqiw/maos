@@ -446,9 +446,7 @@ heights `aht`) that minimize the residual OPD of the layers on `xloc` over the
 aperture in the directions `thetax`, `thetay` (default on axis), weighted by
 `wt`, with Tikhonov regularization `tikcr` (`dmfit_new()` of `aos/dmfit.h`;
 `gpu_dmfit_new()` with `gpu`). `rhs(x)`, `lhs(a)`, and `solve(x)` take and
-return lists of vectors. Give the DMs a ring of actuators outside the aperture,
-as `maos` does: the GPU ray tracing leaves out the points on the last row and
-column of the actuator grid, while the CPU uses the edge actuators there.
+return lists of vectors.
 
 `Moao(aloc, D, xloc, thetax, thetay, hs, dmloc=None, dmht=None, ...)`: the
 commands of a multi-object adaptive optics (MOAO) DM (actuator grid `aloc`) in

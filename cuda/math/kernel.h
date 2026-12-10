@@ -91,6 +91,35 @@ __device__ static inline double atomicMax(double* address, double val){
 	return old;
 }
 /**
+   The two input points along one axis of the bilinear interpolation at index
+   i+f (i=floor, 0<=f<1) on a grid of n points, without wrapping, as
+   edge_clamp() in aos/accphi.c: a neighbor outside the grid is dropped and the
+   weights are renormalized, which gives the edge value within one grid step
+   beyond the edge.
+
+   @return 0 if the point is not covered.
+*/
+__device__ static inline int edge_clamp(int& i0, int& i1, int i, Real f, int n){
+	if(i>=0&&i<n-1){
+		i0=i; i1=i+1;
+	} else if(i==-1&&f>EPS){
+		i0=i1=0;
+	} else if(i==n-1&&f<1.f-EPS){
+		i0=i1=n-1;
+	} else{
+		return 0;
+	}
+	return 1;
+}
+/**
+   The range [k0, k1) of the offsets k=-1 to 2 of the cubic stencil of the point
+   at index i on a grid of n points that are within the grid.
+*/
+__device__ static inline void cubic_range(int& k0, int& k1, int i, int n){
+	k0=i<1?-i:-1;
+	k1=i>n-3?n-i:3;
+}
+/**
    Squared magnitude of a complex number.
 
    @param[in] r Complex number.

@@ -40,10 +40,11 @@ typedef struct{
 	map_t *mapout;//output as map (covers locout->map)
 }geom_t;
 
-static void geom_init(geom_t *g){
+/*D2 is the screen size: 6 covers the output; 2.75 is smaller than the output footprint (2.8 m), so that some
+  output points are within one grid step beyond the edge of the screen and some further.*/
+static void geom_init_size(geom_t *g, real D2){
 	memset(g, 0, sizeof(*g));
 	const real D=4;   //output diameter
-	const real D2=6;  //screen size
 	const real dsa=0.5;
 	g->dx=1./16.;
 	g->scale=0.7;
@@ -70,6 +71,9 @@ static void geom_init(geom_t *g){
 	loc_create_map(g->locout);
 	g->locout2=pts2loc(g->pts);
 	g->mapout=map_new_like(g->locout->map);
+}
+static void geom_init(geom_t *g){
+	geom_init_size(g, 6);
 }
 static void geom_free(geom_t *g){
 	mapfree(g->screen);
@@ -358,9 +362,8 @@ static void test_wrap(void **state){
 	geom_free(&g);
 }
 /** The transpose propagations and mkht are adjoints of the forward operators: y'(Hx)=(H'y)'x. */
-static void test_transpose(void **state){
-	(void)state;
-	geom_t g; geom_init(&g);
+static void test_transpose_do(real D2){
+	geom_t g; geom_init_size(&g, D2);
 	rand_t rstat; seed_rand(&rstat, 1);
 	drandn(g.screen->dmat, 1, &rstat);
 	const long nloc=g.locout->nloc;
@@ -420,6 +423,50 @@ static void test_transpose(void **state){
 	dfree(y);
 	geom_free(&g);
 }
+static void test_transpose(void **state){
+	(void)state;
+	test_transpose_do(6);
+	test_transpose_do(2.75);//with points beyond the edge
+}
+/** Beyond the edge of the screen: all methods agree, linear and cubic (also with the negative weights of iac<0.25).
+    Within one grid step beyond the edge, linear interpolation gives the edge value (renormalized weights); further
+    points are not covered. */
+static void test_edge(void **state){
+	(void)state;
+	geom_t g; geom_init_size(&g, 2.75);
+	fill_sin(g.screen);
+	dcell *out=prop_all(&g, 1, 0);
+	assert_all_agree(out, TOL);
+	for(int iiac=0; iiac<2; iiac++){
+		dcell *outc=prop_all_cubic(&g, 1, iiac?0.223:0.3);
+		assert_all_agree(outc, TOL);
+		cellfree(outc);
+	}
+	cellfree(out);
+	//a linear screen: the value of the nearest point within the screen, within one step of the edge
+	const real a=0.3, b=-0.7, c=0.1;
+	fill_linear(g.screen, a, b, c);
+	out=prop_all(&g, 1, 0);
+	assert_all_agree(out, TOL);
+	const map_t *sc=g.screen;
+	const real xmax=sc->ox+(NX(sc)-1)*sc->dx, ymax=sc->oy+(NY(sc)-1)*sc->dy;
+	long nedge=0, nout=0;
+	for(long iloc=0; iloc<g.locout->nloc; iloc++){
+		const real x=g.locout->locx[iloc]*g.scale+g.shiftx, y=g.locout->locy[iloc]*g.scale+g.shifty;
+		real expect=0;
+		if(x>sc->ox-sc->dx&&x<xmax+sc->dx&&y>sc->oy-sc->dy&&y<ymax+sc->dy){
+			expect=a*MIN(MAX(x, sc->ox), xmax)+b*MIN(MAX(y, sc->oy), ymax)+c;
+			if(x<sc->ox||x>xmax||y<sc->oy||y>ymax) nedge++;
+		} else{
+			nout++;
+		}
+		assert_float_equal(P(P(out, 0), iloc), expect, TOL);
+	}
+	assert_true(nedge>0);
+	assert_true(nout>0);
+	cellfree(out);
+	geom_free(&g);
+}
 /** A screen above the source is skipped: prop leaves the output untouched and mkh returns NULL. */
 static void test_above_source(void **state){
 	(void)state;
@@ -449,5 +496,6 @@ UNITTEST_MAIN(
 	cmocka_unit_test(test_linear_screen),
 	cmocka_unit_test(test_wrap),
 	cmocka_unit_test(test_transpose),
+	cmocka_unit_test(test_edge),
 	cmocka_unit_test(test_above_source)
 )

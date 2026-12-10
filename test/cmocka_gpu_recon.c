@@ -440,6 +440,50 @@ static int test_fit(void){
 		nfail+=compare("dmfit CG (OPD)", oc, od, 1e-3);
 		cellfree(oc); cellfree(od);
 	}
+	/*grids that do not cover floc: the layers are smaller than it, the first DM ends on its edge, and the second
+	  before it. The points within one grid step beyond an edge get the edge value (bilinear), or the stencil is cut
+	  and renormalized (cubic, also with the negative weights of iac<0.25), as in CPU.*/
+	for(int icubic=0; icubic<3; icubic++){
+		loccell *xloc2=loccellnew(NPS, 1);
+		long nxs2[NPS], nas2[2];
+		for(int ips=0; ips<NPS; ips++){
+			P(xloc2, ips)=mksqloc_auto(19, 19, DXP, DXP);
+			P(xloc2, ips)->ht=hts[ips];
+			nxs2[ips]=P(xloc2, ips)->nloc;
+		}
+		loccell *aloc2=loccellnew(2, 1);
+		P(aloc2, 0)=mksqloc(12, 12, DSA, DSA, -3, -3);//[-3, 2.5]: the edge of floc on the low side
+		P(aloc2, 1)=mksqloc_auto(11, 11, DSA, DSA);
+		P(aloc2, 1)->ht=hts[1];
+		for(int idm=0; idm<2; idm++){
+			P(aloc2, idm)->iac=icubic==0?0:(icubic==1?0.3:0.223);
+			nas2[idm]=P(aloc2, idm)->nloc;
+		}
+		dmfit_cfg_t cfg2=cfg;
+		cfg2.xloc=xloc2;
+		cfg2.aloc=aloc2;
+		dmfit_t *fit2=dmfit_new(&cfg2);
+		gpu_dmfit_t *gfit2=gpu_dmfit_new(fit2, NULL, NULL, maxit, 0, 0);
+		dcell *x2=randcell(NPS, nxs2, &rstat);
+		dcell *a2=randcell(2, nas2, &rstat);
+		dcell *c2=NULL, *d2=NULL;
+		const char *name=icubic==0?"linear":(icubic==1?"cubic 0.3":"cubic 0.223");
+		char str[64];
+		dmfit_rhs(&c2, fit2, x2, 1);
+		gpu_dmfit_rhs(&d2, gfit2, x2, 1);
+		snprintf(str, sizeof(str), "dmfit rhs edge %s", name);
+		nfail+=compare(str, c2, d2, 1e-4);
+		cellfree(c2); cellfree(d2);
+		dmfit_lhs(&c2, fit2, a2, 1);
+		gpu_dmfit_lhs(&d2, gfit2, a2, 1);
+		snprintf(str, sizeof(str), "dmfit lhs edge %s", name);
+		nfail+=compare(str, c2, d2, 1e-4);
+		cellfree(c2); cellfree(d2);
+		cellfree(x2); cellfree(a2);
+		gpu_dmfit_free(gfit2);
+		dmfit_free(fit2);
+		cellfree(xloc2); cellfree(aloc2);
+	}
 	/*stuck, floating, and extrapolated actuators, applied in GPU by actT*/
 	{
 		lcell *stuck=lcellnew(2, 1), *flt=lcellnew(2, 1);

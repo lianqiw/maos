@@ -32,6 +32,8 @@ struct map2map_t{
 	int nx, ny;
 	Real alpha;/*Amplitude scaling: cos(theta*dratio+aoi) of the input grid in the direction (1 by default), as prop_prep() in CPU.*/
 	int isreverse;/*Indicate this is an reverse*/
+	int edge;/*Some points are near the edge of the input: their stencil is clamped (bilinear) or cut and renormalized
+	           (cubic), or, for a reverse, the missing points are zero.*/
 	map2map_t* reverse;/*store pointer for the reversely prepared data.*/
 	map2map_t(){ /*This is not good. zeros out already initialized childs.*/
 		memset(this, 0, sizeof(*this));

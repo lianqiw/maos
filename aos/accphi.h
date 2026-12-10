@@ -24,6 +24,14 @@
 
    Contains ray tracing routines optimized for different input/output
    formats. Notice that the OPDs are accumulated.
+
+   At the edge of the input, as mkh() and mkh_cubic(): with bilinear
+   interpolation, a neighbor outside the input (or missing from a loc) is
+   dropped and the weights renormalized, so that a point within one grid step
+   beyond the edge gets the edge value; with cubic influence functions, points
+   within the input are covered, and the stencil is cut at its edge and the
+   weights renormalized. The GPU ray tracing (cuda/aos/accphi.cu,
+   cuda/math/prop_map.cu) does the same.
 */
 /**
    Unified data structure for automatic selection of propagation.
