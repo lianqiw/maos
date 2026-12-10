@@ -1,5 +1,7 @@
 2026-12-09:
 Fixes that change results:
+- A surface (ncpa.surf) with SURFNAME=M1 or M2 followed by other keywords in its
+  header was not taken as M1 or M2, so it did not rotate with aper.rotdeg.
 - GPU fft2 of arrays with more than 1024 rows, which the CPU math routines use in maos
   runs with GPUs, had the dimensions and the direction reversed.
 - GPU tomography: with a rotated WFS (misregc), the WFS without rotation were dropped
@@ -26,6 +28,8 @@ Fixes that change results:
   OIWFS with pixtheta=-0.5). Radial pixels (powfs.radpix) still use bilinear
   interpolation.
 New features:
+- An ncpa.surf file name may be followed by ;key=value entries that add to or
+  override the keywords of the file header, e.g., "surf.fits;SURFNAME=M1".
 - recon.petal=2 corrects the petal modes with a petal actuator in the pupil (the
   petal modes themselves, as recon.segment does for the segments) instead of the
   ground DM (recon.petal=1).

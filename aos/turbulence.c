@@ -294,7 +294,9 @@ static real calc_r0(real rms, real L0, real slope){
 }
 /**
  * Generate screen according to a header. It has multiple possible options.
- * 1) If is a filename. load from file
+ * 1) If is a filename. load from file. A filename followed by ;key=value...
+      loads the file and adds the keys to the header of each screen, in front
+      of those of the file, which they override (e.g., "surf.fits;SURFNAME=M1").
  * 2) if mode and petal is not set. generate screen from PSD with the following keys
 	* L0 (Outer scale)
 	* slope (optional, default is -11/3)
@@ -320,9 +322,20 @@ static real calc_r0(real rms, real L0, real slope){
 */
 mapcell* genscreen_str(const char* keywords, int seed_default){
 	mapcell* surfs=NULL;
+	const char *sep=strchr(keywords, ';');
+	char *fn=sep?strndup(keywords, (size_t)(sep-keywords)):NULL;//file name followed by extra keywords
 	if(zfexist("%s",keywords)){
 		dbg("Loading surface OPD from %s\n", keywords);
 		surfs=mapcellread("%s", keywords);
+	} else if(fn&&fn[0]&&zfexist("%s", fn)){
+		dbg("Loading surface OPD from %s with keywords %s\n", fn, sep+1);
+		surfs=mapcellread("%s", fn);
+		for(long i=0; i<PN(surfs); i++){
+			map_t *surf=P(surfs, i);
+			char *old=surf->keywords;
+			surf->keywords=stradd(sep+1, "\n", old?old:"", NULL);
+			free(old);
+		}
 	} else{
 		dbg("Generating surface OPD from %s\n", keywords);
 		real r0=search_keyword_num(keywords, "r0");
@@ -409,6 +422,7 @@ mapcell* genscreen_str(const char* keywords, int seed_default){
 			}
 		}
 	}
+	free(fn);
 	return surfs;
 }
 /**
