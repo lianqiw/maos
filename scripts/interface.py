@@ -20,13 +20,15 @@ Usage:
     import libaos
     res=libaos.read('Res_1.bin')
 
-Requirements: numpy, scipy, and aolib.so from a MAOS build. The library path is
-taken from the environment variable MAOS_AOLIB (default: aolib.so in the
-dynamic library search path). The interface assumes the default double
+Requirements: numpy, scipy, and aolib.so from a MAOS build. The library is
+the environment variable MAOS_AOLIB if set, otherwise aolib.so next to the
+maos executable found in PATH (a build's bin folder or the installed one), or
+aolib.so in the dynamic library search path. The interface assumes the default double
 precision build (real is double) with 64 bit sparse index (DLONG).
 
-Raises:
-    OSError: at import if aolib.so cannot be loaded.
+If aolib.so cannot be loaded, the import still succeeds with a warning (the
+struct definitions, constants, and conversions that do not need C are usable;
+lib_loaded is False), and calling a C routine raises OSError with the reason.
 """
 #Use ctypes to interface with C libraries
 #cell is subclass of Structure. The _fields_ matches C object layout
@@ -54,6 +56,8 @@ Raises:
 
 #TODO: investigate whether CFFI is a better solution.
 import os
+import shutil
+import warnings
 import weakref
 #import sys
 #from pdb import set_trace as keyboard
@@ -65,11 +69,33 @@ import scipy.sparse as sp
 from aoarray import aoarray, aosparse, header2str, parse_header
 #from copy import deepcopy
 #from warnings import warn
-aolib_so=os.environ.get('MAOS_AOLIB', 'aolib.so')
+class _missing_lib:
+    """Stands in for aolib.so when it cannot be loaded: using any C routine raises OSError with the reason."""
+    def __init__(self, msg):
+        self._msg=msg
+    def __getattr__(self, name):
+        raise OSError(self._msg)
+    def __bool__(self):
+        return False
+def _find_aolib():
+    '''The path of aolib.so: MAOS_AOLIB, the one next to maos in PATH, or the name for the library search path.'''
+    if os.environ.get('MAOS_AOLIB'):
+        return os.path.expanduser(os.environ['MAOS_AOLIB'])
+    exe=shutil.which('maos')
+    if exe:
+        fn=os.path.join(os.path.dirname(os.path.realpath(exe)), 'aolib.so')
+        if os.path.isfile(fn):
+            return fn
+    return 'aolib.so'
+aolib_so=_find_aolib()
 try:
     lib=cdll.LoadLibrary(aolib_so)
+    lib_loaded=True
 except OSError as err:
-    raise OSError(f'Load aolib.so failed from {aolib_so}: {err}. Set the environment variable MAOS_AOLIB to the full path of aolib.so in the bin folder of the MAOS build directory.') from err
+    _msg=f'Load aolib.so failed from {aolib_so}: {err}. Set the environment variable MAOS_AOLIB to the full path of aolib.so in the bin folder of the MAOS build directory, or put that folder in PATH.'
+    warnings.warn(_msg+' The routines of aolib.so are not available.', RuntimeWarning, stacklevel=2)
+    lib=_missing_lib(_msg)
+    lib_loaded=False
 
 #real is double, or float when aolib.so is compiled with --disable-double. Its
 #size sets the C type of real numbers and the type ids of the arrays of real
@@ -77,7 +103,7 @@ except OSError as err:
 try:
     lib.aolib_real_size.restype=c_int
     real_size=lib.aolib_real_size()
-except AttributeError: #aolib.so from before aolib_real_size()
+except (AttributeError, OSError): #aolib.so from before aolib_real_size(), or not loaded
     real_size=8
 if real_size==4:
     c_real=c_float
@@ -745,7 +771,7 @@ class loc(Structure):
         #default initialization to zero
     def __del__(self):
         #C may add the map (loc_create_map) or stat to a const loc: free them
-        if (self.map or self.locstat_t) and lib is not None:
+        if (self.map or self.locstat_t) and lib:
             lib.locfree_do(byref(self))
     def __array_finalize__(self, obj):
         if obj is None:

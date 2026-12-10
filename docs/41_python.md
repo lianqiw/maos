@@ -21,12 +21,17 @@ or GPU. This page starts with the common tasks; the reference follows.
    export PYTHONPATH=~/work/maos/src/scripts:$PYTHONPATH
    export MAOS_AOLIB=~/work/maos/optim/bin/aolib.so
    ```
+   Without `MAOS_AOLIB`, `aolib.so` is taken from the folder of the `maos`
+   executable found in `PATH` (a build's `bin` folder, or the installed one).
 4. Check:
    ```
    python3 -c "import libaos"     # prints "aolib loaded"
    ```
 
-Only `readbin.py` and `maos_result.py` work without `aolib.so`. The GPU
+Only `readbin.py` and `maos_result.py` work without `aolib.so`. If it cannot be
+loaded, `import libaos` (and `maos_wfs`) still succeeds with a warning, and
+`libaos.lib_loaded` is `False`; calling a routine then raises `OSError` with the
+reason. The GPU
 features need a MAOS build with CUDA (see \ref compile-gpu); `aolib.so` then
 includes the GPU routines.
 

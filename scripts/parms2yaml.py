@@ -143,7 +143,7 @@ for name in order:
     lines.append('}')
     out.append('\n'.join(lines))
 text='\n'.join(out)+'\n'
-old=open(fnout).read() if os.path.exists(fnout) else None
+old=open(fnout, encoding='utf-8').read() if os.path.exists(fnout) else None
 if old!=text:
-    with open(fnout, 'w') as fp:
+    with open(fnout, 'w', encoding='utf-8', newline='\n') as fp:
         fp.write(text)

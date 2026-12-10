@@ -116,11 +116,11 @@ def maos_res_do(fdin, name, seeds=None, iframe1=0.2, iframe2=1, quiet=1):
     nseed=0
     for fd in fds2: #loop over directory
         if seeds is None:
-            fns=natsorted(glob.glob(fd+"/"+name+"_*.bin"))
+            fns=natsorted(glob.glob(os.path.join(fd, name+"_*.bin")))
         else:
             fns=list()
             for seed in seeds:
-                fns.append(fd+'/{}_{}.bin'.format(name,seed))
+                fns.append(os.path.join(fd, '{}_{}.bin'.format(name,seed)))
 
         nseed=0
         mres=0
