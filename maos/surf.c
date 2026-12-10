@@ -15,6 +15,7 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include <ctype.h>
 #include "common.h"
 #include "surf.h"
 #include "recon_utils.h"
@@ -89,6 +90,18 @@ setup_surf_tilt(const parms_t* parms, aper_t* aper, powfs_t* powfs, recon_t* rec
 	cellfree(tsurf);
 }
 
+/**
+   Whether the value of the SURFNAME keyword (as returned by search_keyword(),
+   followed by the rest of the keywords) is name.
+
+   @param[in] val The value, or NULL.
+   @param[in] name The name.
+   @return 1 if it matches, 0 otherwise.
+*/
+static int surfname_is(const char *val, const char *name){
+	const size_t n=strlen(name);
+	return val&&!strncmp(val, name, n)&&(!val[n]||isspace((unsigned char)val[n])||val[n]==';'||val[n]==',');
+}
 typedef struct{
 	const parms_t* parms;
 	aper_t* aper;
@@ -227,13 +240,13 @@ setup_surf_perp(const parms_t* parms, aper_t* aper, powfs_t* powfs, recon_t* rec
 			const char* strwfs=search_keyword(surf->keywords, "SURFWFS");
 			const char* stropdx=search_keyword(surf->keywords, "SURFOPDX");
 			//pupil rotation. rotate the surface directly
-			if(strname&&(!strcmp(strname, "M1")||!strcmp(strname, "M2"))){
+			if(surfname_is(strname, "M1")||surfname_is(strname, "M2")){
 				if(parms->aper.rot){
 					dmaprot(surf, parms->aper.rot);
 				}
 			}
 			//pupil misregistration
-			if(strname&&(!strcmp(strname, "M1"))){
+			if(surfname_is(strname, "M1")){
 				surf->ox+=P(parms->aper.misreg,0);
 				surf->oy+=P(parms->aper.misreg,1);
 			}
