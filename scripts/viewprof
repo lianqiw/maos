@@ -1,9 +1,10 @@
 #!/bin/sh
+#Draw the call graph of a gprof profile (gmon.out in the current folder) of maos, or of the executable given,
+#to call.png. Requires gprof2dot (pip install gprof2dot) and graphviz.
 #gprof -l -a # is not good
-if [ $# -le 1 ];then
+if [ $# -lt 1 ];then
     BIN=maos
 else
     BIN=$1
 fi
-gprof  "$BIN" |./gprof2dot.py -n0.05 -e0.01 -f prof -s -w |dot -T png >call.png
-gpicview call.png &
+gprof "$BIN" | gprof2dot -n0.05 -e0.01 -f prof -s -w | dot -T png >call.png && echo "Call graph is in call.png"

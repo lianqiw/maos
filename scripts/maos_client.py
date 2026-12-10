@@ -132,7 +132,7 @@ def _hashlittle(key, initval=0):
 def default_port():
     '''Scheduler port as chosen by init_hosts() in sys/scheduler_client.c: ~/.aos/port, or a hash of the user name.'''
     try:
-        with open(os.path.expanduser('~/.aos/port')) as f:
+        with open(os.path.expanduser('~/.aos/port'), encoding='utf-8') as f:
             p=int(f.read().split()[0])
             if p>=1000:
                 return p

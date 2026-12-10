@@ -270,6 +270,6 @@ for funname in exported:
     print("if(!strcmp(cmd, \""+funname+"\")) "+funname+"_mex(nlhs, plhs, nrhs-1, prhs+1);\n    else ", end="",file=fpout)
 print("print_usage();", file=fpout)
 print("}\n", file=fpout)
-with open(fnout,'w') as fp:
+with open(fnout, 'w', encoding='utf-8', newline='\n') as fp:
     fp.write(fpout.getvalue())
 fpout.close()

@@ -26,6 +26,7 @@ Functions:
     parse_func(srcdir, files): return {name: [return type, args, C name]}.
     parse_math(srcdir): the math routines for each type, and their generic names.
 """
+import os
 import re
 
 def normalize(ln):
@@ -82,8 +83,8 @@ def parse_file(srcdir, files):
     lines=list()
     for fn in files:
         if srcdir is not None and len(srcdir)>0:
-            fn=srcdir+'/'+fn
-        with open(fn,'r') as fpi:
+            fn=os.path.join(srcdir, fn)
+        with open(fn, encoding='utf-8') as fpi:
             ln=fpi.read()
     
         #Remove lines (from the marker to end of line) starting with #include,
@@ -380,13 +381,13 @@ def parse_math(srcdir):
     import glob, os
     macros={}
     for fn in sorted(glob.glob(srcdir+'/math/*.h')):
-        with open(fn) as fp:
+        with open(fn, encoding='utf-8') as fp:
             macros.update(_macro_bodies(fp.read()))
     texts=[]; names=[]; generic={}
     for pre in ('d','s','c','z','l','i'):
         fn=f'{srcdir}/math/{pre}math.h'
         if not os.path.isfile(fn): continue
-        with open(fn) as fp: text=fp.read()
+        with open(fn, encoding='utf-8') as fp: text=fp.read()
         prefixes=dict(re.findall(r'#define\s+(AOS_\w+)\(A\)\s+(\w+)##A', text))
         out=''
         for m in re.finditer(r'^(AOS_\w+_DEF)\(([^)]*)\)\s*;', text, re.M):

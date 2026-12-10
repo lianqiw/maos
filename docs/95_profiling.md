@@ -85,13 +85,13 @@ of threads.
 For example, with OProfile:
 
     operf ./maos [options]
-    opreport -cgf -l maos | gprof2dot.py -f oprofile | dot -Tpng -o output.png
+    opreport -cgf -l maos | gprof2dot -f oprofile | dot -Tpng -o output.png
 
-\c gprof2dot.py can be found in the \c scripts folder. With \c perf, use
+\c gprof2dot is installed with `pip install gprof2dot`. With \c perf, use
 
     perf record -g ./maos [options]
     perf report
 
-or draw the call graph with \c gprof2dot.py (requires \c graphviz):
+or draw the call graph with \c gprof2dot (requires \c graphviz):
 
-    perf script | c++filt | scripts/gprof2dot.py -f perf | dot -Tpng -o output.png
+    perf script | c++filt | gprof2dot -f perf | dot -Tpng -o output.png

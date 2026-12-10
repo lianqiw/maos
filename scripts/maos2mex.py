@@ -262,7 +262,7 @@ struct2mx("sim_t*", "1", "","","", "simu", simu)
 #space separated word, before all others; then alphabetically.
 def sort_key(item):
     return (int(item.partition(' ')[0]) if item[0].isdigit() else float('inf'), item)
-with open(fnout,'w') as fc:
+with open(fnout, 'w', encoding='utf-8', newline='\n') as fc:
     keys=funheaders.keys()
     keys=sorted(keys, key=sort_key)
     for key in keys:
