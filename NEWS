@@ -7,6 +7,16 @@ Fixes that change results:
   the piston constraint used a weight 16 times smaller than ZZT.
 - CPU tomography (not assembled): the gradients of a WFS not used in tomography
   (powfs.skip, e.g., a truth WFS) were included in the right hand side.
+- Ray tracing at the edge of the input, now the same in all CPU and GPU routines as
+  mkh(): with bilinear interpolation, a point within one grid step beyond the edge
+  gets the edge value (renormalized weights); before, the CPU map routines other
+  than map to loc dropped it, and the GPU dropped also the points on the last row
+  and column. With cubic influence functions, the stencil is cut at the edge and
+  the weights renormalized; the CPU map routines required a guard ring. The GPU
+  transpose of matched bilinear ray tracing (e.g., in tomography) dropped the
+  contributions of the points at the edge of the footprint.
+- CPU cubic influence functions dropped the negative weights of iac<0.25 (the
+  default dm.iac=0.223); the GPU kept them.
 Interface changes:
 - The folder lib is renamed aos (and cuda/lib cuda/aos), after the libaos library.
 - The GPU functions callable from C and Python have gpu_ in front of their names

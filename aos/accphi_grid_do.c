@@ -23,6 +23,7 @@
 #undef FUN_NAME_PTS
 #undef FUN_NAME_STAT
 #undef FUN_NAME_BLOCK
+#undef FUN_NAME_EDGE
 #undef CONST_IN
 #undef CONST_OUT
 
@@ -33,6 +34,7 @@
 #define FUN_NAME_PTS prop_grid_pts
 #define FUN_NAME_STAT prop_grid_stat
 #define FUN_NAME_BLOCK prop_grid_block
+#define FUN_NAME_EDGE prop_grid_edge
 #else
 #define CONST_IN 
 #define CONST_OUT const
@@ -40,8 +42,67 @@
 #define FUN_NAME_PTS prop_grid_pts_transpose
 #define FUN_NAME_STAT prop_grid_stat_transpose
 #define FUN_NAME_BLOCK prop_grid_block_transpose
+#define FUN_NAME_EDGE prop_grid_edge_transpose
 #endif
 //OMP_TASK_FOR in this file does not help with performance.
+/**
+   The points of an output block of FUN_NAME_BLOCK() without wrap that are
+   outside the rectangle of rows [irow0, irow1) and columns [icol0, icol1) that
+   it handles: those within one input grid step beyond the edge get the edge
+   value (bilinear interpolation with the weights renormalized, see edge_clamp()).
+   Only the output points near the input are visited. The other arguments are
+   those of FUN_NAME_BLOCK().
+
+   @return Number of output points that are covered here.
+*/
+static long
+FUN_NAME_EDGE(CONST_IN real* phiin, long nxin, long nyin,
+	CONST_OUT real* phiout, long nxout, long nyout,
+	real dxout, real dyout, real oxout, real oyout, const real alpha,
+	long irow0, long irow1, long icol0, long icol1){
+	long ncover=0;
+	//the output points within one input grid step of it (and one more against round off)
+	const long icolmin=MAX(0, iceil((-1-oyout)/dyout)-1);
+	const long icolmax=MIN(nyout, ifloor((nyin-oyout)/dyout)+2);
+	const long irowmin=MAX(0, iceil((-1-oxout)/dxout)-1);
+	const long irowmax=MIN(nxout, ifloor((nxin-oxout)/dxout)+2);
+	for(long icol=icolmin; icol<icolmax; icol++){
+		const int inside=icol>=icol0&&icol<icol1&&irow0<irow1;//within the rows of FUN_NAME_BLOCK()
+		real dplocy=myfma(icol, dyout, oyout);
+		long nplocy, iy0, iy1;
+		SPLIT(dplocy, dplocy, nplocy);
+		if(!edge_clamp(&iy0, &iy1, nplocy, dplocy, nyin)){
+			continue;
+		}
+		CONST_OUT real* phiout2=phiout+icol*nxout;
+		CONST_IN real* phicol=phiin+iy0*nxin;
+		CONST_IN real* phicol2=phiin+iy1*nxin;
+		for(long irow=irowmin; irow<irowmax; irow++){
+			if(inside&&irow>=irow0&&irow<irow1){//skip the points handled by FUN_NAME_BLOCK()
+				irow=irow1-1;
+				continue;
+			}
+			real dplocx=myfma(irow, dxout, oxout);
+			long nplocx, ix0, ix1;
+			SPLIT(dplocx, dplocx, nplocx);
+			if(!edge_clamp(&ix0, &ix1, nplocx, dplocx, nxin)){
+				continue;
+			}
+			ncover++;
+#if TRANSPOSE == 0
+			phiout2[irow]+=alpha*((1.-dplocy)*((1.-dplocx)*phicol[ix0]+dplocx*phicol[ix1])
+				+dplocy*((1.-dplocx)*phicol2[ix0]+dplocx*phicol2[ix1]));
+#else
+			real tmp=alpha*phiout2[irow];
+			phicol[ix0]+=tmp*(1.-dplocy)*(1.-dplocx);
+			phicol[ix1]+=tmp*(1.-dplocy)*dplocx;
+			phicol2[ix0]+=tmp*dplocy*(1.-dplocx);
+			phicol2[ix1]+=tmp*dplocy*dplocx;
+#endif
+		}
+	}
+	return ncover;
+}
 /**
    Ray tracing from phiin with size of nxin*nyin to
    phiout with size of nxout*nyout using bilinear interpolation. Coordinates are
@@ -58,7 +119,9 @@
    @param[in] oxout Output origin along x in input grid units.
    @param[in] oyout Output origin along y in input grid units.
    @param[in] alpha Scaling factor.
-   @param[in] wrap Whether to wrap around the input grid periodically.
+   @param[in] wrap Whether to wrap around the input grid periodically. Without
+   wrap, the points within one grid step beyond the edge get the edge value
+   (FUN_NAME_EDGE()).
    @return Number of output points that fall outside of the input grid.
 */
 static long
@@ -70,6 +133,10 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 	const long wrapx=nxin-1;
 	const long wrapy=nyin-1;
 	long missing=0;
+	//Without wrap, the rectangle of output points handled here; FUN_NAME_EDGE() does the others.
+	const long nyout0=nyout;
+	const real oxout0=oxout, oyout0=oyout;
+	long irow0=0, irow1=0, icol0=0, icol1=0;
 	if(PROP_GRID_MAP_OPTIM){
 		if(fabs(dxout-1.)<EPS&&fabs(dyout-1.)<EPS){
 			//loc_out and loc_in has the same sampling.
@@ -106,6 +173,7 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 				}
 			}
 			SPLIT(dplocy, dplocy, nplocy0);
+			icol0=icols; icol1=nyout; irow0=irow1=irows;
 			const real bl=dplocx*dplocy;
 			const real br=(1.-dplocx)*dplocy;
 			const real tl=dplocx*(1-dplocy);
@@ -121,7 +189,7 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 				}
 				//The points on [wrapy nyout) is handled correctly
 				phicol=phiin+nplocy*nxin;
-				phicol2=phiin+(nplocy==wrapy?0:(nplocy+1))*nxin;
+				phicol2=phiin+(nplocy==wrapy?(wrap?0:nplocy):(nplocy+1))*nxin;
 #if TRANSPOSE == 0				
 #define GRID_ADD(irow, offset)			\
 				phiout2[irow]+=alpha*		\
@@ -146,7 +214,7 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 					}
 					//Check if point in [wrapx, nxin) if wrap or  [wrapx, wrapx] if not wrap
 					if(irow<nxout&&do_edge&&(wrap||irow+nplocx==wrapx)){
-						GRID_ADD(irow, -wrapx);
+						GRID_ADD(irow, (wrap?-wrapx:0));
 						irow++;
 					}
 					//wrap around the data
@@ -155,6 +223,7 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 					phicol-=nxin;
 					if(rowdiv>nxout) rowdiv=nxout;
 				} while(wrap&&irow<nxout);
+				irow1=irow;
 #undef GRID_ADD
 			}/*end for icol*/
 		} else{
@@ -188,12 +257,8 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 			//rowdiv is number of points falls within [0, wrapx)
 			long rowdiv0=iceil((wrapx-oxout)*dxout1);
 			if(rowdiv0<=0){
-				if(!wrap){
-					missing=nxout*nyout;
-					return missing;
-				} else{
-					rowdiv0=0;
-				}
+				rowdiv0=0;
+				if(!wrap) nyout=icols;//no point within [0, wrapx): those on the edge are done by FUN_NAME_EDGE()
 			} else if(rowdiv0>nxout){
 				rowdiv0=nxout;
 			}
@@ -231,7 +296,7 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 						SPLIT(dplocx, dplocx0, nplocx0);
 						interp_cache[irow].dplocx=dplocx0;
 						interp_cache[irow].nplocx=nplocx0;
-						interp_cache[irow].nplocx2=(int)-wrapx;
+						interp_cache[irow].nplocx2=wrap?(int)-wrapx:0;
 					}
 					//wrap the points around;
 					dplocx-=nxin;
@@ -240,6 +305,7 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 				} while(wrap&&irow<nxout);
 				irowc=irow;
 			}
+			icol0=icols; icol1=nyout; irow0=irow1=irows;
 //OMP_TASK_FOR(4) //enable task loop hurts timing per step by 20%
 			for(long icol=icols; icol<nyout; icol++){
 				CONST_OUT real* restrict phiout2=phiout+icol*nxout;
@@ -255,7 +321,7 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 				SPLIT(dplocy, dplocy0, nplocy);
 				CONST_IN real *restrict phicol=phiin+nplocy*nxin;
 						//The points on [wrapy nyout) is handled correctly
-				CONST_IN real *restrict phicol2=phiin+(nplocy==wrapy?0:(nplocy+1))*nxin;
+				CONST_IN real *restrict phicol2=phiin+(nplocy==wrapy?(wrap?0:nplocy):(nplocy+1))*nxin;
 				const real dplocy1=1.-dplocy0;
 
 #if TRANSPOSE == 0
@@ -291,6 +357,8 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 						nplocx0=interp_cache[irow].nplocx;
 						GRID_ADD(irow, (interp_cache[irow].nplocx2));
 					}
+					irow1=MAX(rowdiv, irows);
+					if(irow1<irowc) irow1=irowc;
 				} else{
 					long irow=irows;
 					do{
@@ -303,20 +371,21 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 						//xover is EPS if wrap==0, 1 if wrap==1.
 						for(; irow<nxout&&dplocx<wrapx+xover; irow++, dplocx+=dxout){//right on edge
 							SPLIT(dplocx, dplocx0, nplocx0);
-							GRID_ADD(irow, -wrapx);
+							GRID_ADD(irow, (wrap?-wrapx:0));
 						}
 						//wrap the points around;
 						dplocx-=nxin;
 						rowdiv=irow+iceil((wrapx-dplocx)*dxout1);
 						if(rowdiv>nxout) rowdiv=nxout;
 					} while(wrap&&irow<nxout);
+					irow1=irow;
 				}
 #undef GRID_ADD
 			}/*for icol*/
 		}/*fabs(dx_in2*dxout-1)<EPS*/
-	} else{
+	} else if(wrap){
 	//warning_once("Using unoptmized prop_grid_map\n");
-	/*non optimized case. slower, but hopefully accurate*/
+	/*non optimized case. slower, but hopefully accurate. Without wrap, FUN_NAME_EDGE() does all the points.*/
 		for(long icol=0; icol<nyout; icol++){
 			real dplocy1;
 			real dplocx, dplocx0;
@@ -361,6 +430,12 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 				missing+=nxout;
 			}
 		}//FOR;
+	}
+	if(!wrap){
+		if(icol1<icol0) icol1=icol0;
+		missing=nxout*nyout0-(irow1-irow0)*(icol1-icol0)
+			-FUN_NAME_EDGE(phiin, nxin, nyin, phiout, nxout, nyout0, dxout, dyout, oxout0, oyout0, alpha,
+			irow0, irow1, icol0, icol1);
 	}
 	return missing;
 }/*function*/

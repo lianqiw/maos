@@ -432,7 +432,8 @@ void* prop_thread(thread_t* data){
     displacex = (displacex-locin->map->ox)*dx_in1;	\
     displacey = (displacey-locin->map->oy)*dy_in1;	\
     map_t*  map=locin->map;					\
-    const long nxmin=MAX(nskip,locin->npad);	\
+    /*the extent of the loc (nskip only pads a new map)*/\
+    const long nxmin=locin->npad;	\
     const long nymin=nxmin;					\
     const long nxmax=locin->map->nx-nxmin-1;	\
     const long nymax=locin->map->ny-nymin-1;	\
@@ -548,19 +549,21 @@ void* prop_thread(thread_t* data){
     fy[2]=c0+dplocy0*dplocy0*(c1+c2*dplocy0);	\
     fy[3]=dplocy*dplocy*(c3+c4*dplocy);			
 
+/*The stencil is cut at the edge of the grid and the weights renormalized, as
+  mkh_cubic(). The weights are negative near the edge of the stencil with iac<0.25.*/
 #define CUBIC_ADD_GRID						\
     real sum=0, sumwt=0;				\
-    for(int ky=-1; ky<3; ky++){					\
-		for(int kx=-1; kx<3; kx++){				\
+    for(long ky=MAX(-1, -nplocy); ky<MIN(3, ny-nplocy); ky++){	\
+		for(long kx=MAX(-1, -nplocx); kx<MIN(3, nx-nplocx); kx++){	\
 			real wt=fx[kx+1]*fy[ky+1];			\
-			if(wt>EPS){						\
+			if(fabs(wt)>EPS){						\
 				real tmp=phiin[(kx+nplocx)+nx*(ky+nplocy)];\
 				sum+=wt*tmp;sumwt+=wt;				\
 			}							\
 		}							\
     }								\
-    if(sumwt>EPS && sum==sum){					\
-		if(sumwt+EPS<1) sum/=sumwt;				\
+    if(fabs(sumwt)>EPS && sum==sum){					\
+		if(fabs(sumwt-1)>EPS) sum/=sumwt;				\
 		phiout[iloc]+=alpha*sum;				\
     }
 
@@ -570,19 +573,44 @@ void* prop_thread(thread_t* data){
 		for(int jx=-1; jx<3; jx++){				\
 			long iphi;						\
 			real wt=fx[jx+1]*fy[jy+1];			\
-			if(wt>EPS){						\
-				if((iphi=fabs(P(map,jx+nplocx,jy+nplocy)))){	\
+			if(fabs(wt)>EPS){						\
+				if((iphi=labs(loc_map_get(map, jx+nplocx, jy+nplocy)))){/*bounds checked*/	\
 					sum+=wt*phiin0[iphi];			\
 					sumwt+=wt;					\
 				}						\
 			}							\
 		}							\
     }								\
-    if(sumwt>EPS){						\
-		if(sumwt+EPS<1) sum/=sumwt;				\
+    if(fabs(sumwt)>EPS){						\
+		if(fabs(sumwt-1)>EPS) sum/=sumwt;				\
 		phiout[iloc]+=alpha*sum;				\
     }
 
+/**
+   The two input points along one axis of the bilinear interpolation at index i+f
+   (i=floor, 0<=f<1) on a grid of n points, without wrapping. A neighbor outside
+   the grid is dropped and the weights are renormalized, as mkh() does: within
+   one grid step beyond the edge, both are the edge point (the edge value).
+
+   @param[out] i0 The first input point.
+   @param[out] i1 The second input point.
+   @param[in] i The integer part of the index.
+   @param[in] f The fractional part of the index.
+   @param[in] n Number of points of the grid.
+   @return 0 if the point is not covered (its weight within the grid is below EPS).
+*/
+static inline int edge_clamp(long *i0, long *i1, long i, real f, long n){
+	if(i>=0&&i<n-1){
+		*i0=i; *i1=i+1;
+	} else if(i==-1&&f>EPS){
+		*i0=*i1=0;
+	} else if(i==n-1&&f<1-EPS){
+		*i0=*i1=n-1;
+	} else{
+		return 0;
+	}
+	return 1;
+}
 /**
    A building block for ray tracing onto a rectangular block of points
 */
@@ -616,31 +644,25 @@ void prop_grid(ARGIN_GRID, ARGOUT_LOC, ARG_PROP_WRAP){
 		RUNTIME_LINEAR;
 		dplocx=myfma(px[iloc], dx_in2, displacex);
 		dplocy=myfma(py[iloc], dy_in2, displacey);
-		//If point falls between nxmax and nxmax+1, when wrap==0, comparing
-		//dplocx skips the point, while comparing nplocx includes the point.
 		SPLIT(dplocx, dplocx, nplocx);
 		SPLIT(dplocy, dplocy, nplocy);
-		//Comparing integers are faster than floating point numbers.
-		if(nplocx<0||nplocx>nxmax||nplocy<0||nplocy>nymax){
-			if(wrap){
-				while(nplocx<0)
-					nplocx+=nx;
-				while(nplocx>nxmax)
-					nplocx-=nx;
-				while(nplocy<0)
-					nplocy+=ny;
-				while(nplocy>nymax)
-					nplocy-=ny;
-			} else{
-				missing++;
-				continue;
-			}
+		if(wrap){
+			//Comparing integers are faster than floating point numbers.
+			while(nplocx<0)
+				nplocx+=nx;
+			while(nplocx>nxmax)
+				nplocx-=nx;
+			while(nplocy<0)
+				nplocy+=ny;
+			while(nplocy>nymax)
+				nplocy-=ny;
+			nplocx1=(nplocx==nxmax?0:nplocx+1);
+			nplocy1=(nplocy==nymax?0:nplocy+1);
+		} else if(!edge_clamp(&nplocx, &nplocx1, nplocx, dplocx, nx)||!edge_clamp(&nplocy, &nplocy1, nplocy, dplocy, ny)){
+			//within one step beyond the edge, the edge value (renormalized weights)
+			missing++;
+			continue;
 		}
-
-
-		//Without wrap, a point beyond the last row or column uses the edge value instead of wrapping to the other side.
-		nplocx1=(nplocx==nxmax?(wrap?0:nplocx):nplocx+1);
-		nplocy1=(nplocy==nymax?(wrap?0:nplocy):nplocy+1);
 		const real m00=phiin[nplocx +nx*nplocy];
 		const real m10=phiin[nplocx1+nx*nplocy];
 		const real m01=phiin[nplocx +nx*nplocy1];
@@ -733,13 +755,14 @@ void prop_nongrid_map(ARGIN_NONGRID,
 	for(long iy=start; iy<end; iy++){
 		RUNTIME_LINEAR;
 		dplocy=myfma(oy+iy*dyout, dy_in2, displacey);
-		if(dplocy+EPS>=nymin&&dplocy<=nymax+EPS){
+		//within one step beyond the edge, LINEAR_ADD_NONGRID renormalizes the weights
+		if(dplocy>nymin-1&&dplocy<nymax+1){
 			SPLIT(dplocy, dplocy, nplocy);
 			nplocy1=nplocy+1;
 			for(long ix=0; ix<nxout; ix++){
 				long iloc=ix+iy*nxout;
 				dplocx=myfma(ox+ix*dxout, dx_in2, displacex);
-				if(dplocx>=nxmin&&dplocx<=nxmax){
+				if(dplocx>nxmin-1&&dplocx<nxmax+1){
 					SPLIT(dplocx, dplocx, nplocx);
 					nplocx1=nplocx+1;
 					LINEAR_ADD_NONGRID;
@@ -773,13 +796,14 @@ void prop_nongrid_pts(ARGIN_NONGRID, ARGOUT_PTS, ARG_PROP_NOWRAP){
 		for(int iy=0; iy<pts->nysa; iy++){
 			long iloc=iloc0+iy*pts->nxsa-1;
 			dplocy=myfma(oy+iy*dyout, dy_in2, displacey);
-			if(dplocy>=nymin&&dplocy<=nymax){
+			//within one step beyond the edge, LINEAR_ADD_NONGRID renormalizes the weights
+			if(dplocy>nymin-1&&dplocy<nymax+1){
 				SPLIT(dplocy, dplocy, nplocy);
 				nplocy1=nplocy+1;
 				for(int ix=0; ix<pts->nxsa; ix++){
 					iloc++;
 					dplocx=myfma(ox+ix*dxout, dx_in2, displacex);
-					if(dplocx>=nxmin&&dplocx<=nxmax){
+					if(dplocx>nxmin-1&&dplocx<nxmax+1){
 						SPLIT(dplocx, dplocx, nplocx);
 						nplocx1=nplocx+1;
 						LINEAR_ADD_NONGRID;
@@ -800,15 +824,16 @@ void prop_nongrid_pts(ARGIN_NONGRID, ARGOUT_PTS, ARG_PROP_NOWRAP){
    Propagate OPD defines on grid mapin to coordinate locout with cubic influence
    functions.  alpha is the scaling of data. displacex, displacy is the
    displacement of the center of the beam on the input grid.  scale is the cone
-   effect. The input grid must cover the output loc completely (we aim for best
-   efficiency), with at least one full guard ring.
+   effect. Points within the input grid are covered; the stencil is cut at its
+   edge and the weights renormalized, as mkh_cubic().
 */
 void prop_grid_cubic(ARGIN_GRID, ARGOUT_LOC, ARG_PROP_CUBIC){
-	PREPIN_GRID(1);
+	PREPIN_GRID(0);
 	(void)nymin;
 	PREPOUT_LOC;
 	PREP_CUBIC_PARAM;
 	const long nx=NX(mapin);
+	const long ny=NY(mapin);
 	for(long iloc=start; iloc<end; iloc++){
 		RUNTIME_CUBIC;
 		dplocx=myfma(px[iloc], dx_in2, displacex);
@@ -831,17 +856,18 @@ void prop_grid_cubic(ARGIN_GRID, ARGOUT_LOC, ARG_PROP_CUBIC){
    Propagate OPD defines on grid mapin to coordinate locout with cubic influence
    functions.  alpha is the scaling of data. displacex, displacy is the
    displacement of the center of the beam on the input grid.  scale is the cone
-   effect. The input grid must cover the output loc completely (we aim for best
-   efficiency), with at least one full guard ring.
+   effect. Points within the input grid are covered; the stencil is cut at its
+   edge and the weights renormalized, as mkh_cubic().
 */
 void prop_grid_pts_cubic(ARGIN_GRID,
 	ARGOUT_PTS,
 	ARG_PROP_CUBIC
 ){
-	PREPIN_GRID(1);
+	PREPIN_GRID(0);
 	PREPOUT_PTS;
 	PREP_CUBIC_PARAM;
 	const long nx=NX(mapin);
+	const long ny=NY(mapin);
 	for(long isa=start; isa<end; isa++){
 		RUNTIME_CUBIC;
 		const long iloc0=isa*pts->nxsa*pts->nysa;
@@ -878,10 +904,11 @@ void prop_grid_pts_cubic(ARGIN_GRID,
    like prop_grid_map() but with cubic influence functions. cubic_iac is the
    inter-actuator-coupling. */
 void prop_grid_map_cubic(ARGIN_GRID, ARGOUT_MAP, ARG_PROP_CUBIC){
-	PREPIN_GRID(1);
+	PREPIN_GRID(0);
 	PREPOUT_MAP;
 	PREP_CUBIC_PARAM;
 	const long nx=NX(mapin);
+	const long ny=NY(mapin);
 	for(long iy=start; iy<end; iy++){
 		RUNTIME_CUBIC;
 		dplocy=myfma(oy+iy*dyout, dy_in2, displacey);
@@ -914,10 +941,11 @@ void prop_grid_stat_cubic(ARGIN_GRID,
 	ARGOUT_STAT,
 	ARG_PROP_CUBIC
 ){
-	PREPIN_GRID(1);
+	PREPIN_GRID(0);
 	PREPOUT_STAT;
 	PREP_CUBIC_PARAM;
 	const long nx=NX(mapin);
+	const long ny=NY(mapin);
 	for(long icol=start; icol<end; icol++){
 		RUNTIME_CUBIC;
 		dplocy=myfma(ostat->cols[icol].ystart, dy_in2, displacey);

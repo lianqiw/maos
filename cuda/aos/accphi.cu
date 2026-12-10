@@ -21,7 +21,9 @@
    cuda/sim.
 */
 /**
-   Ray tracing from map to loc with boundary check. Real input
+   Ray tracing from map to loc with boundary check. Real input. Points within one
+   grid step beyond the edge get the edge value (renormalized weights, see
+   edge_clamp()), as prop() in CPU.
    This is memory bound. So increasing # of points processed does not help.
 
    @param[in,out] out OPD at loc, accumulated into.
@@ -45,16 +47,18 @@ __global__ void map2loc_linear(Real* restrict out, const Real* restrict in,
 		int ix=Z(floor)(x);
 		int iy=Z(floor)(y);
 		x=x-ix; y=y-iy;
-		if(ix>=0&&ix<nx-1&&iy>=0&&iy<ny-1){
-			Real tmp=((+in[iy*nx+ix]*(1.f-x)+in[iy*nx+ix+1]*x)*(1.f-y)
-				+(+in[(iy+1)*nx+ix]*(1.f-x)+in[(iy+1)*nx+ix+1]*x)*y);
+		int ix0, ix1, iy0, iy1;
+		if(edge_clamp(ix0, ix1, ix, x, nx)&&edge_clamp(iy0, iy1, iy, y, ny)){
+			Real tmp=((+in[iy0*nx+ix0]*(1.f-x)+in[iy0*nx+ix1]*x)*(1.f-y)
+				+(+in[iy1*nx+ix0]*(1.f-x)+in[iy1*nx+ix1]*x)*y);
 			add_valid(out[i], alpha, tmp);
 		}
 	}
 }
 
 /**
-   Ray tracing from map to loc with boundary check. Complex input
+   Ray tracing from map to loc with boundary check. Complex input. Points within
+   one grid step beyond the edge get the edge value, see the real version.
 
    @param[in,out] out OPD at loc, accumulated into.
    @param[in] in Input map (only the real part is used), nx*ny.
@@ -77,9 +81,10 @@ __global__ void map2loc_linear(Real* restrict out, const Comp* restrict in,
 		int ix=Z(floor)(x);
 		int iy=Z(floor)(y);
 		x=x-ix; y=y-iy;
-		if(ix>=0&&ix<nx-1&&iy>=0&&iy<ny-1){
-			Real tmp=((+in[iy*nx+ix].x*(1.f-x)+in[iy*nx+ix+1].x*x)*(1.f-y)
-				+(+in[(iy+1)*nx+ix].x*(1.f-x)+in[(iy+1)*nx+ix+1].x*x)*y);
+		int ix0, ix1, iy0, iy1;
+		if(edge_clamp(ix0, ix1, ix, x, nx)&&edge_clamp(iy0, iy1, iy, y, ny)){
+			Real tmp=((+in[iy0*nx+ix0].x*(1.f-x)+in[iy0*nx+ix1].x*x)*(1.f-y)
+				+(+in[iy1*nx+ix0].x*(1.f-x)+in[iy1*nx+ix1].x*x)*y);
 			add_valid(out[i], alpha, tmp);
 		}
 	}
@@ -149,7 +154,8 @@ __global__ void map2loc_linear_wrap(Real* restrict out, const Real* restrict in,
 
 /**
    Ray tracing from map to loc with cubic interpolation and boundary check.
-   Points too close to the edge are skipped.
+   Points within the map are covered; near its edge, the stencil is cut and the
+   weights renormalized, as prop_grid_cubic() in CPU.
    This is memory bound. So increasing # of points processed does not help.
 
    @param[in,out] out OPD at loc, accumulated into.
@@ -171,41 +177,44 @@ __global__ void map2loc_cubic(Real* restrict out, const Real* restrict in,
 	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<nloc; i+=step){
 		Real x=loc[i][0]*dxi+dispx;
 		Real y=loc[i][1]*dyi+dispy;
-		int ix=Z(floor)(x); x=x-ix;
-		int iy=Z(floor)(y); y=y-iy;
-		Real fx[4], fy;
-		Real sum=0;
-		if(ix<1||ix>nx-3||iy<1||iy>ny-3){
+		if(!(x>=0&&x<=nx-1&&y>=0&&y<=ny-1)){
 			continue;/*out of range. */
 		}
+		int ix=Z(floor)(x); x=x-ix;
+		int iy=Z(floor)(y); y=y-iy;
+		Real fx[4], fy[4];
 		/*cc need to be in device memory for sm_13 to work.*/
 		fx[0]=(1.f-x)*(1.f-x)*(cc[3]+cc[4]*(1.f-x));
 		fx[1]=cc[0]+x*x*(cc[1]+cc[2]*x);
 		fx[2]=cc[0]+(1.f-x)*(1.f-x)*(cc[1]+cc[2]*(1.f-x));
 		fx[3]=x*x*(cc[3]+cc[4]*x);
-
-		fy=(1.f-y)*(1.f-y)*(cc[3]+cc[4]*(1.f-y));
+		fy[0]=(1.f-y)*(1.f-y)*(cc[3]+cc[4]*(1.f-y));
+		fy[1]=cc[0]+y*y*(cc[1]+cc[2]*y);
+		fy[2]=cc[0]+(1.f-y)*(1.f-y)*(cc[1]+cc[2]*(1.f-y));
+		fy[3]=y*y*(cc[3]+cc[4]*y);
+		Real sum=0;
+		if(ix>=1&&ix<=nx-3&&iy>=1&&iy<=ny-3){
 #pragma unroll
-		for(int kx=-1; kx<3; kx++){
-			sum+=fx[kx+1]*fy*in[(iy-1)*nx+kx+ix];
-		}
-
-		fy=cc[0]+y*y*(cc[1]+cc[2]*y);
+			for(int ky=-1; ky<3; ky++){
 #pragma unroll
-		for(int kx=-1; kx<3; kx++){
-			sum+=fx[kx+1]*fy*in[iy*nx+kx+ix];
-		}
-
-		fy=cc[0]+(1.f-y)*(1.f-y)*(cc[1]+cc[2]*(1.f-y));
-#pragma unroll
-		for(int kx=-1; kx<3; kx++){
-			sum+=fx[kx+1]*fy*in[(iy+1)*nx+kx+ix];
-		}
-
-		fy=y*y*(cc[3]+cc[4]*y);
-#pragma unroll
-		for(int kx=-1; kx<3; kx++){
-			sum+=fx[kx+1]*fy*in[(iy+2)*nx+kx+ix];
+				for(int kx=-1; kx<3; kx++){
+					sum+=fx[kx+1]*fy[ky+1]*in[(iy+ky)*nx+kx+ix];
+				}
+			}
+		} else{//near the edge: the stencil is cut and the weights renormalized, as prop_grid_cubic() in CPU
+			int kx0, kx1, ky0, ky1;
+			cubic_range(kx0, kx1, ix, nx);
+			cubic_range(ky0, ky1, iy, ny);
+			Real sumwt=0;
+			for(int ky=ky0; ky<ky1; ky++){
+				for(int kx=kx0; kx<kx1; kx++){
+					const Real wt=fx[kx+1]*fy[ky+1];
+					sum+=wt*in[(iy+ky)*nx+kx+ix];
+					sumwt+=wt;
+				}
+			}
+			if(Z(fabs)(sumwt)<=EPS) continue;
+			sum/=sumwt;
 		}
 		add_valid(out[i], alpha, sum);
 	}
