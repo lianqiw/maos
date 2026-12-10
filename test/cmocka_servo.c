@@ -16,11 +16,11 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /*
-  Tests of lib/servo.c (servo gain optimization, transfer functions, time
-  domain filtering, SHO) and the remaining parts of lib/kalman.c (SDE fitting
+  Tests of aos/servo.c (servo gain optimization, transfer functions, time
+  domain filtering, SHO) and the remaining parts of aos/kalman.c (SDE fitting
   variants, multi-rate kalman_test2).
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 
 #define TOL (1000*TEPS)

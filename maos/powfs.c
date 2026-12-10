@@ -29,7 +29,7 @@
    points, physical optics detection transfer function, LGS elongation transfer
    function, etc.
 
-   \todo isolate DTF, ETF, routines, make then generic interface and relocate to the lib folder.
+   \todo isolate DTF, ETF, routines, make then generic interface and relocate to the aos folder.
 
    Do not use sparse interpolation to replace ray tracing for fine sampled
    destination grid, especially cubic splines. The interpolation marix takes too
@@ -373,7 +373,7 @@ OMP_FOR_COLLAPSE(2, NTHREAD)
 /**
    Setup pyramid WFS based on configuration.
 
-   Todo: In order to move the implementation to lib/ the following changes are needed
+   Todo: In order to move the implementation to aos/ the following changes are needed
    - Generate loc/amp externally and supply here.
    - Handle misregistration externally. Different misregisration is used in simulation and reconstruction.
    - ...

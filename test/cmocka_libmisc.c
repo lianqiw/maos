@@ -16,13 +16,13 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /*
-  Tests of lib/libmisc.c (noise, CoG, polynomial fitting, wrapping and
-  interpolation helpers, distortion calibration, WFE vs field), lib/hyst.c
-  (DM hysteresis), lib/comb.c (star combinations), lib/cn2est.c (SLODAR Cn2
+  Tests of aos/libmisc.c (noise, CoG, polynomial fitting, wrapping and
+  interpolation helpers, distortion calibration, WFE vs field), aos/hyst.c
+  (DM hysteresis), aos/comb.c (star combinations), aos/cn2est.c (SLODAR Cn2
   estimation from synthesized gradients) and the remaining parts of
-  lib/turbulence.c.
+  aos/turbulence.c.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 
 /*mean and variance of an array*/

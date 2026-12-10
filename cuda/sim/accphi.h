@@ -19,7 +19,7 @@
 #define AOS_CUDA_ACCPHI_H
 #include "../math/cumath.h"
 #include "gpu_sim.h"
-#include "../lib/accphi.h"
+#include "../aos/accphi.h"
 void atm2loc(Real* phiout, const culoc_t& loc, Real hs, Real hc, Real thetax, Real thetay,
 	Real misregx, Real misregy, Real dt, int isim, Real atmalpha, cudaStream_t stream);
 

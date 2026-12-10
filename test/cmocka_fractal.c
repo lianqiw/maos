@@ -22,7 +22,7 @@
   test_accuracy, test_cov, test_corner, test_part, test_stfun, test_psd or
   test_cxx and wrote the results to files.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 
 #define TOL (1000*TEPS)

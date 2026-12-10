@@ -18,7 +18,7 @@
 #ifndef AOS_MAOS_TYPES_H
 #define AOS_MAOS_TYPES_H
 #include <pthread.h>
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 /**
    \file maos/types.h
    A few run time structs
@@ -73,7 +73,7 @@ typedef struct powfs_runtime_t{
 /**
    contains the data associated with a certain type of WFS. not
 necessarily physical optics WFS. The data of a Shack-Hartmann WFS are in the
-lib structs lenslet, det, model, and lgs (see shwfs.h); the pyramid WFS in pywfs.*/
+aos structs lenslet, det, model, and lgs (see shwfs.h); the pyramid WFS in pywfs.*/
 typedef struct powfs_t{
     /*Parameters about subapertures. */
     loc_t *saloc;       /**<lower left corner of the subaperture*/
@@ -148,7 +148,7 @@ typedef struct moao_t{
     int used;         /**<Whether this MOAO is used or not*/
     loccell *aloc;      /**<Actuator grid*/
     mapcell *amap;      /**<Points to aloc->map*/
-    moaofit_t *fit;     /**<The fitting operators (lib/moaofit.h): HA, NW, actslave*/
+    moaofit_t *fit;     /**<The fitting operators (aos/moaofit.h): HA, NW, actslave*/
     dmat *aimcc;      /**<used for tip/tilt removal from DM commands.*/
     lcell *actstuck;  /**<stuck actuators*/
     lcell *actfloat;  /**<floating actuators*/
@@ -202,7 +202,7 @@ typedef struct recon_t{
     invpsd_t *invpsd;  /**<data to apply inverse of psf to opd on xloc*/
     fractal_t *fractal;/**<data to apply fractal regularization on opd on xloc*/
     fdpcg_t *fdpcg;    /**<fdpcg preconditioner data.*/
-    tomo_op_t tomo;    /**<Inputs of the tomography operators (lib/tomo.h, the Mfun of RL and RR), referencing recon; set by setup_recon_tomo_op()*/
+    tomo_op_t tomo;    /**<Inputs of the tomography operators (aos/tomo.h, the Mfun of RL and RR), referencing recon; set by setup_recon_tomo_op()*/
     dcell *tomo_wfs;   /**<hs, thetax, thetay, misregx, misregy, misregc, delay of each WFS and the wind velocity vx, vy of each layer (prediction), referenced by tomo*/
     lmat *tomo_skip;   /**<WFS skipped in tomography, referenced by tomo*/
     dspcell *GP;        /**<Gradient operator from HXW. GX=GP*H for each wfs..*/

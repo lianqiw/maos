@@ -115,7 +115,7 @@ numerical accuracy. This case is not handled by fresnel_prop().
 
 # Implementation {#pop-impl}
 
-fresnel_prop() in \c lib/locfft.c implements the Fresnel propagation of a
+fresnel_prop() in \c aos/locfft.c implements the Fresnel propagation of a
 complex field (\c in, sampled at \c dxin) by a distance \c z at wavelength
 \c wvl. The argument \c method selects the algorithm:
 
@@ -140,5 +140,5 @@ input. fresnel_prop() is also available in Python through
 \c scripts/libaos.py.
 
 The far field (Fraunhofer) propagation from the pupil to the focal plane is
-done with FFTs, for example by locfft_psf() (\c lib/locfft.c) to compute the
+done with FFTs, for example by locfft_psf() (\c aos/locfft.c) to compute the
 science PSFs.

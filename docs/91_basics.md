@@ -81,8 +81,8 @@ order: the first index changes the fastest.
 
 MAOS uses a few structs to manage memory for basic math types. They are
 defined in \c math/type.h and the functions are declared in the \c math folder,
-except #loc_t, #pts_t, and #map_t, which are defined in \c lib/loc.h and
-\c lib/map.h.
+except #loc_t, #pts_t, and #map_t, which are defined in \c aos/loc.h and
+\c aos/map.h.
 Each array struct records its type (a magic number, see \ref sect-bin), the
 data pointer \c p, the dimensions \c nx (rows, the fast changing index) and
 \c ny (columns), optional \c keywords (a string saved with the data), and
@@ -216,9 +216,9 @@ macro of the header. Do not edit the per-type wrapper files.
 \subsection sect-specific-type Specific Types
 
 Types used by specific calculations are defined together with the code that
-uses them in the \c lib folder, for example \c propdata_t for ray tracing
-(\c lib/accphi.h), \c locfft_t for PSF computation (\c lib/locfft.h), and
-\c hyst_t for DM hysteresis (\c lib/hyst.h). The simulation specific structs
+uses them in the \c aos folder, for example \c propdata_t for ray tracing
+(\c aos/accphi.h), \c locfft_t for PSF computation (\c aos/locfft.h), and
+\c hyst_t for DM hysteresis (\c aos/hyst.h). The simulation specific structs
 are in \c maos/parms.h and \c maos/types.h (see \ref page93_maos).
 
 \section sect-bin Bin file format
@@ -343,7 +343,7 @@ Functions:
 - A utility function should handle only one major task to maximize
   reusability.
 
-- Input arguments to utility functions (in the \c lib folder) should be basic
+- Input arguments to utility functions (in the \c aos folder) should be basic
   types to maximize reusability. Input arguments to simulation functions (in
   the \c maos folder) can be wrapped (like \c parms_t or \c sim_t) to improve
   readability.

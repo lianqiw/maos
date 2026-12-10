@@ -15,10 +15,10 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 /*
-  Tests of the Shack-Hartmann WFS building blocks in lib/: average gradient
+  Tests of the Shack-Hartmann WFS building blocks in aos/: average gradient
   operator (mkg.c), Z-tilt operator (mkz.c), detector and elongation transfer
   functions (mkdtf.c), subaperture OTF (genotf.c), short exposure pixel
   intensities (gensei.c), matched filter (mtch.c), gradient estimation

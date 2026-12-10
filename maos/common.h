@@ -20,7 +20,7 @@
 #include <sys/time.h>
 #include <sys/times.h>
 #include <search.h>
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "parms.h"
 #include "types.h"
 #include "utils.h"

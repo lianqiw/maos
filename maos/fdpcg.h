@@ -19,7 +19,7 @@
    \file maos/fdpcg.h
 
    Fourier Domain Preconditioner for Tomography step. The implementation is in
-   lib/fdpcg.c.
+   aos/fdpcg.c.
 
 */
 #ifndef AOS_MAOS_FDPCG_H

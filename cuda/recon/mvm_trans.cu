@@ -17,7 +17,7 @@
 */
 //#include "wfs.h"
 #include "recon.h"
-#include "../lib/pcg.h"
+#include "../aos/pcg.h"
 #include "../sim/accphi.h"
 #include "../sim/cudata.h"
 

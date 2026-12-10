@@ -580,7 +580,7 @@ int npts=0;
    (CMD_DRAWSER with -draw_id), retrying every 60 seconds on failure, and
    reconnects after disconnection. Runs until keep_listen is cleared.
 
-   Protocol (see lib/draw.c): each message is DRAW_ENTRY, the payload length,
+   Protocol (see aos/draw.c): each message is DRAW_ENTRY, the payload length,
    and the command, followed by the payload, which is read into a buffer and
    parsed from it with the STREAD* macros (an older client sends commands
    without DRAW_ENTRY, which are read from the socket directly). A page is

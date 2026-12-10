@@ -21,7 +21,7 @@
 #include "../math/cumath.h"
 #include "../recon/recon.h"
 #include "perf.h"
-#include "../lib/atm.h"
+#include "../aos/atm.h"
 #include "wfs.h"
 #include "gpu_sim.h"
 extern int NGPU;
@@ -72,7 +72,7 @@ public:
     int igpu;
     /**<for accphi */
     curmat reserve;   /**<Reserve some memory in GPU*/
-    cuatm_t atm;     /**<atmosphere (cuda/lib), complete or windows moved by gpu_atm2gpu()*/
+    cuatm_t atm;     /**<atmosphere (cuda/aos), complete or windows moved by gpu_atm2gpu()*/
 
     cumapcell dmreal;/**<DM: array of cumap_t */
     cumapcell dmproj;/**<DM: array of cumap_t */

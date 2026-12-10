@@ -15,10 +15,10 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 /*
-  Tests of the pyramid wavefront sensor (lib/pywfs.c) using the library API
+  Tests of the pyramid wavefront sensor (aos/pywfs.c) using the library API
   with a small configuration. pywfs_mkg() is not tested since it caches the
   interaction matrix in a file; the interaction matrix is built here by
   poking modes with pywfs_ints() and pywfs_grad().

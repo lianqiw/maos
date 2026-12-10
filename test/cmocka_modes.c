@@ -15,10 +15,10 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 /*
-  Tests of modal bases in lib/: Zernike modes and their Kolmogorov / von
+  Tests of modal bases in aos/: Zernike modes and their Kolmogorov / von
   Karman covariance and KL modes (zernike.c), petal modes and petal phase
   retrieval (petal.c), disk harmonic (Fourier-Bessel) modes
   (bessel_mode.c), and hexagonal segments (segment.c).

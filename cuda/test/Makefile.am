@@ -1,7 +1,7 @@
 AM_CFLAGS=-I $(top_srcdir)
 AM_LDFLAGS=$(CUDA_LDFLAGS)
 #Only the GPU math (cuda/math) and the CPU math and sys: the tests of the GPU
-#functions of lib/*_gpu.h, which are compared with aos, are in test/.
+#functions of aos/*_gpu.h, which are compared with aos, are in test/.
 LDADD=../math/libcumath.la ../../math/libaomath.la $(CUDA_LIBS) $(EXEFULL_LIBS)
 #In the order of include:
 HEADER_LIB=gpu_test.h

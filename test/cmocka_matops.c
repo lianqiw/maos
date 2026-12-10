@@ -17,11 +17,11 @@
 */
 /*
   Unit tests for assorted matrix operations and the control related routines in
-  lib/. Ported from test_mat.c, where main() exited in the first call
+  aos/. Ported from test_mat.c, where main() exited in the first call
   (test_servo) so that none of the other tests ever ran, and most of them read
   or wrote files. All inputs are now synthesized in memory.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 
 #define TOL (1000*TEPS)

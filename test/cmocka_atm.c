@@ -20,7 +20,7 @@
   genscreen_str). Ported from test_atm.c, which generated a large screen and
   wrote it to file.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 
 #define TOL (100*TEPS)

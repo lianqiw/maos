@@ -23,7 +23,7 @@
 
 #include <getopt.h>
 #include <unistd.h>
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 
 /**
    Print the usage of psfiris.

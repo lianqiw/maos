@@ -16,13 +16,13 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /*
-  Tests of the configuration parser lib/readcfg.c. Entries are supplied as
+  Tests of the configuration parser aos/readcfg.c. Entries are supplied as
   key=value strings, the same way maos passes command line overrides. A few
   tests read existing .conf files from the source tree (read only). The
   parser has global state, so each test ends with close_config(), which also
   checks for unused entries.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 
 #define CONFDIR SRCDIR "/config/maos"

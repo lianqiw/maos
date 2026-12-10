@@ -18,7 +18,7 @@
 /**
    \file maos/fdpcg.c
    Fourier Domain Preconditioner for the tomography. The implementation is in
-   lib/fdpcg.c. This file collects its inputs from the parameters and the
+   aos/fdpcg.c. This file collects its inputs from the parameters and the
    reconstructor.
 */
 #include "common.h"

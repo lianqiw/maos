@@ -196,7 +196,7 @@ TYPE_ASSERT_SAME(dsp, fp, cell, fp);
   };ans;\
 })
 #undef CELLARR
-//ARR and MATARR are kept for types derived from dmat (map_t in lib/map.h)
+//ARR and MATARR are kept for types derived from dmat (map_t in aos/map.h)
 /**
    Check whether the object pointed by id is a cell array.
 

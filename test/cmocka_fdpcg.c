@@ -16,13 +16,13 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /*
-  Tests of the Fourier domain preconditioner (FDPCG) in lib/fdpcg.c: aperture
+  Tests of the Fourier domain preconditioner (FDPCG) in aos/fdpcg.c: aperture
   selection, permutation, gradient and propagation operators in the Fourier
   domain, assembly of the preconditioner matrix, and the block inversion and
   application of the preconditioner. Ported from test_fd.c, which read
   saloc.bin and SAA.bin and wrote the results to files.
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 
 #define TOL (1000*TEPS)

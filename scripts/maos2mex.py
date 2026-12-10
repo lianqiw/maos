@@ -4,7 +4,7 @@
 Usage:
     maos2mex.py [srcdir output]
 
-    srcdir: MAOS source tree (the directory containing maos/, lib/, mex/).
+    srcdir: MAOS source tree (the directory containing maos/, aos/, mex/).
     output: file to write.
     Without arguments, srcdir is the parent directory of this script and the
     output is maos2mex.h in the current directory.
@@ -13,7 +13,7 @@ Usage:
         scripts/maos2mex.py $(SRC_DIR) maos2mex.h
 
 Inputs:
-    Struct definitions parsed (with maos_parse.py) from srcdir/lib/*.h,
+    Struct definitions parsed (with maos_parse.py) from srcdir/aos/*.h,
     sys/scheduler_client.h, maos/parms.h and maos/types.h.
     Starting from sim_t, struct members that are themselves parsed structs
     are expanded recursively.
@@ -45,7 +45,7 @@ if not os.path.isdir(srcdir+'/maos/'):
 
 simu_all=list();
 
-headerlist=glob.glob(srcdir+'/lib/*.h')+[srcdir+'/math/geomtype.h'] #the structs of loc_t etc. are defined in math
+headerlist=glob.glob(srcdir+'/aos/*.h')+[srcdir+'/math/geomtype.h'] #the structs of loc_t etc. are defined in math
 headerlist.append(srcdir+'/sys/scheduler_client.h')
 headerlist.append(srcdir+'/maos/parms.h')
 headerlist.append(srcdir+'/maos/types.h')

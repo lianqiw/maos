@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Shack-Hartmann and pyramid wavefront sensors, science evaluation, and reconstruction on CPU or GPU from Python.
 
-The classes build the WFS from a few parameters with the MAOS lib routines in
+The classes build the WFS from a few parameters with the MAOS aos routines in
 aolib.so (through libaos.py) and compute the subaperture images and gradients
-with the CPU routines (gpu=None) or the GPU handles of lib/wfs_gpu.h (gpu=index
+with the CPU routines (gpu=None) or the GPU handles of aos/wfs_gpu.h (gpu=index
 of the CUDA device; aolib.so must be compiled with CUDA). Evl evaluates the
-wavefront error and PSF of OPDs on an aperture in the same way (lib/evl_gpu.h),
-and Atm makes the OPD of moving turbulence layers (lib/atm_gpu.h). Tomo estimates
+wavefront error and PSF of OPDs on an aperture in the same way (aos/evl_gpu.h),
+and Atm makes the OPD of moving turbulence layers (aos/atm_gpu.h). Tomo estimates
 the turbulence layers from the gradients of several WFS (minimum variance
 tomography) and Fit the DM commands that fit the layers, Moao those of a MOAO DM in
-each direction (lib/recon_gpu.h); Tomo.mvm() assembles the control matrix.
+each direction (aos/recon_gpu.h); Tomo.mvm() assembles the control matrix.
 The GPU keeps the data, work arrays, and FFT plans between calls; pass several
 frames at once to reduce the overhead of copying. The GPU computes in single
 precision.
@@ -144,7 +144,7 @@ class SHWFS:
         self._model=None
         self._rand=None
         self._cu=None
-        #subapertures, amplitude, and area, dropping those below saat (lib/shwfs.c)
+        #subapertures, amplitude, and area, dropping those below saat (aos/shwfs.c)
         lenslet, saloc, loc, amp, saa=aos.shwfs_lenslet_new({'order':order, 'D':D, 'din':Din, 'dx':dsa/nx,
             'saat':saat, 'reduce':1})
         self._lenslet=lenslet
@@ -279,7 +279,7 @@ class SHWFS:
         return res[0] if single else res
 
     def _make_model(self):
-        '''The model of the images for pixel processing, made by the lib functions that maos uses: the short
+        '''The model of the images for pixel processing, made by the aos functions that maos uses: the short
         exposure PSFs with the turbulence blur of r0 and L0 (and of the uplink for an LGS, shwfs_model_new()), the
         model images i0 and their derivatives (shwfs_model_i0(), with the ETF), and the matched filter
         (shwfs_model_mtch()), with the defaults of maos (powfs_common.conf).'''
@@ -436,7 +436,7 @@ class Dither:
     gradients to update(), which returns the gradients with the dithering removed. commands(n) gives those of the
     next n frames, so that update() can take several frames at once. The phase of the measured dithering is
     locked to the command (phase locked loop) and its amplitude estimated every pllrat frames; the images (or
-    gradients) are accumulated (dither_acc_add(), dither_acc_cycle() of lib/dither.h, as in maos), and every
+    gradients) are accumulated (dither_acc_add(), dither_acc_cycle() of aos/dither.h, as in maos), and every
     ograt of these cycles, after ogskip of them, the matched filter of wfs is remade from the average images and
     their derivatives measured with the dithering (mode='mf'), or the gain of each gradient, gradscale, is updated
     (mode='cog'; multiply the gradients by it).
@@ -822,7 +822,7 @@ def _grid(loc, ht):
 
 class Tomo:
     '''Minimum variance tomography of turbulence layers from Shack-Hartmann WFS gradients
-    (tomo_geom_new() of lib/tomo.h): the subapertures (dsa) whose centers are within the
+    (tomo_geom_new() of aos/tomo.h): the subapertures (dsa) whose centers are within the
     aperture D, the WFS OPD grid and the layers at dsa/pos, the biharmonic regularization
     of the layers for Fried parameter r0, a diagonal NEA, and the global tip/tilt removed
     from the gradients of the WFS with ttr (e.g., laser guide stars).
@@ -919,7 +919,7 @@ class Tomo:
         self.close()
 
 class Fit:
-    '''Fitting of deformable mirrors to the turbulence layers (dmfit_new() of lib/dmfit.h):
+    '''Fitting of deformable mirrors to the turbulence layers (dmfit_new() of aos/dmfit.h):
     the actuator commands that minimize the residual OPD over a circular aperture in a set of
     directions, with CG.
 
@@ -996,7 +996,7 @@ class Fit:
         self.close()
 
 class Moao:
-    '''Fitting of a multi-object adaptive optics (MOAO) DM in each direction (moaofit_new() of lib/moaofit.h):
+    '''Fitting of a multi-object adaptive optics (MOAO) DM in each direction (moaofit_new() of aos/moaofit.h):
     the commands that minimize the residual OPD over a circular aperture of the layers minus the common DMs
     in that direction, with CG.
 

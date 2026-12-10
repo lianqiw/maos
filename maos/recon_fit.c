@@ -21,7 +21,7 @@
 /**
    \file recon_fit.c
 
-   Contains routines that setup the DM fitting (dmfit_t of lib/dmfit.h) for reconstruction and WFS aliasing.
+   Contains routines that setup the DM fitting (dmfit_t of aos/dmfit.h) for reconstruction and WFS aliasing.
 
 */
 /**

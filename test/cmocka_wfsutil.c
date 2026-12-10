@@ -16,11 +16,11 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /*
-  Test WFS utilities moved from maos to lib: NEA conversions (lib/nea.c),
-  dithering (lib/dither.c), the pupil amplitude (loc_amp), and the parabolic peak
-  of a correlation (lib/libmisc.c).
+  Test WFS utilities moved from maos to aos: NEA conversions (aos/nea.c),
+  dithering (aos/dither.c), the pupil amplitude (loc_amp), and the parabolic peak
+  of a correlation (aos/libmisc.c).
 */
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 #include "unittest.h"
 
 /** NEA: Cholesky factor, its product, inverse, and the sparse matrix. */

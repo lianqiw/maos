@@ -132,7 +132,7 @@ function maybeDecompress(buffer) {
   }
 }
 //Parse one drawing message (a page) received from the scheduler into a drawData object. The buffer may be zstd
-//compressed (maybeDecompress). The format matches lib/draw.c and listen_draw() in tools/drawdaemon_io.c: a sequence
+//compressed (maybeDecompress). The format matches aos/draw.c and listen_draw() in tools/drawdaemon_io.c: a sequence
 //of DRAW_ENTRY, payload length, command, and payload (little endian). Floating point arrays use byteFloat bytes per
 //element (draw.float), which persists across messages. Parsing stops at draw.end; unknown commands are skipped
 //using the payload length. Errors are logged and the data parsed so far is returned.
