@@ -26,6 +26,11 @@
 
 	The built-in websocket server can avoid a proxy and let scheduler directly
 	write to the websocket. This is also mediated in this file.
+
+	When a websocket client drops without closing (e.g., the browser loses the
+	network), its drawing links are kept for WS_ORPHAN_SEC, queuing what maos
+	sends, so that maos keeps drawing. A client reconnecting with DRAW for the
+	same pid takes the link over and receives the queue (ws_proxy_adopt).
 */
 #ifdef HAVE_CONFIG_H
 #include "config.h" 
@@ -40,6 +45,89 @@
 
 static ws_proxy_t *ws_proxy=NULL;
 static int nws_proxy=0;
+static void ws_proxy_reset_read(ws_proxy_t *ws);
+#define WS_ORPHAN_SEC 60 /**<seconds a drawing link is kept for a reconnecting client after its client dropped*/
+#define WS_ORPHAN_MAX (32<<20) /**<drop the oldest droppable messages queued for a dropped client beyond this many bytes*/
+/**A message queued for the client of an orphaned link.*/
+typedef struct ws_msg_t{
+	char *buf;//the message
+	int nlen;//length of buf
+	int mode;//0: text, 1: binary
+	int drop;//may be dropped (large drawing data)
+	struct ws_msg_t *next;
+}ws_msg_t;
+/**
+   Free the messages queued for the client of a proxy link.
+
+   @param[in,out] ws The proxy link.
+*/
+static void ws_proxy_free_queue(ws_proxy_t *ws){
+	while(ws->qhead){
+		ws_msg_t *m=ws->qhead;
+		ws->qhead=m->next;
+		free(m->buf);
+		free(m);
+	}
+	ws->qtail=NULL;
+	ws->nq=0;
+}
+/**
+   Queue a message for the client of an orphaned link. Beyond WS_ORPHAN_MAX, the
+   oldest droppable messages are dropped, as for a slow client (the newer ones
+   are kept).
+
+   @param[in,out] ws The proxy link.
+   @param[in] buf The message. The queue takes it over.
+   @param[in] nlen Length of the message.
+   @param[in] mode 0: text, 1: binary.
+*/
+static void ws_proxy_queue(ws_proxy_t *ws, char *buf, int nlen, int mode){
+	ws_msg_t *m=mycalloc(1, ws_msg_t);
+	m->buf=buf;
+	m->nlen=nlen;
+	m->mode=mode;
+	m->drop=(mode==1 && nlen>1024);
+	if(ws->qtail){
+		ws->qtail->next=m;
+	}else{
+		ws->qhead=m;
+	}
+	ws->qtail=m;
+	if(m->drop) ws->nq+=(size_t)nlen;
+	for(ws_msg_t **pp=&ws->qhead; *pp && ws->nq>WS_ORPHAN_MAX;){
+		ws_msg_t *p=*pp;
+		if(p->drop && p!=m){
+			*pp=p->next;
+			if(ws->qtail==p){//not reached as m is last
+				ws->qtail=NULL;
+			}
+			ws->nq-=(size_t)p->nlen;
+			free(p->buf);
+			free(p);
+		}else{
+			pp=&p->next;
+		}
+	}
+}
+/**
+   Clear a proxy link: close the socket passed to maos and free the messages
+   being received or queued. The socket read from (fd) is not touched.
+
+   @param[in,out] ws The proxy link.
+*/
+static void ws_proxy_clear(ws_proxy_t *ws){
+	if(ws->fd_remote>0) close(ws->fd_remote);//notify maos that the proxy is closed
+	ws->fd_remote=-1;
+	ws->fd=-1;
+	ws_proxy_reset_read(ws);
+	ws_proxy_free_queue(ws);
+	ws->ismonitor=0;
+	ws->extfd=0;
+	ws->userdata=NULL;
+	ws->pid=0;
+	ws->orphan=0;
+	ws->ended=0;
+}
 /**
    Find the proxy link that reads from fd.
 
@@ -78,12 +166,13 @@ static void ws_proxy_add(ws_proxy_t ws){
 			jws=iws;//replace existing entry
 			break;
 		}
-		if(jws==-1 && ws_proxy[iws].fd==-1){
+		if(jws==-1 && ws_proxy[iws].fd==-1 && !ws_proxy[iws].orphan){
 			jws=iws;//save insert location
 		}
 	}
 	if(jws!=-1){
 		ws_proxy_reset_read(&ws_proxy[jws]);//a stale entry with the same fd
+		ws_proxy_free_queue(&ws_proxy[jws]);
 	}else{
 		jws=nws_proxy;
 		nws_proxy++;
@@ -106,27 +195,29 @@ static void ws_proxy_add(ws_proxy_t ws){
    @param[in] userdata Parameter to identify the client.
    @param[in] toclose Close the socket if set.
    @param[in] keep_monitor Keep the link of a direct monitor (whose socket is the client itself).
+   @param[in] keep_draw Keep the open drawing links for a reconnecting client (see ws_proxy_adopt).
 */
-static void ws_proxy_remove_do(void *userdata, int toclose, int keep_monitor){
+static void ws_proxy_remove_do(void *userdata, int toclose, int keep_monitor, int keep_draw){
 	int found=0;
 	for(int iws=0; iws<nws_proxy; iws++){
-		if(ws_proxy[iws].userdata==userdata && !(keep_monitor && ws_proxy[iws].ismonitor)){
+		ws_proxy_t *ws=&ws_proxy[iws];
+		if(ws->userdata==userdata && !ws->orphan && !(keep_monitor && ws->ismonitor)){
 			found=1;
-			if(ws_proxy[iws].ismonitor){
-				monitor_remove(ws_proxy[iws].fd);
+			if(keep_draw && !ws->ismonitor && !ws->extfd && ws->fd>=0){
+				dbg_time("keep drawing link %d of pid %d for %d seconds for the client to reconnect.\n",
+					ws->fd, ws->pid, WS_ORPHAN_SEC);
+				ws->orphan=myclockd();
+				ws->userdata=NULL;
+				continue;
 			}
-			if(ws_proxy[iws].fd>=0 && !ws_proxy[iws].extfd){//-1 if the link is already closed by ws_proxy_read
-				listen_port_del(ws_proxy[iws].fd, toclose, "ws_proxy_remove");
+			if(ws->ismonitor){
+				monitor_remove(ws->fd);
 			}
-			//info_time("ws_proxy_remove: fd=%d for %p\n", ws_proxy[iws].fd, userdata);
-			if(ws_proxy[iws].fd_remote>0)close(ws_proxy[iws].fd_remote);//notify maos that the proxy is closed
-			
-			ws_proxy[iws].fd_remote=-1;
-			ws_proxy[iws].fd=-1;
-			ws_proxy_reset_read(&ws_proxy[iws]);
-			ws_proxy[iws].ismonitor=0;
-			ws_proxy[iws].extfd=0;
-			ws_proxy[iws].userdata=NULL;
+			if(ws->fd>=0 && !ws->extfd){//-1 if the link is already closed by ws_proxy_read
+				listen_port_del(ws->fd, toclose, "ws_proxy_remove");
+			}
+			//info_time("ws_proxy_remove: fd=%d for %p\n", ws->fd, userdata);
+			ws_proxy_clear(ws);
 		}
 	}
 	if(!found){
@@ -139,9 +230,68 @@ static void ws_proxy_remove_do(void *userdata, int toclose, int keep_monitor){
 
    @param[in] userdata Parameter to identify the client.
    @param[in] toclose Close the socket if set.
+   @param[in] keep_draw Keep the drawing links for WS_ORPHAN_SEC for a reconnecting client.
+   Set when the client dropped without a websocket close.
 */
-void ws_proxy_remove(void *userdata, int toclose){
-	ws_proxy_remove_do(userdata, toclose, 0);
+void ws_proxy_remove(void *userdata, int toclose, int keep_draw){
+	ws_proxy_remove_do(userdata, toclose, 0, keep_draw);
+}
+/**
+   Close the orphaned drawing links that no client has taken over within
+   WS_ORPHAN_SEC. Called periodically.
+*/
+void ws_proxy_expire(void){
+	const double now=myclockd();
+	for(int iws=0; iws<nws_proxy; iws++){
+		ws_proxy_t *ws=&ws_proxy[iws];
+		if(ws->orphan && now>ws->orphan+WS_ORPHAN_SEC){
+			dbg_time("close drawing link %d of pid %d: no client reconnected.\n", ws->fd, ws->pid);
+			if(ws->fd>=0){
+				listen_port_del(ws->fd, 1, "ws_proxy_expire");
+			}
+			ws_proxy_clear(ws);
+		}
+	}
+}
+/**
+   Hand an orphaned drawing link of pid to a client and send it the queued
+   messages.
+
+   @param[in] pid The pid that the client asks DRAW for.
+   @param[in] ws The client: userdata, forward, and close_client are used.
+   @return 1 if a link was taken over, 0 otherwise.
+*/
+static int ws_proxy_adopt(int pid, const ws_proxy_t *ws){
+	if(pid<=0) return 0;
+	for(int iws=0; iws<nws_proxy; iws++){
+		ws_proxy_t *wo=&ws_proxy[iws];
+		if(wo->orphan && wo->pid==pid){
+			dbg_time("client %p takes over the drawing link %d of pid %d with %s queued.\n",
+				ws->userdata, wo->fd, pid, wo->qhead?"messages":"nothing");
+			wo->userdata=ws->userdata;
+			wo->forward=ws->forward;
+			wo->close_client=ws->close_client;
+			wo->orphan=0;
+			while(wo->qhead){//if the client fails, its handler keeps the link again (ws_proxy_remove)
+				ws_msg_t *m=wo->qhead;
+				wo->qhead=m->next;
+				wo->forward(m->buf, m->nlen, m->mode, wo->userdata);
+				free(m->buf);
+				free(m);
+			}
+			wo->qtail=NULL;
+			wo->nq=0;
+			if(wo->ended){//the sender is gone: the client does not wait for more data
+				void *userdata=wo->userdata;
+				void (*close_client)(void *)=wo->close_client;
+				if(wo->fd>=0) listen_port_del(wo->fd, 1, "ws_proxy_adopt");
+				ws_proxy_clear(wo);
+				if(close_client) close_client(userdata);
+			}
+			return 1;
+		}
+	}
+	return 0;
 }
 /**
    Obtain the server socket number for the proxy link of a client. The link of
@@ -218,13 +368,27 @@ static int ws_proxy_read(struct pollfd *pfd, int flag){
 			const int nlen=ws->rlen;
 			const int mode=ws->rhead[2]==-1?0:1;
 			ws->rbuf=NULL; ws->nrbuf=0; ws->rlen=0; ws->nrhead=0;
+			if(mode && ws->rhead[2]==DRAW_PID && nlen>=(int)(sizeof(ws->rhead)+sizeof(int))){
+				memcpy(&ws->pid, buf+sizeof(ws->rhead), sizeof(int));//identifies the link for a reconnecting client
+			}
+			if(ws->orphan){//no client: keep it for a reconnecting one
+				ws_proxy_queue(ws, buf, nlen, mode);
+				continue;
+			}
 			const int fail=ws->forward(buf, nlen, mode, ws->userdata);
-			free(buf);
 			if((iws=ws_proxy_find(sock))<0){//the link is removed, e.g., the client is closed.
+				free(buf);
 				return 0;
 			}
-			if(fail){
-				ans=-1;
+			if(fail){//the client dropped: keep the link and the message for a reconnecting client
+				ws=&ws_proxy[iws];
+				dbg_time("client %p failed. keep drawing link %d of pid %d for %d seconds for it to reconnect.\n",
+					ws->userdata, sock, ws->pid, WS_ORPHAN_SEC);
+				ws->orphan=myclockd();
+				ws->userdata=NULL;
+				ws_proxy_queue(ws, buf, nlen, mode);
+			}else{
+				free(buf);
 			}
 			continue;
 		}
@@ -254,6 +418,12 @@ static int ws_proxy_read(struct pollfd *pfd, int flag){
 		}
 	}
 	if(ans){//listen_port closes the socket.
+		if(ws_proxy[iws].orphan){//keep the queued messages for a reconnecting client
+			ws_proxy[iws].ended=1;
+			ws_proxy[iws].fd=-1;
+			ws_proxy_reset_read(&ws_proxy[iws]);
+			return ans;
+		}
 		if(ws_proxy[iws].fd_remote>0) close(ws_proxy[iws].fd_remote);
 		ws_proxy[iws].fd_remote=-1;
 		ws_proxy[iws].fd=-1;
@@ -366,9 +536,12 @@ void ws_proxy_command(char *in, size_t len, ws_proxy_t ws){
 			int sock=ws_proxy_get_fd(ws.userdata);
 			if(sock>-1){
 				dbg_time("Reopen drawing for %p.\n", ws.userdata);
-				ws_proxy_remove_do(ws.userdata, 1, 1);
+				ws_proxy_remove_do(ws.userdata, 1, 1, 0);
 			}
-			
+			if(ws_proxy_adopt(pid, &ws)){//a client reconnecting after it dropped
+				continue;
+			}
+
 			int sv2[2];//socket pair for communication.
 			/*one end of sv2 will be passed back to call, the other end of sv2 will be passed to drawdaemon.*/
 			if(!socketpair(AF_UNIX, SOCK_STREAM, 0, sv2)){

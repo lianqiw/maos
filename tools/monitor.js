@@ -160,8 +160,8 @@ function App() {
         sendActivity(ACTIVE_HIDDEN, host);//not asked for plots while another monitor is visible
       }
     };
-    ws.onclose = () => {
-      console.log(now(), `Monitor disconnected from ${host}`);
+    ws.onclose = (event) => {
+      console.log(now(), `Monitor disconnected from ${host} (code ${event.code}${event.reason ? ' ' + event.reason : ''}, ${event.wasClean ? 'clean' : 'not clean'})`);
       delete wssRef.current[host];//websocket cannot be reused.
       setWss((oldVal) => ({ ...oldVal, [host]: oldVal[host] === undefined ? undefined : false }))//undefined: remove. we keep ws for reconnction
       reconnect(host)

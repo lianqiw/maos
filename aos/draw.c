@@ -91,7 +91,9 @@ typedef struct list_t{
      draw_single, never waits for a blocked write.
    - The per connection mutex wlock serializes writes to fd so that messages
      from different threads are not interleaved. Failing to TRYLOCK it means
-     the line is busy (frames are then skipped when draw_single==1).
+     the line is busy (frames are then skipped when draw_single==1). It also
+     protects the field marked (W): after a write fails, the threads that
+     still hold the connection skip it without reporting again.
    - A thread that uses the connections takes a snapshot of the list with a
      reference on each node under lock (sock_get()), uses them without lock,
      and drops the references (sock_put()). The list holds one reference.
@@ -108,6 +110,7 @@ typedef struct sockinfo_t{
 	int listening;//thread is valid
 	pthread_t thread;//thread that is listening
 	pthread_mutex_t wlock;//serializes writes to fd
+	int failed;//(W) a write failed; later writes are skipped
 	int nref;//(L) number of references. The list holds one.
 	int removed;//(L) removed from the list
 	int reuse;//(L) send the socket to the scheduler for reuse when freed
@@ -812,8 +815,11 @@ end2:
 	if(bufsize && !ans){
 		block_signal(1);//do not interrupt a message
 		LOCK(ps->wlock);
-		if(stwrite(ps->fd,buf,bufsize)){
+		if(ps->failed){//already reported and removed
+			ans=-1;
+		}else if(stwrite(ps->fd,buf,bufsize)){
 			info("write to %d failed: %s\n",ps->fd,strerror(errno));
+			ps->failed=1;
 			ans=-1;
 		}
 		UNLOCK(ps->wlock);
@@ -854,11 +860,12 @@ static int send_buf(const char *fig, const char *fn, char *buf, size_t bufsize, 
 			block_signal(1);//do not interrupt a message
 			if(use_udp){
 				error("To be implemented\n");//use sendmmsg with GSO is fastest.
-			} else{
-				if(stwrite(p->fd, buf, bufsize)){
-					info("write to %d failed: %s\n", p->fd, strerror(errno));
-					failed=1;
-				}
+			} else if(p->failed){//another thread failed to write to it: it is already reported and removed
+				ans=-1;
+			} else if(stwrite(p->fd, buf, bufsize)){
+				info("write to %d failed: %s\n", p->fd, strerror(errno));
+				p->failed=1;
+				failed=1;
 			}
 			block_signal(0);
 			UNLOCK(p->wlock);

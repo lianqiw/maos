@@ -1208,6 +1208,7 @@ static void scheduler_timeout(void){
 	//Process job queue
 	process_queue();
 	draw_wait_fallback();
+	ws_proxy_expire();//close the drawing links kept for clients that did not reconnect
 	//respond to heatbeat of saved sockets
 
 	if(thistime>=(lasttime3+3)){

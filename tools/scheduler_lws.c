@@ -276,7 +276,7 @@ callback_maos(struct lws *wsi, enum lws_callback_reasons reason, void *user, voi
 			free(pdata);
 		}
 		free(pss->rbuf); pss->rbuf=NULL; pss->nrbuf=0;
-		ws_proxy_remove(pss, 1);
+		ws_proxy_remove(pss, 1, 0);
 		break;
 
 	case LWS_CALLBACK_PROTOCOL_DESTROY://upon server exits

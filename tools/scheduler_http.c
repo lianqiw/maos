@@ -82,6 +82,7 @@ typedef struct http_context_t{
 	int handshake;//TLS handshake in progress. 1: waiting to read, 2: waiting to write
 	int closing;//close the connection once the output queue is sent
 	int aborted;//close the connection at the next event (the socket is shut down)
+	int err;//why the last read or write failed: errno (>0), the TLS error (<0), or 0 if closed by the peer
 	int (*handler)(struct pollfd*, int);//listen_port handler of the connection
 	const char *hname;//name of the handler
 }http_context_t;
@@ -202,7 +203,9 @@ static ssize_t http_read_some(http_context_t *ctx, char *buf, size_t nbuf){
 		int ans=SSL_read(ctx->ssl, (void*)buf, (int)(nbuf>INT_MAX?INT_MAX:nbuf));
 		if(ans>0) return ans;
 		int err=SSL_get_error(ctx->ssl, ans);
-		return (err==SSL_ERROR_WANT_READ||err==SSL_ERROR_WANT_WRITE)?0:-1;
+		if(err==SSL_ERROR_WANT_READ||err==SSL_ERROR_WANT_WRITE) return 0;
+		ctx->err=err==SSL_ERROR_ZERO_RETURN?0:(err==SSL_ERROR_SYSCALL&&errno?errno:-err);
+		return -1;
 	}
 #endif
 	ssize_t ans;
@@ -211,7 +214,19 @@ static ssize_t http_read_some(http_context_t *ctx, char *buf, size_t nbuf){
 	}while(ans<0 && errno==EINTR);
 	if(ans>0) return ans;
 	if(ans<0 && (errno==EAGAIN||errno==EWOULDBLOCK)) return 0;
+	ctx->err=ans<0?errno:0;
 	return -1;
+}
+/**
+   Why the last read or write of a connection failed.
+
+   @param[in] ctx The context.
+   @return The reason (static or the system message).
+*/
+static const char *http_strerr(const http_context_t *ctx){
+	if(ctx->err>0) return strerror(ctx->err);
+	if(ctx->err<0) return "TLS error";
+	return "closed by the peer";
 }
 /**
    Write as much data as the socket accepts without blocking.
@@ -227,7 +242,9 @@ static ssize_t http_write_some(http_context_t *ctx, const char *buf, size_t nbuf
 		int ans=SSL_write(ctx->ssl, buf, (int)(nbuf>INT_MAX?INT_MAX:nbuf));//SSL_MODE_ENABLE_PARTIAL_WRITE
 		if(ans>0) return ans;
 		int err=SSL_get_error(ctx->ssl, ans);
-		return (err==SSL_ERROR_WANT_READ||err==SSL_ERROR_WANT_WRITE)?0:-1;
+		if(err==SSL_ERROR_WANT_READ||err==SSL_ERROR_WANT_WRITE) return 0;
+		ctx->err=err==SSL_ERROR_SYSCALL&&errno?errno:-err;
+		return -1;
 	}
 #endif
 	ssize_t ans;
@@ -236,6 +253,7 @@ static ssize_t http_write_some(http_context_t *ctx, const char *buf, size_t nbuf
 	}while(ans<0 && errno==EINTR);
 	if(ans>=0) return ans;
 	if(errno==EAGAIN||errno==EWOULDBLOCK) return 0;
+	ctx->err=errno;
 	return -1;
 }
 /**
@@ -287,7 +305,8 @@ static void http_abort(http_context_t *ctx, const char *reason){
 */
 static int http_conn_close(http_context_t *ctx){
 	const int fd=ctx->fd;
-	ws_proxy_remove((void*)(long)fd, 1);
+	//Without a websocket close (closing), the client dropped (e.g., the network): keep its drawing links for it to reconnect.
+	ws_proxy_remove((void*)(long)fd, 1, !ctx->closing);
 	http_context_remove(ctx);
 	listen_port_del(fd, 1, "http_conn_close");
 	return -1;
@@ -303,7 +322,9 @@ static int http_flush(http_context_t *ctx){
 		http_out_t *o=ctx->ohead;
 		ssize_t n=http_write_some(ctx, o->buf+o->off, o->len-o->off);
 		if(n<0){
-			http_abort(ctx, "write failed");
+			char reason[80];
+			snprintf(reason, sizeof(reason), "write failed: %s", http_strerr(ctx));
+			http_abort(ctx, reason);
 			return -1;
 		}else if(n==0){
 			break;
@@ -919,6 +940,7 @@ static int ws_receive(struct pollfd *pfd, int flag){
 	}
 	if(flag==-1){//server asks the client to close
 		ws_write_close(ctx);//best effort
+		ctx->closing=1;
 		return ws_fail(ctx, "listen_sock requests shutdown");
 	}
 	if(ctx->aborted){
@@ -933,7 +955,7 @@ static int ws_receive(struct pollfd *pfd, int flag){
 			return -1;//closed by ws_fail
 		}
 		if(eof){
-			return ws_fail(ctx, "connection is closed");
+			return ws_fail(ctx, "connection is closed: %s", http_strerr(ctx));
 		}
 	}
 	if(ctx->aborted || (ctx->closing && !ctx->ohead)){

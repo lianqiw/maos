@@ -27,7 +27,8 @@ function lpfDrawdata(newData, oldData, lpf){
     console.log(now(), err);
   }
 }
-const DRAW_RECONNECT_MAX = 5;//attempts to reconnect a drawing tab whose connection dropped, 3, 6, ... seconds apart
+const DRAW_RECONNECT_MAX = 5;//attempts to reconnect a drawing tab whose connection dropped, after 0.5, 3, 6, ... seconds
+//(within the 60 seconds that the scheduler keeps the link to maos for it)
 const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo, drawOpenRef, removeDraw}) => {
   //Notice that the state variables do CHANGE at every re-rendering. It just does not change within a rendering
   const { useState, useEffect, useRef } = React;
@@ -110,17 +111,18 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo, drawOpenRe
           const n = (reconnectRef.current[job] || 0) + 1;
           if (n <= DRAW_RECONNECT_MAX) {
             reconnectRef.current[job] = n;
-            console.log(now(), `Drawdaemon reconnects to ${job} in ${3 * n} seconds`);
+            const delay = n == 1 ? 500 : 3000 * (n - 1);
+            console.log(now(), `Drawdaemon reconnects to ${job} in ${delay / 1000} seconds`);
             setTimeout(() => {//unless the tab is closed, reconnected, or used by a new request meanwhile
               if (!wssRef.current[job] && jobRef.current[job] && jobRef.current[job]['pid'] === pidRun) {
                 drawOpenRef.current[job] = true;
                 connect(hostname0, job, pidRun);
               }
-            }, 3000 * n);
+            }, delay);
           }
         }
       }
-      console.log(now(), `Drawdaemon disconnected from ${job}`);
+      console.log(now(), `Drawdaemon disconnected from ${job} (code ${event.code}${event.reason ? ' ' + event.reason : ''}, ${event.wasClean ? 'clean' : 'not clean'})`);
     };
     ws.onerror = (err) => {
       console.error(now(), hostname, "Drawdaemon connection error", err);

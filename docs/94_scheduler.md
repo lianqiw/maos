@@ -59,7 +59,14 @@ is queued and sent to the monitor that the user is using
 The monitors report the activity with \c CMD_ACTIVE (GTK) or \c ACTIVE
 (browser). The first browser that answers with \c DRAW is used; the
 connections of the others are closed. When the drawing link to \c maos ends,
-or cannot be set up, the browser connection is closed too.
+or cannot be set up, the browser connection is closed too. When the browser
+connection drops without a websocket close (e.g., the browser loses the
+network), the scheduler keeps the drawing link for 60 seconds, so that \c maos
+keeps drawing, and queues what \c maos sends (dropping the oldest large
+messages beyond 32 MB). A browser that asks \c DRAW for the pid of that
+\c maos (from its \c DRAW_PID message) within this time takes the link over
+and receives the queue; the browser does so 0.5, 3, 6, ... seconds after the
+drop.
 
 When \c maos exits, \c draw() saves its drawing connections in the scheduler,
 and the next \c maos reuses one instead of asking for a new one, so plots stay

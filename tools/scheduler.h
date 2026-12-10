@@ -36,6 +36,14 @@ typedef struct ws_proxy_t{
 	char *rbuf;//the message being received
 	int nrbuf;//bytes of rbuf received
 	int rlen;//length of rbuf (payload, plus rhead for binary data)
+	//A drawing link whose client dropped without a websocket close (e.g., the browser lost the network) is kept
+	//for WS_ORPHAN_SEC, queuing what maos sends, and handed to a client that asks DRAW for the same pid.
+	int pid;//pid of the process drawing on the link (from its DRAW_PID message)
+	double orphan;//time the client dropped (myclockd()), 0 if the link has a client
+	int ended;//the sender closed the link while it is orphaned
+	struct ws_msg_t *qhead;//messages queued while orphaned
+	struct ws_msg_t *qtail;//last queued message
+	size_t nq;//bytes of droppable messages queued
 }ws_proxy_t;
 void runned_remove(int pid);
 void running_kill(int pid);
@@ -46,7 +54,8 @@ void monitor_add(int sock, int flag, int (*func)(char*buf, int nlen, int mode, v
 void monitor_remove(int sock);
 void monitor_activity(int sock, int what);
 void ws_proxy_command(char* in, size_t len, ws_proxy_t ws);
-void ws_proxy_remove(void *userdata, int toclose);
+void ws_proxy_remove(void *userdata, int toclose, int keep_draw);
+void ws_proxy_expire(void);
 #if HAS_LWS
 int  start_lws(short port);
 #endif
