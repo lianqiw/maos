@@ -354,6 +354,9 @@ void* wfsgrad_iwfs(thread_t* info){
 			loc_add_ptt(opd, ptt, powfs[ipowfs].loc);
 		}
 		mode_screen_add(opd, powfs[ipowfs].hpetal, simu->petal_ts, isim, 1);
+		if(parms->recon.petal==2){//petal actuator
+			mode_screen_add(opd, powfs[ipowfs].hpetal, simu->petal_cmd, isim, -1);
+		}
 		mode_screen_add(opd, powfs[ipowfs].hseg, simu->segment_ts, isim, 1);
 		mode_screen_add(opd, powfs[ipowfs].hseg, simu->segment_cmd, isim, -1);
 		/* Add surface error*/

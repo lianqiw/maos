@@ -626,19 +626,23 @@ static inline mxArray *cn2est2mx(cn2est_t *cn2est){
 
 }
 /**
-   Convert the dtf_t array (one per wavelength) to a Matlab struct array with fields nominal and si.
+   Convert the dtf_t array (one per wavelength) to a Matlab struct array with fields nominal, si, sx, sy, ex, and ey.
 
    @param[in] dtf Array of dtf_t, one per wavelength. The count is taken from dtf->nwvl.
    @return New Matlab struct array. Data is copied.
 */
 static inline mxArray *dtf2mx(dtf_t *dtf){
-    const int nfield=2;
-    const char *fieldnames[]={"nominal","si"};
+    const int nfield=6;
+    const char *fieldnames[]={"nominal","si","sx","sy","ex","ey"};
     mxArray *A=mxCreateStructMatrix(dtf->nwvl,1,nfield,fieldnames);
     for(int iwvl=0; iwvl<dtf->nwvl; iwvl++){
 	int pos=0;
 	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].nominal));
 	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].si));
+	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].sx));
+	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].sy));
+	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].ex));
+	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].ey));
 	if(pos!=nfield){
 	    error("Invalid number of elements\n");
 	}

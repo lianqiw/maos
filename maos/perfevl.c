@@ -322,6 +322,9 @@ void* perfevl_ievl(thread_t* info){
 		}
 		if(parms->sim.evlol) continue;
 		TIM(2);
+		if(parms->recon.petal==2){//petal actuator
+			mode_screen_add(iopdevl, aper->hpetal, simu->petal_cmd, isim, -1);
+		}
 		mode_screen_add(iopdevl, aper->hseg, simu->segment_cmd, isim, -1);//segment control
 		if(simu->telfocusreal){
 			loc_add_focus(iopdevl, aper->locs, -P(P(simu->telfocusreal,0),0));

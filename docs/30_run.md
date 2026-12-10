@@ -846,17 +846,25 @@ Random differential petal piston is enabled by
 Petal piston is controlled with \c recon.petal=1, which uses phase retrieval on
 the PSFs of the low order WFS. These WFS must use physical optics (\c
 powfs.phystep not -1). Its timing is set by \c
-recon.petaldtrat and \c recon.petalstep, \c recon.petalnrep sets the number of
+recon.petaldtrat and \c recon.petalstep, its integrator gain by \c
+recon.petalgain, \c recon.petalnrep sets the number of
 phase retrieval iterations, and \c recon.petaltt selects whether
 tip/tilt modes are included. If \c aper.petal does not set the number of
-petals, \c recon.petal uses 6. For example, to simulate and control both,
+petals, \c recon.petal uses 6. With \c recon.petal=1, the estimate is
+corrected with the ground DM, and the reference vectors of the high order WFS
+are offset so that their loop keeps the correction. With \c recon.petal=2,
+it updates a separate petal actuator command in the pupil instead, as
+segment control does: the petal modes are corrected with the petal modes
+themselves (for example, with segmented mirror pistons), so the correction has
+no DM fitting error, and the DM and the high order WFS reference vectors are not
+changed. For example, to simulate and control both,
 
       maos powfs.phystep=[0 0 0] aper.segment_rms=[100 0] recon.segment=1 aper.petal_rms=100 recon.petal=1
 
 With \c plot.run=1, the simulated error, the control command and the residual
 on the science aperture are plotted separately for petals and segments in the
-\c Pupil tab. The petal command and residual are in the petal mode space, as
-the petal correction is applied through the DM. The time
+\c Pupil tab. The petal command and residual are in the petal mode space;
+with \c recon.petal=1, the correction is applied through the DM. The time
 history of the petal estimate (\c Petal) and of the RMS segment estimate,
 command, and simulated input (\c Segment) are plotted in the \c Res tab along with the wavefront
 error.

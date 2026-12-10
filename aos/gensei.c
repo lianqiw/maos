@@ -355,8 +355,6 @@ void gensei(dcell** pi0, dcell** pgx, dcell** pgy, cccell** pfotf,
 	}
 
 	for(int iwvl=0; iwvl<nwvl; iwvl++){
-		const comp* Ux=P(dtf[iwvl].Ux);
-		const comp* Uy=P(dtf[iwvl].Uy);
 		const real norm=1./(real)(notfx*notfy);
 		const ccell* petf=etf?etf[iwvl].etf:0;
 		for(int ii0=0; ii0<ni0; ii0++){
@@ -364,7 +362,7 @@ void gensei(dcell** pi0, dcell** pgx, dcell** pgy, cccell** pfotf,
 
 			dcell* psepsf=PR(sepsfs, ii0, iwvl);
 			real* angles=(gxyrot)?P(PR(gxyrot, ii0, 0)):0;
-			ccell* se_cache=ccellnew_same(2, MAXTHREAD, notfx, notfy);
+			ccell* se_cache=ccellnew_same(1, MAXTHREAD, notfx, notfy);
 
 OMP_FOR(NTHREAD)
 			for(long isa=0; isa<nsa; isa++){
@@ -379,17 +377,14 @@ OMP_FOR(NTHREAD)
 #ifdef _OPENMP
 				ith=omp_get_thread_num();
 #endif
-#define seotfj P(se_cache,0,ith)
-#define seotfk P(se_cache,1,ith)
+#define seotfk P(se_cache,0,ith)
 				/*if(!seotfk){
 					seotfk=cnew(notfx, notfy);
 				}*/
 				dmat* nominal=NULL;
-				dsp* si=NULL;
 				if(!etf){
 					nominal=PR(dtf[iwvl].nominal, isa, ii0);
 				}
-				si=PR(dtf[iwvl].si, isa, ii0);
 				real pgrad[2]={0,0};
 
 				if(goff){//convert goff in radian to sepsf pixel unit.
@@ -414,43 +409,11 @@ OMP_FOR(NTHREAD)
 				}else if(nominal){//nominal is fused into etf.
 					ccwmd(seotfk, nominal);
 				}
-				ccp(&seotfj, seotfk);/*save for later use*/
 				if(pfotf){
 					ccp(&P(P(*pfotf, ii0), isa, iwvl), seotfk);
 				}
-				cfft2(seotfk, 1);/*PSF with peak in center. sum to (pixtheta/dtheta)^2 due to nominal.*/
-				/*no need fftshift because nominal is pre-treated */
-				if(i0) dspmulcreal(P(P(i0, isa, ii0)), si, P(seotfk), wvlsig);
-				if(gx||gy){
-					ccp(&seotfk, seotfj);
-					if(angles){//Apply derivative in rotated coordinate
-						//derivative of i0 along radial/azimuthal direction
-						const real ct=cos(angles[isa]);
-						const real st=sin(angles[isa]);
-
-						for(int iy=0; iy<notfy; iy++){
-							for(int ix=0; ix<notfx; ix++){
-								P(seotfk, ix, iy)*=ct*Ux[ix]+st*Uy[iy];
-								P(seotfj, ix, iy)*=-st*Ux[ix]+ct*Uy[iy];
-							}
-						}
-					} else{
-						for(int iy=0; iy<notfy; iy++){
-							for(int ix=0; ix<notfx; ix++){
-								P(seotfk, ix, iy)*=Ux[ix];
-								P(seotfj, ix, iy)*=Uy[iy];
-							}
-						}
-					}
-					if(gx){
-						cfft2(seotfk, 1);
-						dspmulcreal(P(P(gx, isa, ii0)), si, P(seotfk), wvlsig);
-					}
-					if(gy){
-						cfft2(seotfj, 1);
-						dspmulcreal(P(P(gy, isa, ii0)), si, P(seotfj), wvlsig);
-					}
-				}
+				dtf_otf2i0g(i0?P(i0, isa, ii0):NULL, gx?P(gx, isa, ii0):NULL, gy?P(gy, isa, ii0):NULL,
+					&dtf[iwvl], isa, ii0, seotfk, angles?angles[isa]:0, wvlsig);
 			}/*for isa */
 			cellfree(se_cache);
 		}/*for ii0*/

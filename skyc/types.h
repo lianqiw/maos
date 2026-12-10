@@ -25,17 +25,10 @@
    Renamed _T to _S to prevent from conflict with maos/ folder.
 */
 /**
-   Detector transfer function */
-typedef struct dtf_s{ 
-    cmat *nominal;     /**<The FFT of the pixel functions*/
-    dsp *si;           /**<The pixel selection*/
-    cmat *U;           /**<Special frequency vector along x*/
-}dtf_s;
-/**
    Struct for POWFS*/
 typedef struct powfs_s{
     int     ipowfs;    /**<Which ipowfs this is*/
-    dtf_s  *dtf;       /**<array of dtf for each wvl*/
+    dtf_t  *dtf;       /**<array of dtf for each wvl (mkdtf())*/
     loc_t  *loc;       /**<explicit pts in a regular grid. */
     dmat   *amp;       /**<amplitude map defined on loc*/
 	dmat   *sacent;	   /**<Amplituded weighted average of locx and locy */

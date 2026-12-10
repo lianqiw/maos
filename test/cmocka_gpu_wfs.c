@@ -301,6 +301,55 @@ static int test_shwfs(void){
 	shwfs_det_free(det); ptsfree(lenslet.pts); locfree(saloc); dfree(amp); dfree(wvl); dfree(wvlwts);
 	return nfail;
 }
+/**
+   Shack-Hartmann WFS with an OTF too large for the shared memory of the GPU
+   image kernel (done in chunks): images of one frame.
+*/
+static int test_shwfs_large(void){
+	const real tol=1e-4;
+	const real dsa=0.5, pixtheta=0.5/206265.;
+	loc_t *saloc=shwfs_saloc(2, dsa, 0, 0, 0);
+	shwfs_lenslet_t lenslet={.pts=shwfs_pts(saloc, dsa, dsa/16), .areascale=1};
+	const pts_t *pts=lenslet.pts;
+	const long nsa=pts->nsa, nopd=nsa*pts->nxsa*pts->nxsa;
+	dmat *amp=dnew(nopd, 1); dset(amp, 1);
+	dmat *wvl=dnew(1, 1); P(wvl, 0)=0.7e-6;
+	dmat *wvlwts=dnew(1, 1); P(wvlwts, 0)=1;
+	shwfs_det_cfg_t detcfg={.pts=pts, .wvl=wvl, .pixpsax=16, .pixpsay=16, .pixthetax=pixtheta, .pixthetay=pixtheta,
+		.notf=768, .pixblur=0.3};
+	shwfs_det_t *det=shwfs_det_new(&detcfg);
+	gpu_shwfs_t *cushwfs=gpu_shwfs_new(&lenslet, det, NULL, amp, 0, 0);
+	if(!cushwfs){
+		shwfs_det_free(det); ptsfree(lenslet.pts); locfree(saloc); dfree(amp); dfree(wvl); dfree(wvlwts);
+		return 77;
+	}
+	const real siglev=1000;
+	dmat *opd=dnew(nopd, 1);
+	for(long isa=0; isa<nsa; isa++){
+		for(long iy=0; iy<pts->nxsa; iy++){
+			for(long ix=0; ix<pts->nxsa; ix++){
+				const long i=(isa*pts->nxsa+iy)*pts->nxsa+ix;
+				const real x=pts->origx[isa]+ix*pts->dx, y=pts->origy[isa]+iy*pts->dx;
+				P(opd, i, 0)=50e-9*(x*x-y*y)+0.3*pixtheta*x-0.2*pixtheta*y;
+			}
+		}
+	}
+	dmat *ints_gpu=NULL;
+	gpu_shwfs_ints(&ints_gpu, cushwfs, opd, NULL, 0, siglev, wvlwts);
+	shwfs_ints_cfg_t cfg={.lenslet=&lenslet, .amp=amp, .det=det, .siglev=siglev, .wvlwts=wvlwts};
+	shwfs_ints_work_t *work=shwfs_ints_work_new();
+	dcell *ints_cpu=shwfs_ints_cpu(&cfg, opd, 0, work);
+	dcell *gpui=ints_frame(ints_gpu, 0, nsa, 16, 16);
+	const real eints=reldiffcell(ints_cpu, gpui);
+	info("shwfs %dx%d OTF: ints error %.2e\n", det->notfx, det->notfy, eints);
+	const int nfail=!(eints<tol);
+	dcellfree(gpui); dcellfree(ints_cpu);
+	shwfs_ints_work_free(work);
+	dfree(ints_gpu); dfree(opd);
+	gpu_shwfs_free(cushwfs);
+	shwfs_det_free(det); ptsfree(lenslet.pts); locfree(saloc); dfree(amp); dfree(wvl); dfree(wvlwts);
+	return nfail;
+}
 /** The pyramid WFS in GPU agrees with the CPU. */
 static void gpu_pywfs_test(void **state){
 	(void)state;
@@ -313,7 +362,14 @@ static void gpu_shwfs_test(void **state){
 	if(!gpu_count()) skip();
 	assert_int_equal(test_shwfs(), 0);
 }
+/** The Shack-Hartmann WFS in GPU agrees with the CPU with a large OTF. */
+static void gpu_shwfs_large_test(void **state){
+	(void)state;
+	if(!gpu_count()) skip();
+	assert_int_equal(test_shwfs_large(), 0);
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(gpu_pywfs_test),
 	cmocka_unit_test(gpu_shwfs_test),
+	cmocka_unit_test(gpu_shwfs_large_test),
 )

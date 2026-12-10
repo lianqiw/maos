@@ -467,10 +467,9 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 								for(long iwvl=0; iwvl<nwvl; iwvl++){
 									ccp(&P(otf2,isa,iwvl), P(otf1,isa,iwvl));
 									ctilt(P(otf2,isa,iwvl), sx/dtheta[iwvl], sy/dtheta[iwvl], 0);
-									ccwm(P(otf2,isa,iwvl), powfs[ipowfs].dtf[iwvl].nominal);
-									cfft2i(P(otf2,isa,iwvl), 1);//turn to psd space
-									dspmulcreal(P(P(is,isa)), powfs[ipowfs].dtf[iwvl].si,
-										P(P(otf2,isa,iwvl)), sig);
+									ccwmd(P(otf2,isa,iwvl), P(powfs[ipowfs].dtf[iwvl].nominal, 0));
+									//cfft2i(): scaled by 1/(ncomp*ncomp)
+									dtf_otf2ints(P(is,isa), &powfs[ipowfs].dtf[iwvl], 0, 0, P(otf2,isa,iwvl), sig/(real)(ncomp*ncomp));
 								}
 								dmulvec(sout, P(mtche,isa), P(P(is,isa)), 1);
 #if SCAN

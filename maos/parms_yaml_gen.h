@@ -172,6 +172,7 @@ static void yaml_recon_cfg_t(FILE *fp, int indent, const parms_t *parms, const r
 	yaml_key(fp, indent, "petal");yaml_int(fp, p->petal);
 	yaml_key(fp, indent, "petalasync");yaml_int(fp, p->petalasync);
 	yaml_key(fp, indent, "petaldtrat");yaml_int(fp, p->petaldtrat);
+	yaml_key(fp, indent, "petalgain");yaml_real(fp, p->petalgain);
 	yaml_key(fp, indent, "petalnpsf");yaml_int(fp, p->petalnpsf);
 	yaml_key(fp, indent, "petalnrep");yaml_int(fp, p->petalnrep);
 	yaml_key(fp, indent, "petalstep");yaml_int(fp, p->petalstep);

@@ -88,6 +88,181 @@ void dtf_otf(dmat **nominal, long notfx, long notfy, real pdthetax, real pdtheta
 }
 
 /**
+   The weights that evaluate a periodic band limited function of n samples at
+   distance d (in samples) from a sample: the periodic sinc (Dirichlet kernel)
+   of trigonometric interpolation, with the Nyquist frequency taken as a cosine
+   for even n.
+*/
+static real dirichlet(real d, long n){
+	const real s=sin(M_PI*d/n);
+	if(fabs(s)<1e-12) return 1;//d is a multiple of n
+	return sin(M_PI*d)/(n*s)*((n&1)?1:cos(M_PI*d/n));
+}
+/**
+   The matrix (nsample*npix) that evaluates a centered PSF of nsample samples
+   at npix pixel centers, exactly for a PSF that is band limited to the Nyquist
+   frequency of the samples, as is the FFT of a pupil embedded with a factor of
+   2 or more. Pixel ipix is at x0+ipix*dx (in samples). Bilinear interpolation
+   instead blurs the image, by up to cos(pi*f) (f in the inverse of samples)
+   where the pixels lie half way between samples.
+*/
+static dmat* dtf_sample_mat(long nsample, long npix, real x0, real dx){
+	dmat* mat=dnew(nsample, npix);
+	for(long ipix=0; ipix<npix; ipix++){
+		const real x=x0+ipix*dx;
+		for(long is=0; is<nsample; is++){
+			P(mat, is, ipix)=dirichlet(x-is, nsample);
+		}
+	}
+	return mat;
+}
+/**
+   The DFT matrix (nk*npix) that evaluates at npix pixels the image of an OTF of
+   n frequencies, of which the first nk are used (n/2+1 when half is set, for a
+   real image), consistent with dtf_sample_mat(): the inverse FFT of the OTF at
+   the continuous sample index x0+ipix*dx, with the Nyquist frequency as a
+   cosine for even n.
+*/
+static cmat* dtf_dft_mat(long n, long npix, real x0, real dx, int half){
+	const long nk=half?(n/2+1):n;
+	cmat* mat=cnew(nk, npix);
+	for(long ipix=0; ipix<npix; ipix++){
+		const real x=x0+ipix*dx;
+		for(long ik=0; ik<nk; ik++){
+			if(2*ik==n){
+				P(mat, ik, ipix)=cos(M_PI*x);
+			}else{
+				const long jk=ik<n/2?ik:(ik-n);
+				P(mat, ik, ipix)=EXPI(2*M_PI*jk*x/n);
+			}
+		}
+	}
+	return mat;
+}
+/**
+   Samples the real part of the centered PSF (notfx*notfy) of subaperture isa
+   onto the detector pixels: ints+=alpha*real(psf) sampled. The pixels along
+   x/y are evaluated exactly (see dtf_sample_mat()); the radial pixels by
+   bilinear interpolation (si).
+
+   @param[in,out] ints The image, pixpsax*pixpsay, accumulated into.
+   @param[in] dtf The DTF of the wavelength.
+   @param[in] isa The subaperture.
+   @param[in] icol The column of the DTF (WFS or LLT).
+   @param[in] psf The PSF with the peak in the center.
+   @param[in] alpha The scaling.
+*/
+void dtf_sample(dmat* ints, const dtf_t* dtf, long isa, long icol, const cmat* psf, real alpha){
+	if(dtf->si){
+		dspmulcreal(P(ints), PR(dtf->si, isa, icol), P(psf), alpha);
+		return;
+	}
+	const dmat* sx=PR(dtf->sx, isa, icol);
+	const dmat* sy=PR(dtf->sy, isa, icol);
+	const long npx=NY(sx);
+	const long npy=NY(sy);
+	if(NX(sx)!=NX(psf)||NX(sy)!=NY(psf)||PN(ints)!=npx*npy){
+		error("Size mismatch: psf is %ldx%ld, ints %ld, dtf %ldx%ld to %ldx%ld\n",
+			NX(psf), NY(psf), PN(ints), NX(sx), NX(sy), npx, npy);
+	}
+	for(long jy=0; jy<NY(psf); jy++){
+		for(long ix=0; ix<npx; ix++){
+			real tmp=0;
+			for(long jx=0; jx<NX(psf); jx++){
+				tmp+=P(sx, jx, ix)*creal(P(psf, jx, jy));
+			}
+			tmp*=alpha;
+			for(long iy=0; iy<npy; iy++){
+				P(ints, ix+iy*npx)+=P(sy, jy, iy)*tmp;
+			}
+		}
+	}
+}
+/**
+   Forms the detector image of subaperture isa from its OTF:
+   ints+=alpha*(the PSF of otf sampled onto the pixels).
+
+   @param[in,out] ints The image, pixpsax*pixpsay, accumulated into.
+   @param[in] dtf The DTF of the wavelength.
+   @param[in] isa The subaperture.
+   @param[in] icol The column of the DTF (WFS or LLT).
+   @param[in,out] otf The OTF with the peak in the corner, already multiplied by
+   the DTF nominal (or the ETF, in which the nominal is fused), from a forward
+   FFT (cfft2(otf, -1)). May be overwritten (by the PSF with DTF_FFT or radial
+   pixels).
+   @param[in] alpha The scaling. The inverse FFT is not normalized.
+*/
+void dtf_otf2ints(dmat* ints, const dtf_t* dtf, long isa, long icol, cmat* otf, real alpha){
+	if(DTF_FFT||dtf->si){
+		cfft2(otf, 1);/*PSF with the peak in the center as the nominal is treated (dtf_otf())*/
+		dtf_sample(ints, dtf, isa, icol, otf, alpha);
+		return;
+	}
+	/*The image is real, so the frequencies ky and -ky give complex
+	  conjugates: only ky from 0 to notfy/2 are summed, the others doubled.*/
+	const cmat* ex=PR(dtf->ex, isa, icol);
+	const cmat* ey=PR(dtf->ey, isa, icol);
+	const long npx=NY(ex);
+	const long npy=NY(ey);
+	const long nky=NX(ey);
+	if(NX(ex)!=NX(otf)||nky!=NY(otf)/2+1||PN(ints)!=npx*npy){
+		error("Size mismatch: otf is %ldx%ld, ints %ld, dtf %ldx%ld to %ldx%ld\n",
+			NX(otf), NY(otf), PN(ints), NX(ex), nky, npx, npy);
+	}
+	for(long ky=0; ky<nky; ky++){
+		const real wt=(ky==0||2*ky==NY(otf))?alpha:2*alpha;
+		for(long ix=0; ix<npx; ix++){
+			comp tmp=0;
+			for(long kx=0; kx<NX(otf); kx++){
+				tmp+=P(ex, kx, ix)*P(otf, kx, ky);
+			}
+			tmp*=wt;
+			for(long iy=0; iy<npy; iy++){
+				P(ints, ix+iy*npx)+=creal(tmp*P(ey, ky, iy));
+			}
+		}
+	}
+}
+/**
+   The image of subaperture isa from its OTF, as dtf_otf2ints(), and its
+   derivatives along x and y (or along the radial and azimuthal directions of
+   angle) in the unit of radian, for matched filters.
+
+   @param[in,out] i0 The image, accumulated into. Can be NULL.
+   @param[in,out] gx The derivative along x (or radial), accumulated into. Can be NULL.
+   @param[in,out] gy The derivative along y (or azimuthal), accumulated into. Can be NULL.
+   @param[in] dtf The DTF of the wavelength.
+   @param[in] isa The subaperture.
+   @param[in] icol The column of the DTF (WFS or LLT).
+   @param[in,out] otf The OTF as for dtf_otf2ints(). Overwritten.
+   @param[in] angle The angle of the radial direction for the derivatives. 0 for x/y.
+   @param[in] alpha The scaling.
+*/
+void dtf_otf2i0g(dmat* i0, dmat* gx, dmat* gy, const dtf_t* dtf, long isa, long icol, cmat* otf, real angle, real alpha){
+	if(gx||gy){
+		const real ct=cos(angle);
+		const real st=sin(angle);
+		const comp* Ux=P(dtf->Ux);
+		const comp* Uy=P(dtf->Uy);
+		cmat* otf2=NULL;
+		for(int ig=0; ig<2; ig++){
+			dmat* g=ig?gy:gx;
+			if(!g) continue;
+			ccp(&otf2, otf);
+			for(long iy=0; iy<NY(otf2); iy++){
+				for(long ix=0; ix<NX(otf2); ix++){
+					P(otf2, ix, iy)*=ig?(-st*Ux[ix]+ct*Uy[iy]):(ct*Ux[ix]+st*Uy[iy]);
+				}
+			}
+			dtf_otf2ints(g, dtf, isa, icol, otf2, alpha);
+		}
+		cfree(otf2);
+	}
+	if(i0){
+		dtf_otf2ints(i0, dtf, isa, icol, otf, alpha);
+	}
+}
+/**
    mkdtf() computes the parameters used to sample PSFs onto detectors in the
    Fourier domain. It incorporates size of the detector pixels, and charge
    diffusion. For polar coordinate detectors, it also rotates the pixels and
@@ -151,7 +326,14 @@ dtf_t* mkdtf(const dmat* wvls, real dxsa, real embfac, long notfx, long notfy, l
 		dtfs[iwvl].pixthetax=pixthetax;
 		dtfs[iwvl].pixthetay=pixthetay;
 		dtfs[iwvl].nominal=dcellnew_same(nsa, nwfs, notfx, notfy);
-		dtfs[iwvl].si=dspcellnew(nsa, nwfs);
+		if(pixrot){
+			dtfs[iwvl].si=dspcellnew(nsa, nwfs);
+		}else{
+			dtfs[iwvl].sx=dcellnew(nsa, nwfs);
+			dtfs[iwvl].sy=dcellnew(nsa, nwfs);
+			dtfs[iwvl].ex=ccellnew(nsa, nwfs);
+			dtfs[iwvl].ey=ccellnew(nsa, nwfs);
+		}
 		dcell* nominals=dtfs[iwvl].nominal;
 		dspcell* sis=dtfs[iwvl].si;
 		//Coordinate of PSF points
@@ -168,9 +350,16 @@ dtf_t* mkdtf(const dmat* wvls, real dxsa, real embfac, long notfx, long notfy, l
 				//Coordinate of pixels
 				real dx=pixoffx?(PR(pixoffx, isa, iwfs)*pixthetax):0;
 				real dy=pixoffy?(PR(pixoffy, isa, iwfs)*pixthetay):0;
-				loc_t* loc_ccd=mksqloc(pixpsax, pixpsay, pixthetax, pixthetay, pxo-dx, pyo-dy);
-				P(sis, isa, iwfs)=mkh(ADDR((propdata_t){.locin=loc_psf, .locout=loc_ccd, .rot=-theta}));
-				locfree(loc_ccd);
+				if(pixrot){
+					loc_t* loc_ccd=mksqloc(pixpsax, pixpsay, pixthetax, pixthetay, pxo-dx, pyo-dy);
+					P(sis, isa, iwfs)=mkh(ADDR((propdata_t){.locin=loc_psf, .locout=loc_ccd, .rot=-theta}));
+					locfree(loc_ccd);
+				}else{
+					P(dtfs[iwvl].sx, isa, iwfs)=dtf_sample_mat(notfx, pixpsax, (pxo-dx)/dtheta+notfx2, pixthetax/dtheta);
+					P(dtfs[iwvl].sy, isa, iwfs)=dtf_sample_mat(notfy, pixpsay, (pyo-dy)/dtheta+notfy2, pixthetay/dtheta);
+					P(dtfs[iwvl].ex, isa, iwfs)=dtf_dft_mat(notfx, pixpsax, (pxo-dx)/dtheta+notfx2, pixthetax/dtheta, 0);
+					P(dtfs[iwvl].ey, isa, iwfs)=dtf_dft_mat(notfy, pixpsay, (pyo-dy)/dtheta+notfy2, pixthetay/dtheta, 1);
+				}
 			}/*isa */
 		}/*iwfs */
 		locfree(loc_psf);
@@ -438,6 +627,10 @@ void dtf_free_do(dtf_t* dtfs){
 	for(int iwvl=0;iwvl<dtfs->nwvl;iwvl++){
 		ccellfree(dtfs[iwvl].nominal);
 		dspcellfree(dtfs[iwvl].si);
+		dcellfree(dtfs[iwvl].sx);
+		dcellfree(dtfs[iwvl].sy);
+		ccellfree(dtfs[iwvl].ex);
+		ccellfree(dtfs[iwvl].ey);
 		cfree(dtfs[iwvl].Ux);
 		cfree(dtfs[iwvl].Uy);
 	}

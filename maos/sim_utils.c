@@ -1688,6 +1688,7 @@ sim_t* sim_init(const parms_t* parms, powfs_t* powfs, aper_t* aper, recon_t* rec
 		gpu_petal_ts2gpu(simu->petal_ts);
 		gpu_segment_ts2gpu(simu->segment_ts);
 		gpu_segment_cmd2gpu(simu->segment_cmd);
+		gpu_petal_cmd2gpu(parms->recon.petal==2?simu->petal_cmd:NULL);
 	}
 	if(parms->gpu.tomo||parms->gpu.fit){
 		gpu_recon_reset(parms);
@@ -1887,6 +1888,7 @@ void sim_free(sim_t* simu){
 	cellfree(simu->petal_hist);
 	dfree(simu->petal_ts);
 	dfree(simu->petal_cmd);
+	dfree(simu->petal_cmd_add);
 	cellfree(simu->petal_dm);
 	cellfree(simu->dmint_add);
 	sim_save_t* save=simu->save;

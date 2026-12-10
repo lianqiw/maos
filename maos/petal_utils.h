@@ -28,5 +28,6 @@ void petal_screen_setup(const parms_t *parms, aper_t *aper, powfs_t *powfs);
 void petal_screen_seed(sim_t *simu);
 void petal_screen_plot(sim_t *simu, int isim);
 void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs);
+void petal_cmd_update(sim_t *simu);
 void petal_recon(sim_t *simu);
 #endif

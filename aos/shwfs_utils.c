@@ -45,9 +45,7 @@ static void fotf_ints_do(dmat *ints, ccell *otf, long isa, real gx, real gy, rea
 		}
 		const real dtheta1=1./cfg->dtf[iwvl].dtheta;//shift in unit of the PSF sampling
 		ctilt_to(P(otf, iwvl), fotf, gx*dtheta1, gy*dtheta1, 0);
-		cfft2(P(otf, iwvl), 1);
-		const dsp *si=PR(cfg->dtf[iwvl].si, isa, cfg->icol);
-		dspmulcreal(P(ints), si, P(P(otf, iwvl)), P(cfg->wvlwts, iwvl)*cfg->siglev*scale);
+		dtf_otf2ints(ints, &cfg->dtf[iwvl], isa, cfg->icol, P(otf, iwvl), P(cfg->wvlwts, iwvl)*cfg->siglev*scale);
 	}
 }
 /**

@@ -109,7 +109,7 @@ static void* psfiris_do(thread_t* info){
 	ccp_real(&otf, P(psf_lgs,iwvl));
 	dfree(P(psf_lgs,iwvl));
 	cfftshift(otf);
-	cfft2(otf, 1);
+	cfft2(otf, -1);//OTF, peak in corner
 	ccwmd(otf, DMAT(otf_fine));
 	mapfree(otf_fine);
 	double sumpsf=creal(P(otf,0));
@@ -122,12 +122,11 @@ static void* psfiris_do(thread_t* info){
 		dtf_t* dtf=mkdtf(wvlmat, dxsa, embfac, notf2, notf2, npix, npix, pixsize, pixsize, pixoffx, pixoffy, blur, NULL);
 		dfree(wvlmat);
 		ccwmd(otf, P(dtf->nominal,0));
-		cfft2(otf, -1);
 		P(output,iwvl)=dnew(npix, npix);
-		dspmulcreal(P(P(output,iwvl)), P(dtf->si,0), P(otf), impst/sumpsf);
+		dtf_otf2ints(P(output,iwvl), dtf, 0, 0, otf, impst/sumpsf);
 		dtf_free(dtf);
 	} else{
-		cfft2(otf, -1);
+		cfft2(otf, 1);
 		cfftshift(otf);
 		creal_to(&P(output,iwvl), 0, otf, impst);
 	}

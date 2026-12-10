@@ -253,6 +253,9 @@ void* gpu_perfevl_queue(thread_t* info){
 			}
 		}
 		if(parms->sim.evlol) continue;
+		if(cudata->perf.hpetal){//petal actuator (recon.petal=2)
+			gpu_mode_screen_add(iopdevl, cudata->perf.hpetal, cudata->petal_cmd, isim, -1, stream);
+		}
 		if(cudata->perf.hseg){//segment control
 			gpu_mode_screen_add(iopdevl, cudata->perf.hseg, cudata->segment_cmd, isim, -1, stream);
 		}

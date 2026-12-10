@@ -44,7 +44,7 @@ typedef struct aper_t{
     real fcp;            /**<piston correction in focus term.*/
     dcell *opdadd;       /**<All OPD surface for each evaluation direction, used for ray tracing*/
     dcell *opdbias;      /**<NCPA OPD surface for each NCPA direction, used for dm_ncpa calibration.*/
-    dsp *hpetal;         /**<Mapping from petal piston to OPD on locs (aper.petal_rms).*/
+    dsp *hpetal;         /**<Mapping from petal piston to OPD on locs (aper.petal_rms or recon.petal=2).*/
     dsp *hseg;           /**<Mapping from segment piston, then tip, then tilt to OPD on locs (aper.segment_rms or recon.segment).*/
 }aper_t;
 
@@ -272,7 +272,7 @@ typedef struct recon_t{
 
 	//for petal mode mitigation using phase retrieval
 	petal_t **petal;   /**<Petaling mode reconstruction tools.*/
-	dsp *apetal;       /**<Petal mode defined at the ground DM*/
+	dsp *apetal;       /**<Petal mode defined at the ground DM (recon.petal=1)*/
 	//for segment control with pseudo open loop gradients
 	dspcell *GSseg;    /**<Segment p/t/t modes to gradients of each high order reconstruction WFS (NULL for others).*/
 	spchol_t *RSseg;     /**<Cholesky factor of the segment mode normal matrix.*/
@@ -494,7 +494,8 @@ typedef struct sim_t{
 	dcell *petal_hist; /**<Time history of petal estimator output for plotting.*/
 	int petal_hist_isim;/**<Last step recorded in petal_hist.*/
 	dmat *petal_ts;    /**<Random petal piston time series (npetal*sim.end or npetal*1), see aper_t.hpetal*/
-	dmat *petal_cmd;   /**<Accumulated petal control command in petal modes (m), for plotting. Protected by dmadd_mutex.*/
+	dmat *petal_cmd;   /**<Accumulated petal control command in petal modes (m). With recon.petal=2, the petal actuator command: the applied OPD is ts-cmd. Protected by dmadd_mutex.*/
+	dmat *petal_cmd_add; /**<Pending addition to petal_cmd from petal_recon(). Applied by filter_cl(). Protected by dmadd_mutex.*/
 	dcell *petal_dm;  /**<Petal DM offset. Used by petal_recon() only.*/
 	pthread_t petal_thread; /**<Background petal reconstruction thread.*/
 	int petal_running;/**<petal_thread is launched and not yet joined.*/

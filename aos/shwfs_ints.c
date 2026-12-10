@@ -275,16 +275,14 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 			if(!islotf) cfft2(lotfc, -1);/*turn to otf. */
 			/*lotfc has peak in lower left corner. */
 		}
-		int multi_nominal=(NX(dtf[iwvl].si)==nsa);
-		/* nominal and si are used to sampled PSF onto detector pixels */
+		int multi_nominal=(NX(dtf[iwvl].nominal)==nsa);
+		/* nominal and dtf_otf2ints() are used to sampled PSF onto detector pixels */
 		const dmat *nominal=NULL;
-		const dsp *si=NULL;
 		if(!multi_nominal){
 			/*true only if 1) no elongation, 2) no radpix */
 			if(!hasetf){//the nominal is fused into the ETF.
 				nominal=P(dtf[iwvl].nominal, 0);
 			}
-			si=P(dtf[iwvl].si, 0);
 		}
 		/* elongation due to uplink projection */
 		const ccell *petf1=hasetf?cfg->etf[iwvl].etf:NULL;
@@ -298,7 +296,6 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 				if(!hasetf){
 					nominal=PR(dtf[iwvl].nominal, isa, illt);
 				}
-				si=PR(dtf[iwvl].si, isa, illt);
 			}
 			long ioffset=isa*saoffset;
 			/*embed amp/opd to complex wvf with a embedding factor of 2. */
@@ -347,9 +344,7 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 				//Apply sodium profile elongation and detector pixel transfer function
 				apply_dtf_etf(psf, nominal, petf1?P(petf1, isa, illt):0, etf1wt, petf2?P(petf2, isa, illt):0, etf2wt);
 				//max(otf) is 1 after multiply with nominal. peak in corner
-				cfft2(psf, 1);
-				/*Now peak in center because nominal is pre-treated.*/
-				dspmulcreal(P(P(ints, isa)), si, P(psf), P(wvlwts, iwvl)*norm_ints);
+				dtf_otf2ints(P(ints, isa), &dtf[iwvl], isa, illt, psf, P(wvlwts, iwvl)*norm_ints);
 			}
 		}/*isa */
 	}/*iwvl */

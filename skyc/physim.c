@@ -346,11 +346,9 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 							for(long iwvl=0; iwvl<nwvl; iwvl++){
 								real siglev=P(aster->wfs[iwfs].siglev,iwvl);
 								ccp_real(&P(otf,iwfs), P(psf[iwfs],isa,iwvl));
-								cfft2i(P(otf,iwfs), 1); /*turn to OTF, peak in corner */
-								ccwm(P(otf,iwfs), powfs[ipowfs].dtf[iwvl].nominal);
-								cfft2(P(otf,iwfs), -1);
-								dspmulcreal(P(P(ints[iwfs],isa)), powfs[ipowfs].dtf[iwvl].si,
-									P(P(otf,iwfs)), siglev);
+								cfft2i(P(otf,iwfs), -1); /*turn to OTF, peak in corner */
+								ccwmd(P(otf,iwfs), P(powfs[ipowfs].dtf[iwvl].nominal, 0));
+								dtf_otf2ints(P(ints[iwfs],isa), &powfs[ipowfs].dtf[iwvl], 0, 0, P(otf,iwfs), siglev);
 							}
 
 							//Add noise 
