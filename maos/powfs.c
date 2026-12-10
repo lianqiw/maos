@@ -762,7 +762,12 @@ setup_shwfs_det(powfs_t* powfs, const parms_t* parms, int ipowfs){
 	if(parms->save.setup>1){
 		for(int iwvl=0; iwvl<parms->powfs[ipowfs].nwvl; iwvl++){
 			writebin(powfs[ipowfs].det->dtf[iwvl].nominal, "powfs%d_dtf%d_nominal", ipowfs, iwvl);
-			writebin(powfs[ipowfs].det->dtf[iwvl].si, "powfs%d_dtf%d_si", ipowfs, iwvl);
+			if(powfs[ipowfs].det->dtf[iwvl].si){
+				writebin(powfs[ipowfs].det->dtf[iwvl].si, "powfs%d_dtf%d_si", ipowfs, iwvl);
+			}else{
+				writebin(powfs[ipowfs].det->dtf[iwvl].sx, "powfs%d_dtf%d_sx", ipowfs, iwvl);
+				writebin(powfs[ipowfs].det->dtf[iwvl].sy, "powfs%d_dtf%d_sy", ipowfs, iwvl);
+			}
 		}
 	}
 }

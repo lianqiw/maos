@@ -1825,6 +1825,7 @@ static void readcfg_recon(parms_t *parms){
 	READ_DBL(recon.twfs_svdthres);
 	READ_INT(recon.petal);
 	READ_INT(recon.petaldtrat);
+	READ_DBL(recon.petalgain);
 	READ_INT(recon.petalstep);
 	READ_INT(recon.petalnpsf);
 	READ_INT(recon.petalnrep);
@@ -3253,12 +3254,18 @@ static void setup_parms_postproc_dm(parms_t *parms){
 */
 static void setup_parms_postproc_recon(parms_t *parms){
 	if(parms->recon.petal){
+		if(parms->recon.petal<0||parms->recon.petal>2){
+			error("recon.petal=%d is invalid. Use 0, 1, or 2.\n", parms->recon.petal);
+		}
 		if(!parms->aper.npetal){
 			parms->aper.npetal=6;
 			info("recon.petal: aper.petal does not define the number of petals; use 6.\n");
 		}
 		if(parms->aper.npetal%2){
 			error("recon.petal requires an even number of petals, got aper.petal=%d.\n", parms->aper.npetal);
+		}
+		if(parms->recon.petalgain<=0||parms->recon.petalgain>2){
+			error("recon.petalgain must be in (0, 2], got %g.\n", parms->recon.petalgain);
 		}
 		if(parms->recon.petalnrep<1){
 			error("recon.petalnrep must be at least 1, got %d.\n", parms->recon.petalnrep);

@@ -219,6 +219,15 @@ void gpu_segment_cmd2gpu(const dmat* segment_cmd){
 	mode2gpu(&cudata_t::segment_cmd, segment_cmd);
 }
 /**
+   Copy the petal actuator command (recon.petal=2) to every GPU. It is used by
+   both perfevl and wfsgrad. Must be called when they are not running.
+
+   @param[in] petal_cmd The command (npetal*1). NULL to clear.
+*/
+void gpu_petal_cmd2gpu(const dmat* petal_cmd){
+	mode2gpu(&cudata_t::petal_cmd, petal_cmd);
+}
+/**
    Add the OPD of the modes of time step isim, scaled by alpha. It uses
    cuspmv_csr(), as hmode is shared by the concurrent streams of the WFS or the
    directions (the work buffer of cuspmul() is not, making results vary).

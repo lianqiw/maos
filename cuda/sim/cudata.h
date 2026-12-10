@@ -79,6 +79,7 @@ public:
     curmat petal_ts;   /**<Random petal piston time series (npetal*sim.end or npetal*1), see aper_t.hpetal*/
     curmat segment_ts; /**<Random segment piston/tip/tilt time series (nmod*sim.end or nmod*1), see aper_t.hseg*/
     curmat segment_cmd;/**<Segment control command (nmod*1)*/
+    curmat petal_cmd;  /**<Petal actuator command (npetal*1) of recon.petal=2*/
 	cumapcell opdr;  /**<Copied from curecon.opdr_map for evl.tomo */
     //int nps; /**<number of phase screens*/
     /*for perfevl */

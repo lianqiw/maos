@@ -23,6 +23,15 @@
    Routine to generate detector transfer function and elongation transfer function due to sodium layer.
 */
 
+#ifndef DTF_FFT
+/**
+   How dtf_otf2ints() forms the image of pixels along x/y from the OTF. 0: evaluates the
+   pixels directly from the OTF by DFT (ex, ey). 1: inverse FFT to the PSF, which is
+   evaluated at the pixels (dtf_sample()). Both are exact. Radial pixels use the latter
+   with bilinear interpolation.
+*/
+#define DTF_FFT 0
+#endif
 /**
    contains the data associated with a detector transfer function for a
    subaperture. The PSF is computed as
@@ -33,7 +42,11 @@
 */
 typedef struct dtf_t{
     dcell* nominal;    /**<The FFT of the pixel functions, don't apply if etf exists .*/
-    dspcell* si;       /**<The pixel selection*/
+    dspcell* si;       /**<The pixel selection for radial pixels (bilinear interpolation)*/
+    dcell* sx;         /**<Exact evaluation at the pixels along x (notfx*pixpsax) when not radial*/
+    dcell* sy;         /**<Exact evaluation at the pixels along y (notfy*pixpsay) when not radial*/
+    ccell* ex;         /**<DFT from the OTF to the pixels along x (notfx*pixpsax) when not radial*/
+    ccell* ey;         /**<DFT from the OTF to the pixels along y for the frequencies 0 to notfy/2 ((notfy/2+1)*pixpsay) when not radial*/
     real wvl;          /**<Wavelength*/
     real dtheta;       /**<Sampling of PSF*/
     cmat* Ux;          /**<Special frequency vector along x*/
@@ -70,6 +83,9 @@ dtf_t* mkdtf(const dmat* wvls, /**<List of wavelength*/
     real pixblur,     /**<Pixel blur sigma(fraction of pixel)*/
     const dcell* pixrot /**<Rotation angle of pixels islands in each subaperture. for polar coordinate only*/
 );
+void dtf_sample(dmat* ints, const dtf_t* dtf, long isa, long icol, const cmat* psf, real alpha);
+void dtf_otf2ints(dmat* ints, const dtf_t* dtf, long isa, long icol, cmat* otf, real alpha);
+void dtf_otf2i0g(dmat* i0, dmat* gx, dmat* gy, const dtf_t* dtf, long isa, long icol, cmat* otf, real angle, real alpha);
 etf_t* mketf(const dtf_t* dtfs,  /**<The dtfs*/
     const_anyarray sodium, /**<The sodium profile. First column is coordinate.*/
     int icol,     /**<Which sodium profile to use*/

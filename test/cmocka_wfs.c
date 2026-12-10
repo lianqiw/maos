@@ -552,9 +552,10 @@ static void wfs_mkdtf(void **state){
 		assert_float_equal(dtf[iwvl].dtheta, dtheta, 1e-20);
 		assert_int_equal(dtf[iwvl].radpix, 0);
 		assert_int_equal(NX(dtf[iwvl].nominal), 1);
-		dsp *si=P(dtf[iwvl].si, 0);
-		assert_int_equal(NX(si), NPIX*NPIX);
-		assert_int_equal(NY(si), NOTF*NOTF);
+		assert_null(dtf[iwvl].si);
+		assert_int_equal(NX(P(dtf[iwvl].sx, 0)), NOTF);
+		assert_int_equal(NY(P(dtf[iwvl].sx, 0)), NPIX);
+		assert_int_equal(NY(P(dtf[iwvl].sy, 0)), NPIX);
 		/*nominal is treated with an fftshift: zero frequency at the corner*/
 		dmat *nom=P(dtf[iwvl].nominal, 0);
 		const real pd=dtheta0/dtheta;
@@ -564,13 +565,44 @@ static void wfs_mkdtf(void **state){
 		assert_float_equal(cimag(P(dtf[iwvl].Ux, 1)), -2*M_PI*dux, 1e-6*dux);
 		assert_float_equal(cimag(P(dtf[iwvl].Ux, NOTF-1)), 2*M_PI*dux, 1e-6*dux);
 		assert_float_equal(creal(P(dtf[iwvl].Uy, 3)), 0, 0);
-		/*sampling a constant PSF gives a constant image (bilinear weights sum to 1)*/
-		dmat *one=dnew(NOTF*NOTF, 1); dset(one, 1);
-		dmat *img=spmulvec(si, one);
-		for(long i=0; i<PN(img); i++){
-			assert_float_equal(P(img, i), 1, 1e-12);
+		/*sampling a band limited PSF gives its exact values at the pixel centers,
+		  which lie half way between the samples, where bilinear interpolation
+		  would blur it. Pixel ix is at (ix-(NPIX-1)/2)*dtheta0.*/
+		cmat *psf=cnew(NOTF, NOTF);
+		const real fx=5./(NOTF*dtheta), fy=3./(NOTF*dtheta);//periodic, below the Nyquist frequency 0.5/dtheta
+		for(long iy=0; iy<NOTF; iy++){
+			for(long ix=0; ix<NOTF; ix++){
+				P(psf, ix, iy)=1+cos(2*M_PI*fx*(ix-NOTF/2)*dtheta)*cos(2*M_PI*fy*(iy-NOTF/2)*dtheta);
+			}
 		}
-		dfree(img); dfree(one);
+		dmat *img=dnew(NPIX, NPIX);
+		dtf_sample(img, &dtf[iwvl], 0, 0, psf, 1);
+		real err=0;
+		for(long iy=0; iy<NPIX; iy++){
+			const real y=(iy-(NPIX-1)*0.5)*dtheta0;
+			for(long ix=0; ix<NPIX; ix++){
+				const real x=(ix-(NPIX-1)*0.5)*dtheta0;
+				err=MAX(err, fabs(P(img, ix, iy)-(1+cos(2*M_PI*fx*x)*cos(2*M_PI*fy*y))));
+			}
+		}
+		assert_float_equal(err, 0, 100*TEPS);
+		/*dtf_otf2ints() from the OTF of a real image gives the same as the
+		  inverse FFT evaluated by dtf_sample().*/
+		cmat *otf=NULL;
+		ccp(&otf, psf);
+		for(long i=0; i<PN(otf); i++) P(otf, i)+=0.3*sin(0.7*i*i);//not symmetric
+		cfft2(otf, -1);
+		ccwmd(otf, P(dtf[iwvl].nominal, 0));
+		cmat *otf2=NULL;
+		ccp(&otf2, otf);
+		dmat *img2=dnew(NPIX, NPIX);
+		dzero(img);
+		dtf_otf2ints(img, &dtf[iwvl], 0, 0, otf, 1);
+		cfft2(otf2, 1);
+		dtf_sample(img2, &dtf[iwvl], 0, 0, otf2, 1);
+		assert_float_equal(dreldiff(img, img2), 0, 1000*TEPS);
+		dfree(img2); cfree(otf); cfree(otf2);
+		dfree(img); cfree(psf);
 	}
 	dtf_free(dtf);
 	assert_null(dtf);
@@ -722,6 +754,9 @@ static void wfs_mketf(void **state){
 	dfree(wvls);
 }
 /** Sum of a column of dcell entries. */
+/*Tolerance of the symmetry of images relative to their sum: round off of the
+  sums over the OTF in dtf_otf2ints()*/
+#define SYMTOL (TEPS>1e-8?100*TEPS:1e-8)
 static real flip_diff(const dmat *a, int sign, int alongx){
 	real d=0;
 	for(long iy=0; iy<NY(a); iy++){
@@ -777,12 +812,12 @@ static void wfs_gensei(void **state){
 	assert_int_equal(NX(im), NPIX);
 	real isum=dsum(im);
 	assert_true(isum>70&&isum<100.0001);
-	assert_float_equal(flip_diff(im, 1, 1), 0, 1e-8*isum);
-	assert_float_equal(flip_diff(im, 1, 0), 0, 1e-8*isum);
-	assert_float_equal(flip_diff(P(gx, 0), -1, 1), 0, 1e-8*isum/dtheta);
-	assert_float_equal(flip_diff(P(gx, 0), 1, 0), 0, 1e-8*isum/dtheta);
-	assert_float_equal(flip_diff(P(gy, 0), -1, 0), 0, 1e-8*isum/dtheta);
-	assert_true(dmin(im)>-1e-8*isum);
+	assert_float_equal(flip_diff(im, 1, 1), 0, SYMTOL*isum);
+	assert_float_equal(flip_diff(im, 1, 0), 0, SYMTOL*isum);
+	assert_float_equal(flip_diff(P(gx, 0), -1, 1), 0, SYMTOL*isum/dtheta);
+	assert_float_equal(flip_diff(P(gx, 0), 1, 0), 0, SYMTOL*isum/dtheta);
+	assert_float_equal(flip_diff(P(gy, 0), -1, 0), 0, SYMTOL*isum/dtheta);
+	assert_true(dmin(im)>-SYMTOL*isum);
 	/*fotf at zero frequency is sum of PSF (1) times nominal, with FFT normalization*/
 	assert_non_null(fotf);
 	assert_float_equal(creal(P(P(P(fotf, 0), 0, 0), 0)), P(P(dtf[0].nominal, 0), 0)/(NOTF*NOTF), 1e-12);

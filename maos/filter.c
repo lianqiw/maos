@@ -209,7 +209,7 @@ static void filter_cl(sim_t* simu){
 	} else{
 		dmerr=simu->dmerr;
 	}
-	//dmoff and dmint_add are updated by wfsgrad() and segment_cmd_add by reconstruct(), which may run in parallel.
+	//dmoff, dmint_add, and petal_cmd_add are updated by wfsgrad() and segment_cmd_add by reconstruct(), which may run in parallel.
 	pthread_mutex_lock(&simu->dmadd_mutex);
 	if(dmerr && simu->dmoff){
 		dcelladd(&dmerr, 1, simu->dmoff, 1);
@@ -218,6 +218,7 @@ static void filter_cl(sim_t* simu){
 		servo_add(simu->dmint, simu->dmint_add, 1);
 		dcellfree(simu->dmint_add);
 	}
+	petal_cmd_update(simu);//petal_recon() output
 	segment_cmd_update(simu);//segment_recon() output
 	pthread_mutex_unlock(&simu->dmadd_mutex);
 	//always run servo_filter even if dmerr is NULL.

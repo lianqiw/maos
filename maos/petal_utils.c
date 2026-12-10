@@ -24,7 +24,8 @@
 #endif
 /**
    Setup the mapping from the petal piston to OPD on the science (aper->locs)
-   and WFS (powfs[].loc) pupil grids for random petal piston (aper.petal_rms).
+   and WFS (powfs[].loc) pupil grids for random petal piston (aper.petal_rms)
+   and the petal actuator (recon.petal=2).
    The modes are defined in the pupil plane, so the same mapping applies to all
    directions.
 
@@ -33,9 +34,11 @@
    @param[in,out] powfs The powfs struct array. hpetal is set. May be NULL.
 */
 void petal_screen_setup(const parms_t *parms, aper_t *aper, powfs_t *powfs){
-	if(parms->aper.petal_rms<=0) return;
-	info("Simulating %g nm RMS petal piston with %d petals and %g s correlation time.\n",
-		parms->aper.petal_rms*1e9, parms->aper.npetal, parms->aper.petal_tau);
+	if(parms->aper.petal_rms<=0&&parms->recon.petal!=2) return;
+	if(parms->aper.petal_rms>0){
+		info("Simulating %g nm RMS petal piston with %d petals and %g s correlation time.\n",
+			parms->aper.petal_rms*1e9, parms->aper.npetal, parms->aper.petal_tau);
+	}
 	aper->hpetal=petal_mkh_loc(aper->locs, parms->aper.npetal, parms->aper.petaltheta);
 	for(int ipowfs=0; powfs&&ipowfs<parms->npowfs; ipowfs++){
 		if(parms->powfs[ipowfs].nwfs&&powfs[ipowfs].loc){
@@ -60,11 +63,13 @@ void petal_screen_seed(sim_t *simu){
 	const aper_t *aper=simu->aper;
 	dfree(simu->petal_ts);
 	dfree(simu->petal_cmd);
+	dfree(simu->petal_cmd_add);
 	if(!aper->hpetal) return;
 	const long np=NY(aper->hpetal);
 	if(parms->recon.petal){
 		simu->petal_cmd=dnew(np, 1);
 	}
+	if(parms->aper.petal_rms<=0) return;
 	const real tau=parms->aper.petal_tau;
 	rand_t rstat;
 	seed_rand(&rstat, lrand(simu->misc_rand));
@@ -76,9 +81,9 @@ void petal_screen_seed(sim_t *simu){
 }
 /**
    Plot the simulated petal error, the petal control command, and the residual
-   on the science aperture when plot.run is set. The petal control
-   (recon.petal) is applied through the DM, so the command and residual are in
-   the petal mode space and do not include the DM fitting error. Only the
+   on the science aperture when plot.run is set. The command and residual are
+   in the petal mode space: with recon.petal=1, the correction is applied
+   through the DM, and they do not include the DM fitting error. Only the
    displayed pages are computed.
 
    @param[in] simu The simulation struct.
@@ -103,7 +108,7 @@ void petal_screen_plot(sim_t *simu, int isim){
 }
 /**
    Setup petaling mode control when recon.petal is set: petal modes on the ground
-   DM (recon->apetal) and petal reconstructors for the TTF and TT OIWFS.
+   DM (recon->apetal, for recon.petal=1) and petal reconstructors for the TTF and TT OIWFS.
 
    @param[in,out] recon The reconstruction struct. apetal and petal are allocated and set.
    @param[in] parms The parameter struct.
@@ -111,10 +116,12 @@ void petal_screen_plot(sim_t *simu, int isim){
 */
 void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs){
 	if(!parms->recon.petal) return;
-	int idm=parms->idmground;
-	recon->apetal=petal_mkh_loc(P(recon->aloc,idm), parms->aper.npetal, parms->aper.petaltheta);
-	if(parms->save.setup){
-		writebin(recon->apetal, "apetal");
+	if(parms->recon.petal==1){
+		int idm=parms->idmground;
+		recon->apetal=petal_mkh_loc(P(recon->aloc,idm), parms->aper.npetal, parms->aper.petaltheta);
+		if(parms->save.setup){
+			writebin(recon->apetal, "apetal");
+		}
 	}
 	recon->petal=mycalloc(2, petal_t*);
 	for(int ir=0; ir<2; ir++){
@@ -170,10 +177,14 @@ static void *wfsgrad_petal_thread(void *psimu){
 	return NULL;
 }
 /**
-   Apply the petal estimate of the last reconstruction: update the reference
-   vectors of the high order WFS and hand the DM update to filter_cl() through
-   simu->dmint_add (filter may run in parallel). The i0 accumulated so far is
-   discarded, as it was taken before the correction and would measure it again.
+   Apply the petal estimate of the last reconstruction. With recon.petal=1,
+   update the reference vectors of the high order WFS and hand the DM update to
+   filter_cl() through simu->dmint_add (filter may run in parallel). With
+   recon.petal=2, the petal actuator corrects the petal modes in the pupil,
+   which the high order WFS also see, so neither the DM nor the reference
+   vectors are changed. The command update is handed to filter_cl() through
+   simu->petal_cmd_add. The i0 accumulated so far is discarded, as it was taken
+   before the correction and would measure it again.
 
    @param[in,out] simu The simulation struct.
    @param[in] isim The time step.
@@ -193,33 +204,37 @@ static void petal_apply(sim_t *simu, int isim, int irout, real rad2m){
 			"Petal Estimate", "Petal Piston (nm)", "Petal");
 		dfree(petal_nm);
 	}
-	int idm=parms->idmground;
-	if(!simu->petal_dm){
-		simu->petal_dm=dcellnew(parms->ndm, 1);
+	const real gain=parms->recon.petalgain;
+	if(parms->recon.petal==1){//through the ground DM
+		int idm=parms->idmground;
+		if(!simu->petal_dm){
+			simu->petal_dm=dcellnew(parms->ndm, 1);
+		}
+		dcellzero(simu->petal_dm);//dmtmp cannot be used here as it is used by filter() which may run in parallel.
+		dspmm(&P(simu->petal_dm, idm), simu->recon->apetal, petal_out, "nn", 1);
+		if(1){
+			warning_once("Remove p/t/t from dm petal offset.\n");
+			loc_remove_ptt(P(simu->petal_dm, idm), P(simu->recon->aloc, idm), NULL, NULL, 0);
+		}
+		for(int jwfs=0; jwfs<parms->nwfs; jwfs++){
+			int jpowfs=parms->wfs[jwfs].powfs;
+			if(parms->powfs[jpowfs].lo) continue;
+			const int jwfsr=parms->recon.glao?jpowfs:jwfs;//GA is indexed by reconstruction WFS
+			dcellmm(&P(simu->gradoff, jwfs), P(simu->recon->GA, jwfsr, idm), P(simu->petal_dm, idm), "nn", -gain);
+		}
+		if(parms->plot.run){
+			draw_opd("DM", P(simu->recon->aloc, idm), P(simu->petal_dm, idm),
+				(plot_opts_t){.zlim=parms->plot.opdmax, .title="DM Petal Error Signal (Hi)", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "Petal %d", idm);
+			plot_gradoff(simu, -1);
+		}
 	}
-	dcellzero(simu->petal_dm);//dmtmp cannot be used here as it is used by filter() which may run in parallel.
-	real gain=parms->recon.petaldtrat==1?0.5:1;//gain of 1 can be used if peltadtrat>1
-	dspmm(&P(simu->petal_dm, idm), simu->recon->apetal, petal_out, "nn", 1);
-	if(1){
-		warning_once("Remove p/t/t from dm petal offset.\n");
-		loc_remove_ptt(P(simu->petal_dm, idm), P(simu->recon->aloc, idm), NULL, NULL, 0);
-	}
-	for(int jwfs=0; jwfs<parms->nwfs; jwfs++){
-		int jpowfs=parms->wfs[jwfs].powfs;
-		if(parms->powfs[jpowfs].lo) continue;
-		const int jwfsr=parms->recon.glao?jpowfs:jwfs;//GA is indexed by reconstruction WFS
-		dcellmm(&P(simu->gradoff, jwfs), P(simu->recon->GA, jwfsr, idm), P(simu->petal_dm, idm), "nn", -gain);
-	}
-	if(parms->plot.run){
-		draw_opd("DM", P(simu->recon->aloc, idm), P(simu->petal_dm, idm),
-			(plot_opts_t){.zlim=parms->plot.opdmax, .title="DM Petal Error Signal (Hi)", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "Petal %d", idm);
-		plot_gradoff(simu, -1);
-	}
-	//dmint is used by filter_cl() which may run in parallel. filter_cl() adds dmint_add to dmint.
+	//dmint and petal_cmd are used by filter_cl() and perfevl() which may run in parallel. filter_cl() adds dmint_add to dmint and petal_cmd_add to petal_cmd.
 	pthread_mutex_lock(&simu->dmadd_mutex);
-	dcelladd(&simu->dmint_add, 1, simu->petal_dm, gain);
+	if(parms->recon.petal==1){
+		dcelladd(&simu->dmint_add, 1, simu->petal_dm, gain);
+	}
 	if(simu->petal_cmd&&PN(simu->petal_cmd)==PN(petal_out)){
-		dadd(&simu->petal_cmd, 1, petal_out, gain);
+		dadd(&simu->petal_cmd_add, 1, petal_out, gain);
 	}
 	pthread_mutex_unlock(&simu->dmadd_mutex);
 	/*Discard the i0 accumulated while the thread was running. It was taken before this
@@ -310,4 +325,20 @@ void petal_recon(sim_t *simu){
 			petal_apply(simu, isim, irout, rad2m);
 		}
 	}
+}
+/**
+   Apply the pending petal control update to the command. Called by
+   filter_cl() with dmadd_mutex locked, when perfevl and wfsgrad are done.
+
+   @param[in,out] simu The simulation struct.
+*/
+void petal_cmd_update(sim_t *simu){
+	if(!simu->petal_cmd_add) return;
+	dadd(&simu->petal_cmd, 1, simu->petal_cmd_add, 1);
+	dfree(simu->petal_cmd_add);
+#if USE_CUDA
+	if(simu->parms->recon.petal==2&&(simu->parms->gpu.wfs||simu->parms->gpu.evl)){
+		gpu_petal_cmd2gpu(simu->petal_cmd);
+	}
+#endif
 }

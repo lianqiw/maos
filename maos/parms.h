@@ -545,8 +545,9 @@ typedef struct recon_cfg_t{
     int twfs_radonly;/**<1: radial only, 0: all modes*/
     int twfs_offsetdm;/**<1: Offset DM error signal instead of WFS gradients*/
     real twfs_svdthres;/**<Threshold in SVD inversion of reconstructor*/
-	int petal;  	 /**<1: enable petal mode control*/
+	int petal;  	 /**<petal mode control. 1: corrected with the ground DM. 2: with a petal actuator in the pupil*/
 	int petaldtrat;	 /**<how many time steps to average for petaling mode control.*/
+	real petalgain;  /**<integrator gain of petal mode control*/
 	int petalstep; 	 /**<simulation step to enable petal mode control*/
 	int petalnpsf;   /**<number of pixels (each dimension) used for petal reconstruction*/
 	int petalnrep;   /**<number of Gerchberg-Saxton iterations in petal reconstruction*/

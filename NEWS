@@ -17,7 +17,25 @@ Fixes that change results:
   contributions of the points at the edge of the footprint.
 - CPU cubic influence functions dropped the negative weights of iac<0.25 (the
   default dm.iac=0.223); the GPU kept them.
+- Shack-Hartmann images (physical optics, CPU and GPU, also in skyc) are evaluated
+  exactly at the pixel centers from the OTF (DFT; or, with DTF_FFT=1 at compile time,
+  the inverse FFT to the PSF followed by trigonometric interpolation). The bilinear
+  interpolation of the PSF used before blurred the images, by up to cos(pi*f*dtheta)
+  where the pixels lie half way between the PSF samples, which wiped out the pixel
+  Nyquist frequency with pixels as large as the PSF sampling (e.g., the TT/TTF
+  OIWFS with pixtheta=-0.5). Radial pixels (powfs.radpix) still use bilinear
+  interpolation.
+New features:
+- recon.petal=2 corrects the petal modes with a petal actuator in the pupil (the
+  petal modes themselves, as recon.segment does for the segments) instead of the
+  ground DM (recon.petal=1).
+- recon.petalgain sets the integrator gain of petal mode control, 1 by default (was
+  fixed at 1, or 0.5 with recon.petaldtrat=1).
 Interface changes:
+- Detector images from an OTF are formed by dtf_otf2ints() and, with the derivatives
+  for matched filters, dtf_otf2i0g() (aos/mkdtf.h), used by maos, skyc, and the tools;
+  dtf_t has si only for radial pixels, and ex/ey (DFT) and sx/sy (interpolation of
+  the PSF, dtf_sample()) otherwise. skyc uses dtf_t from mkdtf().
 - The folder lib is renamed aos (and cuda/lib cuda/aos), after the libaos library.
 - The GPU functions callable from C and Python have gpu_ in front of their names
   (gpu_pywfs_*, gpu_shwfs_*, gpu_evl_*, gpu_atm_*; were cupywfs_*, ...), with the

@@ -247,7 +247,7 @@ __global__ static void sa_acc_real_do(Real* out, const Comp* restrict in, int ni
 	}
 }
 /**
-   Do the role of si. input psfr is sampled with notfx*notfy, with sampling dtheta.
+   Do the role of si for radial pixels. input psfr is sampled with notfx*notfy, with sampling dtheta.
    Output ints is sampled with pixpsax*pixpsay, at pixtheta.
    Uses bilinear interpolation of the real part of the input with optional
    rotation. One thread block per subaperture.
@@ -319,6 +319,168 @@ __global__ static void sa_si_rot_do(Real* restrict ints, int pixpsax, int pixpsa
 	}
 }
 
+/**
+   Weight of the trigonometric interpolation of n samples at distance d (in
+   samples) from a sample, as dirichlet() in aos/mkdtf.c. sind is sin(pi*d).
+*/
+__device__ static Real sa_dirichlet(Real d, Real sind, int n){
+	const Real s=Z(sinpi)(d/n);
+	if(s==0) return 1;
+	return sind/(n*s)*((n&1)?1:Z(cospi)(d/n));
+}
+/**
+   The interpolation weights of pixels at x0+ipix*dx (in samples) from nsample samples, npix*nsample.
+*/
+__device__ static void sa_dirichlet_tab(Real* wt, Real x0, Real dx, int npix, int nsample, int ith, int nth){
+	for(int i=ith; i<npix*nsample; i+=nth){
+		const int ipix=i/nsample, is=i-ipix*nsample;
+		const Real d=x0+ipix*dx-is;
+		wt[i]=sa_dirichlet(d, Z(sinpi)(d), nsample);
+	}
+}
+/**
+   Do the role of dtf_sample() of aos/mkdtf.c for pixels along x/y: evaluates
+   the real part of the centered PSF (notfx*notfy, sampling dtheta) at the
+   pixel centers exactly by trigonometric interpolation, separably along x and
+   then y. One thread block per subaperture. The dynamic shared memory holds
+   pixpsax*nch Real (the rows along y are done nch at a time), plus the weights
+   pixpsax*notfx+pixpsay*notfy if tab is set (otherwise they are computed for
+   each use).
+
+   Parameters as sa_si_rot_do() without srot.
+*/
+__global__ static void sa_si_exact_do(Real* restrict ints, int pixpsax, int pixpsay, const Real* pixoffx,
+	const Real* pixoffy, Real pixthetax, Real pixthetay, const Comp* restrict otf, Real dtheta, int notfx, int notfy,
+	Real alpha, int tab, int nch){
+	extern __shared__ Real sa_si_shm[];
+	Real* tmp=sa_si_shm;//pixpsax*nch
+	Real* wx=tab?tmp+pixpsax*nch:NULL;//pixpsax*notfx
+	Real* wy=tab?wx+pixpsax*notfx:NULL;//pixpsay*notfy
+	const int isa=blockIdx.x;
+	const Real dx=pixthetax/dtheta;
+	const Real dy=pixthetay/dtheta;
+	const Real x0=notfx/2-(pixpsax*0.5-0.5+(pixoffx?pixoffx[isa]:0))*dx;
+	const Real y0=notfy/2-(pixpsay*0.5-0.5+(pixoffy?pixoffy[isa]:0))*dy;
+	const int nth=blockDim.x*blockDim.y;
+	const int ith=threadIdx.x+threadIdx.y*blockDim.x;
+	ints+=isa*pixpsax*pixpsay;
+	otf+=isa*notfx*notfy;
+	if(tab){
+		sa_dirichlet_tab(wx, x0, dx, pixpsax, notfx, ith, nth);
+		sa_dirichlet_tab(wy, y0, dy, pixpsay, notfy, ith, nth);
+		__syncthreads();
+	}
+	for(int j0=0; j0<notfy; j0+=nch){
+		const int nj=min(nch, notfy-j0);
+		for(int i=ith; i<pixpsax*nj; i+=nth){
+			const int jy=i/pixpsax, ix=i-jy*pixpsax;
+			const Real x=x0+ix*dx;
+			const Real sinx=Z(sinpi)(x);
+			Real sum=0;
+			for(int jx=0; jx<notfx; jx++){
+				const Real wt=tab?wx[ix*notfx+jx]:sa_dirichlet(x-jx, (jx&1)?-sinx:sinx, notfx);
+				sum+=wt*Z(cuCreal)(otf[(j0+jy)*notfx+jx]);
+			}
+			tmp[i]=sum;
+		}
+		__syncthreads();
+		for(int i=ith; i<pixpsax*pixpsay; i+=nth){
+			const int iy=i/pixpsax, ix=i-iy*pixpsax;
+			const Real y=y0+iy*dy;
+			const Real siny=Z(sinpi)(y);
+			Real sum=0;
+			for(int jy=j0; jy<j0+nj; jy++){
+				const Real wt=tab?wy[iy*notfy+jy]:sa_dirichlet(y-jy, (jy&1)?-siny:siny, notfy);
+				sum+=wt*tmp[ix+(jy-j0)*pixpsax];
+			}
+			ints[i]+=alpha*sum;
+		}
+		__syncthreads();
+	}
+}
+/**
+   The DFT weight of frequency index k of n at the continuous sample index x, as
+   dtf_dft_mat() in aos/mkdtf.c.
+*/
+__device__ static Comp sa_dft_wt(int k, Real x, int n){
+	Comp wt;
+	if(2*k==n){
+		wt.x=Z(cospi)(x); wt.y=0;
+	}else{
+		const int jk=k<n/2?k:(k-n);
+		Z(sincospi)(2*jk*x/n, &wt.y, &wt.x);
+	}
+	return wt;
+}
+/**
+   Do the role of dtf_otf2ints() of aos/mkdtf.c for pixels along x/y: evaluates
+   the image at the pixel centers directly from the OTF (peak in corner,
+   multiplied by the nominal or ETF) by DFT, along x and then along y for the
+   frequencies 0 to notfy/2 (the image is real). One thread block per
+   subaperture. The dynamic shared memory holds pixpsax*nch Comp (the
+   frequencies along y, nky=notfy/2+1, are done nch at a time), plus the weights
+   pixpsax*notfx+pixpsay*nky if tab is set (otherwise they are computed for each
+   use).
+
+   Parameters as sa_si_rot_do() without srot, with otf the OTF.
+*/
+__global__ static void sa_otf2ints_do(Real* restrict ints, int pixpsax, int pixpsay, const Real* pixoffx,
+	const Real* pixoffy, Real pixthetax, Real pixthetay, const Comp* restrict otf, Real dtheta, int notfx, int notfy,
+	Real alpha, int tab, int nch){
+	extern __shared__ Comp sa_dft_shm[];
+	const int nky=notfy/2+1;
+	Comp* tmp=sa_dft_shm;//pixpsax*nch
+	Comp* wx=tab?tmp+pixpsax*nch:NULL;//pixpsax*notfx
+	Comp* wy=tab?wx+pixpsax*notfx:NULL;//pixpsay*nky
+	const int isa=blockIdx.x;
+	const Real dx=pixthetax/dtheta;
+	const Real dy=pixthetay/dtheta;
+	const Real x0=notfx/2-(pixpsax*0.5-0.5+(pixoffx?pixoffx[isa]:0))*dx;
+	const Real y0=notfy/2-(pixpsay*0.5-0.5+(pixoffy?pixoffy[isa]:0))*dy;
+	const int nth=blockDim.x*blockDim.y;
+	const int ith=threadIdx.x+threadIdx.y*blockDim.x;
+	ints+=isa*pixpsax*pixpsay;
+	otf+=isa*notfx*notfy;
+	if(tab){
+		for(int i=ith; i<pixpsax*notfx; i+=nth){
+			const int ix=i/notfx, kx=i-ix*notfx;
+			wx[i]=sa_dft_wt(kx, x0+ix*dx, notfx);
+		}
+		for(int i=ith; i<pixpsay*nky; i+=nth){
+			const int iy=i/nky, ky=i-iy*nky;
+			wy[i]=sa_dft_wt(ky, y0+iy*dy, notfy);
+		}
+		__syncthreads();
+	}
+	for(int k0=0; k0<nky; k0+=nch){
+		const int nk=min(nch, nky-k0);
+		for(int i=ith; i<pixpsax*nk; i+=nth){
+			const int ky=k0+i/pixpsax, ix=i-(ky-k0)*pixpsax;
+			Real sr=0, si=0;
+			for(int kx=0; kx<notfx; kx++){
+				const Comp wt=tab?wx[ix*notfx+kx]:sa_dft_wt(kx, x0+ix*dx, notfx);
+				const Comp o=otf[ky*notfx+kx];
+				sr+=wt.x*o.x-wt.y*o.y;
+				si+=wt.x*o.y+wt.y*o.x;
+			}
+			const Real scale=(ky==0||2*ky==notfy)?1:2;
+			tmp[i].x=sr*scale;
+			tmp[i].y=si*scale;
+		}
+		__syncthreads();
+		for(int i=ith; i<pixpsax*pixpsay; i+=nth){
+			const int iy=i/pixpsax, ix=i-iy*pixpsax;
+			Real sum=0;
+			for(int ky=k0; ky<k0+nk; ky++){
+				const Comp wt=tab?wy[iy*nky+ky]:sa_dft_wt(ky, y0+iy*dy, notfy);
+				const Comp t=tmp[ix+(ky-k0)*pixpsax];
+				sum+=t.x*wt.x-t.y*wt.y;
+			}
+			ints[i]+=alpha*sum;
+		}
+		__syncthreads();
+	}
+}
 /**
    Add tip/tilt to the OTF for each subaps. exp(-2*pi*sx/nx)*exp(-2*pi*sy/ny).
    peak of otf is in corner.
@@ -609,14 +771,40 @@ void cushwfs_t::ints(curcell& ints, const Real* phiout, const curmat* uplink_opd
 						(psf(), notfx*notfy, pnominal, repeat);
 					ctoc("nominal");
 				}
-				/*back to spatial domain. */
-				CUFFT(plan_psf, psf, CUFFT_INVERSE);
-				ctoc("fft");//3.7 ms
-				sa_si_rot_do<<<ksa, dim3(16, 16), 0, stream>>>
-					(ints[isa], pixpsax, pixpsay, ppixoffx?ppixoffx+isa:NULL, ppixoffy?ppixoffy+isa:NULL,
-						pixthetax, pixthetay, psf, dtheta, notfx, notfy, psrot?psrot+isa:NULL,
-						norm_ints*P(wvlwts, iwvl));
-				ctoc("si");//0.1 ms
+				if(!DTF_FFT&&!psrot){/*evaluate the pixels from the OTF*/
+					const int nky=notfy/2+1;
+					const size_t ntab=pixpsax*notfx+pixpsay*nky;
+					const int tab=(pixpsax*nky+ntab)*sizeof(Comp)<=48*1024;
+					//without the weights, the frequencies along y are done in chunks that fit.
+					const int nch=tab?nky:MIN(nky, (int)(48*1024/sizeof(Comp)/pixpsax));
+					const size_t nshm=(pixpsax*nch+(tab?ntab:0))*sizeof(Comp);
+					sa_otf2ints_do<<<ksa, dim3(16, 16), nshm, stream>>>
+						(ints[isa], pixpsax, pixpsay, ppixoffx?ppixoffx+isa:NULL, ppixoffy?ppixoffy+isa:NULL,
+							pixthetax, pixthetay, psf, dtheta, notfx, notfy,
+							norm_ints*P(wvlwts, iwvl), tab, nch);
+					ctoc("dft");
+				}else{
+					/*back to spatial domain. */
+					CUFFT(plan_psf, psf, CUFFT_INVERSE);
+					ctoc("fft");//3.7 ms
+					if(psrot){//radial pixels
+						sa_si_rot_do<<<ksa, dim3(16, 16), 0, stream>>>
+							(ints[isa], pixpsax, pixpsay, ppixoffx?ppixoffx+isa:NULL, ppixoffy?ppixoffy+isa:NULL,
+								pixthetax, pixthetay, psf, dtheta, notfx, notfy, psrot+isa,
+								norm_ints*P(wvlwts, iwvl));
+					}else{
+						const size_t ntab=pixpsax*notfx+pixpsay*notfy;
+						const int tab=(pixpsax*notfy+ntab)*sizeof(Real)<=48*1024;
+						//without the weights, the rows along y are done in chunks that fit.
+						const int nch=tab?notfy:MIN(notfy, (int)(48*1024/sizeof(Real)/pixpsax));
+						const size_t nshm=(pixpsax*nch+(tab?ntab:0))*sizeof(Real);
+						sa_si_exact_do<<<ksa, dim3(16, 16), nshm, stream>>>
+							(ints[isa], pixpsax, pixpsay, ppixoffx?ppixoffx+isa:NULL, ppixoffy?ppixoffy+isa:NULL,
+								pixthetax, pixthetay, psf, dtheta, notfx, notfy,
+								norm_ints*P(wvlwts, iwvl), tab, nch);
+					}
+					ctoc("si");//0.1 ms
+				}
 				ctoc_final("shwfs ints");
 			}/*if ints. */
 		}/*for isa block loop */
