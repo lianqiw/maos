@@ -43,6 +43,8 @@ static int counter=-1;
 static int nused_cpu=0;
 /**number of GPUs being used*/
 static int nused_gpu=0;
+/**time when process_queue() last went past its rate limit*/
+static time_t queue_lasttime=0;
 /**
    Query or update the number of CPUs and GPUs used by running jobs.
 
@@ -405,8 +407,9 @@ void check_jobs(void){
 	if(running){
 		for(irun=running; irun; irun=irun_next){
 			irun_next=irun->next;
-			if(irun->pid>0){//Running job
-				nrunning+=check_job_exists(irun)?1:0;
+			if(irun->pid>0){//launched job
+				const int counted=irun->counted;//irun may be freed by check_job_exists()
+				if(check_job_exists(irun) && counted) nrunning++;//waiting jobs do not use resources
 			}
 		}
 	}
@@ -423,13 +426,12 @@ void check_jobs(void){
 void process_queue(void){
 	//dbg_time("process_queue: enter\n");
 	if(!running) return;
-	static time_t lasttime=0;
 	time_t thistime=myclocki();
-	if(nrun_get(0)>0&&thistime<lasttime+1){
+	if(nrun_get(0)>0&&thistime<queue_lasttime+1){
 		//dbg_time("process_queue: too son\n");
 		return;
 	}
-	lasttime=thistime;
+	queue_lasttime=thistime;
 	if(nrun_get(0)>=NCPU||(NGPU&&nrun_get(1)>=NGPU)){
 		//dbg_time("process_queue: enough jobs are running\n");
 		return;

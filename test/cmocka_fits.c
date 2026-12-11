@@ -184,7 +184,7 @@ static void fits_types(void **state){
 		assert_non_null(Bc);
 		assert_int_equal(NX(Bc), NX(Ac));
 		assert_int_equal(NY(Bc), NY(Ac));
-		assert_float_equal(creal(cdiff(Ac, Bc)), 0, 0);
+		assert_float_equal(creal(creldiff(Ac, Bc)), 0, 0);
 		cfree(Bc);
 		lmat *Bl=lmat_cast(roundtrip(Al, suffixes[is], M_LONG));
 		assert_non_null(Bl);
@@ -272,12 +272,12 @@ static void fits_nested(void **state){
 		assert_non_null(B);
 		assert_int_equal(PN(B), 3);
 		assert_null(P(B, 2));
-		assert_float_equal(dcelldiff(A0, dcell_cast(P(B, 0))), 0, 0);
+		assert_float_equal(dcellreldiff(A0, dcell_cast(P(B, 0))), 0, 0);
 		ccell *B1=ccell_cast(P(B, 1));
 		assert_non_null(B1);
 		assert_int_equal(PN(B1), PN(A1));
 		for(int i=0; i<PN(A1); i++){
-			assert_float_equal(creal(cdiff(P(A1, i), P(B1, i))), 0, 0);
+			assert_float_equal(creal(creldiff(P(A1, i), P(B1, i))), 0, 0);
 		}
 		cellfree(B);
 	}
@@ -574,9 +574,9 @@ static void fits_complex(void **state){
 			assert_true(re==crealf(P(Az, 0)));
 			assert_true(im==cimagf(P(Az, 0)));
 		}else{
-			double re, im;
-			from_big(&re, buf+2880, 8);
-			from_big(&im, buf+2888, 8);
+			real re, im;//cmat is complex float with --disable-double
+			from_big(&re, buf+2880, sizeof(real));
+			from_big(&im, buf+2880+sizeof(real), sizeof(real));
 			assert_true(re==creal(P(Ac, 0)));
 			assert_true(im==cimag(P(Ac, 0)));
 		}
@@ -591,7 +591,7 @@ static void fits_complex(void **state){
 		cmat *Bc=cmat_cast(roundtrip(Az, suffixes[is], M_CMP));
 		assert_non_null(Bc);
 		for(long i=0; i<PN(Az); i++){
-			assert_true(P(Bc, i)==(dcomplex)P(Az, i));
+			assert_true(P(Bc, i)==(comp)P(Az, i));
 		}
 		cfree(Bc);
 	}
@@ -608,8 +608,8 @@ static void *int_writer(void *data){
 	return NULL;
 }
 /**
-   Integer arrays of all sizes are read as lmat in bin and fits formats. 8 bit
-   integers are unsigned, as is BITPIX=8 in fits.
+   64 bit integer arrays are read as lmat, and 32, 16, and 8 bit ones as imat,
+   in bin and fits formats. 8 bit integers are unsigned, as is BITPIX=8 in fits.
 */
 static void fits_int(void **state){
 	(void)state;
@@ -626,11 +626,12 @@ static void fits_int(void **state){
 		assert_non_null(B);
 		assert_int_equal(PN(B), 4);
 		for(int i=0; i<4; i++){
-			lmat *l=lmat_cast(P(B, i));
-			assert_non_null(l);
-			assert_int_equal(NX(l), raws[i].nx);
-			assert_int_equal(NY(l), raws[i].ny);
-			for(long j=0; j<PN(l); j++){
+			lmat *l=raws[i].size==8?lmat_cast(P(B, i)):NULL;
+			imat *im=raws[i].size==8?NULL:imat_cast(P(B, i));
+			assert_true(l||im);
+			assert_int_equal(NX(P(B, i)), raws[i].nx);
+			assert_int_equal(NY(P(B, i)), raws[i].ny);
+			for(long j=0; j<PN(P(B, i)); j++){
 				long v=0;
 				switch(raws[i].size){
 				case 1: v=((const uint8_t *)raws[i].p)[j]; break;
@@ -638,7 +639,7 @@ static void fits_int(void **state){
 				case 4: v=((const int32_t *)raws[i].p)[j]; break;
 				default: v=(long)((const int64_t *)raws[i].p)[j]; break;
 				}
-				assert_int_equal(P(l, j), v);
+				assert_int_equal(l?P(l, j):P(im, j), v);
 			}
 		}
 		cellfree(B);

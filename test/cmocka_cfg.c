@@ -16,12 +16,13 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /*
-  Tests of the configuration parser lib/readcfg.c. Entries are supplied as
+  Tests of the configuration parser aos/readcfg.c. Entries are supplied as
   key=value strings, the same way maos passes command line overrides. A few
   tests read existing .conf files from the source tree (read only). The
   parser has global state, so each test ends with close_config(), which also
   checks for unused entries.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 
 #define CONFDIR SRCDIR "/config/maos"
@@ -174,6 +175,10 @@ static void cfg_priority(void **state){
 	open_config("", 0);
 	open_config(NULL, 0);
 	assert_int_equal(readcfg_int("z"), 9);
+	//a single leading / is kept: an absolute file name
+	open_config(CONFDIR "/dm/dm_single.conf", 0);
+	assert_int_equal(readcfg_peek_n("dm.ht"), 1);
+	readcfg_ignore("dm.ht");
 	assert_int_equal(close_check(), 0);
 }
 
@@ -214,6 +219,181 @@ static void cfg_append(void **state){
 	assert_int_equal(PN(t), 1);
 	dfree(t);
 	assert_int_equal(close_check(), 0);
+}
+
+/** An entry with the index after the first component (powfs1.dsa) overrides one element of an array. */
+static void cfg_elem(void **state){
+	(void)state;
+	open_config("powfs.dsa=[1 2 3] powfs.n=[1 2 3] powfs.s=[a,b,c] powfs.l=[1 2 3] powfs.d=[1 2 3] powfs.r=[4] powfs.f=[1 2 3]", 0);
+	open_config("powfs.e=[1 2 3]", 3);//higher priority than the overrides
+	open_config("powfs1.dsa=20 powfs0.n=10 powfs2.s='x y' powfs0.l=7 powfs1.r=5 powfs1.e=9 powfs0.f=[1 2]", 0);
+	open_config("powfs1.d=6", 0);
+	open_config("powfs.d=[4 5 6]", 0);//same priority, entered later than powfs1.d: replaces it
+	open_config("powfs2.d=1/4", 0);//entered later than the array: applies
+	real *dsa=NULL; int *n=NULL; char **s=NULL; real *e=NULL;
+	assert_int_equal(readcfg_dblarr(&dsa, 3, 0, "powfs.dsa"), 3);
+	assert_float_equal(dsa[0], 1, 0);
+	assert_float_equal(dsa[1], 20, 0);
+	assert_float_equal(dsa[2], 3, 0);
+	assert_int_equal(readcfg_intarr(&n, 3, 0, "powfs.n"), 3);
+	assert_int_equal(n[0], 10);
+	assert_int_equal(n[1], 2);
+	assert_int_equal(readcfg_strarr(&s, 3, 0, "powfs.s"), 3);
+	assert_string_equal(s[1], "b");
+	assert_string_equal(s[2], "x y");
+	lmat *l=readcfg_lmat(3, 0, "powfs.l");
+	assert_int_equal(P(l, 0), 7);
+	dmat *d=readcfg_dmat(3, 0, "powfs.d");
+	assert_float_equal(P(d, 1), 5, 0);
+	assert_float_equal(P(d, 2), 0.25, 1e-15);
+	//filled by relax, then overridden
+	dmat *r=readcfg_dmat(2, 1, "powfs.r");
+	assert_float_equal(P(r, 0), 4, 0);
+	assert_float_equal(P(r, 1), 5, 0);
+	//the array has higher priority: not overridden
+	assert_int_equal(readcfg_dblarr(&e, 3, 0, "powfs.e"), 3);
+	assert_float_equal(e[1], 2, 0);
+	//only a single value is accepted
+	signal_caught=0;
+	dmat *f=readcfg_dmat(3, 0, "powfs.f");
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	free(dsa); free(n); free(e); free_strarr(s, 3);
+	lfree(l); dfree(d); dfree(r); dfree(f);
+	assert_int_equal(close_check(), 0);
+	//an override that no array read uses (out of range) is not recognized
+	open_config("powfs.dsa=[1 2] powfs2.dsa=3", 0);
+	dsa=NULL;
+	assert_int_equal(readcfg_dblarr(&dsa, 2, 0, "powfs.dsa"), 2);
+	free(dsa);
+	assert_int_equal(close_check(), 1);
+}
+
+/** Blocks (powfs.new=name ... powfs.end) define one element of each powfs.* array. */
+static void cfg_block(void **state){
+	(void)state;
+	//defaults, as in powfs_common.conf
+	open_config("powfs.dsa=[0]\npowfs.lo=[0]\npowfs.s=[\"\"]\npowfs.t=[1]\nwfs.thetax=[]\nwfs.thetay=[]", 0);
+	open_config("powfs.new=ngs\npowfs.dsa=-1\npowfs.w=[0.5 0.7]\npowfs.s=abc\nwfs.thetax=[0]\nwfs.thetay=[0]\npowfs.end=\n"
+		"powfs.new=tt\npowfs.dsa=0.5\npowfs.dsa=-2\npowfs.lo=1\npowfs.w=[1]\npowfs.nwfs=2\nwfs.thetax=[1 2]\nwfs.thetay=[3 4]\npowfs.end=", 0);
+	assert_int_equal(readcfg_peek_n("powfs.dsa"), 2);
+	assert_int_equal(readcfg_peek_n("wfs.thetax"), 3);
+	real *dsa=NULL; int *lo=NULL; char **s=NULL; real *t=NULL;
+	assert_int_equal(readcfg_dblarr(&dsa, 2, 0, "powfs.dsa"), 2);
+	assert_float_equal(dsa[0], -1, 0);
+	assert_float_equal(dsa[1], -2, 0);//the later value in the block
+	assert_int_equal(readcfg_intarr(&lo, 2, 0, "powfs.lo"), 2);
+	assert_int_equal(lo[0], 0);//default
+	assert_int_equal(lo[1], 1);
+	assert_int_equal(readcfg_strarr(&s, 2, 0, "powfs.s"), 2);
+	assert_string_equal(s[0], "abc");
+	assert_null(s[1]);
+	assert_int_equal(readcfg_dblarr(&t, 2, 0, "powfs.t"), 2);//not set in blocks: the single value is used for all
+	assert_float_equal(t[1], 1, 0);
+	dmat *w=readcfg_dmat(0, 0, "powfs.w");//concatenated
+	assert_int_equal(PN(w), 3);
+	assert_float_equal(P(w, 2), 1, 0);
+	dmat *x=readcfg_dmat(3, 0, "wfs.thetax");
+	assert_float_equal(P(x, 2), 2, 0);
+	lmat *nwfs=readcfg_lmat(0, 0, "powfs.nwfs");//set only in block tt and no default
+	(void)nwfs;
+	signal_caught=0;//error is expected
+	free(dsa); free(lo); free(t); free_strarr(s, 2); dfree(w); dfree(x); lfree(nwfs);
+	readcfg_ignore("wfs.thetay");
+	assert_int_equal(close_check(), 0);
+
+	//an array set after the blocks overrides them; an element set later overrides that.
+	open_config("powfs.dsa=[0]\nwfs.thetax=[]\npowfs.new=a\npowfs.dsa=1\nwfs.thetax=[1]\npowfs.end=\npowfs.new=b\npowfs.dsa=2\nwfs.thetax=[2]\npowfs.end=", 0);
+	open_config("powfs.dsa=[5 6]\nwfs.thetax=[7 8]", 0);
+	open_config("powfs1.dsa=9", 0);
+	dsa=NULL;
+	assert_int_equal(readcfg_dblarr(&dsa, 2, 0, "powfs.dsa"), 2);
+	assert_float_equal(dsa[0], 5, 0);
+	assert_float_equal(dsa[1], 9, 0);
+	x=readcfg_dmat(2, 0, "wfs.thetax");
+	assert_float_equal(P(x, 0), 7, 0);
+	free(dsa); dfree(x);
+	assert_int_equal(close_check(), 0);
+
+	//reset removes the blocks; a file included in a block adds its values (its own new/end are ignored).
+	open_config("powfs.dsa=[0]\npowfs.new=a\npowfs.dsa=1\npowfs.end=\npowfs.reset=\n"
+		"powfs.new=b\npowfs.dsa=2\npowfs.new=c\npowfs.dsa=3\npowfs.end=\npowfs.end=", 0);
+	//the nested new/end are only ignored in an included file: here they are errors
+	signal_caught=0;
+	close_check();
+	open_config("powfs.dsa=[0]\npowfs.new=a\npowfs.dsa=1\npowfs.end=\npowfs.reset=\npowfs.new=b\npowfs.dsa=2\npowfs.end=", 0);
+	assert_int_equal(readcfg_peek_n("powfs.dsa"), 1);
+	dsa=NULL;
+	assert_int_equal(readcfg_dblarr(&dsa, 1, 0, "powfs.dsa"), 1);
+	assert_float_equal(dsa[0], 2, 0);
+	free(dsa);
+	assert_int_equal(close_check(), 0);
+
+	//a key of a file loaded with the prefix of a block (as powfs0.llt.ox), overridden by the key without the prefix, which is read instead (as maos does)
+	open_config("powfs.dsa=[0]\npowfs.new=a\npowfs.dsa=1\npowfs.end=\npowfs0.llt.ox=[1 2]", 0);
+	open_config("llt.ox=[3 4]", 0);
+	readcfg_ignore("powfs0.llt.ox");
+	w=readcfg_dmat(0, 0, "llt.ox");
+	assert_int_equal(signal_caught, 0);//was "powfs0.llt.ox is already used"
+	assert_int_equal(PN(w), 2);
+	assert_float_equal(P(w, 0), 3, 0);
+	dfree(w);
+	readcfg_ignore("powfs.dsa");
+	assert_int_equal(close_check(), 0);
+
+	//values are parsed by the readers' parsers: factors, repeats, and commas mixed with spaces
+	open_config("powfs.a=[1@2]\npowfs.b=2*[1 2]\npowfs.new=x\npowfs.c=[1 2,3]\npowfs.end=\npowfs.new=y\npowfs.c=[0.5@2]*2\npowfs.end=", 0);
+	dsa=NULL;
+	assert_int_equal(readcfg_dblarr(&dsa, 2, 0, "powfs.a"), 2);//one entry per block, written with a repeat
+	assert_float_equal(dsa[1], 1, 0);
+	free(dsa); dsa=NULL;
+	assert_int_equal(readcfg_dblarr(&dsa, 2, 0, "powfs.b"), 2);//one entry per block, with a factor
+	assert_float_equal(dsa[1], 4, 0);
+	free(dsa);
+	w=readcfg_dmat(0, 0, "powfs.c");
+	assert_int_equal(PN(w), 5);
+	assert_float_equal(P(w, 2), 3, 0);
+	assert_float_equal(P(w, 4), 1, 0);
+	dfree(w);
+	assert_int_equal(close_check(), 0);
+
+	//errors: block not ended, end without block, += in a block or for a key of blocks
+	open_config("powfs.new=a\npowfs.dsa=1", 0);
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	open_config("powfs.end=", 0);
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	open_config("powfs.new=b\npowfs.dsa+=[1]\npowfs.end=", 0);
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	open_config("powfs.dsa+=[1]", 0);
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	close_check();
+}
+
+/** Robustness: more values than requested and keys that are too long are errors. */
+static void cfg_robust(void **state){
+	(void)state;
+	open_config("v=[1 2 3] s=[a,b,c]", 0);
+	real *v=NULL;
+	signal_caught=0;
+	readcfg_dblarr(&v, 2, 0, "v");
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	char **str=NULL;
+	readcfg_strarr(&str, 2, 0, "s");
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	char longkey[600];
+	memset(longkey, 'a', sizeof(longkey)-1);
+	longkey[sizeof(longkey)-1]=0;
+	readcfg_peek("%s", longkey);
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	free(v); free_strarr(str, 2);
+	close_check();
 }
 
 /** Renamed and equivalent keys, removed keys, and references. */
@@ -298,27 +478,42 @@ static void cfg_errors(void **state){
 static void cfg_prefix(void **state){
 	(void)state;
 	open_config("powfs.order=[4]", 3);
-	open_config_prefix("order=8 extra=2", "powfs0_", "powfs.order");
-	//string entries get one higher priority than given
-	assert_int_equal(readcfg_peek_priority("powfs0_order"), readcfg_peek_priority("powfs.order")+1);
-	assert_int_equal(readcfg_peek_index("powfs0_order"), readcfg_peek_index("powfs.order"));
-	assert_int_equal(readcfg_int("powfs0_order"), 8);
-	assert_int_equal(readcfg_int("powfs0_extra"), 2);
+	open_config("powfs0.llt.extra=7", 4);//same priority as the entries of the file below: overrides them
+	open_config_prefix("llt.order=8 llt.extra=2", "powfs0.", "powfs.order", 0);
+	//string entries get one higher priority than given. The entries are entered before all others.
+	assert_int_equal(readcfg_peek_priority("powfs0.llt.order"), readcfg_peek_priority("powfs.order")+1);
+	assert_int_equal(readcfg_peek_index("powfs0.llt.order"), 0);
+	assert_int_equal(readcfg_int("powfs0.llt.order"), 8);
+	assert_int_equal(readcfg_int("powfs0.llt.extra"), 7);
 	lmat *order=readcfg_lmat(1, 0, "powfs.order");
 	assert_int_equal(P(order, 0), 4);
 	lfree(order);
+	//the priority of the element that gives the file (powfs1.order) is used if it overrides the array
+	open_config("powfs1.order=9", 5);
+	open_config_prefix("llt.extra=3", "powfs1.", "powfs.order", 1);
+	assert_int_equal(readcfg_peek_priority("powfs1.llt.extra"), 7);
+	readcfg_ignore("powfs1.order");
+	readcfg_ignore("powfs1.llt.extra");
 	//a missing file with prefix is only a warning
 	signal_caught=0;
-	open_config_prefix("nonexistent_unittest.conf", "powfs1_", "powfs.order");
+	open_config_prefix("nonexistent_unittest.conf", "powfs1.", "powfs.order", 1);
 	assert_int_equal(signal_caught, 0);
+	assert_int_equal(close_check(), 0);
+	//old keys of the files loaded with a prefix are renamed
+	open_config("powfs0_llt.d=0.5", 0);
+	assert_float_equal(readcfg_dbl("powfs0.llt.d"), 0.5, 0);
+	assert_int_equal(readcfg_peek_override("powfs0.llt.d", "powfs9.llt.d"), 1);
+	assert_int_equal(readcfg_peek_override("powfs9.llt.d", "powfs0.llt.d"), 0);
 	assert_int_equal(close_check(), 0);
 }
 
 /** Read existing .conf files (read only): include, path, changes.conf, and environment variables. */
 static void cfg_files(void **state){
 	(void)state;
+	//the sub-folders of the configuration are searched, as maos does (setup_parms)
+	addpath_subdirs(0, CONFDIR);
 	//absolute file name with include= lines
-	open_config(CONFDIR "/atmr_single.conf", 0);
+	open_config(CONFDIR "/atm/atmr_single.conf", 0);
 	dmat *ht=readcfg_dmat(0, 0, "atmr.ht");
 	assert_int_equal(PN(ht), 1);
 	assert_float_equal(P(ht, 0), 0, 0);
@@ -326,7 +521,7 @@ static void cfg_files(void **state){
 	//the file has priority 0
 	assert_int_equal(readcfg_peek_priority("atmr.wt"), 0);
 	readcfg_ignore("atmr.wt");
-	//the directory of the default config is added to the search path, so include= works.
+	//files in the sub-folders are found by name, so include= works.
 	//(A string that ends with .conf is treated as a file name.)
 	//file entries can be overriden by the command line
 	open_config("include=dm_single.conf dm.offset=[0.5]", 0);
@@ -356,7 +551,28 @@ static void cfg_files(void **state){
 	assert_string_equal(getenv("MAOS_UNITTEST_DUMMY"), "5");
 	unsetenv("MAOS_UNITTEST_DUMMY");
 	assert_int_equal(close_check(), 0);//entries from files have priority 0: unused entries are warnings
-	rmpath(CONFDIR);
+
+	//WFS types defined in blocks, including other type files (shttf includes shtt, which includes shngs)
+	open_config("wfs_lgs_ttf_tt.conf", 0);
+	assert_int_equal(readcfg_peek_nblock("powfs"), 3);
+	assert_int_equal(readcfg_peek_n("powfs.lo"), 3);
+	assert_int_equal(readcfg_peek_n("wfs.thetax"), 9);
+	real *dsa=NULL;
+	assert_int_equal(readcfg_dblarr(&dsa, 3, 0, "powfs.dsa"), 3);
+	assert_float_equal(dsa[0], 0, 0);
+	assert_float_equal(dsa[1], -2, 0);
+	assert_float_equal(dsa[2], -1, 0);
+	free(dsa);
+	dmat *wvl=readcfg_dmat(0, 0, "powfs.wvl");
+	assert_int_equal(PN(wvl), 7);
+	dfree(wvl);
+	//powfs_none.conf on the command line removes them
+	open_config("powfs_none.conf", 1);
+	assert_int_equal(readcfg_peek_nblock("powfs"), 0);
+	assert_int_equal(readcfg_peek_n("powfs.type"), 0);
+	assert_int_equal(readcfg_peek_n("wfs.thetax"), 0);
+	assert_int_equal(close_check(), 0);
+	freepath();
 }
 
 /*Clear the configuration even if a test fails.*/
@@ -372,6 +588,9 @@ UNITTEST_MAIN(
 	TEST(cfg_relax),
 	TEST(cfg_priority),
 	TEST(cfg_append),
+	TEST(cfg_elem),
+	TEST(cfg_block),
+	TEST(cfg_robust),
 	TEST(cfg_rename),
 	TEST(cfg_errors),
 	TEST(cfg_prefix),

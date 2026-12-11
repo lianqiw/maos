@@ -99,18 +99,22 @@ char* mydirname(const char* fn){
 
    @param[in,out] src Source file stream, read until EOF.
    @param[in,out] dest Destination file stream.
-   @return 0 on success, -1 if a write failed.
+   @return 0 on success, -1 if a read or write failed.
 */
 static int copyfile_fp(FILE* src, FILE* dest){
 	int ans=0;
 	char buffer[4096];
 	size_t br, bw;
-	while(!feof(src)){
-		br=fread(buffer, 1, 4096, src);
+	while((br=fread(buffer, 1, 4096, src))>0){
 		if((bw=fwrite(buffer, 1, br, dest))!=br){
 			warning("copyfile: Write failed %ld of %ld written: %s\n",	(long)bw, (long)br, strerror(errno));
 			ans=-1;
+			break;
 		}
+	}
+	if(ferror(src)){
+		warning("copyfile: Read failed: %s\n", strerror(errno));
+		ans=-1;
 	}
 	return ans;
 }
@@ -119,7 +123,7 @@ static int copyfile_fp(FILE* src, FILE* dest){
 
    @param[in] src Source file name.
    @param[in] dest Destination file name.
-   @return 0 on success, -1 if a write failed, 1 if a file cannot be opened.
+   @return 0 on success, -1 if a read or write failed, 1 if a file cannot be opened.
 */
 int copyfile(const char* src, const char* dest){
 	int ans=0;
@@ -629,8 +633,11 @@ void remove_file_older(const char* fndir, int level, long sec){
 void mymkdir(const char* format, ...){
 	format2fn;
 	if(!fn) return;
-	while(fn[strlen(fn)-1]=='/')
-		fn[strlen(fn)-1]='\0';
+	size_t nfn=strlen(fn);
+	while(nfn>0 && fn[nfn-1]=='/'){
+		fn[--nfn]='\0';
+	}
+	if(!nfn) return;//root directory
 	if(mkdir(fn, 0777)==-1&&errno!=EEXIST){
 	//perror("mkdir");
 		char* tmp=strrchr(fn, '/');
@@ -638,10 +645,11 @@ void mymkdir(const char* format, ...){
 			error("Unable to mkdir '%s'\n", fn);
 			return;
 		}
-		tmp[0]='\0';
-		mymkdir("%s", fn);
-
-		tmp[0]='/';
+		if(tmp>fn){//parent is not root
+			tmp[0]='\0';
+			mymkdir("%s", fn);
+			tmp[0]='/';
+		}
 		if(mkdir(fn, 0777)==-1&&errno!=EEXIST){
 			error("Unable to mkdir '%s'\n", fn);
 		}
@@ -822,11 +830,28 @@ void str_swap(char**pdest, char *begin, char *end){
 	}
 }
 /**
-   Parse command line arguments. The remaining string contains whatever is not yet parsed.
-   This is more relaxed than the built in getopd
+   Parse command line arguments in place. The remaining string contains whatever is not yet parsed.
+   This is more relaxed than the built in getopt.
+
+   The string is scanned once from left to right:
+   - Whitespace and newlines between items are replaced by spaces.
+   - With options, -k (short) or --name (long, matched as a prefix, followed
+     by optional spaces and =) is looked up in options. Unknown options are left in
+     place. If the option takes a value (valtype), it is the following word,
+     after spaces. Integer and double values default to 1 when absent and are
+     appended to an array when valtype is 2; strings may be quoted (see
+     cmd_string()). The value is stored to val, or val is called with it if isfun
+     is set. The option and its value are then removed from cmds with
+     str_swap(), which shifts the rest of the string left.
+   - For key=value, the whitespace before the key is replaced by a newline, so
+     that each entry starts on its own line.
+   - For a word ending with .conf, the whitespace before it and the character
+     after it are replaced by newlines.
+   - Text in brackets [] (nested, optionally followed by ' for transpose) or in
+     quotes is skipped so that it is not split. -o starts a new line.
 
    @param[in,out] cmds Command line string. Parsed options are removed and key=value entries are separated by newline.
-   @param[in,out] options NULL terminated option table. Parsed values are stored to or passed to their val.
+   @param[in,out] options NULL terminated option table. Parsed values are stored to or passed to their val. May be NULL to only split the configuration.
 */
 void parse_argopt(char* cmds, argopt_t* options){
 	if(!cmds) return;
@@ -1005,8 +1030,10 @@ void parse_argopt(char* cmds, argopt_t* options){
 			}
 			start+=5;
 			if(*start0=='\n') start0++;
-			start[0]='\n';//restore
-			start++;
+			if(start<cmds_end){//do not overwrite the terminating NUL
+				start[0]='\n';
+				start++;
+			}
 			//The following is disabled to avoid inconsistency
 			//str_swap(&conf_start, start0, start);//gather conf files before key=values
 		} else if(start[0]=='['){/*make sure we don't split brackets that are part of value. */
@@ -1065,7 +1092,7 @@ void set_realtime(int icpu, int niceness){
 	*/
 	//fail stack
 	struct rlimit rl;
-	if(!getrlimit(RLIMIT_STACK, &rl)){
+	if(!getrlimit(RLIMIT_STACK, &rl) && rl.rlim_cur!=RLIM_INFINITY && rl.rlim_cur/2<=INT_MAX){
 		const int NSTACK=(int)(rl.rlim_cur/2);
 		char tmp[NSTACK];
 		memset(tmp, 0, NSTACK);
@@ -1245,8 +1272,9 @@ static int rename_done(const char *prefix, const char *suffix, int count_in){
 }
 /**
    Rename the log file of the current process upon exit. If sig is 0 (success),
-   rename run_host_pid.log and exe_host_pid.conf to *_done.*. Otherwise rename
-   the log to run_host_pid.err and link run_recent.log to it.
+   rename run_host_pid.log, exe_host_pid.conf, and exe_host_pid.yaml (if any)
+   to *_done.*. Otherwise rename the log to run_host_pid.err and link
+   run_recent.log to it.
 
    @param[in] sig Signal number, 0 for success.
    @param[in] exe Prefix of the conf file, usually the executable name.
@@ -1257,6 +1285,7 @@ void rename_log(int sig, const char *exe){
 		int count=rename_done("run", "log", -1);
 		if(count!=-1){
 			rename_done(exe, "conf", count);
+			rename_done(exe, "yaml", count);
 		}
 	}else{//killed or error
 		char fn[PATH_MAX];

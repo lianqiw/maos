@@ -37,7 +37,6 @@
    science pupil, the assumed NGS mode on DM remain intact, but the influence on
    Science OPD needs to use ray tracing.
 */
-static TIC;
 
 /**
    computes the cross-coupling of NGS modes in science field.
@@ -47,10 +46,9 @@ static TIC;
    @param[in] parms Simulation parameters.
    @param[in] recon Reconstructor. recon->ngsmod must be partially set up.
    @param[in] aper Aperture of science evaluation.
-   @param[in] wt Weight of each evaluation direction. Directions with zero weight only have the tip/tilt part computed.
    @return Newly allocated cross-coupling matrix for each evaluation direction. The caller frees it.
 */
-static dcell* ngsmod_mcc(const parms_t* parms, recon_t* recon, const aper_t* aper, const real* wt){
+static dcell* ngsmod_mcc(const parms_t* parms, recon_t* recon, const aper_t* aper){
 	ngsmod_t* ngsmod=recon->ngsmod;
 	const loc_t* plocs=aper->locs;
 	real* x=plocs->locx;
@@ -68,7 +66,7 @@ static dcell* ngsmod_mcc(const parms_t* parms, recon_t* recon, const aper_t* ape
 	}
 
 	if(ngsmod->nmod>2){
-		tic;
+		TIC;tic;
 		real* mod[nmod];
 		mod[0]=x;
 		mod[1]=y;
@@ -85,7 +83,6 @@ static dcell* ngsmod_mcc(const parms_t* parms, recon_t* recon, const aper_t* ape
 		//dmat *modvec=dnew(nmod, 1);
 		for(int ievl=0; ievl<parms->evl.nevl; ievl++){
 			dmat* MCC=P(mcc,ievl);
-			if(fabs(wt[ievl])<1.e-12) continue;
 			real thetax=P(parms->evl.thetax,ievl);
 			real thetay=P(parms->evl.thetay,ievl);
 
@@ -271,6 +268,15 @@ static dcell* ngsmod_mode(const parms_t* parms, recon_t* recon){
    AHST parameters that are related to the geometry only, and
    will not be updated when estimated WFS measurement noise changes.
 
+   The low order (NGS) modes are tip/tilt, plus, when the high order WFS are
+   LGS (finite range): the three plate scale modes (indps) for multiple DMs and
+   evaluation directions, focus (indfocus) when there is a non-LGS WFS with
+   order>1, and astigmatism (indastig) for LTAO with multiple high order WFS.
+   It computes the modal cross coupling in the science field (MCCP, MCC, IMCC),
+   the modes on the DM grids (Modes), the mode to NGS gradient interaction
+   matrix (GM), and the projectors (Pngs, Pngs2) and biases (Mbias) used to
+   remove the NGS modes from the LGS DM commands according to tomo.ahst_wt.
+
    @param[in] parms Simulation parameters.
    @param[in,out] recon Reconstructor. recon->ngsmod is allocated and set up.
    @param[in] aper Aperture of science evaluation.
@@ -334,7 +340,7 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 	}
 	ngsmod->scale=pow(1.-ngsmod->hdm/ngsmod->hs, -2);
 	/*modal cross coupling matrix along science for performance evaluation. */
-	ngsmod->MCCP=ngsmod_mcc(parms, recon, aper, P(parms->evl.wt));
+	ngsmod->MCCP=ngsmod_mcc(parms, recon, aper);//for all directions, including zero weight ones (clemp)
 	if(NX(ngsmod->MCCP)==1){
 		ngsmod->MCC=dref(P(ngsmod->MCCP,0));
 	} else{
@@ -650,7 +656,7 @@ void ngsmod_dot(real* pttr_out, real* pttrcoeff_out,
 	const real thetax=P(parms->evl.thetax,ievl);
 	const real thetay=P(parms->evl.thetay,ievl);
 #if CPU_SINGLE
-	real coeff2[6]={coeff[0],coeff[1],coeff[2],coeff[3],coeff[4],coeff[5]};
+	real coeff2[6]={(real)coeff[0], (real)coeff[1], (real)coeff[2], (real)coeff[3], (real)coeff[4], (real)coeff[5]};
 #else
 	#define coeff2 coeff
 #endif

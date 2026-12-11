@@ -43,8 +43,8 @@ void save_pistat(sim_t* simu){
 					for(long ic=0; ic<NX(pp)*NY(pp); ic++){
 						dfftshift(P(pp,ic));
 					}
-					writebin(pp, "%s/pistat/pistat_seed%d_sa%d_x%g_y%g.bin",
-						dirskysim, simu->seed,
+					writebin(pp, "%s/pistat/pistat_seed%d_powfs%d_sa%d_x%g_y%g.bin",
+						dirskysim, simu->seed, ipowfs,
 						parms->powfs[ipowfs].order,
 						parms->wfs[iwfs].thetax*RAD2AS,
 						parms->wfs[iwfs].thetay*RAD2AS);
@@ -84,9 +84,9 @@ void save_gradol(sim_t* simu){
 		const int iwfs=parms->recon.glao?(int)P(parms->powfs[ipowfs].wfs, 0):iwfsr;
 		if(parms->plot.run){
 			const int jwfs=(int)P(parms->powfs[ipowfs].wfsind, iwfs);
-			drawgrad("Gpol", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, jwfs), P(simu->gradlastol,iwfsr),
-				parms->plot.grad2opd, parms->powfs[ipowfs].trs, parms->plot.opdmax,
-				"WFS Pseudo Openloop Gradients ", "x (m)", "y (m)", "WFS %2d", iwfs);
+			draw_grad("Gpol", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, jwfs), P(simu->gradlastol,iwfsr),
+				parms->plot.grad2opd, parms->powfs[ipowfs].trs,
+					(plot_opts_t){.zlim=parms->plot.opdmax, .title="WFS Pseudo Openloop Gradients ", .xlabel="x (m)", .ylabel="y (m)"}, "WFS %2d", iwfs);
 		}
 		if(simu->save->gradol[iwfs]&&(simu->reconisim+1)%parms->powfs[ipowfs].dtrat==0){
 			zfarr_push(simu->save->gradol[iwfs], simu->reconisim, P(simu->gradlastol,iwfsr));
@@ -136,11 +136,15 @@ static void atm2xloc(dcell** opdx, const sim_t* simu){
 	}
 	if(simu->atm){
 		for(int ips=0; ips<parms->atm.nps; ips++){
-			real shiftx=-P(simu->atm, ips)->vx*isim*parms->sim.dt;
-			real shifty=-P(simu->atm, ips)->vy*isim*parms->sim.dt;
+			map_t *atmi=P(simu->atm, ips);
+			real wt=1, vx=atmi->vx, vy=atmi->vy;
+			if(parms->atm.dtrat>0){//movie: interpolate between frames
+				atmi=P(simu->atm, atm_interp(&wt, ips, isim, parms->atm.dtrat, (int)NX(simu->atm), parms->atm.interp));
+				vx=0; vy=0;
+			}
 			int ipsr=(int)P(parms->atm.ipsr, ips);
-			prop(ADDR((propdata_t){.mapin=P(simu->atm, ips), .locout=P(recon->xloc, ipsr), .phiout=P(P(*opdx, ipsr)),
-				.alpha=1, .shiftx=shiftx, .shifty=shifty, .wrap=1}));
+			prop(ADDR((propdata_t){.mapin=atmi, .locout=P(recon->xloc, ipsr), .phiout=P(P(*opdx, ipsr)),
+				.alpha=wt, .shiftx=-vx*isim*parms->sim.dt, .shifty=-vy*isim*parms->sim.dt, .wrap=1}));
 		}
 	}
 }
@@ -169,8 +173,8 @@ void save_recon(sim_t* simu){
 			if(parms->plot.opdx){ /*draw opdx */
 				for(int i=0; i<NX(opdx); i++){
 					if(P(opdx,i)){
-						drawopd("opdx", P(recon->xloc,i), P(opdx,i), parms->plot.opdmax,
-							"Atmosphere Projected to XLOC", "x (m)", "y (m)", "opdx %d", i);
+						draw_opd("opdx", P(recon->xloc,i), P(opdx,i),
+							(plot_opts_t){.zlim=parms->plot.opdmax, .title="Atmosphere Projected to XLOC", .xlabel="x (m)", .ylabel="y (m)"}, "opdx %d", i);
 					}
 				}
 			}

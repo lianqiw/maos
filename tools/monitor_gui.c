@@ -293,7 +293,7 @@ static void list_proc_reset(proc_t* p){
 /**
    Append proc to the list. Does nothing if it already has a row.
 
-   @param[in,out] p The job. p->row is set and the output directory is moved to the end of p->path.
+   @param[in,out] p The job. p->row is set. The displayed command has the output directory moved after the executable; p->path is not modified (the monitor thread may read it).
 */
 static void list_proc_append(proc_t *p){
 	if(p->row) return;
@@ -302,7 +302,7 @@ static void list_proc_append(proc_t *p){
 	snprintf(spid, 12, " %d ", p->pid);
 	struct tm* tim=localtime(&p->status.timlast);
 	strftime(sdate, 80, "%m-%d %H:%M:%S", tim);
-	char* spath=p->path;
+	char* spath=p->path?strdup(p->path):NULL;//modified below
 	char* stooltip=NULL;//for tooltip
 	char* sstart=NULL;//starting directory
 	char* sout=NULL;  //output directory
@@ -383,7 +383,7 @@ static void list_proc_append(proc_t *p){
 		COL_STEP, " ",
 		COL_STEPP, 0,
 		-1);
-	free(sout); free(stooltip);
+	free(sout); free(stooltip); free(spath);
 #if USE_COLUMN_VIEW
 	g_list_store_append(listall, p->row);//p->row keeps its own reference
 #endif

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_SOCKIO_H
-#define AOS_SOCKIO_H
+#ifndef AOS_SYS_SOCKIO_H
+#define AOS_SYS_SOCKIO_H
 #include "common.h"
 #include <netinet/in.h>
 /**

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_SYPES_H
-#define SKYC_SYPES_H
+#ifndef AOS_SKYC_TYPES_H
+#define AOS_SKYC_TYPES_H
 #include "parms.h"
 /**
    \file skyc/types.h
@@ -25,17 +25,10 @@
    Renamed _T to _S to prevent from conflict with maos/ folder.
 */
 /**
-   Detector transfer function */
-typedef struct dtf_s{ 
-    cmat *nominal;     /**<The FFT of the pixel functions*/
-    dsp *si;           /**<The pixel selection*/
-    cmat *U;           /**<Special frequency vector along x*/
-}dtf_s;
-/**
    Struct for POWFS*/
 typedef struct powfs_s{
     int     ipowfs;    /**<Which ipowfs this is*/
-    dtf_s  *dtf;       /**<array of dtf for each wvl*/
+    dtf_t  *dtf;       /**<array of dtf for each wvl (mkdtf())*/
     loc_t  *loc;       /**<explicit pts in a regular grid. */
     dmat   *amp;       /**<amplitude map defined on loc*/
 	dmat   *sacent;	   /**<Amplituded weighted average of locx and locy */

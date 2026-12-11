@@ -35,15 +35,17 @@ struct zfarr{
    @param[in] ny Number of columns of the cell array. 0 if unknown.
    @param[in] keywords Keywords written to the header. May be NULL.
    @param[in] format printf style format of the file name.
-   @return Newly allocated zfarr, or NULL if the file name is empty; close it with zfarr_close().
+   @return Newly allocated zfarr, or NULL if the file name is empty or saving is disabled; close it with zfarr_close().
 */
 zfarr* zfarr_init2(long nx, long ny, const char *keywords, const char* format, ...){
 	format2fn;
 	if(!fn) return NULL;
 	if(nx<0) nx=0;
 	if(ny<0) ny=0;
+	file_t* fp=zfopen(fn, "wb");
+	if(!fp) return NULL;//saving is disabled (no output folder). zfarr_push() and zfarr_close() accept NULL.
 	zfarr* ca=mycalloc(1, zfarr);
-	ca->fp=zfopen(fn, "wb");
+	ca->fp=fp;
 	ca->cur=0;
 	if(!zfisfits(ca->fp)){
 		ca->tot=nx*ny;
@@ -59,7 +61,7 @@ zfarr* zfarr_init2(long nx, long ny, const char *keywords, const char* format, .
    @param[in] nx Number of rows of the cell array. 0 if unknown.
    @param[in] ny Number of columns of the cell array. 0 if unknown.
    @param[in] format printf style format of the file name.
-   @return Newly allocated zfarr, or NULL if the file name is empty; close it with zfarr_close().
+   @return Newly allocated zfarr, or NULL if the file name is empty or saving is disabled; close it with zfarr_close().
 */
 zfarr *zfarr_init(long nx, long ny, const char *format, ...){
 	format2fn;

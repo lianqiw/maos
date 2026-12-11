@@ -3,7 +3,7 @@
 %   Script that reads an OPD map and its parameters from FNIN and writes them
 %   to FNOUT as a map with keywords in the header, for use with
 %   ncpa.surf=['FNOUT'] in MAOS (see ncpa.surf in config/maos/sim.conf and
-%   map_parse_keywords in lib/map.c).
+%   map_parse_keywords in aos/map.c).
 %
 %   Variables used if they exist in the workspace:
 %     fnin   Input file (default 'KECK'). It must contain a cell with

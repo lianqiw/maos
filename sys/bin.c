@@ -376,9 +376,12 @@ static inline int myopen(const char* name, int oflag, mode_t mode){
    Open a bin file for read/write access.
 
    Whether the file is gzipped or not is automatically determined when open for
-   reading. When open for writing, the file is compressed with gzip or zstd if
-   the name ends with .gz or .zst. If the file has no recognized suffix, .bin is
-   appended to the file name. Files opened for writing are locked.
+   reading (from the magic bytes, not the name). When open for writing, the
+   file is compressed with gzip or zstd if the name ends with .gz or .zst; that
+   suffix is then removed from the name of the file created or appended on disk,
+   e.g., a.bin.gz is written as a compressed a.bin. If the file
+   has no recognized suffix, .bin is appended to the file name. Files opened for
+   writing are locked with lockf() (failing if already locked).
 
    @param[in] fni File name.
    @param[in] mod Access mode: r for read, w for write (truncate), a for append.
@@ -400,15 +403,11 @@ file_t* zfopen(const char* fni, const char* mod){
 	if(mod[0]=='w'||mod[0]=='a'){
 		if(check_suffix(fn2, ".gz")){
 			fp->iszip=1;
-			if(mod[0]=='w'){
-				fp->fn[strlen(fn2)-3]='\0';
-			}
+			fp->fn[strlen(fn2)-3]='\0';
 #if HAVE_LIBZSTD			
 		}else if(check_suffix(fn2, ".zst")){
 			fp->iszip=2;
-			if(mod[0]=='w'){
-				fp->fn[strlen(fn2)-4]='\0';
-			}
+			fp->fn[strlen(fn2)-4]='\0';
 #endif			
 		} else{
 			fp->iszip=0;
@@ -600,14 +599,18 @@ void zfclose(file_t* fp){
 		}
 	}
 	//LOCK(lock);//causes race condition with zfopen_try
+	int ans=0;
 	if(fp->iszip==1){
-		gzclose(fp->gp);
+		ans=gzclose(fp->gp);
 #if HAVE_LIBZSTD
 	}else if(fp->iszip==2){
-		zstd_close(fp->zp, 1);
+		ans=zstd_close(fp->zp, 1);
 #endif		
 	} else{
-		close(fp->fd);
+		ans=close(fp->fd);
+	}
+	if(ans && fp->mode==1){//data may not have been written completely
+		warning("zfclose %s: close failed (%d): %s\n", fp->fn, ans, strerror(errno));
 	}
 	//close(fp->fd);//keep fd open
 	free(fp->gstr);
@@ -877,8 +880,8 @@ void zflush(file_t* fp){
 #endif		
 	}
 }
-#define CHECK_EOF(A, errmsg) if(A){if(fp->err==1) goto read_error_eof; else  {fp->msg=errmsg;goto read_error;}}//eof is not error
-#define CHECK_ERR(A, errmsg) if(A){if(!fp->err) zferr(fp, 2); fp->msg=errmsg; goto read_error;} //eof is error
+#define CHECK_EOF(A, errmsg) do{if(A){if(fp->err==1) goto read_error_eof; else  {fp->msg=errmsg;goto read_error;}}}while(0)//eof is not error
+#define CHECK_ERR(A, errmsg) do{if(A){if(!fp->err) zferr(fp, 2); fp->msg=errmsg; goto read_error;}}while(0) //eof is error
 /**
    Obtain the current magic number, string header, and array size from a bin
    format file. In file, the string header is located before the data magic.
@@ -909,16 +912,14 @@ read_bin_header(header_t* header, file_t* fp){
 		} else if(magic==M_COMMENT){//comment
 			CHECK_ERR(zfread(&nlen, sizeof(uint64_t), 1, fp),"Read length of comment failed");
 			if(nlen>0){
-				/*zfseek failed in cygwin (gzseek). so we always read in the hstr instead.*/
-				char hstr2[nlen];
-				CHECK_ERR(zfread(hstr2, 1, nlen, fp), "Read comment failed");
-				hstr2[nlen-1]='\0'; /*make sure it is NULL terminated. */
-				if(header->str){
-					header->str=(char*)realloc(header->str, ((header->str)?strlen(header->str):0)+strlen(hstr2)+1);
-					strncat(header->str, hstr2, nlen);
-				} else{
-					header->str=strdup(hstr2);
-				}
+				/*zfseek failed in cygwin (gzseek). so we always read in the hstr instead.
+				  Read directly into the heap: nlen comes from the file and may be large.*/
+				const size_t nold=header->str?strlen(header->str):0;
+				char *tmp=(nlen<SIZE_MAX-nold)?(char*)realloc(header->str, nold+nlen):NULL;
+				CHECK_ERR(!tmp, "Allocate memory for comment failed");
+				header->str=tmp;
+				CHECK_ERR(zfread(header->str+nold, 1, nlen, fp), "Read comment failed");
+				header->str[nold+nlen-1]='\0'; /*make sure it is NULL terminated. */
 			}
 			CHECK_ERR(zfread(&nlen2, sizeof(uint64_t), 1, fp)||nlen2!=nlen, "Read length of comment 2 failed");
 			CHECK_ERR(zfread(&magic2, sizeof(uint32_t), 1, fp)||magic2!=magic, "Read data type 2 failed");
@@ -991,6 +992,15 @@ static void write_bin_header(const header_t* header, file_t* fp){
 }
 /**
    Write fits header. str is extra header that will be put in fits comment
+
+   The first header in the file is the primary header (SIMPLE), later ones are
+   IMAGE extensions. Complex data is written as real data with an extra first
+   axis of length 2. An array with a zero dimension is written with NAXIS=0.
+   Each entry in str, separated by newline or ;, becomes a card: key=value is
+   written as KEY = VALUE (key truncated to 8 upper case characters and the
+   value upper cased before any /) and other text as COMMENT. Text longer than
+   70 characters is continued in CONTINUE cards. The header is padded with
+   blank cards to full blocks of 36 cards (2880 bytes).
 
    @param[in,out] fp File handle. fp->isfits is incremented after the primary header.
    @param[in] str Extra header text with key=value entries. May be NULL.
@@ -1141,6 +1151,14 @@ write_fits_header(file_t* fp, const char* str, uint32_t magic, int naxis, ...){
 /**
    Read fits header.
 
+   Only IMAGE data with at most 3 axes is supported. With 3 axes, the first one
+   is taken as the number of real components (2 for complex data, see
+   write_fits_header()) and the next two as nx and ny. Cards other than the
+   mandatory ones, EXTEND, PCOUNT, and GCOUNT are joined into header->str, one
+   per line, with the COMMENT keyword removed and CONTINUE cards appended to the
+   previous line. Reads 80 byte cards until END, so the file is positioned at
+   the start of the data block afterwards.
+
    @param[out] header Header to fill. header->str is newly allocated; the caller frees it.
    @param[in,out] fp File handle, read from its current position.
    @return 0 on success, or the file error code (non-zero) or -1 on failure.
@@ -1260,6 +1278,7 @@ read_error_eof:
 	header->id=0;
 	header->nx=0;
 	header->ny=0;
+	free(header->str); header->str=NULL;
 	return fp->err?fp->err:-1;
 }
 /**

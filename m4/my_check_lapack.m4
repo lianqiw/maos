@@ -31,6 +31,19 @@ AC_DEFUN([MY_CHECK_LAPACK], [
 	dgemm=dgemm_
 	dposv=dposv_
 
+	if test "$enable_download" = "force" ;then #only the downloaded libraries
+		try_download=
+		for try in $try_lapack; do
+			case "$try" in
+				*-download) try_download="$try_download $try";;
+			esac
+		done
+		if test -n "$try_download" ;then
+			try_lapack="$try_download"
+		else
+			AC_MSG_NOTICE([No BLAS/LAPACK can be downloaded for this system. Use the system one.])
+		fi
+	fi
 	for try in $try_lapack; do
 		echo trying ${try}
 		case "${try}" in

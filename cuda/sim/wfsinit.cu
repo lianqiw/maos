@@ -20,6 +20,14 @@
 #include "accphi.h"
 #include "wfs.h"
 #include "cudata.h"
+#if !USE_CPP
+extern "C"
+{
+#endif
+#include "../../maos/powfs_utils.h"
+#if !USE_CPP
+}
+#endif
 
 /**
    Copy one column of the elongation transfer function to GPU.
@@ -48,30 +56,33 @@ void gpu_wfsgrad_update_etf(const parms_t* parms, const powfs_t* powfs, int ipow
 		Array<cuwfs_t>& cuwfs=cuglobal->wfs;
 		const int nwvl=parms->powfs[ipowfs].nwvl;
 		const int iwfs0=parms->powfs[ipowfs].wfs->p[0];
+		etf_t* etfsim=powfs_etfsim(&powfs[ipowfs]);//in use (runtime or setup)
+		etf_t* etfsim2=powfs[ipowfs].rt.etfsim2;
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 			int iwfs=P(parms->powfs[ipowfs].wfs, jwfs);
 			gpu_set(wfsgpu[iwfs]);/*Only initialize WFS in assigned GPU. */
 			for(int iwvl=0; iwvl<nwvl; iwvl++){
 				int skip_1=0;
-				if(powfs[ipowfs].etfsim2){
-					if(fabs(cuwfs[iwfs].dtf[iwvl].etf[1].hs-powfs[ipowfs].etfsim[iwvl].hs)<1
-					&&cuwfs[iwfs].dtf[iwvl].etf[1].icol==powfs[ipowfs].etfsim[iwvl].icol){
+				if(etfsim2){
+					//etfsim is the previous etfsim2, reused by sim_update_sodium(). A newly computed etfsim cannot have
+					//the address of the previous etfsim2, which is only released after etfsim is computed.
+					if(etfsim&&cuwfs[iwfs].shwfs->dtf[iwvl].etf[1].src==etfsim+iwvl){
 						//dbg("Reuse etf2 as etf for next step for wfs %d\n", iwfs);
 						skip_1=1;
-						cucmat tmp=cuwfs[iwfs].dtf[iwvl].etf[0].etf;
-						cuwfs[iwfs].dtf[iwvl].etf[0].etf=cuwfs[iwfs].dtf[iwvl].etf[1].etf;
-						cuwfs[iwfs].dtf[iwvl].etf[1].etf=tmp;
+						cucmat tmp=cuwfs[iwfs].shwfs->dtf[iwvl].etf[0].etf;
+						cuwfs[iwfs].shwfs->dtf[iwvl].etf[0].etf=cuwfs[iwfs].shwfs->dtf[iwvl].etf[1].etf;
+						cuwfs[iwfs].shwfs->dtf[iwvl].etf[1].etf=tmp;
 					}
 				}
 				if(jwfs==0||parms->powfs[ipowfs].llt->nllt>1){
 					int kwfs=parms->powfs[ipowfs].llt->nllt>1?jwfs:0;
-					if(powfs[ipowfs].etfsim && !skip_1){
+					if(etfsim && !skip_1){
 						//dbg("Copy etf from wfs %d from CPU to GPU\n", iwfs);
-						etf2gpu(cuwfs[iwfs].dtf[iwvl].etf[0].etf, &powfs[ipowfs].etfsim[iwvl], kwfs);
+						etf2gpu(cuwfs[iwfs].shwfs->dtf[iwvl].etf[0].etf, &etfsim[iwvl], kwfs);
 					}
-					if(powfs[ipowfs].etfsim2){
+					if(etfsim2){
 						//dbg("Copy etf2 from wfs %d from CPU to GPU\n", iwfs);
-						etf2gpu(cuwfs[iwfs].dtf[iwvl].etf[1].etf, &powfs[ipowfs].etfsim2[iwvl], kwfs);
+						etf2gpu(cuwfs[iwfs].shwfs->dtf[iwvl].etf[1].etf, &etfsim2[iwvl], kwfs);
 					}
 				} else {//copy across GPU
 					int iwfs2;
@@ -81,33 +92,27 @@ void gpu_wfsgrad_update_etf(const parms_t* parms, const powfs_t* powfs, int ipow
 						}
 					}
 					if(iwfs2==iwfs){
-						if(powfs[ipowfs].etfsim&&!skip_1){
+						if(etfsim&&!skip_1){
 							//dbg("Copy etf from wfs %d to %d within GPU\n", iwfs0, iwfs);
-							cuwfs[iwfs].dtf[iwvl].etf[0].etf.Copy(cuwfs[iwfs0].dtf[iwvl].etf[0].etf);
+							cuwfs[iwfs].shwfs->dtf[iwvl].etf[0].etf.Copy(cuwfs[iwfs0].shwfs->dtf[iwvl].etf[0].etf);
 						}
-						if(powfs[ipowfs].etfsim2){
+						if(etfsim2){
 							//dbg("Copy etf2 from wfs %d to %d within GPU\n", iwfs0, iwfs);
-							cuwfs[iwfs].dtf[iwvl].etf[1].etf.Copy(cuwfs[iwfs0].dtf[iwvl].etf[1].etf);
+							cuwfs[iwfs].shwfs->dtf[iwvl].etf[1].etf.Copy(cuwfs[iwfs0].shwfs->dtf[iwvl].etf[1].etf);
 						}
 					}else{//reference
-						if(powfs[ipowfs].etfsim&&!skip_1){
+						if(etfsim&&!skip_1){
 							//dbg("Reference etf from wfs %d to %d within GPU\n", iwfs2, iwfs);
-							cuwfs[iwfs].dtf[iwvl].etf[0].etf=cuwfs[iwfs2].dtf[iwvl].etf[0].etf;
+							cuwfs[iwfs].shwfs->dtf[iwvl].etf[0].etf=cuwfs[iwfs2].shwfs->dtf[iwvl].etf[0].etf;
 						}
-						if(powfs[ipowfs].etfsim2){
+						if(etfsim2){
 							//dbg("Reference etf2 from wfs %d to %d within GPU\n", iwfs2, iwfs);
-							cuwfs[iwfs].dtf[iwvl].etf[1].etf=cuwfs[iwfs2].dtf[iwvl].etf[1].etf;
+							cuwfs[iwfs].shwfs->dtf[iwvl].etf[1].etf=cuwfs[iwfs2].shwfs->dtf[iwvl].etf[1].etf;
 						}
 					}
 				}
-				if(powfs[ipowfs].etfsim){
-					cuwfs[iwfs].dtf[iwvl].etf[0].icol=powfs[ipowfs].etfsim[iwvl].icol;
-					cuwfs[iwfs].dtf[iwvl].etf[0].hs=powfs[ipowfs].etfsim[iwvl].hs;
-				}
-				if(powfs[ipowfs].etfsim2){
-					cuwfs[iwfs].dtf[iwvl].etf[1].icol=powfs[ipowfs].etfsim2[iwvl].icol;
-					cuwfs[iwfs].dtf[iwvl].etf[1].hs=powfs[ipowfs].etfsim2[iwvl].hs;
-				}
+				cuwfs[iwfs].shwfs->dtf[iwvl].etf[0].src=etfsim?etfsim+iwvl:NULL;
+				cuwfs[iwfs].shwfs->dtf[iwvl].etf[1].src=etfsim2?etfsim2+iwvl:NULL;
 			}
 		}
 	}
@@ -119,16 +124,31 @@ void gpu_wfsgrad_update_etf(const parms_t* parms, const powfs_t* powfs, int ipow
    @param[in] parms Simulation parameters.
    @param[in] powfs WFS type data.
    @param[in] ipowfs WFS type index.
+   @param[in] phytype Physical optics gradient type in use (powfs.phytype_sim at setup, powfs.rt.phytype_sim during simulation).
 */
-void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipowfs){
+void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipowfs, int phytype){
 	const int* wfsgpu=cuglobal->wfsgpu();
 	Array<cuwfs_t>& cuwfs=cuglobal->wfs;
-	if(parms->powfs[ipowfs].usephy&&powfs[ipowfs].intstat){
+	if(parms->powfs[ipowfs].type!=WFS_SH) return;//only the Shack-Hartmann WFS has a cushwfs_t with a model
+	const shwfs_model_t* model=powfs_model(&powfs[ipowfs]);//in use (runtime or setup)
+	if(parms->powfs[ipowfs].usephy&&!model){//a model made during simulation is discarded at a new seed.
+		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
+			int iwfs=P(parms->powfs[ipowfs].wfs, jwfs);
+			gpu_set(wfsgpu[iwfs]);
+			cuwfs[iwfs].shwfs->mtche.deinit();
+			cuwfs[iwfs].shwfs->cogmask.deinit();
+			cuwfs[iwfs].shwfs->i0sum.deinit();
+			cuwfs[iwfs].shwfs->i0.deinit();
+			cuwfs[iwfs].shwfs->i0sumsum=0;
+		}
+	}else if(parms->powfs[ipowfs].usephy&&model){
 		dbg("powfs%d: updating matched filter in GPU\n", ipowfs);
 		const int iwfs0=parms->powfs[ipowfs].wfs->p[0];
 		const int nsa=powfs[ipowfs].saloc->nloc;
-		const int multi=(parms->powfs[ipowfs].phytype_sim==PTYPE_MF&&NY(powfs[ipowfs].intstat->mtche)>1)
-		||parms->powfs[ipowfs].phytype_sim==PTYPE_COG&&NY(powfs[ipowfs].intstat->cogmask)>1;
+		const int multi=(phytype==PTYPE_MF&&NY(model->mtche)>1)
+		||(phytype==PTYPE_CORR&&NY(model->i0)>1)
+		||(phytype==PTYPE_COG&&(NY(model->cogmask)>1
+			||NY(model->cogsum)>1||NY(model->i0sum)>1));
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 			int iwfs=P(parms->powfs[ipowfs].wfs, jwfs);
 			gpu_set(wfsgpu[iwfs]);/*Only initialize WFS in assigned GPU. */
@@ -140,34 +160,56 @@ void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipow
 			}
 			if(multi||iwfs2==iwfs){
 				const int icol=multi?jwfs:0;
-				if(parms->powfs[ipowfs].phytype_sim==PTYPE_MF){//matched filter
-					dmat* mtche=dcell_col(powfs[ipowfs].intstat->mtche, icol);
+				if(phytype==PTYPE_MF){//matched filter
+					dmat* mtche=dcell_col(model->mtche, icol);
 					//Delete old referenced values.
-					cuwfs[iwfs].mtche.deinit();
-					cp2gpu(cuwfs[iwfs].mtche, mtche);
+					cuwfs[iwfs].shwfs->mtche.deinit();
+					cp2gpu(cuwfs[iwfs].shwfs->mtche, mtche);
 					dfree(mtche);
 				}
-				if(parms->powfs[ipowfs].phytype_sim==PTYPE_COG && powfs[ipowfs].intstat->cogmask){//matched filter
-					dmat* cogmask=dcell_col(powfs[ipowfs].intstat->cogmask, icol);
-					//Delete old referenced values.
-					cuwfs[iwfs].cogmask.deinit();
-					cp2gpu(cuwfs[iwfs].cogmask, cogmask);
-					dfree(cogmask);
+				if(phytype==PTYPE_CORR){//model image for correlation
+					cuwfs[iwfs].shwfs->i0.deinit();
+					dmat* i0=dcell_col(model->i0, icol);
+					cp2gpu(cuwfs[iwfs].shwfs->i0, i0);
+					dfree(i0);
 				}
-				if(powfs[ipowfs].intstat->i0sum){
+				if(phytype==PTYPE_COG){//CoG mask. Removed if absent (restored at a new seed).
 					//Delete old referenced values.
-					cuwfs[iwfs].i0sum.deinit();
-					cp2gpu(cuwfs[iwfs].i0sum, &PR(powfs[ipowfs].intstat->i0sum, 0, jwfs), nsa, 1);
-					cuwfs[iwfs].i0sumsum=PR(powfs[ipowfs].intstat->i0sumsum, jwfs, 0);
+					cuwfs[iwfs].shwfs->cogmask.deinit();
+					if(model->cogmask){
+						dmat* cogmask=dcell_col(model->cogmask, icol);
+						cp2gpu(cuwfs[iwfs].shwfs->cogmask, cogmask);
+						dfree(cogmask);
+					}
+				}
+				//Delete old referenced values. Removed if absent (restored at a new seed).
+				cuwfs[iwfs].shwfs->i0sum.deinit();
+				cuwfs[iwfs].shwfs->i0sumsum=0;
+				if(phytype==PTYPE_COG && model->cogsum){//sum of i0 included in CoG
+					cp2gpu(cuwfs[iwfs].shwfs->i0sum, &PR(model->cogsum, 0, jwfs), nsa, 1);
+				}else if(model->i0sum){
+					cp2gpu(cuwfs[iwfs].shwfs->i0sum, &PR(model->i0sum, 0, jwfs), nsa, 1);
+					cuwfs[iwfs].shwfs->i0sumsum=PR(model->i0sumsum, jwfs, 0);
 				}
 			} else{
-				cuwfs[iwfs].mtche=cuwfs[iwfs2].mtche;
-				cuwfs[iwfs].cogmask=cuwfs[iwfs2].cogmask;
-				cuwfs[iwfs].i0sum=cuwfs[iwfs2].i0sum;
-				cuwfs[iwfs].i0sumsum=cuwfs[iwfs2].i0sumsum;
+				cuwfs[iwfs].shwfs->mtche=cuwfs[iwfs2].shwfs->mtche;
+				cuwfs[iwfs].shwfs->i0=cuwfs[iwfs2].shwfs->i0;
+				cuwfs[iwfs].shwfs->cogmask=cuwfs[iwfs2].shwfs->cogmask;
+				cuwfs[iwfs].shwfs->i0sum=cuwfs[iwfs2].shwfs->i0sum;
+				cuwfs[iwfs].shwfs->i0sumsum=cuwfs[iwfs2].shwfs->i0sumsum;
 			}
 		}
 	}
+}
+/**
+   The CUDA device of a WFS, which gpu_wfsgrad_init() assigned, e.g., to make
+   GPU data that works with its images on the same device.
+
+   @param[in] iwfs WFS index.
+   @return The CUDA device index.
+*/
+int gpu_wfs_igpu(int iwfs){
+	return GPUS[cuglobal->wfsgpu[iwfs]];
 }
 /**
    Initialize WFS data in GPU: per-GPU powfs geometry (loc, pts, LLT,
@@ -192,15 +234,12 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 			cupowfs[ipowfs].loc=culoc_t(loc);
 			if(powfs[ipowfs].hpetal) cupowfs[ipowfs].hpetal=cusp(powfs[ipowfs].hpetal);
 			if(powfs[ipowfs].hseg) cupowfs[ipowfs].hseg=cusp(powfs[ipowfs].hseg);
-			if(parms->powfs[ipowfs].type==WFS_PY){//only for pywfs
-				cupowfs[ipowfs].saloc=culoc_t(powfs[ipowfs].saloc);
-			}
-			pts_t* pts=powfs[ipowfs].pts;
+			pts_t* pts=powfs[ipowfs].lenslet?powfs[ipowfs].lenslet->pts:NULL;
 			if(pts) cupowfs[ipowfs].pts=cupts_t(pts);
 
-			if(powfs[ipowfs].llt){
-				pts=powfs[ipowfs].llt->pts;
-				loc=powfs[ipowfs].llt->loc;
+			if(powfs[ipowfs].lgs&&powfs[ipowfs].lgs->llt){
+				pts=powfs[ipowfs].lgs->llt->pts;
+				loc=powfs[ipowfs].lgs->llt->loc;
 				cupowfs[ipowfs].llt.pts=cupts_t(pts);
 				cupowfs[ipowfs].llt.loc=culoc_t(loc);
 			}
@@ -210,8 +249,8 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 			if(powfs[ipowfs].pywfs){
 				plocfft=&powfs[ipowfs].pywfs->locfft;
 				nlocfft=1;
-			} else if(powfs[ipowfs].fieldstop){
-				plocfft=powfs[ipowfs].fieldstop;
+			} else if(powfs[ipowfs].lenslet&&powfs[ipowfs].lenslet->fieldstop){
+				plocfft=powfs[ipowfs].lenslet->fieldstop;
 				nlocfft=PN(powfs[ipowfs].amp);
 			}
 			if(plocfft){
@@ -235,20 +274,9 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 				}
 			}
 			cp2gpu(cupowfs[ipowfs].saa, powfs[ipowfs].saa);
-			cp2gpu(cupowfs[ipowfs].pixoffx, powfs[ipowfs].pixoffx);
-			cp2gpu(cupowfs[ipowfs].pixoffy, powfs[ipowfs].pixoffy);
-			if(powfs[ipowfs].pywfs){
-				powfs[ipowfs].pywfs->gpu=1;
-				cupowfs[ipowfs].pywfs=powfs[ipowfs].pywfs;
-				cp2gpu(cupowfs[ipowfs].pyramid, powfs[ipowfs].pywfs->pyramid);
-				cp2gpu(cupowfs[ipowfs].pynominal, powfs[ipowfs].pywfs->nominal);
-				cp2gpu(cupowfs[ipowfs].pyoff, powfs[ipowfs].pywfs->gradoff);
-				if(powfs[ipowfs].pywfs->msaloc){
-					cupowfs[ipowfs].msaloc.init(powfs[ipowfs].pywfs->msaloc->nx, 1);
-					for(int i=0; i<powfs[ipowfs].pywfs->msaloc->nx;i++){
-						cupowfs[ipowfs].msaloc[i]=culoc_t(powfs[ipowfs].pywfs->msaloc->p[i]);
-					}
-				}
+			if(powfs[ipowfs].det){
+				cp2gpu(cupowfs[ipowfs].pixoffx, powfs[ipowfs].det->pixoffx);
+				cp2gpu(cupowfs[ipowfs].pixoffy, powfs[ipowfs].det->pixoffy);
 			}
 		}
 	}
@@ -288,10 +316,10 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 			DO(cufftPlan2d(&cuwfs[iwfs].plan_fs, cupowfs[ipowfs].nembed[0], cupowfs[ipowfs].nembed[0], FFT_T_C2C));
 			DO(cufftSetStream(cuwfs[iwfs].plan_fs, cuwfs[iwfs].stream));
 		}
-		if(powfs[ipowfs].saimcc){
-			if(powfs[ipowfs].saimcc->nx>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
-				int icol=powfs[ipowfs].saimcc->nx>1?wfsind:0;
-				dmat* imcc=dcell_col(powfs[ipowfs].saimcc->p[icol], 0);
+		if(powfs[ipowfs].lenslet&&powfs[ipowfs].lenslet->saimcc){
+			if(powfs[ipowfs].lenslet->saimcc->nx>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
+				int icol=powfs[ipowfs].lenslet->saimcc->nx>1?wfsind:0;
+				dmat* imcc=dcell_col(powfs[ipowfs].lenslet->saimcc->p[icol], 0);
 				cp2gpu(cuwfs[iwfs].imcc, imcc);
 				dfree(imcc);
 			} else{
@@ -299,8 +327,8 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 			}
 		}
 		/*GS0 for gtilt. */
-		if(powfs[ipowfs].GS0){
-			cuwfs[iwfs].GS0=cusp(powfs[ipowfs].GS0->p[powfs[ipowfs].GS0->nx>1?wfsind:0]);
+		if(powfs[ipowfs].lenslet&&powfs[ipowfs].lenslet->GS0){
+			cuwfs[iwfs].GS0=cusp(powfs[ipowfs].lenslet->GS0->p[powfs[ipowfs].lenslet->GS0->nx>1?wfsind:0]);
 		}
 		/*wfs amplitude map on loc */
 		cp2gpu(cuwfs[iwfs].amp, PR(powfs[ipowfs].amp, wfsind));
@@ -310,105 +338,69 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 		}
 		/* * Now start physical optics setup * */
 		if(parms->powfs[ipowfs].type==WFS_PY){//Pyramid WFS
-			cuwfs[iwfs].pywvf=cuccell(nwvl, 1);
-			for(int iwvl=0; iwvl<nwvl; iwvl++){
-				cuwfs[iwfs].pywvf[iwvl]=cucmat(cupowfs[ipowfs].nembed[iwvl], cupowfs[ipowfs].nembed[iwvl]);
+			if(wfsind==0) powfs[ipowfs].pywfs->gpu=NULL;
+			delete cuwfs[iwfs].pywfs;
+			gpu_pywfs_t *cupywfs=new gpu_pywfs_t(powfs[ipowfs].pywfs, PR(powfs[ipowfs].amp, wfsind),
+				PR(powfs[ipowfs].saa, wfsind), &cuwfs[iwfs].stream);
+			cuwfs[iwfs].pywfs=cupywfs;
+			if(wfsind==0){//pywfs_mkg() uses the GPU data of the first WFS of this type
+				powfs[ipowfs].pywfs->gpu=cupywfs;
 			}
-			const int nxotf=cupowfs[ipowfs].pyramid[0].Nx();;
-			const int nyotf=cupowfs[ipowfs].pyramid[0].Ny();
-			cuwfs[iwfs].pyotf=cucmat(nxotf, nyotf);
-			cuwfs[iwfs].pypsf=curmat(nxotf, nyotf);
-			DO(cufftPlan2d(&cuwfs[iwfs].plan_py, nyotf, nxotf, FFT_T_C2C));
-			cufftSetStream(cuwfs[iwfs].plan_py, cuwfs[iwfs].stream);
-			cuwfs[iwfs].isum=curmat(1, 1);
 		} else if(parms->powfs[ipowfs].usephy||parms->powfs[ipowfs].psfout||parms->powfs[ipowfs].pistatout){
 			/*If there is llt. */
-			if(powfs[ipowfs].llt){
-				if(powfs[ipowfs].llt->ncpa){
-					if(powfs[ipowfs].llt->ncpa->nx>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
+			if(powfs[ipowfs].lgs&&powfs[ipowfs].lgs->llt){
+				if(powfs[ipowfs].lgs->llt->opd){
+					if(powfs[ipowfs].lgs->llt->opd->nx>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
 						cp2gpu(cuwfs[iwfs].lltncpa,
-							powfs[ipowfs].llt->ncpa->p[powfs[ipowfs].llt->ncpa->nx>1?wfsind:0]);
+							powfs[ipowfs].lgs->llt->opd->p[powfs[ipowfs].lgs->llt->opd->nx>1?wfsind:0]);
 					} else{
 						cuwfs[iwfs].lltncpa=cuwfs[iwfs0].lltncpa;
 					}
 				}
 				if(wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
-					cp2gpu(cuwfs[iwfs].lltimcc, powfs[ipowfs].llt->imcc->p[0]);
-					cp2gpu(cuwfs[iwfs].lltamp, powfs[ipowfs].llt->amp);
+					cp2gpu(cuwfs[iwfs].lltimcc, powfs[ipowfs].lgs->llt->imcc->p[0]);
+					cp2gpu(cuwfs[iwfs].lltamp, powfs[ipowfs].lgs->llt->amp);
 				} else{
 					cuwfs[iwfs].lltimcc=cuwfs[iwfs0].lltimcc;
 					cuwfs[iwfs].lltamp=cuwfs[iwfs0].lltamp;
 				}
 			}
-			/*CUFFTW is row major. */
-			int nwvf=powfs[ipowfs].pts->nxsa*parms->powfs[ipowfs].embfac;/*size of fft */
-			int nwvf2[2]={nwvf, nwvf};
-			const int notfx=powfs[ipowfs].notfx;
-			const int notfy=powfs[ipowfs].notfy;
-			int notf2[2]={notfy, notfx};
+			/*Physical optics images. The inputs shared with the other WFS of the type are set below.*/
+			delete cuwfs[iwfs].shwfs;
+			cuwfs[iwfs].shwfs=new cushwfs_t(powfs[ipowfs].lenslet, powfs[ipowfs].det,
+				powfs[ipowfs].lgs?powfs[ipowfs].lgs->llt:NULL, nwvl, parms->powfs[ipowfs].psfout,
+				parms->powfs[ipowfs].pistatout, &cuwfs[iwfs].stream);
+			cushwfs_t* shwfs=cuwfs[iwfs].shwfs;
+			shwfs->amp=cuwfs[iwfs].amp;
+			shwfs->lltamp=cuwfs[iwfs].lltamp;
+			shwfs->saa=cupowfs[ipowfs].saa.R(wfsind);
+			if(cupowfs[ipowfs].pixoffx){
+				const int icol=cupowfs[ipowfs].pixoffx.Ny()>1?wfsind:0;
+				shwfs->pixoffx=curmat(nsa, 1, cupowfs[ipowfs].pixoffx, (long)icol*nsa);
+				shwfs->pixoffy=curmat(nsa, 1, cupowfs[ipowfs].pixoffy, (long)icol*nsa);
+			}
 			/*limit the number of subapertures in each batch to less than 1024
-			  to save memory. The speed is actually a tiny bit faster for NFIRAOS.*/
+			  to save memory (matched filter).*/
 			cuwfs[iwfs].msa=(nsa>1024)?((int)ceil((Real)nsa/(Real)(nsa/800))):nsa;
-			if(cufftPlanMany(&cuwfs[iwfs].plan_wvf, 2, nwvf2, NULL, 1, 0, NULL, 1, 0,
-							 FFT_T_C2C, cuwfs[iwfs].msa)){
-				error("CUFFT plan failed\n");
-			}
-			cufftSetStream(cuwfs[iwfs].plan_wvf, cuwfs[iwfs].stream);
-
-			if(notfx==nwvf&&notfx==notfy){
-				cuwfs[iwfs].plan_psf=cuwfs[iwfs].plan_wvf;
-			} else{
-				if(cufftPlanMany(&cuwfs[iwfs].plan_psf, 2, notf2, NULL, 1, 0, NULL, 1, 0, FFT_T_C2C, cuwfs[iwfs].msa)){
-					error("CUFFT plan failed\n");
-				}
-				cufftSetStream(cuwfs[iwfs].plan_psf, cuwfs[iwfs].stream);
-			}
-			if(parms->powfs[ipowfs].llt){
-				int nlwvf=powfs[ipowfs].llt->pts->nxsa*parms->powfs[ipowfs].embfac;
-				int nlwvf2[2]={nlwvf, nlwvf};
-				cuwfs[iwfs].lltwvf=cucmat(nlwvf, nlwvf);
-				if(cufftPlanMany(&cuwfs[iwfs].lltplan_wvf, 2, nlwvf2, NULL, 1, 0, NULL, 1, 0, FFT_T_C2C, 1)){
-					error("CUFFT plan failed\n");
-				}
-				cufftSetStream(cuwfs[iwfs].lltplan_wvf, cuwfs[iwfs].stream);
-				if(nlwvf!=nwvf){
-					cuwfs[iwfs].lltotfc2=cucmat(nwvf, nwvf);
-					if(cufftPlanMany(&cuwfs[iwfs].lltplan_lotfc2, 2, nwvf2, NULL, 1, 0, NULL, 1, 0, FFT_T_C2C, 1)){
-						error("CUFFT plan failed\n");
-					}
-					cufftSetStream(cuwfs[iwfs].lltplan_lotfc2, cuwfs[iwfs].stream);
-				}else{
-					cuwfs[iwfs].lltplan_lotfc2=cuwfs[iwfs].lltplan_wvf;
-				}
-				if(nwvf!=notfx||notfx!=notfy){
-					cuwfs[iwfs].lltotfc=cucmat(notfx, notfy);
-					if(cufftPlanMany(&cuwfs[iwfs].lltplan_lotfc, 2, notf2, NULL, 1, 0, NULL, 1, 0, FFT_T_C2C, 1)){
-						error("CUFFT plan failed\n");
-					}
-					cufftSetStream(cuwfs[iwfs].lltplan_lotfc, cuwfs[iwfs].stream);
-				}else{
-					cuwfs[iwfs].lltplan_lotfc=cuwfs[iwfs].lltplan_lotfc2;
-				}
-			}
 			/*DTF. */
 			if(parms->powfs[ipowfs].usephy){
 				if((parms->powfs[ipowfs].llt&&parms->powfs[ipowfs].llt->nllt>1)||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
 					 /*Need one per wfs in this powfs, or the first wfs. */
-					cuwfs[iwfs].dtf.init(nwvl, 1);
+					cuwfs[iwfs].shwfs->dtf.init(nwvl, 1);
 					for(int iwvl=0; iwvl<nwvl; iwvl++){
 						if(!parms->powfs[ipowfs].llt){
-							int icol=powfs[ipowfs].dtf[iwvl].nominal->ny>1?wfsind:0;
-							dmat* nominal=dcell_col(powfs[ipowfs].dtf[iwvl].nominal, icol);
-							cp2gpu(cuwfs[iwfs].dtf[iwvl].nominal, nominal);
+							int icol=powfs[ipowfs].det->dtf[iwvl].nominal->ny>1?wfsind:0;
+							dmat* nominal=dcell_col(powfs[ipowfs].det->dtf[iwvl].nominal, icol);
+							cp2gpu(cuwfs[iwfs].shwfs->dtf[iwvl].nominal, nominal);
 							dfree(nominal);
 						}
 						//ETF moved to gpu_wfsgrad_update_etf();
 					}/*for iwvl. */
 					if(parms->powfs[ipowfs].llt){
-						cp2gpu(cuwfs[iwfs].srot, PR(powfs[ipowfs].srot, wfsind, 0));
+						cp2gpu(cuwfs[iwfs].srot, PR(powfs[ipowfs].lgs->srot, wfsind, 0));
 					}
 				} else{
-					cuwfs[iwfs].dtf=cuwfs[iwfs0].dtf;
+					cuwfs[iwfs].shwfs->dtf=cuwfs[iwfs0].shwfs->dtf;
 					cuwfs[iwfs].srot=cuwfs[iwfs0].srot;
 				}
 				if(wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
@@ -418,20 +410,20 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 				}
 				//Matched filter is separated with gpu_wfsgrad_upate_mtche();
 			
-				if(powfs[ipowfs].bkgrnd){
-					if(powfs[ipowfs].bkgrnd->ny>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
-						int icol=(powfs[ipowfs].bkgrnd->ny>1?wfsind:0);
-						dmat* bkgrnd=dcell_col(powfs[ipowfs].bkgrnd, icol);
+				if(powfs[ipowfs].det->bkgrnd2){
+					if(powfs[ipowfs].det->bkgrnd2->ny>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
+						int icol=(powfs[ipowfs].det->bkgrnd2->ny>1?wfsind:0);
+						dmat* bkgrnd=dcell_col(powfs[ipowfs].det->bkgrnd2, icol);
 						cp2gpu(cuwfs[iwfs].bkgrnd2, bkgrnd);
 						dfree(bkgrnd);
 					} else{
 						cuwfs[iwfs].bkgrnd2=cuwfs[iwfs0].bkgrnd2;
 					}
 				}
-				if(powfs[ipowfs].bkgrndc){
-					if(powfs[ipowfs].bkgrndc->ny>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
-						int icol=(powfs[ipowfs].bkgrndc->ny>1?wfsind:0);
-						dmat* bkgrnd=dcell_col(powfs[ipowfs].bkgrndc, icol);
+				if(powfs[ipowfs].det->bkgrnd2c){
+					if(powfs[ipowfs].det->bkgrnd2c->ny>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){
+						int icol=(powfs[ipowfs].det->bkgrnd2c->ny>1?wfsind:0);
+						dmat* bkgrnd=dcell_col(powfs[ipowfs].det->bkgrnd2c, icol);
 						cp2gpu(cuwfs[iwfs].bkgrnd2c, bkgrnd);
 						dfree(bkgrnd);
 
@@ -439,39 +431,23 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 						cuwfs[iwfs].bkgrnd2c=cuwfs[iwfs0].bkgrnd2c;
 					}
 				}
+				if(parms->powfs[ipowfs].radpix){
+					shwfs->srot=cuwfs[iwfs].srot;
+				}
 				if(parms->powfs[ipowfs].dither==1){
-					cuwfs[iwfs].dither=Dither_t(nsa, powfs[ipowfs].pixpsax, powfs[ipowfs].pixpsay, 1);
+					cuwfs[iwfs].dither=Dither_t(nsa, powfs[ipowfs].det->pixpsax, powfs[ipowfs].det->pixpsay, 1);
 				} else if(parms->powfs[ipowfs].dither==-1){
-					cuwfs[iwfs].dither=Dither_t(nsa, powfs[ipowfs].pixpsax, powfs[ipowfs].pixpsay, 0);
+					cuwfs[iwfs].dither=Dither_t(nsa, powfs[ipowfs].det->pixpsax, powfs[ipowfs].det->pixpsay, 0);
 				}
 			}
-			const int msa=cuwfs[iwfs].msa;
-			cuwfs[iwfs].wvf=cucmat(nwvf*nwvf, msa);
-			if(nwvf!=notfx||notfx!=notfy){
-				cuwfs[iwfs].psf=cucmat(notfx*notfy, msa);
-			}
-			/*if(notfx!=notf||notfy!=notf){
-				cuwfs[iwfs].otf=cucmat(notfx*notfy, msa);//no longer used
-			}*/
 			if(parms->powfs[ipowfs].psfout){
-				cuwfs[iwfs].wvfout=cuccell(nsa, nwvl, notfx/2+2, notfy/2+2);
-				cuwfs[iwfs].psfout=cucmat(notfx*notfy, msa);
+				cuwfs[iwfs].wvfout=cuccell(nsa, nwvl, powfs[ipowfs].det->notfx/2+2, powfs[ipowfs].det->notfy/2+2);
 			}
-			if(parms->powfs[ipowfs].pistatout){
-				cuwfs[iwfs].psfstat=cucmat(notfx*notfy, msa);
-			}
-			if(powfs[ipowfs].llt){
-				int nlx=powfs[ipowfs].llt->pts->nxsa;
-				int nlwvf=nlx*parms->powfs[ipowfs].embfac;
+			if(powfs[ipowfs].lgs&&powfs[ipowfs].lgs->llt){
+				int nlx=powfs[ipowfs].lgs->llt->pts->nxsa;
 				cuwfs[iwfs].lltopd=curmat(nlx, nlx);
 				if(parms->powfs[ipowfs].pistatout||parms->powfs[ipowfs].idealfsm){
 					cuwfs[iwfs].lltg.init(2, 1);
-				}
-				if(nlwvf!=nwvf){
-					cuwfs[iwfs].lltotfc2=cucmat(nwvf, nwvf);
-				}
-				if(nwvf!=notfx||notfx!=notfy){
-					cuwfs[iwfs].lltotfc=cucmat(notfx, notfy);
 				}
 			}
 		}/*if phy */
@@ -479,7 +455,7 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 	}/*for iwfs */
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 		gpu_wfsgrad_update_etf(parms, powfs, ipowfs);
-		gpu_wfsgrad_update_ref(parms, powfs, ipowfs);
+		gpu_wfsgrad_update_ref(parms, powfs, ipowfs, parms->powfs[ipowfs].phytype_sim);
 	}
 	gpu_print_mem("wfs init");
 }
@@ -516,7 +492,7 @@ void gpu_wfs_init_sim(const parms_t* parms, powfs_t* powfs){
 				if(parms->powfs[ipowfs].type==WFS_PY){//PYWFS
 					cuwfs[iwfs].ints=curcell(1, 1, nsa, powfs[ipowfs].pywfs->cfg->nside);
 				} else{
-					cuwfs[iwfs].ints=curcell(nsa, 1, powfs[ipowfs].pixpsax, powfs[ipowfs].pixpsay);
+					cuwfs[iwfs].ints=curcell(nsa, 1, powfs[ipowfs].det->pixpsax, powfs[ipowfs].det->pixpsay);
 				}
 			} else{
 				cuzero(cuwfs[iwfs].ints);
@@ -527,8 +503,8 @@ void gpu_wfs_init_sim(const parms_t* parms, powfs_t* powfs){
 				error("pistatstc is not supported yet.\n");
 			}
 			if(!cuwfs[iwfs].pistatout){
-				const int notfx=powfs[ipowfs].notfx;/*necessary size to build detector image. */
-				const int notfy=powfs[ipowfs].notfy;
+				const int notfx=powfs[ipowfs].det->notfx;/*necessary size to build detector image. */
+				const int notfy=powfs[ipowfs].det->notfy;
 				//wfsints accumulates notfx*notfy per subaperture, contiguously.
 				cuwfs[iwfs].pistatout=curcell(nsa, parms->powfs[ipowfs].nwvl, notfx, notfy);
 			} else{
@@ -559,16 +535,6 @@ void gpu_wfssurf2gpu(const parms_t* parms, powfs_t* powfs){
 	}
 }
 /**
-   Initialize the random number generator state of each thread.
-
-   @param[out] rstat Random number generator state, one per thread.
-   @param[in] seed Seed.
-*/
-__global__ static void setup_rand(curandState* rstat, int seed){
-	int id=threadIdx.x+blockIdx.x*blockDim.x;
-	curand_init(seed, id, 0, &rstat[id]);
-}
-/**
    Seed the random number genrator in GPU for each noisy WFS.
 
    @param[in] parms Simulation parameters.
@@ -583,17 +549,7 @@ void gpu_wfsgrad_seeding(const parms_t* parms, const powfs_t* powfs, rand_t* rst
 		int ipowfs=parms->wfs[iwfs].powfs;
 		if(!parms->powfs[ipowfs].noisy) continue;
 		int nsa=powfs[ipowfs].saloc->nloc;
-		if(nsa<RAND_THREAD){
-			cuwfs[iwfs].custatt=nsa;//number of threads
-			cuwfs[iwfs].custatb=1;//number of blocks
-		} else{
-			cuwfs[iwfs].custatt=RAND_THREAD;
-			cuwfs[iwfs].custatb=(nsa+RAND_THREAD-1)/RAND_THREAD;
-		}
-		if(!cuwfs[iwfs].custat){//reused for each seed
-			DO(cudaMalloc(&cuwfs[iwfs].custat, (cuwfs[iwfs].custatt*cuwfs[iwfs].custatb)*sizeof(curandState)));
-		}
-		setup_rand<<<cuwfs[iwfs].custatb, cuwfs[iwfs].custatt>>>(cuwfs[iwfs].custat, seed);
+		cuwfs[iwfs].noise.seed(nsa, seed);
 	}
 	CUDA_SYNC_DEVICE;
 	gpu_print_mem("wfs seeding");

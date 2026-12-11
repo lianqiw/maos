@@ -21,7 +21,6 @@
 #include "ahst.h"
 #include "recon_utils.h"
 #include "petal_utils.h"
-#include "segment_utils.h"
 #include "moao.h"
 #include "powfs.h"
 #include "twfs.h"
@@ -48,6 +47,21 @@
 
 
 /**
+   Whether the reconstruction NEA of powfs ipowfs comes from powfs.sanea (physical
+   optics, or NEA updated from the measured i0 during simulation) instead of
+   powfs.nearecon or neareconfile.
+
+   @param[in] parms The parameter struct.
+   @param[in] powfs The powfs struct array, whose powfs.rt.nea_update tells
+   whether the NEA was updated during simulation. NULL at setup.
+   @param[in] ipowfs The powfs index.
+   @return 1 if powfs.sanea is used.
+*/
+int nea_from_powfs(const parms_t* parms, const powfs_t* powfs, int ipowfs){
+	return ((parms->powfs[ipowfs].usephy||parms->powfs[ipowfs].neaphy)&&!parms->powfs[ipowfs].phyusenea)
+		||(powfs&&powfs[ipowfs].rt.nea_update);
+}
+/**
    Setup the matrix of the inverse of gradient measurement noise equivalent
    angle covariance matrix. For physical optics wfs, the NEA is computed using
    matched filter output. For geometric optics, the NEA is from input.
@@ -55,8 +69,12 @@
    @param[in,out] recon The reconstruction struct. recon->sanea, saneai, saneal, and neam are set.
    @param[in] parms The parameter struct.
    @param[in] powfs The powfs struct array.
+   @param[in] runtime 1: during simulation, the NEA in use (powfs_sanea()) is used for
+   a powfs whose NEA was updated from the measured i0 (powfs.rt.nea_update),
+   regardless of powfs.phyusenea or neareconfile. 0: the setup NEA, and the
+   result is saved with save.setup.
 */
-void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
+void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* powfs, int runtime){
 	const int nwfs=parms->nwfsr;
 	dspcellfree(recon->sanea);
 	dspcellfree(recon->saneai);
@@ -94,20 +112,20 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 		
 		const real neathres=0.33*(parms->powfs[ipowfs].type==WFS_SH?parms->powfs[ipowfs].pixtheta:parms->powfs[ipowfs].fieldstop);
 		dcell* saneac=0;//in unit of rad^2.
-
-		if((parms->powfs[ipowfs].usephy||parms->powfs[ipowfs].neaphy)&&!parms->powfs[ipowfs].phyusenea){
-			/*Physical optics use nea from intstat*/
-			if(parms->recon.glao && PN(powfs[ipowfs].sanea)>1){//average sanea 
+		const dcell* sanea_powfs=runtime?powfs_sanea(&powfs[ipowfs]):powfs[ipowfs].sanea;
+		if(nea_from_powfs(parms, runtime?powfs:NULL, ipowfs)){
+			/*Physical optics use nea from model*/
+			if(parms->recon.glao && PN(sanea_powfs)>1){//average sanea 
 				info("Averaging saneaxy of different WFS for GLAO mode\n");
 				saneac=dcellnew(1,1);
-				int ni0=(int)PN(powfs[ipowfs].sanea);
+				int ni0=(int)PN(sanea_powfs);
 				P(saneac,0)=dnew(nsa, 2);
 				for(long isa=0; isa<nsa; isa++){
 					real saneaix=0, saneaiy=0;
 					for(int ii0=0; ii0<ni0; ii0++){
-						if(P(P(powfs[ipowfs].sanea, ii0), isa, 0) && P(P(powfs[ipowfs].sanea, ii0), isa, 1)){
-							saneaix+=1./P(P(powfs[ipowfs].sanea, ii0), isa, 0);
-							saneaiy+=1./P(P(powfs[ipowfs].sanea, ii0), isa, 1);
+						if(P(P(sanea_powfs, ii0), isa, 0) && P(P(sanea_powfs, ii0), isa, 1)){
+							saneaix+=1./P(P(sanea_powfs, ii0), isa, 0);
+							saneaiy+=1./P(P(sanea_powfs, ii0), isa, 1);
 						}
 					}
 					if(saneaix && saneaiy){
@@ -116,12 +134,12 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 					}
 				}
 				if(parms->plot.setup){
-					drawgrad("Gnea", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, 0), P(saneac, 0),
-						0, 0, neathres*neathres,
-						"WFS Subaperture Noise", "x (m)", "y (m)", "Gnea glao%d", ipowfs);
+					draw_grad("Gnea", powfs[ipowfs].saloc, PR(powfs[ipowfs].saa, 0), P(saneac, 0),
+						0, 0,
+							(plot_opts_t){.zlim=neathres*neathres, .title="WFS Subaperture Noise", .xlabel="x (m)", .ylabel="y (m)"}, "Gnea glao%d", ipowfs);
 				}
 			}else{
-				saneac=dcelldup(powfs[ipowfs].sanea);
+				saneac=dcelldup(sanea_powfs);
 			}
 			for(int jwfs=0; jwfs<PN(saneac); jwfs++){
 				real saat=parms->powfs[ipowfs].saat; if(!saat) saat=0.3;
@@ -149,7 +167,7 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 					warning("powfs[%d].nearecon=%g mas may have unit incorrect.\n", ipowfs, neamas);
 				}
 				//convert from mill-arcsec to radian.
-				real nearad=pow(neamas*MAS2RAD, 2)/(parms->powfs[ipowfs].dtrat*parms->sim.dt/parms->sim.dtref);
+				real nearad=pow(neamas*MAS2RAD, 2)/(parms->powfs[ipowfs].dtrat*(parms->sim.dt>0?parms->sim.dt/parms->sim.dtref:1));//sim.dt=0 without frozen flow.
 				for(int jwfs=0; jwfs<PN(powfs[ipowfs].saa); jwfs++){
 					P(saneac,jwfs)=dnew(nsa, ng);//in this mode, no x/y cross-coupling.
 					real saat=parms->powfs[ipowfs].saat; if(!saat) saat=0.3;
@@ -187,7 +205,8 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 				samask=loc_coord2ind(powfs[ipowfs].saloc, sabad);
 			}
 			if(!do_ref||iwfs==iwfs0||sabad||sabad0){
-				dmat* sanea0=PR(saneac, jwfs, 0);
+				//copy: saneac may be shared by all WFS of this powfs and is modified below per WFS.
+				dmat* sanea0=ddup(PR(saneac, jwfs, 0));
 				dmat* sanea0l=0;
 				dmat* sanea0i=0;
 
@@ -236,6 +255,7 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 					P(saneal,iwfs,iwfs)=nea2sp(sanea0l, 1, 0, ng);
 					P(saneai,iwfs,iwfs)=nea2sp(sanea0i, 1, 1, ng);
 				}
+				dfree(sanea0);
 				dfree(sanea0l);
 				dfree(sanea0i);
 			} else if(do_ref){
@@ -258,9 +278,9 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 			int iwfs=(int)P(parms->powfs[ipowfs].wfsr,jwfs);
 			const char* neatype;
 
-			if((parms->powfs[ipowfs].usephy||parms->powfs[ipowfs].neaphy)&&
-				!parms->powfs[ipowfs].phyusenea){
-				switch(parms->powfs[ipowfs].phytype_recon){
+			if(nea_from_powfs(parms, runtime?powfs:NULL, ipowfs)){
+				const int phytype=(runtime&&powfs[ipowfs].rt.nea_update)?powfs[ipowfs].rt.phytype_sim:parms->powfs[ipowfs].phytype_recon;
+				switch(phytype){
 				case 1:
 					neatype=parms->powfs[ipowfs].mtchcr?"cmf":"mf"; break;
 				case 2:
@@ -282,7 +302,7 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 	}
 	recon->neamhi=sqrt(neam_hi/count_hi);
 	info2(" mas\n");
-	if(parms->save.setup){
+	if(parms->save.setup&&!runtime){
 		//writebin(recon->sanea, "sanea");//used for mvst
 		writebin(recon->saneai, "saneai");//used for reconstruction
 		//writebin(recon->saneal, "saneal");//used for ecnn
@@ -418,7 +438,7 @@ void setup_recon_update_cn2(recon_t* recon, const parms_t* parms){
 	if(parms->sim.evlol) return;
 	setup_recon_tomo_reg(recon, parms); /*redo L2, invpsd */
 #if USE_CUDA
-	if(parms->gpu.tomo){
+	if(parms->gpu.tomo&&!parms->recon.mvm){//MVM is rebuilt by setup_recon_mvm_update().
 		gpu_update_recon_cn2(parms, recon);
 	}
 #endif
@@ -437,7 +457,7 @@ void setup_recon_update_cn2(recon_t* recon, const parms_t* parms){
 			if(!LL){
 				error("L2 is empty!!\n");
 			}
-			dsp* LLdiff=dspadd2(LL, 1, LLold, -1);/*adjustment to RLM */
+			dsp* LLdiff=dspadd_new(LL, 1, LLold, -1);/*adjustment to RLM */
 			dspadd(&P(RLM, ips, ips), 1, LLdiff, 1);
 			dspfree(LLdiff);
 			dspfree(LL);
@@ -535,6 +555,7 @@ setup_recon_focus(recon_t* recon, const parms_t* parms){
 	}
 	if(parms->sim.focus2tel){//offloading DM focus to telescope
 		dcell* Fdm=dcellnew(parms->ndm, 1);
+		dcellfree(recon->RFdm);
 		recon->RFdm=dcellnew(1, parms->ndm);
 		for(int idm=0; idm<parms->ndm; idm++){
 			if(idm!=parms->idmground) continue;
@@ -573,7 +594,9 @@ void setup_recon_control(recon_t* recon, const parms_t* parms, const powfs_t* po
 	
 	if(!parms->sim.idealtomo){
 		if(parms->recon.mvm&&parms->load.mvm){
-			recon->MVM=dread("%s", parms->load.mvm);
+			if(!recon->MVM){//keep it when the reconstructor is updated.
+				recon->MVM=dread("%s", parms->load.mvm);
+			}
 		} else{
 			switch(parms->recon.alg){
 			case 0:
@@ -602,8 +625,56 @@ void setup_recon_control(recon_t* recon, const parms_t* parms, const powfs_t* po
 }
 
 /**
+   The annular grid on the science pupil used for the PSD computation (Herr) and
+   the noise propagation estimate (sigmanhi).
+
+   @param[in] parms The parameter struct.
+   @return The grid. Newly allocated; the caller frees it.
+*/
+static loc_t *setup_recon_psd_eloc(const parms_t *parms){
+	real d1=parms->aper.d-parms->dm[0].dx;
+	real d2=parms->aper.din+parms->dm[0].dx;
+	real dx=(d1-d2)*0.1;
+	if(dx<parms->dm[0].dx){
+		dx=parms->dm[0].dx;
+	}
+	return mkannloc(d1, d2, dx, 0.8);
+}
+/**
+   Estimate the high order WFS noise propagation to the science directions
+   recon->sigmanhi (recon.psd=2) from the reconstructor and saneal (see
+   setup_recon_ecnn()). Called at setup by setup_recon_psd() and again when the
+   reconstructor NEA is updated (sim_update_recon_nea()), after the MVM, if
+   used, is rebuilt.
+
+   @param[in,out] recon The reconstruction struct. recon->sigmanhi is set.
+   @param[in] parms The parameter struct.
+   @param[in] save Whether to save the covariance (psd_ecnn) when save.setup is set.
+*/
+void setup_recon_sigmanhi(recon_t *recon, const parms_t *parms, int save){
+	if(parms->recon.psd!=2) return;//don't use sigmanhi by default
+	loc_t *eloc=setup_recon_psd_eloc(parms);
+	dcell* ecnn=setup_recon_ecnn(recon, parms, eloc, 0);
+	real sigma2e=0;
+	for(int ievl=0; ievl<parms->evl.nevl; ievl++){
+		real sigma2i=0;
+		for(int iloc=0; iloc<eloc->nloc; iloc++){
+			sigma2i+=P(P(ecnn,ievl), iloc, iloc);
+		}
+		sigma2e+=P(parms->evl.wt,ievl)*(sigma2i/eloc->nloc);
+	}
+	recon->sigmanhi=sigma2e;
+	info("High order WFS mean noise propagation is %g nm\n", sqrt(sigma2e)*1e9);
+	if(save&&parms->save.setup){
+		writebin(ecnn, "psd_ecnn");
+	}
+	dcellfree(ecnn);
+	locfree(eloc);
+}
+/**
    Setup PSD computation for servo gain update: recon->Herr maps DM error to the
-   evaluation directions.
+   evaluation directions. With recon.psd=2, also estimates the noise
+   propagation recon->sigmanhi (setup_recon_sigmanhi()).
 
    @param[in,out] recon The reconstruction struct. recon->Herr is set.
    @param[in] parms The parameter struct.
@@ -611,13 +682,7 @@ void setup_recon_control(recon_t* recon, const parms_t* parms, const powfs_t* po
 void setup_recon_psd(recon_t* recon, const parms_t* parms){
 	if(!parms->recon.psd) return;
 	recon->Herr=cellnew(parms->evl.nevl, parms->ndm);
-	real d1=parms->aper.d-parms->dm[0].dx;
-	real d2=parms->aper.din+parms->dm[0].dx;
-	real dx=(d1-d2)*0.1;
-	if(dx<parms->dm[0].dx){
-		dx=parms->dm[0].dx;
-	}
-	loc_t* eloc=mkannloc(d1, d2, dx, 0.8);
+	loc_t* eloc=setup_recon_psd_eloc(parms);
 	for(int ievl=0; ievl<parms->evl.nevl; ievl++){
 		for(int idm=0; idm<parms->ndm; idm++){
 			dsp* Htmp=mkh(ADDR((propdata_t){.locin=P(recon->aloc,idm), .locout=eloc, 
@@ -635,23 +700,7 @@ void setup_recon_psd(recon_t* recon, const parms_t* parms){
 			}
 		}
 	}
-	if(parms->recon.psd==2){//don't use sigmanhi by default
-		dcell* ecnn=setup_recon_ecnn(recon, parms, eloc, 0);
-		real sigma2e=0;
-		for(int ievl=0; ievl<parms->evl.nevl; ievl++){
-			real sigma2i=0;
-			for(int iloc=0; iloc<eloc->nloc; iloc++){
-				sigma2i+=P(P(ecnn,ievl), iloc, iloc);
-			}
-			sigma2e+=P(parms->evl.wt,ievl)*(sigma2i/eloc->nloc);
-		}
-		recon->sigmanhi=sigma2e;
-		info("High order WFS mean noise propagation is %g nm\n", sqrt(sigma2e)*1e9);
-		if(parms->save.setup){
-			writebin(ecnn, "psd_ecnn");
-		}
-		dcellfree(ecnn);
-	}
+	setup_recon_sigmanhi(recon, parms, 1);
 	if(parms->save.setup){
 		writebin(recon->Herr, "psd_Herr");
 		writebin(eloc, "psd_eloc.bin");
@@ -661,7 +710,7 @@ void setup_recon_psd(recon_t* recon, const parms_t* parms){
 
 /**
    Setup miscellaneous reconstruction data: ecnn (when sim.ecnn is set), PSD for
-   servo gain update, petal mode reconstruction, and segment control.
+   servo gain update, and petal mode reconstruction.
 
    @param[in,out] recon The reconstruction struct.
    @param[in] parms The parameter struct.
@@ -690,9 +739,6 @@ void setup_recon_misc(recon_t* recon, const parms_t* parms, loc_t* locs, const p
 	if(parms->recon.petal){
 		petal_setup_wrap(recon, parms, powfs);
 	}
-	if(parms->recon.segment){
-		segment_setup_wrap(recon, parms);
-	}
 	toc2("setup_recon_misc");
 }
 /**
@@ -702,17 +748,8 @@ void setup_recon_misc(recon_t* recon, const parms_t* parms, loc_t* locs, const p
 */
 void 
 free_recon_cxx(recon_t* recon){
-	if(recon->invpsd){
-		dcellfree(recon->invpsd->invpsd);
-		ccellfree(recon->invpsd->fftxopd);
-		free(recon->invpsd);
-		recon->invpsd=NULL;
-	}
-	if(recon->fractal){
-		dcellfree(recon->fractal->xopd);
-		free(recon->fractal);
-		recon->fractal=NULL;
-	}
+	invpsd_free(recon->invpsd); recon->invpsd=NULL;
+	fractal_free(recon->fractal); recon->fractal=NULL;
 }
 
 /**
@@ -764,7 +801,7 @@ void free_recon_unused(const parms_t* parms, recon_t* recon){
 		muv_free(&recon->RL);
 		muv_free(&recon->LR);
 		muv_free(&recon->LL);
-		free_fit(recon->fit, 1); recon->fit=NULL;
+		dmfit_free(recon->fit); recon->fit=NULL;
 		fdpcg_free(recon->fdpcg); recon->fdpcg=NULL;
 		if(parms->gpu.tomo&&parms->gpu.fit){
 			dfree(recon->MVM);//keep GPU copy.
@@ -783,7 +820,7 @@ void free_recon(const parms_t* parms, recon_t* recon){
 	ngsmod_free(recon->ngsmod); recon->ngsmod=0;
 	free_recon_unused(parms, recon);
 	free_recon_moao(recon, parms);
-	free_fit(recon->fit, 1); recon->fit=NULL;
+	dmfit_free(recon->fit); recon->fit=NULL;
 	dfree(recon->ht);
 	dfree(recon->os);
 	dfree(recon->wt);
@@ -802,6 +839,9 @@ void free_recon(const parms_t* parms, recon_t* recon){
 	cellfree(recon->GAhi);
 	dcellfree(recon->GXL);
 	dspcellfree(recon->L2);
+	tomo_work_free(recon->tomo.work); recon->tomo.work=NULL;
+	cellfree(recon->tomo_wfs);
+	lfree(recon->tomo_skip);
 	dspcellfree(recon->L2save);
 	free_recon_cxx(recon);
 	dcellfree(recon->TT);
@@ -821,10 +861,13 @@ void free_recon(const parms_t* parms, recon_t* recon){
 	dcellfree(recon->GRall);
 	dcellfree(recon->GRtwfs);
 	dcellfree(recon->RRtwfs);
+	dcellfree(recon->GRlgs);
+	dcellfree(recon->RRlgs);
 	dspcellfree(recon->ZZT);
 	dspcellfree(recon->HXW);
 	dspcellfree(recon->HXWtomo);
 	cellfree(recon->Herr);
+	dcellfree(recon->ecnn);
 	dspfree(recon->W0);
 	dfree(recon->W1);
 	cellfree(recon->dm_ncpa);
@@ -874,11 +917,7 @@ void free_recon(const parms_t* parms, recon_t* recon){
 	//cellfree(recon->GSF);
 	//cellfree(recon->RSF);
 	cellfree(recon->apetal);
-	petal_free_arr(recon->petal, 2);
-	cellfree(recon->GSseg);
-	chol_free(recon->RSseg);
-	dfree(recon->segglb);
-	dfree(recon->segglbr);
+	petal_free_all(recon->petal, 2);
 	free(recon);
 }
 

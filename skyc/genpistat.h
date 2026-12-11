@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_GENPISTAT_H
-#define SKYC_GENPISTAT_H
+#ifndef AOS_SKYC_GENPISTAT_H
+#define AOS_SKYC_GENPISTAT_H
 void genpistat(const parms_s *parms, powfs_s *powfs);
 void prep_bspstrehl(sim_s *simu);
 dccell* wfs_nonlinearity(const parms_s *parms, powfs_s *powfs, long seed);

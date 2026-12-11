@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_GETSTARS_H
-#define SKYC_GETSTARS_H
+#ifndef AOS_SKYC_GENSTARS_H
+#define AOS_SKYC_GENSTARS_H
 #include "skyc.h"
 dcell *genstars(long nsky, real lat, real lon, real catscl, real fov, int nwvl, real *wvls,
 	real maglimit, rand_t *rstat);

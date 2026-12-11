@@ -20,7 +20,7 @@
 #include "types.h"
 #include "powfs.h"
 /**
-   \file skyc/setup_powfs.c
+   \file skyc/powfs.c
 */
 /**
    Setup the detector transfer functions. See maos/setup_powfs.c
@@ -30,47 +30,25 @@
  */
 static void setup_powfs_dtf(powfs_s* powfs, const parms_s* parms){
 	const int npowfs=parms->maos.npowfs;
+	dmat* wvls=dnew(parms->maos.nwvl, 1);
+	for(int iwvl=0; iwvl<parms->maos.nwvl; iwvl++){
+		P(wvls, iwvl)=parms->maos.wvl[iwvl];
+	}
 	for(int ipowfs=0; ipowfs<npowfs; ipowfs++){
 		const int ncomp=parms->maos.ncomp[ipowfs];
 		const int ncomp2=ncomp>>1;
-		const int embfac=parms->maos.embfac[ipowfs];
 		const int pixpsa=parms->skyc.pixpsa[ipowfs];
 		const real pixtheta=parms->skyc.pixtheta[ipowfs];
-		const real blur=parms->skyc.pixblur[ipowfs]*pixtheta;
-		const real e0=exp(-2*M_PI*M_PI*blur*blur);
-		const real dxsa=parms->maos.dxsa[ipowfs];
-		const real pixoffx=parms->skyc.pixoffx[ipowfs];
-		const real pixoffy=parms->skyc.pixoffy[ipowfs];
-		const real pxo=-(pixpsa*0.5-0.5+pixoffx)*pixtheta;
-		const real pyo=-(pixpsa*0.5-0.5+pixoffy)*pixtheta;
-		loc_t* loc_ccd=mksqloc(pixpsa, pixpsa, pixtheta, pixtheta, pxo, pyo);
-		powfs[ipowfs].dtf=mycalloc(parms->maos.nwvl, dtf_s);
+		dmat* pixoffx=dnew(1, 1); P(pixoffx, 0)=parms->skyc.pixoffx[ipowfs];
+		dmat* pixoffy=dnew(1, 1); P(pixoffy, 0)=parms->skyc.pixoffy[ipowfs];
+		powfs[ipowfs].dtf=mkdtf(wvls, parms->maos.dxsa[ipowfs], parms->maos.embfac[ipowfs], ncomp, ncomp, pixpsa, pixpsa,
+			pixtheta, pixtheta, pixoffx, pixoffy, parms->skyc.pixblur[ipowfs], NULL);
+		dfree(pixoffx);
+		dfree(pixoffy);
 		for(int iwvl=0; iwvl<parms->maos.nwvl; iwvl++){
-			const real wvl=parms->maos.wvl[iwvl];
-			const real dtheta=wvl/(dxsa*embfac);
-			const real pdtheta=pixtheta*pixtheta/(dtheta*dtheta);
-			const real du=1./(dtheta*ncomp);
-			const real du2=du*du;
-			const real dupth=du*pixtheta;
-			cmat* nominal=cnew(ncomp, ncomp);
-			//cfft2plan(nominal,-1);
-			//cfft2plan(nominal,1);
-			cmat* pn=nominal;
-			const real theta=0;
-			const real ct=cos(theta);
-			const real st=sin(theta);
-			for(int iy=0; iy<ncomp; iy++){
-				int jy=iy-ncomp2;
-				for(int ix=0; ix<ncomp; ix++){
-					int jx=ix-ncomp2;
-					real ir=ct*jx+st*jy;
-					real ia=-st*jx+ct*jy;
-					P(pn, ix, iy)=sinc(ir*dupth)*sinc(ia*dupth)
-						*pow(e0, ir*ir*du2)*pow(e0, ia*ia*du2)
-						*pdtheta;
-				}
-			}
+			dmat* nominal=P(powfs[ipowfs].dtf[iwvl].nominal, 0);
 			if(parms->skyc.fnpsf1[ipowfs]){
+				const real dtheta=powfs[ipowfs].dtf[iwvl].dtheta;
 				warning("powfs %d has additional otf to be multiplied\n", ipowfs);
 				dcell* psf1c=dcellread("%s", parms->skyc.fnpsf1[ipowfs]);
 				dmat* psf1=NULL;
@@ -96,23 +74,20 @@ static void setup_powfs_dtf(powfs_s* powfs, const parms_s* parms){
 					}
 				}
 				dbg("powfs %d, iwvl=%d, dtheta=%g\n", ipowfs, iwvl, dtheta*RAD2MAS);
-				writebin(psf2x, "powfs%d_psf2x_%d", ipowfs, iwvl);
 				dmat* psf2=dinterp1(psf1x, psf1y, psf2x, 0);
 				dnormalize_sumabs(psf2, 1);
 				psf2->nx=ncomp; psf2->ny=ncomp;
-				writebin(psf2, "powfs%d_psf2_%d", ipowfs, iwvl);
 				cmat* otf2=cnew(ncomp, ncomp);
-				//cfft2plan(otf2, -1);
-				ccpd(&otf2, psf2);//peak in center
+				ccp_real(&otf2, psf2);//peak in center
 				cfftshift(otf2);//peak in corner
-				cfft2(otf2, -1);
-				cfftshift(otf2);//peak in center
-				writebin(otf2, "powfs%d_otf2_%d", ipowfs, iwvl);
-				writebin(nominal, "powfs%d_dtf%d_nominal_0", ipowfs, iwvl);
+				cfft2(otf2, -1);//OTF of the radially symmetric PSF (real), peak in corner
+				/*The nominal is treated with dtf_otf(), which moves the peak from the
+				  center to the corner and embeds a chess pattern; so the treated
+				  product with an OTF centered as nominal is the treated nominal times
+				  the OTF with the peak in the corner.*/
 				for(int i=0; i<ncomp*ncomp; i++){
-					P(nominal,i)*=P(otf2,i);
+					P(nominal, i)*=creal(P(otf2, i));
 				}
-				writebin(nominal, "powfs%d_dtf%d_nominal_1", ipowfs, iwvl);
 				dfree(psf1x);
 				dfree(psf1y);
 				dfree(psf2x);
@@ -120,34 +95,14 @@ static void setup_powfs_dtf(powfs_s* powfs, const parms_s* parms){
 				cfree(otf2);
 				dfree(psf2);
 			}
-			cfftshift(nominal);//peak in corner
-			cfft2(nominal, -1);
-			cfftshift(nominal);//peak in center
-			cfft2i(nominal, 1);
-			/*This nominal will multiply to OTF with peak in corner. But after
-			  inverse fft, peak will be in center*/
-			ccp(&powfs[ipowfs].dtf[iwvl].nominal, nominal);
-			cfree(nominal);
-
-			loc_t* loc_psf=mksqloc(ncomp, ncomp, dtheta, dtheta, -ncomp2*dtheta, -ncomp2*dtheta);
-			powfs[ipowfs].dtf[iwvl].si=mkh(ADDR((propdata_t){.locin=loc_psf, .locout=loc_ccd, .hs=INFINITY}));
-			locfree(loc_psf);
 			if(parms->skyc.dbg>3){
-				writebin(powfs[ipowfs].dtf[iwvl].nominal,
-					"%s/powfs%d_dtf%d_nominal", dirsetup, ipowfs, iwvl);
-				writebin(powfs[ipowfs].dtf[iwvl].si,
-					"%s/powfs%d_dtf%d_si", dirsetup, ipowfs, iwvl);
-			}
-			powfs[ipowfs].dtf[iwvl].U=cnew(ncomp, 1);
-			comp* U=P(powfs[ipowfs].dtf[iwvl].U);
-
-			for(int ix=0; ix<ncomp; ix++){
-				int jx=ix<ncomp2?ix:(ix-ncomp);
-				U[ix]=COMPLEX(0, -2.*M_PI*jx*du);
+				writebin(nominal, "%s/powfs%d_dtf%d_nominal", dirsetup, ipowfs, iwvl);
+				writebin(powfs[ipowfs].dtf[iwvl].sx, "%s/powfs%d_dtf%d_sx", dirsetup, ipowfs, iwvl);
+				writebin(powfs[ipowfs].dtf[iwvl].sy, "%s/powfs%d_dtf%d_sy", dirsetup, ipowfs, iwvl);
 			}
 		}/*iwvl */
-		locfree(loc_ccd);
 	}/*ipowfs */
+	dfree(wvls);
 }
 /**
    Read in the WFS grid and amplitude map and compute the amplitude weighted subaperture centers.
@@ -210,12 +165,7 @@ void setup_powfs(powfs_s* powfs, const parms_s* parms){
 void free_powfs(powfs_s* powfs, const parms_s* parms){
 	const int npowfs=parms->maos.npowfs;
 	for(int ipowfs=0; ipowfs<npowfs; ipowfs++){
-		for(int iwvl=0; iwvl<parms->maos.nwvl; iwvl++){
-			cfree(powfs[ipowfs].dtf[iwvl].U);
-			cfree(powfs[ipowfs].dtf[iwvl].nominal);
-			dspfree(powfs[ipowfs].dtf[iwvl].si);
-		}
-		free(powfs[ipowfs].dtf);
+		dtf_free(powfs[ipowfs].dtf);
 		locfree(powfs[ipowfs].loc);
 		locfree(powfs[ipowfs].saloc);
 		dfree(powfs[ipowfs].amp);

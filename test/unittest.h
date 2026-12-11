@@ -19,7 +19,9 @@
    \file unittest.h
    Common header for the cmocka based unit tests.
 
-   cmocka.h must be included after aos.h, because its fail() macro breaks
+   It includes math (and sys); the tests of libaos include ../aos/aos.h before it,
+   and link libaos (Makefile.am), the others link only math and sys. cmocka.h
+   must be included after aos.h, because its fail() macro breaks
    std::basic_ios::fail() in the C++ headers when compiled as C++. Wrap
    complex results in creal() or cabs() before passing them to assert_float_equal().
 
@@ -28,7 +30,7 @@
 */
 #ifndef AOS_TEST_UNITTEST_H
 #define AOS_TEST_UNITTEST_H
-#include "../lib/aos.h"
+#include "../math/mathdef.h"
 #include <stdarg.h>
 #include <stddef.h>
 #include <setjmp.h>
@@ -42,9 +44,31 @@ extern "C"{ //some versions of cmocka.h lack the guard
 #endif
 
 /**
+   Unit of tolerance: about the rounding error of real (float with
+   --disable-double). Tolerances are given as a multiple of it, scaled by the
+   magnitude of the result where needed.
+*/
+#if CPU_SINGLE
+#define TEPS 1e-7
+#else
+#define TEPS 1e-15
+#endif
+/*Type id of dsp and csp, which hold float with --disable-double.*/
+#if CPU_SINGLE
+#define M_REALSP M_SSP
+#define M_COMPSP M_ZSP
+#else
+#define M_REALSP M_DSP
+#define M_COMPSP M_CSP
+#endif
+/**
    Check |a-b|<=eps in double precision. Used by assert_float_equal().
 */
 static inline void unittest_near(double a, double b, double eps, const char *sa, const char *sb, const char *file, int line){
+	/*allow the relative rounding error of real. A residual compared against 0
+	  is not relaxed by this and uses the tolerance given in the test.*/
+	const double reps=100*TEPS*fmax(fabs(a), fabs(b));
+	if(eps<reps) eps=reps;
 	if(!(fabs(a-b)<=eps)){
 		print_error("%s=%.17g != %s=%.17g (tolerance %g)\n", sa, a, sb, b, eps);
 		_fail(file, line);

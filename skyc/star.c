@@ -16,7 +16,7 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /**
-   \file skyc/setup_star.c
+   \file skyc/star.c
   setup stars.
 */
 #include <alloca.h>
@@ -27,12 +27,13 @@
 #include "photon.h"
 #include "mtch.h"
 /**
-   Create "star" data array from star information. Stars outside of minrad or too close to a brighter star are
-   dropped.
+   Create "star" data array from star information. Stars within skyc.minrad of the center or within skyc.keepout of
+   an already kept star are dropped; in the latter case, the kept star takes the position and magnitudes of the
+   brighter of the two. With skyc.ngsalign, positions are snapped to the NGS grid (inside the patrol field).
 
    @param[in] parms Simulation parameters.
    @param[in,out] coord Star coordinates (rad) and magnitudes, one column per star. Its ny is reduced to the number of
-   kept stars.
+   kept stars, but the columns are not compacted, so they no longer correspond to the returned stars.
    @return Array of coord->ny stars, or NULL if there is no star. Newly allocated; free with free_star().
 */
 static star_s* setup_star_create(const parms_s* parms, dmat* coord){
@@ -148,8 +149,7 @@ static void setup_star_read_pistat(sim_s* simu, star_s* star, int nstar, int see
 						continue;
 					}
 					char fn[PATH_MAX];
-					snprintf(fn, PATH_MAX, "%s/pistat/pistat_seed%d_sa%d_x%g_y%g",
-						dirstart, seed, msa, thx, thy);
+					skyc_fn(fn, parms, dirstart, "pistat", seed, ipowfs, thx, thy);
 					if(!zfexist("%s",fn)){
 					/*warning("%s doesn't exist\n",fn); */
 					} else{
@@ -158,8 +158,7 @@ static void setup_star_read_pistat(sim_s* simu, star_s* star, int nstar, int see
 						dcellfree(avgpsfi);
 						wtsum+=wtxi;
 
-						snprintf(fn, PATH_MAX, "%s/neaspec/neaspec_seed%d_sa%d_x%g_y%g",
-							dirstart, seed, msa, thx, thy);
+						skyc_fn(fn, parms, dirstart, "neaspec", seed, ipowfs, thx, thy);
 						dcell* neaspeci=dcellread("%s", fn);
 						dcelladd(&neaspec, 1, neaspeci, wtxi);
 						dcellfree(neaspeci);
@@ -167,7 +166,7 @@ static void setup_star_read_pistat(sim_s* simu, star_s* star, int nstar, int see
 				}
 			}
 			if(wtsum<0.01){
-				warning("PISTAT is not available for (%g,%g) msa=%d\n", thetax, thetay, msa);
+				error("PISTAT is not available for (%g,%g) msa=%d\n", thetax, thetay, msa);//it would divide by zero below
 			}
 			dcellscale(neaspec, 1./wtsum);
 			dcellscale(avgpsf, 1./wtsum);
@@ -322,8 +321,8 @@ static void setup_star_mtch(const parms_s* parms, powfs_s* powfs, star_s* star, 
 						P(psf, isa, iwvl), powfs[ipowfs].dtf+iwvl, !parms->skyc.mtchfft);
 					if(parms->skyc.mtchfft){
 						info_once("Using derivative by FFT\n");
-						P(gx, isa, iwvl)=derive_by_fft(P(i0, isa, iwvl), 0);
-						P(gy, isa, iwvl)=derive_by_fft(P(i0, isa, iwvl), M_PI/2);
+						P(gx, isa, iwvl)=dfft_derivative(P(i0, isa, iwvl), 0);
+						P(gy, isa, iwvl)=dfft_derivative(P(i0, isa, iwvl), M_PI/2);
 						dscale(P(gx, isa, iwvl), 1./pixtheta);
 						dscale(P(gy, isa, iwvl), 1./pixtheta);
 					}
@@ -456,7 +455,6 @@ long setup_star_read_ztilt(star_s* star, int nstar, const parms_s* parms, int se
 		real wtx=thxnorm-thxl;
 		real wty=thynorm-thyl;
 		for(int ipowfs=0; ipowfs<npowfs; ipowfs++){
-			const int msa=parms->maos.msa[ipowfs];
 			const int nsa=parms->maos.nsa[ipowfs];
 			const int ng=nsa*2;
 			char* fnztilt[2][2]={{NULL,NULL},{NULL,NULL}};
@@ -475,16 +473,13 @@ long setup_star_read_ztilt(star_s* star, int nstar, const parms_s* parms, int se
 					fnztilt[iy][ix]=myalloca(PATH_MAX, char);
 					if(parms->skyc.usephygrad){
 						info_once("Using phygrad\n");
-						snprintf(fnztilt[iy][ix], PATH_MAX, "%s/phygrad/phygrad_seed%d_sa%d_x%g_y%g",
-							dirstart, seed, msa, thx, thy);
+						skyc_fn(fnztilt[iy][ix], parms, dirstart, "phygrad", seed, ipowfs, thx, thy);
 					} else{
 						info_once("Using ztilt out\n");
-						snprintf(fnztilt[iy][ix], PATH_MAX, "%s/ztiltout/ztiltout_seed%d_sa%d_x%g_y%g",
-							dirstart, seed, msa, thx, thy);
+						skyc_fn(fnztilt[iy][ix], parms, dirstart, "ztiltout", seed, ipowfs, thx, thy);
 					}
 					fngoff[iy][ix]=myalloca(PATH_MAX, char);
-					snprintf(fngoff[iy][ix], PATH_MAX, "%s/gradoff/gradoff_sa%d_x%g_y%g",
-						dirstart, msa, thx, thy);
+					skyc_fn(fngoff[iy][ix], parms, dirstart, "gradoff", -1, ipowfs, thx, thy);
 					if(!zfexist("%s",fnztilt[iy][ix])){
 					//warning("%s doesnot exist\n",fnwvf[iy][ix]);
 						fnztilt[iy][ix]=fngoff[iy][ix]=NULL;
@@ -560,7 +555,7 @@ PNEW(mutex_wvf);
    @param[in] nstar Number of stars.
    @param[in] parms Simulation parameters.
    @param[in] seed Seed of the maos simulation.
-   @return Number of time steps of the last file read.
+   @return Number of time steps read from the last file (limited by skyc.limitnstep).
 */
 long setup_star_read_wvf(star_s* star, int nstar, const parms_s* parms, int seed){
 	const real ngsgrid=parms->maos.ngsgrid;
@@ -582,7 +577,6 @@ long setup_star_read_wvf(star_s* star, int nstar, const parms_s* parms, int seed
 		real wtx=thxnorm-thxl;
 		real wty=thynorm-thyl;
 		for(int ipowfs=0; ipowfs<npowfs; ipowfs++){
-			const int msa=parms->maos.msa[ipowfs];
 			const int nsa=parms->maos.nsa[ipowfs];
 			if(stari->use[ipowfs]==0){
 				continue;
@@ -603,8 +597,7 @@ long setup_star_read_wvf(star_s* star, int nstar, const parms_s* parms, int seed
 						continue;
 					}
 					fnwvf[iy][ix]=myalloca(PATH_MAX, char);
-					snprintf(fnwvf[iy][ix], PATH_MAX, "%s/wvfout/wvfout_seed%d_sa%d_x%g_y%g",
-						dirstart, seed, msa, thx, thy);
+					skyc_fn(fnwvf[iy][ix], parms, dirstart, "wvfout", seed, ipowfs, thx, thy);
 
 					if(!zfexist("%s",fnwvf[iy][ix])){
 					//warning("%s doesnot exist\n",fnwvf[iy][ix]);
@@ -631,10 +624,7 @@ long setup_star_read_wvf(star_s* star, int nstar, const parms_s* parms, int seed
 						}
 						nstep=header.nx;
 						free(header.str);
-						if(parms->skyc.limitnstep>0&&nstep>parms->skyc.limitnstep){
-							nstep=parms->skyc.limitnstep;
-							warning("Only read %ld steps\n", nstep);
-						}
+						//stari->nstep is the number of steps in the files (also set by setup_star_read_ztilt)
 						if(stari->nstep==0){
 							stari->nstep=nstep;
 						} else{
@@ -642,9 +632,13 @@ long setup_star_read_wvf(star_s* star, int nstar, const parms_s* parms, int seed
 								error("Different type has different steps\n");
 							}
 						}
+						if(parms->skyc.limitnstep>0&&nstep>parms->skyc.limitnstep){
+							nstep=parms->skyc.limitnstep;
+							warning("Only read %ld steps\n", nstep);
+						}
 
 						if(!stari->wvfout[ipowfs]){
-							stari->wvfout[ipowfs]=mycalloc(nstep, ccell*);
+							stari->wvfout[ipowfs]=mycalloc(stari->nstep, ccell*);//free_istar() frees stari->nstep entries
 						}
 						ccell** pwvfout=stari->wvfout[ipowfs];
 						for(long istep=0; istep<nstep; istep++){

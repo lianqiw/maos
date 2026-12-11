@@ -4,7 +4,7 @@
 Usage:
     lib2mex.py [srcdir output]
 
-    srcdir: MAOS source tree (the directory containing maos/, lib/, mex/).
+    srcdir: MAOS source tree (the directory containing maos/, aos/, mex/).
     output: file to write.
     Without arguments, srcdir is the parent directory of this script and the
     output is aolib.c in the current directory.
@@ -13,11 +13,13 @@ Usage:
         scripts/lib2mex.py $(SRC_DIR) aolib.c
 
 Inputs:
-    The functions to export are parsed (with maos_parse.py) from
-    srcdir/mex/aolib.h, where "type mexname=cname(args);" exports C function
-    cname as mexname. Struct definitions are also parsed from lib/*.h,
-    sys/scheduler_client.h, mex/aolib.h, maos/parms.h and maos/types.h, but
-    are currently not used.
+    The functions to export are those of aos/*.h (functions named aolib_X in
+    aos/aolib.h are exported as X) and the type generic math routines of
+    math/*.h except maos_parse.MATH_SKIP, the same as for Python (lib2py.py),
+    parsed with maos_parse.py. Functions with an argument or return type that
+    has no Matlab conversion in handle_type() are skipped. Struct definitions
+    are also parsed from aos/*.h, sys/scheduler_client.h, maos/parms.h and
+    maos/types.h, but are currently not used.
 
 Output:
     C source that includes interface.h and defines, for each function,
@@ -29,8 +31,8 @@ Output:
     Matlab call is aolib('name', args...). The file is written only after it
     has been generated completely.
 
-An argument type without a mapping in handle_type() produces C code that
-calls unknown() and does not compile; a warning is printed to stderr.
+Skipped functions are listed on stderr when the environment variable
+LIB2MEX_VERBOSE is set.
 """
 
 from __future__ import print_function
@@ -50,16 +52,13 @@ else:
     sys.exit(0 if len(sys.argv)==2 and sys.argv[1] in ('-h','--help') else 1)
 if not os.path.isdir(srcdir+'/maos/'):
     sys.exit('lib2mex.py: '+srcdir+' is not the maos source dir (no maos/ subdirectory)')
-if not os.path.isfile(srcdir+'/mex/aolib.h'):
-    sys.exit('lib2mex.py: '+srcdir+'/mex/aolib.h not found')
 simu_all=list()
-headerlist=glob.glob(srcdir+'/lib/*.h')
-headerlist.append(srcdir+'/sys/scheduler_client.h')
-headerlist.append(srcdir+'/mex/aolib.h')
-headerlist.append(srcdir+'/maos/parms.h')
-headerlist.append(srcdir+'/maos/types.h')
+libheaders=sorted(glob.glob(srcdir+'/aos/*.h'))
+headerlist=libheaders+[srcdir+'/sys/scheduler_client.h', srcdir+'/maos/parms.h', srcdir+'/maos/types.h']
 structs=maos_parse.parse_structs('', headerlist)
-funcs=maos_parse.parse_func(srcdir,['mex/aolib.h'])
+funcs=maos_parse.parse_func('', libheaders)
+for name, val in maos_parse.parse_math(srcdir)[0].items(): #the aos functions take precedence
+    funcs.setdefault(name, val)
 
 fpout=io.StringIO() #written to fnout at the end, so a failure leaves no partial file
 print('#ifdef __INTEL_COMPILER\n#undef _GNU_SOURCE\n#endif\n#include "interface.h"\n', file=fpout)
@@ -76,6 +75,10 @@ def handle_type(argtype):
         freeing the C value (empty if nothing to free). 'unknown' marks a
         missing conversion.
     """
+    if argtype=='anyarray': #any array or cell array
+        argtype='cell*'
+    elif argtype=='panyarray':
+        argtype='cell**'
     if argtype=='dmat*':
         mx2c='mx2d'
         c2mx='any2mx'
@@ -128,7 +131,7 @@ def handle_type(argtype):
         mx2c='mx2cell'
         c2mx='any2mx'
         free_c='cellfree'
-    elif argtype[-2:]=='**': #output
+    elif argtype[-2:]=='**' and argtype[:-2] in ('dmat','cmat','lmat','imat','loc_t','dsp','cell','dcell','ccell','lcell','loccell','dspcell','dccell'): #output
         mx2c=''
         c2mx='any2mx'
         free_c='cellfree'
@@ -158,10 +161,22 @@ def handle_type(argtype):
         free_c=''
     return (mx2c, c2mx,free_c)
 funcalls=list() #usage lines for print_usage()
+exported=list() #names of the exported functions
 for funname in funcs: #loop over functions
     funtype=funcs[funname][0]
     funargs=funcs[funname][1]
     funname2=funcs[funname][2]
+    #skip functions with a type that has no Matlab conversion, or without arguments
+    unknown=[a[0] for a in funargs if a[0]!='number' and 'unknown' in handle_type(a[0])[:2]]
+    if funname in ('rand_new', 'rand_free'): #Matlab makes the random stream from a seed in each call (mx2rand)
+        unknown.append('rand_t*')
+    if funtype!='void' and (handle_type(funtype)[1]=='unknown' or (len(funcs[funname])>3 and funcs[funname][3] and funtype[-1]=='*')):
+        unknown.append(funtype) #a const pointer return is not owned by the caller and must not be freed
+    if unknown or not funargs:
+        if os.environ.get('LIB2MEX_VERBOSE'):
+            print('lib2mex.py: skip '+funname+(' (no conversion for '+', '.join(unknown)+')' if unknown else ''), file=sys.stderr)
+        continue
+    exported.append(funname)
 #    print (funname, funtype,funargs)
     nargs=len(funargs)
     fundef=''
@@ -177,6 +192,8 @@ for funname in funcs: #loop over functions
     #handle Input Arguments 
     count=0
     for arg in funargs: #get data from matlab
+        if arg[0] in ('anyarray', 'panyarray'): #declare as cell (passed to the transparent union)
+            arg[0]='cell*' if arg[0]=='anyarray' else 'cell**'
         argtype=arg[0]
         argname=arg[1]
         if argtype=='number': #literal number: passed to C, not taken from Matlab
@@ -249,10 +266,10 @@ print('''void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *pr
         return;
     }
     char *cmd=mxArrayToString(prhs[0]);\n    ''',end="", file=fpout)
-for funname in funcs:
+for funname in exported:
     print("if(!strcmp(cmd, \""+funname+"\")) "+funname+"_mex(nlhs, plhs, nrhs-1, prhs+1);\n    else ", end="",file=fpout)
 print("print_usage();", file=fpout)
 print("}\n", file=fpout)
-with open(fnout,'w') as fp:
+with open(fnout, 'w', encoding='utf-8', newline='\n') as fp:
     fp.write(fpout.getvalue())
 fpout.close()

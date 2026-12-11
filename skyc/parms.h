@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_PARMS_H
-#define SKYC_PARMS_H
+#ifndef AOS_SKYC_PARMS_H
+#define AOS_SKYC_PARMS_H
 #include "photon.h"
 /**
    \file skyc/parms.h
@@ -33,7 +33,7 @@ typedef struct maos_s{
     real za;     /**<Derived: zenith angle*/
     real hc;     /**<Height conjugation of upper DM*/
     real hs;     /**<Height of LGS*/
-    real D;      /**<Diameter of telescope*/
+    real D;      /**<Diameter of telescope. Not used.*/
     real *wvl;   /**<Wavelength vector*/
     int nwvl;      /**<Number of wavelength*/
     int npowfs;    /**<Number of types of wfs.*/
@@ -47,6 +47,7 @@ typedef struct maos_s{
     /*The following are vectors for each powfs. */
     int *nsa;      /**<total number of subapertures*/
     int *msa;      /**<order of correction in 1-d*/
+    int *ipowfs;   /**<WFS type index in maos, which names the files saved by maos (see skyc_fn()). NULL if maos.conf is from an older maos without it.*/
     int *ncomp;    /**<size of saved psf/wvf*/
     int *embfac;   /**<embeding factor of saved psf. determines the PSF sampling.*/
     real *dxsa;  /**<subaperture size*/
@@ -93,7 +94,7 @@ typedef struct skyc_s{
     int seed;        /**<seed for generating asterism and random numbers.*/
     int navg;        /**<Number of simulations to average*/
     int noisefull;   /**<use full noise insteaded servo filtered noise to regularize. =0*/
-    int psd_scale;   /**<scale the PSD to equal to open loop error*/
+    int psd_scale;   /**<Not used. Scale the PSD to equal to open loop error*/
     int noisy;       /**<noise simulations.*/
     int ttfbrightest;/**<make ttf the brightest always.*/
     int ttffastest; /**<make ttf the fastest always in multirate.*/
@@ -183,4 +184,5 @@ typedef struct arg_s{
 
 parms_s *setup_parms(const arg_s *arg);
 void free_parms(parms_s *parms);
+void skyc_fn(char *fn, const parms_s *parms, const char *dir, const char *kind, long seed, int ipowfs, real thetax, real thetay);
 #endif

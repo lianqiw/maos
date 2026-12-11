@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_LIB_THREAD_H
-#define AOS_LIB_THREAD_H
+#ifndef AOS_SYS_THREAD_H
+#define AOS_SYS_THREAD_H
 /**
    \file thread.h
    Functions regarding to threading.
@@ -98,6 +98,7 @@ long thread_id(void);
 thread_t *thread_prep(long start, long end, long nthread, thread_wrapfun fun, void *data);
 pthread_t thread_new(thread_fun fun, void *arg);
 void thread_block_signal();
+void blas_set_nthread(int nthread);
 //Becareful about memory order. It determines the optimization constraints of other operations around the atomic operation
 //For example, if the store before atomic store must be visible after atomic load, memory acquire/release or sequential has to be used
 #define MEM_ORDER __ATOMIC_SEQ_CST
@@ -153,7 +154,7 @@ static inline unsigned int atomic_fetch_sub(unsigned int *ptr, unsigned int val)
     DO_PRAGMA(omp single)			
 #define OMP_IN_PARALLEL omp_in_parallel()
 #if DEBUG
-#define expect_level(n) if(omp_get_level()!=n) {dbg_once("omp_get_level=%d, want %d, omp_get_active_level=%d, omp_in_parallel=%d\n", omp_get_level(), n, omp_get_active_level(), omp_in_parallel());}
+#define expect_level(n) do{if(omp_get_level()!=(n)) {dbg_once("omp_get_level=%d, want %d, omp_get_active_level=%d, omp_in_parallel=%d\n", omp_get_level(), (n), omp_get_active_level(), omp_in_parallel());}}while(0)
 #else
 #define expect_level(n)
 #endif
@@ -200,41 +201,47 @@ extern int NTHREAD;
 static inline void THREAD_POOL_INIT(int nthread){
     info("Using OpenMP version %d with %d threads\n", _OPENMP, nthread);
     omp_set_num_threads(nthread);
+    blas_set_nthread(nthread);
 }
 //static inline void QUEUE(tp_counter_t *counter, thread_wrapfun fun, void *arg, int nthread, int urgent){
 #define QUEUE(counter, fun, arg, nthread, urgent) \
-    (void)counter; \
+do{\
+    (void)(counter); \
 if(omp_in_parallel()){\
     DO_PRAGMA(omp taskloop default(shared) priority(urgent) nogroup)\
-    for(long it=0; it<nthread; it++){\
+    for(long it=0; it<(nthread); it++){\
         fun(arg);\
     }\
 }else{\
     DO_PRAGMA(omp parallel for default(shared))\
-    for(long it=0; it<nthread; it++){\
+    for(long it=0; it<(nthread); it++){\
         fun(arg);\
     }\
-}
+}\
+}while(0)
 
 //static inline void CALL(thread_wrapfun fun, void *arg, int nthread, int urgent){
 #define CALL(fun, arg, nthread, urgent) \
+do{\
 if(omp_in_parallel()){\
     DO_PRAGMA(omp taskloop default(shared) priority(urgent))\
-    for(long it=0; it<nthread; it++){\
+    for(long it=0; it<(nthread); it++){\
         fun(arg);\
     }\
 }else{\
     DO_PRAGMA(omp parallel for default(shared))\
-    for(long it=0; it<nthread; it++){\
+    for(long it=0; it<(nthread); it++){\
         fun(arg);\
     }\
-}
+}\
+}while(0)
 
 #define WAIT(pcounter, urgent) DO_PRAGMA(omp taskwait)
 /*Turn to static inline function because nvcc concatenates _Pragma to } */
 //Define causes _Pragma to appear in sameline in gcc4.9
 
 #define QUEUE_THREAD(pcounter, A, urgent) \
+do{\
 if(omp_in_parallel()){\
     DO_PRAGMA(omp taskloop default(shared) priority(urgent) nogroup)\
     for(long it=0; it<(A)->nthread; it++){\
@@ -245,9 +252,11 @@ if(omp_in_parallel()){\
 	for(long it=0; it<(A)->nthread; it++){\
 		if((A)[it].fun) (A)[it].fun((&(A)[it]));\
 	}\
-}
+}\
+}while(0)
 
 #define CALL_THREAD(A, urgent)\
+do{\
 if(omp_in_parallel()){\
     DO_PRAGMA(omp taskloop default(shared) priority(urgent))\
     for(long it=0; it<(A)->nthread; it++){\
@@ -258,31 +267,34 @@ if(omp_in_parallel()){\
     for(long it=0; it<(A)->nthread; it++){\
         if((A)[it].fun) (A)[it].fun((A)+it);\
     }\
-}
+}\
+}while(0)
 #define CALL_THREAD_ARR(A, nA, urgent)\
+do{\
 if(omp_in_parallel()){\
     DO_PRAGMA(omp taskloop collapse(2) default(shared) priority(urgent))\
-	for(long iA=0; iA<nA; iA++){\
-    	for(long it=0; it<A[0]->nthread; it++){\
-        	if(A[iA][it].fun) (A[iA])[it].fun(A[iA]+it);\
+	for(long iA=0; iA<(nA); iA++){\
+    	for(long it=0; it<(A)[0]->nthread; it++){\
+        	if((A)[iA][it].fun) ((A)[iA])[it].fun((A)[iA]+it);\
     	}\
 	}\
 }else{\
 	DO_PRAGMA(omp parallel for collapse(2) default(shared))\
-    for(long iA=0; iA<nA; iA++){\
-    	for(long it=0; it<A[0]->nthread; it++){\
-        	if(A[iA][it].fun) (A[iA])[it].fun(A[iA]+it);\
+    for(long iA=0; iA<(nA); iA++){\
+    	for(long it=0; it<(A)[0]->nthread; it++){\
+        	if((A)[iA][it].fun) ((A)[iA])[it].fun((A)[iA]+it);\
     	}\
 	}\
-}
+}\
+}while(0)
 
 #else //using our thread_pool
 
-#define THREAD_POOL_INIT(A) ({thread_pool_init(A);info("Using thread pool with %d threads\n", A);})
+#define THREAD_POOL_INIT(A) ({thread_pool_init(A);blas_set_nthread(A);info("Using thread pool with %d threads\n", A);})
 
 /// Queue jobs to counter. Do not wait
 #define QUEUE(counter, fun, arg, njob, urgent) thread_pool_queue(counter, fun, arg, njob, urgent)
-#define QUEUE_THREAD(counter, A, urgent) thread_pool_queue(counter, NULL, A, A[0].nthread, urgent)
+#define QUEUE_THREAD(counter, A, urgent) thread_pool_queue(counter, NULL, A, (A)[0].nthread, urgent)
 
 //We use define so that we can print the calling line 
 #if ENABLE_TP_TIMING //defined in thread_pool.h
@@ -295,7 +307,7 @@ dbg("tmin=%u, tmax=%u ms\n", (counter)->tmin, (counter)->tmax);(counter)->tmin=0
 ///Queue jobs to a temp counter, Then wait for it to complete.
 #define CALL(fun, arg, nthread, urgent) \
 ({\
-    if(nthread>1){\
+    if((nthread)>1){\
         tp_counter_t counter={0};\
         QUEUE(&counter, fun, arg, nthread, urgent);\
         WAIT(&counter, urgent);\
@@ -305,26 +317,30 @@ dbg("tmin=%u, tmax=%u ms\n", (counter)->tmin, (counter)->tmax);(counter)->tmin=0
 })\
 
 #define CALL_THREAD(A, urgent)\
-    if((A[0].nthread)>1){\
+do{\
+    if(((A)[0].nthread)>1){\
         tp_counter_t counter={0};\
         QUEUE_THREAD(&counter, A, urgent);\
         WAIT(&counter, urgent);\
     } else{\
         (A)->fun(A);\
     }\
+}while(0)
 
 #define CALL_THREAD_ARR(A, nA, urgent)\
-	for(long iA=0; iA<nA; iA++){\
-		if((A[iA][0].nthread)>1){\
+do{\
+	for(long iA=0; iA<(nA); iA++){\
+		if(((A)[iA][0].nthread)>1){\
 			tp_counter_t counter={0};\
-			QUEUE_THREAD(&counter, A[iA], urgent);\
+			QUEUE_THREAD(&counter, (A)[iA], urgent);\
 			WAIT(&counter, urgent);\
 		} else{\
-			(A[iA])->fun(A[iA]);\
+			((A)[iA])->fun((A)[iA]);\
 		}\
-	}
+	}\
+}while(0)
 #endif //#if _OPENMP
 #if defined(__cplusplus) && !USE_CPP
 }
 #endif
-#endif //ifndef AOS_LIB_THREAD_H
+#endif //ifndef AOS_SYS_THREAD_H

@@ -15,17 +15,18 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#include "vec.c"
 #include "mat.c"
-#include "matmath.c"
-
-#include "blas.c"
+#include "matreduce.c"
+#include "matarith.c"
+#include "linalg.c"
+#include "matinterp.c"
+#include "matimage.c"
+#include "matfft.c"
 #include "matbin.c"
 #include "matmmap.c"
-//#include "fft.c"
 #include "amoeba.c"
 #include "bessik.c"
-
 #include "sp.c"
 #include "spmm.c"
 #include "spbin.c"
+#include "cellmath.c"

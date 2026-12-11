@@ -15,6 +15,7 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include <ctype.h>
 #include "common.h"
 #include "surf.h"
 #include "recon_utils.h"
@@ -89,6 +90,18 @@ setup_surf_tilt(const parms_t* parms, aper_t* aper, powfs_t* powfs, recon_t* rec
 	cellfree(tsurf);
 }
 
+/**
+   Whether the value of the SURFNAME keyword (as returned by search_keyword(),
+   followed by the rest of the keywords) is name.
+
+   @param[in] val The value, or NULL.
+   @param[in] name The name.
+   @return 1 if it matches, 0 otherwise.
+*/
+static int surfname_is(const char *val, const char *name){
+	const size_t n=strlen(name);
+	return val&&!strncmp(val, name, n)&&(!val[n]||isspace((unsigned char)val[n])||val[n]==';'||val[n]==',');
+}
 typedef struct{
 	const parms_t* parms;
 	aper_t* aper;
@@ -214,25 +227,26 @@ setup_surf_perp(const parms_t* parms, aper_t* aper, powfs_t* powfs, recon_t* rec
 		char* fn= parms->ncpa.surf[isurf];
 		if(!fn) continue;
 		info("\nSurface %d:\n", isurf);
-		mapcell* surfs=genscreen_str(fn);
+		mapcell* surfs=genscreen_str(fn, isurf+1);
 		if(!surfs) continue;
 		for(int isurf2=0; isurf2<PN(surfs); isurf2++){
 			map_t* surf=P(surfs, isurf2);
 			if(parms->plot.setup>1){
-				draw("Surf", (plot_opts){.image=surf->dmat}, "Surface", "x", "y", "surf %d %d", isurf, isurf2);
+				draw("Surf", (plot_data){.image=surf->dmat},
+					(plot_opts_t){.title="Surface", .xlabel="x", .ylabel="y"}, "surf %d %d", isurf, isurf2);
 			}
 			const char* strname=search_keyword(surf->keywords, "SURFNAME");
 			const char* strevl=search_keyword(surf->keywords, "SURFEVL");
 			const char* strwfs=search_keyword(surf->keywords, "SURFWFS");
 			const char* stropdx=search_keyword(surf->keywords, "SURFOPDX");
 			//pupil rotation. rotate the surface directly
-			if(strname&&(!strcmp(strname, "M1")||!strcmp(strname, "M2"))){
+			if(surfname_is(strname, "M1")||surfname_is(strname, "M2")){
 				if(parms->aper.rot){
 					dmaprot(surf, parms->aper.rot);
 				}
 			}
 			//pupil misregistration
-			if(strname&&(!strcmp(strname, "M1"))){
+			if(surfname_is(strname, "M1")){
 				surf->ox+=P(parms->aper.misreg,0);
 				surf->oy+=P(parms->aper.misreg,1);
 			}
@@ -366,7 +380,7 @@ static void FitR_NCPA(dcell** xout, recon_t* recon, aper_t* aper){
 		return;
 	}
 	xp=dcelldup(aper->opdbias);
-	applyW(xp, recon->W0, recon->W1, P(parms->ncpa.wt));
+	mkw_apply(xp, recon->W0, recon->W1, parms->ncpa.wt);
 	dcellmm(xout, recon->HA_ncpa, xp, "tn", 1);
 	dcellfree(xp);
 }
@@ -385,7 +399,7 @@ void FitL_NCPA(dcell** xout, const void* A,
 	const parms_t* parms=global->parms;
 	dcell* xp=NULL;
 	dcellmm(&xp, recon->HA_ncpa, xin, "nn", 1.);
-	applyW(xp, recon->W0, recon->W1, P(parms->ncpa.wt));
+	mkw_apply(xp, recon->W0, recon->W1, parms->ncpa.wt);
 	dcellmm(xout, recon->HA_ncpa, xp, "tn", alpha);
 	dcellfree(xp);xp=NULL;
 	/*dcellmm(&xp,recon->fitNW, xin, "tn", 1);
@@ -464,7 +478,7 @@ static void lenslet_saspherical(const parms_t* parms, powfs_t* powfs, int ipowfs
 			a=(R4-b*N)/R2;
 
 		*/
-		const long nxsa=powfs[ipowfs].pts->nxsa;
+		const long nxsa=powfs[ipowfs].lenslet->pts->nxsa;
 		//Can be upgraded to actual amplitude for fill factor, but need to use a full subaperture.
 		dmat* ampw=dnew(nxsa, nxsa);
 		for(int ix=0; ix<nxsa*nxsa; ix++){
@@ -536,7 +550,7 @@ static void lenslet_safocuspv(const parms_t* parms, powfs_t* powfs, int ipowfs){
 		}
 		real pv=parms->powfs[ipowfs].safocuspv*1e-9;
 		info2("powfs %d: Put in focus p/v value of %g to subaperture\n", ipowfs, pv*1e9);
-		const long nxsa=powfs[ipowfs].pts->nxsa;
+		const long nxsa=powfs[ipowfs].lenslet->pts->nxsa;
 		const long npsa=nxsa*nxsa;
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 			real nx2=(nxsa-1)*0.5;
@@ -567,7 +581,7 @@ static void powfs_ncpa(const parms_t *parms, powfs_t *powfs, int ipowfs){
 		dmat *ncpa=parms->powfs[ipowfs].ncpa;
 		dbg("ncpa shape is %ldx%ld\n", NX(ncpa), NY(ncpa));
 		if(NX(ncpa)%2==0&&NX(ncpa)>2&&NY(ncpa)==1){//reform nx1 factor to 2x(n/2)
-			reshape(ncpa, NX(ncpa)/2, 2);
+			reshape(ncpa, 2, NX(ncpa)/2);
 		}
 		if(NX(ncpa)!=2){
 			error("NCPA is in wrong format: %ldx%ld\n", NX(ncpa), NY(ncpa));
@@ -692,7 +706,7 @@ void setup_surf(const parms_t* parms, aper_t* aper, powfs_t* powfs, recon_t* rec
 		int any_ncpa=0;
 		if(aper->opdbias){
 			for(int i=0; i<parms->ncpa.ndir; i++){
-				if(dmaxabs(P(aper->opdbias, i))>1e-15){
+				if(dabsmax(P(aper->opdbias, i))>1e-15){
 					any_ncpa=1;
 					break;
 				}

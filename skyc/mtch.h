@@ -15,11 +15,11 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_MTCH_H
-#define SKYC_MTCH_H
+#ifndef AOS_SKYC_MTCH_H
+#define AOS_SKYC_MTCH_H
 #include "skyc.h"
 #include "types.h"
-void psf2i0gxgy(dmat *i0, dmat *gx, dmat *gy, dmat *psf, dtf_s *dtf, int deriv);
+void psf2i0gxgy(dmat *i0, dmat *gx, dmat *gy, const dmat *psf, const dtf_t *dtf, int deriv);
 void genmtch(dcell **mtche, dmat **sanea,
 	     dcell *i0, dcell *gx, dcell *gy, real pixtheta, 
 	     real rne, real bkgrnd, int cr);

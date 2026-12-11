@@ -15,19 +15,19 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 /*
-  Tests of the Shack-Hartmann WFS building blocks in lib/: average gradient
+  Tests of the Shack-Hartmann WFS building blocks in aos/: average gradient
   operator (mkg.c), Z-tilt operator (mkz.c), detector and elongation transfer
   functions (mkdtf.c), subaperture OTF (genotf.c), short exposure pixel
-  intensities (gensei.c), matched filter (mtch.c), Gerchberg-Saxton phase
-  retrieval (phase.c), and the cumulative reconstructor (cure.c).
+  intensities (gensei.c), matched filter (mtch.c), gradient estimation
+  (shwfs_grad()), sodium profile fitting (sodium_fit.c), physical optics images
+  (shwfs_ints.c), images from the OTF with MaxAP and linearity (shwfs_utils.c),
+  Gerchberg-Saxton phase retrieval (phase.c), and the
+  cumulative reconstructor (cure.c).
 */
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-9
-#endif
+#define TOL (1000*TEPS)
 /*Common SHWFS geometry: 4x4 subapertures of 0.5 m sampled at 1/16 m.*/
 static const real DSA=0.5;
 static const real DXP=1./16;
@@ -86,7 +86,7 @@ static void wfs_mkg(void **state){
 	/*piston*/
 	opd=dnew(ploc->nloc, 1); dset(opd, 5);
 	g=spmulvec(G, opd);
-	assert_float_equal(dmaxabs(g), 0, TOL);
+	assert_float_equal(dabsmax(g), 0, TOL);
 	dfree(g); dfree(opd);
 	/*x^2: average gradient over the subaperture is 2*center*/
 	opd=mkopd(ploc, 0, 0, 1);
@@ -99,10 +99,10 @@ static void wfs_mkg(void **state){
 	/*transpose*/
 	dsp *Gt=mkgt(ploc, ploc, NULL, saloc, NULL, 0, 1, 0, 0, 0);
 	dsp *Gtt=dsptrans(Gt);
-	dsp *diff=dspadd2(G, 1, Gtt, -1);
+	dsp *diff=dspadd_new(G, 1, Gtt, -1);
 	dmat *fd=NULL;
 	dspfull(&fd, diff, 'n', 1);
-	assert_float_equal(dmaxabs(fd), 0, TOL);
+	assert_float_equal(dabsmax(fd), 0, TOL);
 	dfree(fd); dspfree(diff); dspfree(Gtt); dspfree(Gt);
 	/*uniform amplitude and do_partial give the same operator for full subapertures*/
 	dmat *amp=dnew(ploc->nloc, 1); dset(amp, 1);
@@ -246,17 +246,17 @@ static void wfs_mkz(void **state){
 			}
 		}
 		assert_true(np>0);
-		assert_float_equal(P(gz, isa), 2*xs/np, 1e-8);
-		assert_float_equal(P(gz, isa+nsa), 0, 1e-8);
+		assert_float_equal(P(gz, isa), 2*xs/np, 100*TEPS);
+		assert_float_equal(P(gz, isa+nsa), 0, 100*TEPS);
 	}
 	dfree(Zf); dfree(gz); dfree(opd);
 	/*constant amplitude weighting gives the same operator*/
 	dmat *amp=dnew(ploc->nloc, 1); dset(amp, 2);
 	dsp *Z2=mkz(ploc, P(amp), saloc, 1, 1, 0, 0);
-	dsp *diff=dspadd2(Z, 1, Z2, -1);
+	dsp *diff=dspadd_new(Z, 1, Z2, -1);
 	dmat *fd=NULL;
 	dspfull(&fd, diff, 'n', 1);
-	assert_float_equal(dmaxabs(fd), 0, 1e-8);
+	assert_float_equal(dabsmax(fd), 0, 200*TEPS);
 	dfree(fd); dspfree(diff); dspfree(Z2); dfree(amp);
 	/*saloc as subaperture center (saorc=0): shifted saloc gives the same operator*/
 	loc_t *saloc2=mksaloc();
@@ -265,9 +265,9 @@ static void wfs_mkz(void **state){
 		saloc2->locy[i]+=DSA*0.5;
 	}
 	Z2=mkz(ploc, NULL, saloc2, 0, 1, 0, 0);
-	diff=dspadd2(Z, 1, Z2, -1);
+	diff=dspadd_new(Z, 1, Z2, -1);
 	dspfull(&fd, diff, 'n', 1);
-	assert_float_equal(dmaxabs(fd), 0, 1e-10);
+	assert_float_equal(dabsmax(fd), 0, 1e-10);
 	dfree(fd); dspfree(diff); dspfree(Z2); locfree(saloc2);
 	/*transpose*/
 	dsp *Zt=mkzt(ploc, NULL, saloc, 1, 1, 0, 0);
@@ -340,7 +340,7 @@ static void wfs_dtf_otf(void **state){
 	dtf_otf(&nt, nx, nx, pdx, pdy, 0, blur, 1);
 	for(long iy=0; iy<nx; iy++){
 		for(long ix=0; ix<nx; ix++){
-			assert_float_equal(P(nt, ix, iy), P(ref, ix, iy)*(((ix+iy)%2)?-1:1), 1e-12);
+			assert_float_equal(P(nt, ix, iy), P(ref, ix, iy)*(((ix+iy)%2)?-1:1), 10*TEPS);
 		}
 	}
 	dfree(nt); dfree(ns); dfree(ref); dfree(n0); dfree(n90); dfree(nom);
@@ -538,7 +538,7 @@ static dccell *mksepsf(long nsa, dmat *wvl){
 }
 /**
    mkdtf(): dimensions, PSF sampling, nominal and pixel sampling matrix, and
-   frequency vectors. smooth(): resampling of sodium profile preserves the sum.
+   frequency vectors. sodium_smooth(): resampling of sodium profile preserves the sum.
 */
 static void wfs_mkdtf(void **state){
 	(void)state;
@@ -552,9 +552,10 @@ static void wfs_mkdtf(void **state){
 		assert_float_equal(dtf[iwvl].dtheta, dtheta, 1e-20);
 		assert_int_equal(dtf[iwvl].radpix, 0);
 		assert_int_equal(NX(dtf[iwvl].nominal), 1);
-		dsp *si=P(dtf[iwvl].si, 0);
-		assert_int_equal(NX(si), NPIX*NPIX);
-		assert_int_equal(NY(si), NOTF*NOTF);
+		assert_null(dtf[iwvl].si);
+		assert_int_equal(NX(P(dtf[iwvl].sx, 0)), NOTF);
+		assert_int_equal(NY(P(dtf[iwvl].sx, 0)), NPIX);
+		assert_int_equal(NY(P(dtf[iwvl].sy, 0)), NPIX);
 		/*nominal is treated with an fftshift: zero frequency at the corner*/
 		dmat *nom=P(dtf[iwvl].nominal, 0);
 		const real pd=dtheta0/dtheta;
@@ -564,13 +565,44 @@ static void wfs_mkdtf(void **state){
 		assert_float_equal(cimag(P(dtf[iwvl].Ux, 1)), -2*M_PI*dux, 1e-6*dux);
 		assert_float_equal(cimag(P(dtf[iwvl].Ux, NOTF-1)), 2*M_PI*dux, 1e-6*dux);
 		assert_float_equal(creal(P(dtf[iwvl].Uy, 3)), 0, 0);
-		/*sampling a constant PSF gives a constant image (bilinear weights sum to 1)*/
-		dmat *one=dnew(NOTF*NOTF, 1); dset(one, 1);
-		dmat *img=spmulvec(si, one);
-		for(long i=0; i<PN(img); i++){
-			assert_float_equal(P(img, i), 1, 1e-12);
+		/*sampling a band limited PSF gives its exact values at the pixel centers,
+		  which lie half way between the samples, where bilinear interpolation
+		  would blur it. Pixel ix is at (ix-(NPIX-1)/2)*dtheta0.*/
+		cmat *psf=cnew(NOTF, NOTF);
+		const real fx=5./(NOTF*dtheta), fy=3./(NOTF*dtheta);//periodic, below the Nyquist frequency 0.5/dtheta
+		for(long iy=0; iy<NOTF; iy++){
+			for(long ix=0; ix<NOTF; ix++){
+				P(psf, ix, iy)=1+cos(2*M_PI*fx*(ix-NOTF/2)*dtheta)*cos(2*M_PI*fy*(iy-NOTF/2)*dtheta);
+			}
 		}
-		dfree(img); dfree(one);
+		dmat *img=dnew(NPIX, NPIX);
+		dtf_sample(img, &dtf[iwvl], 0, 0, psf, 1);
+		real err=0;
+		for(long iy=0; iy<NPIX; iy++){
+			const real y=(iy-(NPIX-1)*0.5)*dtheta0;
+			for(long ix=0; ix<NPIX; ix++){
+				const real x=(ix-(NPIX-1)*0.5)*dtheta0;
+				err=MAX(err, fabs(P(img, ix, iy)-(1+cos(2*M_PI*fx*x)*cos(2*M_PI*fy*y))));
+			}
+		}
+		assert_float_equal(err, 0, 100*TEPS);
+		/*dtf_otf2ints() from the OTF of a real image gives the same as the
+		  inverse FFT evaluated by dtf_sample().*/
+		cmat *otf=NULL;
+		ccp(&otf, psf);
+		for(long i=0; i<PN(otf); i++) P(otf, i)+=0.3*sin(0.7*i*i);//not symmetric
+		cfft2(otf, -1);
+		ccwmd(otf, P(dtf[iwvl].nominal, 0));
+		cmat *otf2=NULL;
+		ccp(&otf2, otf);
+		dmat *img2=dnew(NPIX, NPIX);
+		dzero(img);
+		dtf_otf2ints(img, &dtf[iwvl], 0, 0, otf, 1);
+		cfft2(otf2, 1);
+		dtf_sample(img2, &dtf[iwvl], 0, 0, otf2, 1);
+		assert_float_equal(dreldiff(img, img2), 0, 1000*TEPS);
+		dfree(img2); cfree(otf); cfree(otf2);
+		dfree(img); cfree(psf);
 	}
 	dtf_free(dtf);
 	assert_null(dtf);
@@ -590,7 +622,7 @@ static void wfs_mkdtf(void **state){
 			d=MAX(d, fabs(P(n0, ix, iy)-P(n1, iy, ix)));
 		}
 	}
-	assert_float_equal(d, 0, 1e-12);
+	assert_float_equal(d, 0, 30*TEPS);
 	dtf_free(dtf);
 	dfree(pixoffx); dfree(pixoffy); dcellfree(pixrot);
 	dfree(wvls);
@@ -603,7 +635,7 @@ static void wfs_mkdtf(void **state){
 		P(prof, i, 1)=exp(-pow((P(prof, i, 0)-90e3)/1000, 2));
 		P(prof, i, 2)=2*P(prof, i, 1);
 	}
-	dmat *ps=smooth(prof, 100);
+	dmat *ps=sodium_smooth(prof, 100);
 	assert_int_equal(NX(ps), 100);
 	assert_int_equal(NY(ps), 3);
 	assert_float_equal(P(ps, 1, 0)-P(ps, 0, 0), 100, 1e-8);
@@ -620,12 +652,12 @@ static void wfs_mkdtf(void **state){
 	assert_true(fabs(P(ps, imax, 0)-90e3)<=100);
 	dfree(ps);
 	/*fine resampling returns a reference*/
-	ps=smooth(prof, 15);
+	ps=sodium_smooth(prof, 15);
 	assert_ptr_equal(P(ps), P(prof));
 	dfree(ps);
 	dcell *profs=dcellnew(2, 1);
 	P(profs, 0)=dref(prof); P(profs, 1)=dref(prof);
-	dcell *pss=smooth_cell(profs, 100);
+	dcell *pss=sodium_smooth_cell(profs, 100);
 	assert_int_equal(NX(P(pss, 1)), 100);
 	dcellfree(pss); dcellfree(profs);
 	dfree(prof);
@@ -722,6 +754,9 @@ static void wfs_mketf(void **state){
 	dfree(wvls);
 }
 /** Sum of a column of dcell entries. */
+/*Tolerance of the symmetry of images relative to their sum: round off of the
+  sums over the OTF in dtf_otf2ints()*/
+#define SYMTOL (TEPS>1e-8?100*TEPS:1e-8)
 static real flip_diff(const dmat *a, int sign, int alongx){
 	real d=0;
 	for(long iy=0; iy<NY(a); iy++){
@@ -777,12 +812,12 @@ static void wfs_gensei(void **state){
 	assert_int_equal(NX(im), NPIX);
 	real isum=dsum(im);
 	assert_true(isum>70&&isum<100.0001);
-	assert_float_equal(flip_diff(im, 1, 1), 0, 1e-8*isum);
-	assert_float_equal(flip_diff(im, 1, 0), 0, 1e-8*isum);
-	assert_float_equal(flip_diff(P(gx, 0), -1, 1), 0, 1e-8*isum/dtheta);
-	assert_float_equal(flip_diff(P(gx, 0), 1, 0), 0, 1e-8*isum/dtheta);
-	assert_float_equal(flip_diff(P(gy, 0), -1, 0), 0, 1e-8*isum/dtheta);
-	assert_true(dmin(im)>-1e-8*isum);
+	assert_float_equal(flip_diff(im, 1, 1), 0, SYMTOL*isum);
+	assert_float_equal(flip_diff(im, 1, 0), 0, SYMTOL*isum);
+	assert_float_equal(flip_diff(P(gx, 0), -1, 1), 0, SYMTOL*isum/dtheta);
+	assert_float_equal(flip_diff(P(gx, 0), 1, 0), 0, SYMTOL*isum/dtheta);
+	assert_float_equal(flip_diff(P(gy, 0), -1, 0), 0, SYMTOL*isum/dtheta);
+	assert_true(dmin(im)>-SYMTOL*isum);
 	/*fotf at zero frequency is sum of PSF (1) times nominal, with FFT normalization*/
 	assert_non_null(fotf);
 	assert_float_equal(creal(P(P(P(fotf, 0), 0, 0), 0)), P(P(dtf[0].nominal, 0), 0)/(NOTF*NOTF), 1e-12);
@@ -797,7 +832,7 @@ static void wfs_gensei(void **state){
 	dmat *fd=NULL;
 	dadd(&fd, 0, P(ip, 0), 0.5/delta);
 	dadd(&fd, 1, P(im2, 0), -0.5/delta);
-	real gmax=dmaxabs(P(gx, 0));
+	real gmax=dabsmax(P(gx, 0));
 	assert_true(gmax>0);
 	assert_dmat_near(fd, P(gx, 0), 1e-3*gmax);
 	/*second subaperture not shifted*/
@@ -823,10 +858,10 @@ static void wfs_gensei(void **state){
 	dcell *gxr=NULL, *gyr=NULL;
 	dcell *rot=dcellnew(1, 1); P(rot, 0)=dnew(nsa, 1); P(P(rot, 0), 0)=M_PI/2;
 	gensei(NULL, &gxr, &gyr, NULL, sepsf, dtf, NULL, NULL, rot, siglev, wvlwts, NULL, 0, 0);
-	assert_dmat_near(P(gxr, 0), P(gy, 0), 1e-8*gmax);
+	assert_dmat_near(P(gxr, 0), P(gy, 0), 10*TEPS*gmax);
 	dmat *mgx=ddup(P(gx, 0)); dscale(mgx, -1);
-	assert_dmat_near(P(gyr, 0), mgx, 1e-8*gmax);
-	assert_dmat_near(P(gxr, 1), P(gx, 1), 1e-8*gmax);
+	assert_dmat_near(P(gyr, 0), mgx, 10*TEPS*gmax);
+	assert_dmat_near(P(gxr, 1), P(gx, 1), 10*TEPS*gmax);
 	dfree(mgx);
 	dcellfree(gxr); dcellfree(gyr); dcellfree(rot);
 	/*i0scale: normalized to subaperture area, gradients scaled alike*/
@@ -837,7 +872,7 @@ static void wfs_gensei(void **state){
 	assert_float_equal(dsum(P(i0s, 0)), 1, 1e-10);
 	assert_float_equal(dsum(P(i0s, 1)), 0.5, 1e-10);
 	dmat *gxsc=ddup(P(gx, 0)); dscale(gxsc, 1./isum);
-	assert_dmat_near(P(gxs, 0), gxsc, 1e-8*gmax/isum);
+	assert_dmat_near(P(gxs, 0), gxsc, 10*TEPS*gmax/isum);
 	dfree(gxsc);
 	dcellfree(i0s); dcellfree(gxs); dcellfree(saa);
 	/*two signal levels give two sets of images scaled accordingly*/
@@ -880,6 +915,251 @@ static void wfs_gensei(void **state){
 	cellfree(sepsf);
 	dfree(wvl);
 }
+/**
+   shwfs_fotf_ints(): the image modeled from the OTF of gensei() matches its i0,
+   and a shift matches a gradient offset of gensei(). shwfs_maxap() and
+   shwfs_maxap_grad() recover a shift and scaling. shwfs_linearity() of CoG is
+   antisymmetric and monotonic, and of MaxAP follows the shift.
+*/
+static void wfs_shwfs_utils(void **state){
+	(void)state;
+	const long nsa=2;
+	dmat *wvl=dnew(1, 1); P(wvl, 0)=WVL;
+	dccell *sepsf=mksepsf(nsa, wvl);
+	const real dtheta=WVL/(DSA*2);
+	dtf_t *dtf=mkdtf(wvl, DSA, 2, NOTF, NOTF, NPIX, NPIX, dtheta, dtheta, NULL, NULL, 0.2, NULL);
+	dmat *siglev=dnew(1, 1); P(siglev, 0)=100;
+	dmat *wvlwts=dnew(1, 1); P(wvlwts, 0)=1;
+	dcell *i0=NULL;
+	cccell *fotf=NULL;
+	gensei(&i0, NULL, NULL, &fotf, sepsf, dtf, NULL, NULL, NULL, siglev, wvlwts, NULL, 0, 0);
+	const real isum=dsum(P(i0, 0));
+	const shwfs_fotf_cfg_t model={
+		.fotf=P(fotf, 0),
+		.dtf=dtf,
+		.wvlwts=wvlwts,
+		.siglev=P(siglev, 0),
+		.pixthetax=dtheta,
+		.pixthetay=dtheta,
+	};
+	dmat *im=NULL;
+	for(long isa=0; isa<nsa; isa++){
+		shwfs_fotf_ints(&im, isa, 0, 0, 1, &model);
+		assert_dmat_near(im, P(i0, isa), 1e-10*isum);
+	}
+	/*shift by 0.3 pixel along x and -0.2 along y as a gradient offset of gensei()*/
+	const real sx=0.3*dtheta, sy=-0.2*dtheta;
+	dcell *goff=dcellnew(1, 1); P(goff, 0)=dnew(nsa*2, 1);
+	P(P(goff, 0), 0)=sx; P(P(goff, 0), nsa)=sy;
+	dcell *i0s=NULL;
+	gensei(&i0s, NULL, NULL, NULL, sepsf, dtf, NULL, NULL, NULL, siglev, wvlwts, goff, 0, 0);
+	shwfs_fotf_ints(&im, 0, sx, sy, 1, &model);
+	assert_dmat_near(im, P(i0s, 0), (CPU_SINGLE?1e-6:1e-8)*isum);
+	/*MaxAP recovers the shift and scaling*/
+	dmat *saa=dnew(nsa, 1); dset(saa, 1);
+	const shwfs_maxap_cfg_t maxap={.model=&model, .saa=saa};
+	dscale(im, 1.2);
+	real g[3]={0, 0, 1};
+	shwfs_maxap(g, im, 0, &maxap);
+	assert_float_equal(g[0], sx, 0.01*dtheta);
+	assert_float_equal(g[1], sy, 0.01*dtheta);
+	assert_float_equal(g[2], 1.2, 0.01);
+	dcell *ints=dcellnew(nsa, 1);
+	P(ints, 0)=dref(im);
+	shwfs_fotf_ints(&P(ints, 1), 1, -sy, sx, 1, &model);
+	dmat *grad=NULL;
+	shwfs_maxap_grad(&grad, ints, &maxap);
+	assert_float_equal(P(grad, 0), sx, 0.01*dtheta);
+	assert_float_equal(P(grad, 1), -sy, 0.01*dtheta);
+	assert_float_equal(P(grad, nsa), sy, 0.01*dtheta);
+	assert_float_equal(P(grad, nsa+1), sx, 0.01*dtheta);
+	/*linearity of CoG: antisymmetric, monotonic, and no cross coupling*/
+	const shwfs_det_t cdet={.pixthetax=dtheta, .pixthetay=dtheta};
+	const shwfs_grad_cfg_t cog={.type=PTYPE_COG, .saa=saa, .det=&cdet, .sigmatch=1};
+	const shwfs_linearity_cfg_t lcog={.model=&model, .grad=&cog};
+	dcell *res=shwfs_linearity(&lcog);
+	assert_int_equal(NX(res), 4);
+	assert_int_equal(NY(res), 2);
+	assert_null(P(res, 0, 1));//no srot
+	dmat *gx=P(res, 0, 0);
+	const long nsep=NX(gx);
+	assert_int_equal(nsep, 41);
+	assert_int_equal(NY(gx), nsa*2);
+	const real gtol=CPU_SINGLE?1e-6:1e-10;//the gradients are in pixel, up to about 2
+	assert_float_equal(P(gx, nsep/2, 0), 0, gtol);
+	for(long isep=1; isep<nsep; isep++){
+		assert_true(P(gx, isep, 0)>P(gx, isep-1, 0));
+		assert_float_equal(P(gx, isep, 0), -P(gx, nsep-1-isep, 0), 100*gtol);
+		assert_float_equal(P(gx, isep, nsa), 0, 100*gtol);//y gradient of x shift
+	}
+	assert_dmat_near(P(res, 2, 0), gx, CPU_SINGLE?1e-6:1e-12);//radial is x without srot
+	dcellfree(res);
+	/*linearity of MaxAP follows the shift*/
+	dmat *sep=dnew(3, 1); P(sep, 0)=-0.5; P(sep, 1)=0.1; P(sep, 2)=0.7;
+	const shwfs_linearity_cfg_t lmaxap={.model=&model, .maxap=&maxap, .sep=sep};
+	res=shwfs_linearity(&lmaxap);
+	for(long isep=0; isep<3; isep++){
+		assert_float_equal(P(P(res, 1, 0), isep, nsa), P(sep, isep), 0.02);
+		assert_float_equal(P(P(res, 1, 0), isep, 0), 0, 0.02);
+	}
+	dcellfree(res);
+	dfree(sep); dfree(grad); dcellfree(ints); dfree(saa);
+	dcellfree(goff); dcellfree(i0s); dfree(im);
+	dfree(siglev); dfree(wvlwts);
+	cellfree(fotf); dcellfree(i0);
+	dtf_free(dtf);
+	cellfree(sepsf);
+	dfree(wvl);
+}
+/**
+   shwfs_ints(): the image of a flat wavefront matches gensei() with the
+   diffraction limited PSF, a tilt shifts the image as a gradient offset of
+   gensei() does, partitions of subapertures give the same result, and an ETF of
+   a layer at the focus range does not change the image.
+*/
+static void wfs_shwfs_ints(void **state){
+	(void)state;
+	const long nsa=4;
+	dmat *wvl=dnew(1, 1); P(wvl, 0)=WVL;
+	loc_t *saloc=mksqloc(2, 2, DSA, DSA, -DSA, -DSA);
+	pts_t *pts=shwfs_pts(saloc, DSA, DSA/NXSA);
+	assert_int_equal(pts->nxsa, NXSA);
+	assert_int_equal(pts->nsa, nsa);
+	const long npsa=NXSA*NXSA;
+	dmat *amp=dnew(npsa*nsa, 1); dset(amp, 1);
+	const real dtheta=WVL/(DSA*2);
+	dtf_t *dtf=mkdtf(wvl, DSA, 2, NOTF, NOTF, NPIX, NPIX, dtheta, dtheta, NULL, NULL, 0.2, NULL);
+	dmat *wvlwts=dnew(1, 1); P(wvlwts, 0)=1;
+	dmat *siglev=dnew(1, 1); P(siglev, 0)=100;
+	/*tilt of 0.3 pixel along x and -0.2 pixel along y in the 2nd subaperture*/
+	const real tx=0.3*dtheta, ty=-0.2*dtheta;
+	dmat *opd=dnew(npsa*nsa, 1);
+	dcell *goff=dcellnew(1, 1); P(goff, 0)=dnew(nsa*2, 1);
+	for(long ip=0; ip<npsa; ip++){
+		const real x=(ip%NXSA)*pts->dx, y=(ip/NXSA)*pts->dx;
+		P(opd, npsa+ip)=tx*x+ty*y;
+	}
+	P(P(goff, 0), 1)=tx; P(P(goff, 0), 1+nsa)=ty;
+	const shwfs_lenslet_t lenslet={.pts=pts};
+	const shwfs_det_t det={.dtf=dtf};
+	shwfs_ints_cfg_t cfg={.lenslet=&lenslet, .amp=amp, .det=&det, .opd=opd, .siglev=P(siglev, 0), .wvlwts=wvlwts};
+	dcell *ints=dcellnew_same(nsa, 1, NPIX, NPIX);
+	shwfs_ints(ints, NULL, NULL, &cfg, 0, nsa, NULL);
+	dccell *sepsf=mksepsf(nsa, wvl);
+	dcell *i0=NULL;
+	gensei(&i0, NULL, NULL, NULL, sepsf, dtf, NULL, NULL, NULL, siglev, wvlwts, goff, 0, 0);
+	for(long isa=0; isa<nsa; isa++){
+		assert_dmat_near(P(ints, isa), P(i0, isa), 1e-6*P(siglev, 0));
+	}
+	/*partitions with kept work arrays*/
+	dcell *ints2=dcellnew_same(nsa, 1, NPIX, NPIX);
+	shwfs_ints_work_t *work=shwfs_ints_work_new();
+	shwfs_ints(ints2, NULL, NULL, &cfg, 0, 1, work);
+	shwfs_ints(ints2, NULL, NULL, &cfg, 1, nsa, work);
+	for(long isa=0; isa<nsa; isa++){
+		assert_dmat_near(P(ints2, isa), P(ints, isa), 0);
+	}
+	/*an ETF of a layer at the focus range*/
+	dcell *srot=dcellnew(1, 1); P(srot, 0)=dnew(nsa, 1);
+	dcell *srsa=dcellnew(1, 1); P(srsa, 0)=dnew(nsa, 1); dset(P(srsa, 0), 5);
+	dmat *na=dnew(1, 2); P(na, 0, 0)=90e3; P(na, 0, 1)=1;
+	etf_t *etf=mketf(dtf, na, 0, srot, srsa, 90e3, 0, 0, 0);
+	cfg.etf=etf;
+	dcellzero(ints2);
+	shwfs_ints(ints2, NULL, NULL, &cfg, 0, nsa, work);
+	for(long isa=0; isa<nsa; isa++){
+		assert_dmat_near(P(ints2, isa), P(ints, isa), 1e-8*P(siglev, 0));
+	}
+	etf_free(etf); dfree(na); dcellfree(srot); dcellfree(srsa);
+	shwfs_ints_work_free(work);
+	dcellfree(ints); dcellfree(ints2); dcellfree(i0); cellfree(sepsf);
+	dcellfree(goff); dfree(opd); dfree(siglev); dfree(wvlwts); dtf_free(dtf); dfree(amp);
+	ptsfree(pts); locfree(saloc); dfree(wvl);
+}
+/**
+   sodium_fit(): images made with a known profile and tip/tilt are fitted back
+   to the profile and the gradients; the cache gives the same result.
+*/
+static void wfs_sodium_fit(void **state){
+	(void)state;
+	const long nsa=4;
+	const real hs=90e3;
+	dmat *wvl=dnew(1, 1); P(wvl, 0)=WVL;
+	dccell *sepsf=mksepsf(nsa, wvl);
+	const real dtheta=WVL/(DSA*2);
+	dtf_t *dtf=mkdtf(wvl, DSA, 2, NOTF, NOTF, NPIX, NPIX, dtheta, dtheta, NULL, NULL, 0.2, NULL);
+	/*subapertures 4 m from the LLT in the center, so that a shift of the
+	  profile changes only focus, which is removed from the gradients.*/
+	loc_t *saloc=mksqloc(2, 2, 8, 8, -4, -4);
+	dcell *srot=dcellnew(1, 1); P(srot, 0)=dnew(nsa, 1);
+	dcell *srsa=dcellnew(1, 1); P(srsa, 0)=dnew(nsa, 1);
+	for(long isa=0; isa<nsa; isa++){
+		P(P(srot, 0), isa)=atan2(saloc->locy[isa], saloc->locx[isa]);
+		P(P(srsa, 0), isa)=hypot(saloc->locx[isa], saloc->locy[isa]);
+	}
+	dmat *siglev=dnew(1, 1); P(siglev, 0)=1000;
+	dmat *wvlwts=dnew(1, 1); P(wvlwts, 0)=1;
+	/*true profile on the grid of the fit*/
+	const real hmin=88e3, dh=500;
+	const long nh=9;
+	dmat *na=dnew(nh, 2);
+	for(long ih=0; ih<nh; ih++){
+		P(na, ih, 0)=hmin+ih*dh;
+		P(na, ih, 1)=exp(-pow((P(na, ih, 0)-89.7e3)/800, 2));
+	}
+	dvecnormalize_sumabs(PCOL(na, 1), nh, 1);
+	/*true gradients: tip/tilt, which has no focus*/
+	const real tx=0.2*dtheta, ty=-0.1*dtheta;
+	dcell *gtrue=dcellnew(1, 1); P(gtrue, 0)=dnew(nsa*2, 1);
+	for(long isa=0; isa<nsa; isa++){
+		P(P(gtrue, 0), isa)=tx;
+		P(P(gtrue, 0), isa+nsa)=ty;
+	}
+	etf_t *etf=mketf(dtf, na, 0, srot, srsa, hs, 0, 0, 1);
+	dcell *i0=NULL;
+	gensei(&i0, NULL, NULL, NULL, sepsf, dtf, etf, NULL, NULL, siglev, wvlwts, gtrue, 0, 0);
+	etf_free(etf);
+
+	sodium_fit_cfg_t cfg={
+		.sepsf=sepsf, .dtf=dtf, .saloc=saloc, .srot=srot, .srsa=srsa,
+		.siglev=siglev, .wvlwts=wvlwts, .hs=hs,
+		.dh=dh, .hmin=hmin, .hmax=hmin+(nh-1)*dh, .svdthres=1e-8, .niter=3,
+	};
+	dmat *sodium=NULL;
+	dcell *grad=NULL, *i0fit=NULL;
+	sodium_fit_cache_t *cache=sodium_fit_cache_new();
+	sodium_fit(&sodium, &grad, &i0fit, NULL, NULL, i0, &cfg, cache);
+	assert_int_equal(NX(sodium), nh);
+	assert_int_equal(NY(sodium), 2);
+	for(long ih=0; ih<nh; ih++){
+		assert_float_equal(P(sodium, ih, 0), P(na, ih, 0), 0);
+		assert_float_equal(P(sodium, ih, 1), P(na, ih, 1), 0.02);
+	}
+	assert_float_equal(dvecsum(PCOL(sodium, 1), nh), 1, 1e-6);
+	for(long isa=0; isa<nsa; isa++){
+		assert_float_equal(P(P(grad, 0), isa), tx, 1e-3*dtheta);
+		assert_float_equal(P(P(grad, 0), isa+nsa), ty, 1e-3*dtheta);
+	}
+	/*without gradoff, i0 is made at the fitted gradients and matches the input*/
+	for(long isa=0; isa<nsa; isa++){
+		assert_dmat_near(P(i0fit, isa), P(i0, isa), 0.01*dmax(P(i0, isa)));
+	}
+	/*the cache continues from the fitted gradients*/
+	dmat *sodium2=NULL;
+	sodium_fit(&sodium2, NULL, NULL, NULL, NULL, i0, &cfg, cache);
+	assert_dmat_near(sodium2, sodium, 0.02);
+	/*the output may replace the input*/
+	dcell *i0b=dcelldup(i0);
+	cfg.niter=1;
+	sodium_fit(NULL, NULL, &i0b, NULL, NULL, i0b, &cfg, NULL);
+	assert_int_equal(NX(i0b), nsa);
+	assert_true(dsum(P(i0b, 0))>0);
+	dfree(sodium); dfree(sodium2);
+	sodium_fit_cache_free(cache);
+	dcellfree(grad); dcellfree(i0fit); dcellfree(i0b); dcellfree(i0); dcellfree(gtrue);
+	dfree(na); dfree(siglev); dfree(wvlwts); dcellfree(srot); dcellfree(srsa);
+	locfree(saloc); dtf_free(dtf); cellfree(sepsf); dfree(wvl);
+}
 /** Gaussian spot of nx*nx pixels centered at (cx,cy) offset (in pixels) from center, and its derivatives wrt shift. */
 static void mkspot(dmat **i0, dmat **gx, dmat **gy, long nx, real sigma, real sx, real sy, real flux, real pixtheta){
 	*i0=dnew(nx, nx);
@@ -905,6 +1185,75 @@ static void mtch_apply(real g[2], const dmat *mtche, const dmat *i0){
 	}
 }
 /**
+   shwfs_grad(): CoG and correlation measure the shift of a Gaussian spot,
+   radial pixels rotate the gradients, vignetted subapertures are skipped, and
+   CoG with sigmatch=0 is linear in the intensity.
+*/
+static void wfs_shwfs_grad(void **state){
+	(void)state;
+	const long nsa=3, nx=16;
+	const real pixtheta=1e-6;
+	dcell *ints=dcellnew(nsa, 1);
+	dcell *i0=dcellnew(nsa, 1);
+	const real sx[3]={0.3, -0.5, 0.2}, sy[3]={-0.2, 0.4, 0.1};
+	for(long isa=0; isa<nsa; isa++){
+		mkspot(&P(ints, isa), NULL, NULL, nx, 1.5, sx[isa], sy[isa], 100, pixtheta);
+		mkspot(&P(i0, isa), NULL, NULL, nx, 1.5, 0, 0, 100, pixtheta);
+	}
+	dmat *saa=dnew(nsa, 1); dset(saa, 1);
+	shwfs_det_t det={.pixthetax=pixtheta, .pixthetay=pixtheta};
+	shwfs_model_t model={0};
+	shwfs_grad_cfg_t cfg={.type=PTYPE_COG, .saa=saa, .det=&det, .model=&model, .sigmatch=1};
+	dmat *grad=NULL;
+	shwfs_grad(&grad, ints, &cfg);
+	assert_int_equal(PN(grad), nsa*2);
+	for(long isa=0; isa<nsa; isa++){
+		assert_float_equal(P(grad, isa), sx[isa]*pixtheta, 1e-3*pixtheta);
+		assert_float_equal(P(grad, isa+nsa), sy[isa]*pixtheta, 1e-3*pixtheta);
+	}
+	/*correlation with the centered spot*/
+	cfg.type=PTYPE_CORR;
+	model.i0=i0;
+	dmat *grad2=NULL;
+	shwfs_grad(&grad2, ints, &cfg);
+	for(long isa=0; isa<nsa; isa++){
+		assert_float_equal(P(grad2, isa), sx[isa]*pixtheta, 0.05*pixtheta);
+		assert_float_equal(P(grad2, isa+nsa), sy[isa]*pixtheta, 0.05*pixtheta);
+	}
+	/*radial pixels: the gradients are rotated from r/a to x/y*/
+	cfg.type=PTYPE_COG;
+	dcell *srot=dcellnew(1, 1); P(srot, 0)=dnew(nsa, 1); dset(P(srot, 0), M_PI/2);
+	det.srot=srot;
+	shwfs_grad(&grad2, ints, &cfg);
+	for(long isa=0; isa<nsa; isa++){
+		assert_float_equal(P(grad2, isa), -P(grad, isa+nsa), 1e-12*pixtheta);
+		assert_float_equal(P(grad2, isa+nsa), P(grad, isa), 1e-12*pixtheta);
+	}
+	det.srot=NULL;
+	/*vignetted subapertures are not changed*/
+	P(saa, 1)=0.1;
+	cfg.saat=0.3;
+	dset(grad2, 7);
+	shwfs_grad(&grad2, ints, &cfg);
+	assert_float_equal(P(grad2, 1), 7, 0);
+	assert_float_equal(P(grad2, 1+nsa), 7, 0);
+	assert_float_equal(P(grad2, 0), P(grad, 0), 0);
+	P(saa, 1)=1;
+	cfg.saat=0;
+	/*sigmatch=0: normalized by the model intensity, so linear in the image*/
+	cfg.sigmatch=0;
+	cfg.siglev=100;
+	dcell *ints2=dcelldup(ints);
+	dcellscale(ints2, 2);
+	dmat *grad1=NULL;
+	shwfs_grad(&grad1, ints, &cfg);
+	shwfs_grad(&grad2, ints2, &cfg);
+	dscale(grad1, 2);
+	assert_dmat_near(grad2, grad1, 1e-12*pixtheta);
+	dfree(grad); dfree(grad1); dfree(grad2); dcellfree(srot); dfree(saa);
+	dcellfree(ints); dcellfree(ints2); dcellfree(i0);
+}
+/**
    mtch(): the matched filter maps gx, gy to unit x/y responses and i0 (plus
    background) to zero; it estimates small shifts; NEA equals the inverse
    Fisher matrix block; constraint columns map shifted images to +/-1 pixel;
@@ -924,20 +1273,20 @@ static void wfs_mtch(void **state){
 	assert_int_equal(NY(mt), nx*nx);
 	real g[2];
 	mtch_apply(g, mt, gx);
-	assert_float_equal(g[0], 1, 1e-8); assert_float_equal(g[1], 0, 1e-8);
+	assert_float_equal(g[0], 1, 10*TEPS); assert_float_equal(g[1], 0, 10*TEPS);
 	mtch_apply(g, mt, gy);
-	assert_float_equal(g[0], 0, 1e-8); assert_float_equal(g[1], 1, 1e-8);
+	assert_float_equal(g[0], 0, 10*TEPS); assert_float_equal(g[1], 1, 10*TEPS);
 	/*The measured image at zero shift, i0 plus the residual background, gives zero.*/
 	dmat *ib=ddup(i0); dadds(ib, bkgrnd-bkgrndc);
 	mtch_apply(g, mt, ib);
-	assert_float_equal(g[0], 0, 1e-8); assert_float_equal(g[1], 0, 1e-8);
+	assert_float_equal(g[0], 0, 10*TEPS); assert_float_equal(g[1], 0, 10*TEPS);
 	dfree(ib);
 	/*small shift is measured (no residual background)*/
 	{
 		dmat *mt0=NULL;
 		mtch(&mt0, NULL, i0, gx, gy, NULL, NULL, NULL, bkgrnd, bkgrnd, rne, pixtheta, pixtheta, 0, 0, 0);
 		mtch_apply(g, mt0, i0);
-		assert_float_equal(g[0], 0, 1e-8*pixtheta); assert_float_equal(g[1], 0, 1e-8*pixtheta);
+		assert_float_equal(g[0], 0, 10*TEPS*pixtheta); assert_float_equal(g[1], 0, 10*TEPS*pixtheta);
 		const real s=0.05;
 		dmat *i1=NULL;
 		mkspot(&i1, NULL, NULL, nx, sigma, 0.2+s, -0.1-s, flux, pixtheta);
@@ -1004,28 +1353,28 @@ static void wfs_mtch(void **state){
 		assert_float_equal(g[0], 1, 1e-8);
 		dfree(ib2); dfree(mt2); dfree(b2); dfree(b2c);
 	}
-	/*constraints: shifted images by one pixel map to +/- one pixel (mtch2 uses unit pixel size)*/
+	/*constraints: shifted images by one pixel map to +/- one pixel (mtch_simple uses unit pixel size)*/
 	dmat *i0p=NULL, *gxp=NULL, *gyp=NULL;
 	mkspot(&i0p, &gxp, &gyp, nx, sigma, 0.2, -0.1, flux, 1);
 	for(int cr=1; cr<=3; cr++){
 		dmat *mt2=NULL;
-		mtch2(&mt2, NULL, i0p, gxp, gyp, cr);
+		mtch_simple(&mt2, NULL, i0p, gxp, gyp, cr);
 		mtch_apply(g, mt2, gxp);
-		assert_float_equal(g[0], 1, 1e-6); assert_float_equal(g[1], 0, 1e-6);
+		assert_float_equal(g[0], 1, 200*TEPS); assert_float_equal(g[1], 0, 200*TEPS);
 		mtch_apply(g, mt2, i0p);
-		assert_float_equal(g[0], 0, 1e-6); assert_float_equal(g[1], 0, 1e-6);
+		assert_float_equal(g[0], 0, 200*TEPS); assert_float_equal(g[1], 0, 200*TEPS);
 		if(cr!=3){
 			dmat *sh=dnew(nx, nx);
 			for(long iy=0; iy<nx; iy++) for(long ix=1; ix<nx; ix++) P(sh, ix, iy)=P(i0p, ix-1, iy);
 			mtch_apply(g, mt2, sh);
-			assert_float_equal(g[0], 1, 1e-6); assert_float_equal(g[1], 0, 1e-6);
+			assert_float_equal(g[0], 1, 200*TEPS); assert_float_equal(g[1], 0, 200*TEPS);
 			dfree(sh);
 		}
 		if(cr!=2){
 			dmat *sh=dnew(nx, nx);
 			for(long iy=0; iy<nx-1; iy++) for(long ix=0; ix<nx; ix++) P(sh, ix, iy)=P(i0p, ix, iy+1);
 			mtch_apply(g, mt2, sh);
-			assert_float_equal(g[0], 0, 1e-6); assert_float_equal(g[1], -1, 1e-6);
+			assert_float_equal(g[0], 0, 200*TEPS); assert_float_equal(g[1], -1, 200*TEPS);
 			dfree(sh);
 		}
 		dfree(mt2);
@@ -1040,7 +1389,7 @@ static void wfs_mtch(void **state){
 		for(long iy=0; iy<nx; iy++) for(long ix=1; ix<nx; ix++) P(sh, ix, iy)=P(i0, ix-1, iy);
 		dadds(sh, bkgrnd-bkgrndc);
 		mtch_apply(g, mt2, sh);
-		assert_float_equal(g[0], pixtheta, 1e-6*pixtheta); assert_float_equal(g[1], 0, 1e-6*pixtheta);
+		assert_float_equal(g[0], pixtheta, 1000*TEPS*pixtheta); assert_float_equal(g[1], 0, 1000*TEPS*pixtheta);
 		dfree(sh); dfree(mt2);
 	}
 	/*radial gradients with pixel rotation: output rotated to x/y*/
@@ -1049,11 +1398,11 @@ static void wfs_mtch(void **state){
 		dmat *mt2=NULL, *nea2=NULL;
 		mtch(&mt2, &nea2, i0, gx, gy, NULL, NULL, NULL, bkgrnd, bkgrndc, rne, pixtheta, pixtheta, th, 1, 0);
 		mtch_apply(g, mt2, gx);
-		assert_float_equal(g[0], cos(th), 1e-8); assert_float_equal(g[1], sin(th), 1e-8);
+		assert_float_equal(g[0], cos(th), 10*TEPS); assert_float_equal(g[1], sin(th), 10*TEPS);
 		mtch_apply(g, mt2, gy);
-		assert_float_equal(g[0], -sin(th), 1e-8); assert_float_equal(g[1], cos(th), 1e-8);
+		assert_float_equal(g[0], -sin(th), 10*TEPS); assert_float_equal(g[1], cos(th), 10*TEPS);
 		/*rotation preserves the trace of NEA*/
-		assert_float_equal(P(nea2, 0, 0)+P(nea2, 1, 1), P(nea, 0, 0)+P(nea, 1, 1), 1e-8*P(nea, 0, 0));
+		assert_float_equal(P(nea2, 0, 0)+P(nea2, 1, 1), P(nea, 0, 0)+P(nea, 1, 1), 10*TEPS*P(nea, 0, 0));
 		dfree(mt2); dfree(nea2);
 	}
 	/*negative pixels are weighted by read noise only; identities still hold*/
@@ -1061,19 +1410,19 @@ static void wfs_mtch(void **state){
 		dmat *in=ddup(i0);
 		P(in, 0)=-1;
 		dmat *mt2=NULL;
-		mtch2(&mt2, NULL, in, gx, gy, 0);
+		mtch_simple(&mt2, NULL, in, gx, gy, 0);
 		mtch_apply(g, mt2, gy);
-		assert_float_equal(g[1], 1, 1e-8);
+		assert_float_equal(g[1], 1, 10*TEPS);
 		dfree(mt2); dfree(in);
 	}
 	dfree(mt); dfree(nea);
 	dfree(i0); dfree(gx); dfree(gy);
 }
 /**
-   derive_by_fft(): derivative with respect to a shift of a periodic image
+   dfft_derivative(): derivative with respect to a shift of a periodic image
    (-d/dx) is exact for a sinusoid; mtch() without gx/gy uses it.
 */
-static void wfs_derive_by_fft(void **state){
+static void wfs_fft_derivative(void **state){
 	(void)state;
 	const long nx=16, ny=8;
 	dmat *im=dnew(nx, ny);
@@ -1083,14 +1432,14 @@ static void wfs_derive_by_fft(void **state){
 			P(im, ix, iy)=3+cos(kx*ix)+0.5*sin(ky*iy);
 		}
 	}
-	dmat *dx=derive_by_fft(im, 0);
-	dmat *dy=derive_by_fft(im, M_PI/2);
-	dmat *d45=derive_by_fft(im, M_PI/4);
+	dmat *dx=dfft_derivative(im, 0);
+	dmat *dy=dfft_derivative(im, M_PI/2);
+	dmat *d45=dfft_derivative(im, M_PI/4);
 	for(long iy=0; iy<ny; iy++){
 		for(long ix=0; ix<nx; ix++){
-			assert_float_equal(P(dx, ix, iy), kx*sin(kx*ix), 1e-10);
-			assert_float_equal(P(dy, ix, iy), -0.5*ky*cos(ky*iy), 1e-10);
-			assert_float_equal(P(d45, ix, iy), (P(dx, ix, iy)+P(dy, ix, iy))*sqrt(0.5), 1e-10);
+			assert_float_equal(P(dx, ix, iy), kx*sin(kx*ix), 20*TEPS);
+			assert_float_equal(P(dy, ix, iy), -0.5*ky*cos(ky*iy), 20*TEPS);
+			assert_float_equal(P(d45, ix, iy), (P(dx, ix, iy)+P(dy, ix, iy))*sqrt(0.5), 20*TEPS);
 		}
 	}
 	dfree(dx); dfree(dy); dfree(d45);
@@ -1099,11 +1448,11 @@ static void wfs_derive_by_fft(void **state){
 	dmat *i0=NULL;
 	mkspot(&i0, NULL, NULL, 16, 1.5, 0, 0, 1000, 1);
 	dmat *mt=NULL;
-	mtch2(&mt, NULL, i0, NULL, NULL, 0);
-	dmat *gxf=derive_by_fft(i0, 0);
+	mtch_simple(&mt, NULL, i0, NULL, NULL, 0);
+	dmat *gxf=dfft_derivative(i0, 0);
 	real g[2];
 	mtch_apply(g, mt, gxf);
-	assert_float_equal(g[0], 1, 1e-8); assert_float_equal(g[1], 0, 1e-8);
+	assert_float_equal(g[0], 1, 100*TEPS); assert_float_equal(g[1], 0, 100*TEPS);
 	dfree(gxf); dfree(mt); dfree(i0);
 }
 /**
@@ -1122,7 +1471,8 @@ static void wfs_mtch_cell(void **state){
 	}
 	dcell *mtche=NULL, *sanea=NULL;
 	dmat *i0sum=NULL, *i0sumsum=NULL;
-	mtch_cell(&mtche, &sanea, &i0sum, &i0sumsum, i0s, gxs, gys, NULL, NULL, NULL, 0, 0, 1, pixtheta, pixtheta, NULL, 0, 0, 1);
+	shwfs_det_t det={.pixthetax=pixtheta, .pixthetay=pixtheta, .rne=1};
+	mtch_cell(&mtche, &sanea, &i0sum, &i0sumsum, i0s, gxs, gys, &det, 0, 0, 1);
 	assert_int_equal(NX(mtche), nsa);
 	assert_int_equal(NX(P(sanea, 0)), nsa);
 	assert_int_equal(NY(P(sanea, 0)), 3);
@@ -1146,13 +1496,14 @@ static void wfs_mtch_cell(void **state){
 	assert_true(P(P(sanea, 0), 1, 0)>P(P(sanea, 0), 0, 0));
 	/*dim subaperture is disabled*/
 	assert_float_equal(P(P(sanea, 0), 2, 0), 0, 0);
-	assert_float_equal(dmaxabs(P(mtche, 2)), 0, 0);
+	assert_float_equal(dabsmax(P(mtche, 2)), 0, 0);
 	/*sigratio scales NEA, auto constraint, rotation*/
 	dcell *sanea2=NULL;
 	dcell *pixrots=dcellnew(1, 1); P(pixrots, 0)=dnew(nsa, 1);
-	mtch_cell(NULL, &sanea2, NULL, NULL, i0s, gxs, gys, NULL, NULL, NULL, 0, 0, 1, pixtheta, pixtheta, pixrots, 0, 0, 2);
+	det.srot=pixrots;
+	mtch_cell(NULL, &sanea2, NULL, NULL, i0s, gxs, gys, &det, 0, 0, 2);
 	assert_float_equal(P(P(sanea2, 0), 0, 0), 0.5*P(P(sanea, 0), 0, 0), 1e-10*P(P(sanea, 0), 0, 0));
-	mtch_cell(&mtche, &sanea2, NULL, NULL, i0s, gxs, gys, NULL, NULL, NULL, 0, 0, 1, pixtheta, pixtheta, pixrots, 0, -1, 1);
+	mtch_cell(&mtche, &sanea2, NULL, NULL, i0s, gxs, gys, &det, 0, -1, 1);
 	assert_true(P(P(sanea2, 0), 0, 0)>0);
 	real g[2];
 	mtch_apply(g, P(mtche, 1), P(gxs, 1));
@@ -1278,7 +1629,7 @@ static real diff_nopiston(const dmat *a, const dmat *b, const lmat *mask){
 /**
    cure(): the cumulative reconstructor recovers a linear phase exactly (up to
    piston) on a full square grid and on a circular pupil with invalid
-   subapertures, and a smooth phase approximately. cure_loc() and cure_loc2()
+   subapertures, and a smooth phase approximately. cure_loc() and cure_saloc()
    work on subaperture coordinates and gradient vectors.
 */
 static void wfs_cure(void **state){
@@ -1297,16 +1648,16 @@ static void wfs_cure(void **state){
 	cure(&rec, gx, gy, dx);
 	assert_int_equal(NX(rec), n+1);
 	assert_int_equal(NY(rec), n+1);
-	assert_float_equal(diff_nopiston(rec, phi, NULL), 0, 1e-10);
+	assert_float_equal(diff_nopiston(rec, phi, NULL), 0, 20*TEPS);
 	/*1d version along x is also exact*/
 	dmat *rec1=NULL;
 	cure1d(&rec1, gx, gy, dx);
-	assert_float_equal(diff_nopiston(rec1, phi, NULL), 0, 1e-10);
+	assert_float_equal(diff_nopiston(rec1, phi, NULL), 0, 20*TEPS);
 	/*too small preallocated output is resized*/
 	dmat *rec2=dnew(3, 3);
 	cure1d(&rec2, gx, gy, dx);
 	assert_int_equal(NX(rec2), n+1);
-	assert_float_equal(diff_nopiston(rec2, phi, NULL), 0, 1e-10);
+	assert_float_equal(diff_nopiston(rec2, phi, NULL), 0, 20*TEPS);
 	dfree(rec2); dfree(rec1);
 	/*smooth quadratic phase: small relative error*/
 	dmat *phiq=dnew(n+1, n+1);
@@ -1320,7 +1671,7 @@ static void wfs_cure(void **state){
 	corner_grad(&gxq, &gyq, phiq, dx);
 	dmat *recq=NULL;
 	cure(&recq, gxq, gyq, dx);
-	real rq=dmaxabs(phiq);
+	real rq=dabsmax(phiq);
 	assert_true(diff_nopiston(recq, phiq, NULL)<0.1*rq);
 	dfree(gxq); dfree(gyq); dfree(recq); dfree(phiq);
 	/*Partial pupils: invalid subapertures are NaN. type 0 cuts the upper right
@@ -1355,9 +1706,9 @@ static void wfs_cure(void **state){
 		}
 		cure(&rec, gx, gy, dx);
 		if(type!=1){
-			assert_float_equal(diff_nopiston(rec, phi, cmask), 0, 1e-10);
+			assert_float_equal(diff_nopiston(rec, phi, cmask), 0, 20*TEPS);
 		} else{
-			assert_true(diff_nopiston(rec, phi, cmask)<0.05*dmaxabs(phi));
+			assert_true(diff_nopiston(rec, phi, cmask)<0.05*dabsmax(phi));
 		}
 	}
 	/*cure_loc: subaperture coordinates of valid subapertures*/
@@ -1406,18 +1757,18 @@ static void wfs_cure(void **state){
 		dfree(gbad);
 	}
 	dfree(rl2); dfree(g2); dfree(g2t); dfree(gradt); dfree(gradt2);
-	/*cure_loc2: phase at subaperture lower-left corners*/
+	/*cure_saloc: phase at subaperture lower-left corners*/
 	dmat *ps=NULL;
-	cure_loc2(&ps, grad, saloc);
+	cure_saloc(&ps, grad, saloc);
 	assert_int_equal(PN(ps), nsa);
 	dmat *pref=dnew(nsa, 1);
 	for(long i=0; i<nsa; i++){
 		P(pref, i)=0.3*saloc->locx[i]-0.2*saloc->locy[i];
 	}
-	assert_float_equal(diff_nopiston(ps, pref, NULL), 0, 1e-10);
+	assert_float_equal(diff_nopiston(ps, pref, NULL), 0, 20*TEPS);
 	/*preallocated output is overwritten*/
-	cure_loc2(&ps, grad, saloc);
-	assert_float_equal(diff_nopiston(ps, pref, NULL), 0, 1e-10);
+	cure_saloc(&ps, grad, saloc);
+	assert_float_equal(diff_nopiston(ps, pref, NULL), 0, 20*TEPS);
 	dfree(pref); dfree(ps); dfree(rl); dfree(grad); locfree(saloc);
 	lfree(valid); lfree(cmask);
 	dfree(rec); dfree(gx); dfree(gy); dfree(phi);
@@ -1432,8 +1783,12 @@ UNITTEST_MAIN(
 	cmocka_unit_test(wfs_mkdtf),
 	cmocka_unit_test(wfs_mketf),
 	cmocka_unit_test(wfs_gensei),
+	cmocka_unit_test(wfs_shwfs_utils),
+	cmocka_unit_test(wfs_shwfs_ints),
+	cmocka_unit_test(wfs_sodium_fit),
 	cmocka_unit_test(wfs_mtch),
-	cmocka_unit_test(wfs_derive_by_fft),
+	cmocka_unit_test(wfs_shwfs_grad),
+	cmocka_unit_test(wfs_fft_derivative),
 	cmocka_unit_test(wfs_mtch_cell),
 	cmocka_unit_test(wfs_phase_retrieval),
 	cmocka_unit_test(wfs_cure)

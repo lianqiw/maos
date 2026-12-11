@@ -23,7 +23,7 @@
 #if defined(__cplusplus) && !USE_CPP
 extern "C"{
 #endif
-#include "../../lib/aos.h"
+#include "../../aos/aos.h"
 #include "../../maos/parms.h"
 #include "../../maos/types.h"
 #include "../../maos/mvm_client.h"
@@ -37,14 +37,14 @@ extern "C"{
 	void gpu_dmproj2gpu(mapcell* dmproj);
 
 	void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs);
+	int gpu_wfs_igpu(int iwfs);
 	void gpu_wfs_init_sim(const parms_t* parms, powfs_t* powfs);
 	//void gpu_wfs_update_amp(const parms_t* parms, powfs_t* powfs);
 	void gpu_wfsgrad_update_etf(const parms_t* parms, const powfs_t* powfs, int ipowfs);
-	void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipowfs);
+	void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipowfs, int phytype);
 	void gpu_wfsgrad_seeding(const parms_t* parms, const powfs_t* powfs, rand_t* rstat);
 	void* gpu_wfsgrad_queue(thread_t* info);
 	void gpu_wfsgrad_sync(sim_t* simu, int iwfs);
-	dmat* gpu_pywfs_mkg(const struct pywfs_t* pywfs, const loc_t* locin, const loc_t* locfft, const dmat* mod, real displacex, real displacey);
 	void gpu_save_pistat(sim_t* simu);
 	void gpu_wfssurf2gpu(const parms_t* parms, powfs_t* powfs);
 	void gpu_perfevl_init(const parms_t* parms, aper_t* aper);
@@ -52,10 +52,12 @@ extern "C"{
 	void* gpu_perfevl_queue(thread_t* info);
 	void* gpu_perfevl_sync(thread_t* info);
 	void gpu_perfevl_save(sim_t* simu);
+	void gpu_perfevl_ol(sim_t* simu);
 	void gpu_perfevl_init_sim(const parms_t* parms, aper_t* aper);
 	void gpu_petal_ts2gpu(const dmat* petal_ts);
 	void gpu_segment_ts2gpu(const dmat* segment_ts);
 	void gpu_segment_cmd2gpu(const dmat* segment_cmd);
+	void gpu_petal_cmd2gpu(const dmat* petal_cmd);
 	void gpu_moao_2gpu(sim_t* simu);
 
 #if defined(__cplusplus) && !USE_CPP

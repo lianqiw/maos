@@ -83,6 +83,7 @@ char** hosts=0;
 char** hostshort=0;
 static char** hostsaddr=0;
 int nhost=0;
+static int memhost=0;//capacity of hosts, hostshort, hostsaddr
 PNEW(mutex_hosts);
 /**
    Parse and add host info to hosts[] and hostaddr[].
@@ -92,10 +93,9 @@ PNEW(mutex_hosts);
    @param[in] line Contains hostname[=hostaddr:port]. Empty lines and lines starting with # are ignored.
 */
 void parse_host(const char* line){
-	static size_t memhost=0;
 	if(strlen(line)>0 && line[0]!='\n' && line[0]!='#'){
 		LOCK(mutex_hosts);
-		if(memhost<(size_t)(nhost+1)){
+		if(memhost<nhost+1){
 			memhost+=10;
 			hosts=(char**)realloc(hosts, memhost*sizeof(char*));
 			hostshort=(char**)realloc(hostshort, memhost*sizeof(char *));
@@ -126,10 +126,11 @@ void free_hosts(){
 		free(hostsaddr[ihost]);
 		free(hostshort[ihost]);
 	}
-	free(hosts);
-	free(hostsaddr);
-	free(hostshort);
+	free(hosts); hosts=NULL;
+	free(hostsaddr); hostsaddr=NULL;
+	free(hostshort); hostshort=NULL;
 	nhost=0;
+	memhost=0;
 	UNLOCK(mutex_hosts);
 }
 /**
@@ -359,8 +360,10 @@ int scheduler_connect_self(int block){
 #if! MAOS_DISABLE_SCHEDULER
 /**persistent socket for maos to scheduler connection*/
 static int psock=-1;
+/**serializes the use of psock between the background connection thread and the callers*/
+PNEW(mutex_psock);
 #endif
-#define CATCH_ERR(A) if(psock>=0 && (A)){close(psock); psock=-1;}
+#define CATCH_ERR(A) do{if(psock>=0 && (A)){close(psock); psock=-1;}}while(0)
 /**
    Report the job path (command line) to the scheduler via a persistent
    connection. The path is saved so that it can be resent with path=NULL after
@@ -378,19 +381,18 @@ void scheduler_report_path(const char* path){
 	} else if(!path_save[0]){
 		return;//do nothing
 	}
-
+	LOCK(mutex_psock);
 	if(psock<0){
 		psock=scheduler_connect_self(0);//non-blocking connection
 	}
-	if(psock<0){
-		return;
+	if(psock>=0){
+		int cmd[2];
+		cmd[0]=CMD_PATH;
+		cmd[1]=getpid();
+		CATCH_ERR(stwriteintarr(psock, cmd, 2));
+		CATCH_ERR(stwritestr(psock, path_save));
 	}
-
-	int cmd[2];
-	cmd[0]=CMD_PATH;
-	cmd[1]=getpid();
-	CATCH_ERR(stwriteintarr(psock, cmd, 2));
-	CATCH_ERR(stwritestr(psock, path_save));
+	UNLOCK(mutex_psock);
 #endif	
 }
 
@@ -407,6 +409,7 @@ void scheduler_start(int nthread, int ngpu, int waiting){
 	(void)ngpu;
 	if(waiting) wait_cpu(nthread);
 #else
+	LOCK(mutex_psock);
 	if(psock<0){
 		psock=scheduler_connect_self(waiting?1:0);
 	}
@@ -428,6 +431,7 @@ void scheduler_start(int nthread, int ngpu, int waiting){
 	}else{
 		warning_time("Failed to connect to scheduler\n");
 	}
+	UNLOCK(mutex_psock);
 	if(waiting){
 		wait_cpu(nthread);
 	}
@@ -443,10 +447,13 @@ void scheduler_finish(int status){
 #if MAOS_DISABLE_SCHEDULER
 	(void)status;
 #else
+	//may be called from the signal handler: do not wait for the lock.
+	const int locked=!TRYLOCK(mutex_psock);
 	if(psock<0){
 		psock=scheduler_connect_self(0);//non-blocking connection
 	}
 	if(psock<0){
+		if(locked) UNLOCK(mutex_psock);
 		return;
 	}
 	socket_send_timeout(psock, 2);
@@ -462,6 +469,7 @@ void scheduler_finish(int status){
 	CATCH_ERR(stwriteintarr(psock, cmd, 2));
 	if(psock>=0) close(psock);
 	psock=-1;
+	if(locked) UNLOCK(mutex_psock);
 #endif	
 }
 #if !MAOS_DISABLE_SCHEDULER
@@ -475,11 +483,19 @@ pthread_t cthread=0;
 static void* scheduler_connect_thread(void *data){
 	(void) data;
 	dbg_time("started.\n");
-	psock=scheduler_connect_self(1);
-	if(psock!=-1){
+	//connect without holding the lock as it blocks.
+	int sock=scheduler_connect_self(1);
+	LOCK(mutex_psock);
+	if(psock<0){
+		psock=sock;
+	}else if(sock>=0){//connected by another caller in the mean time
+		close(sock);
+	}
+	UNLOCK(mutex_psock);
+	if(sock>=0){
 		scheduler_report_path(NULL);
 	}
-	dbg_time("finished with psock=%d.\n", psock);
+	dbg_time("finished with sock=%d.\n", sock);
 	cthread=0;//allow retry by scheduler_report()
 	return NULL;
 }
@@ -494,13 +510,17 @@ void scheduler_report(status_t* status){
 #if MAOS_DISABLE_SCHEDULER
 	(void)status;
 #else
-	if(psock!=-1){
+	LOCK(mutex_psock);
+	const int connected=psock!=-1;
+	if(connected){
 		int cmd[2];
 		cmd[0]=CMD_STATUS;
 		cmd[1]=getpid();
 		CATCH_ERR(stwriteintarr(psock, cmd, 2));
 		CATCH_ERR(stwrite(psock, status, sizeof(status_t)));
-	}else if(!cthread){//launch a thread to connect
+	}
+	UNLOCK(mutex_psock);
+	if(!connected && !cthread){//launch a thread to connect
 		if(!pthread_create(&cthread, NULL, scheduler_connect_thread, NULL)){
 			pthread_detach(cthread);
 		}
@@ -522,6 +542,7 @@ pthread_t scheduler_listen(thread_fun fun){
 #else
 	if(!fun) return 0;
 	//int	sock=scheduler_connect_self(0);//enable if do not want to reuse connection
+	LOCK(mutex_psock);
 	if(psock<0){
 		psock=scheduler_connect_self(0);
 	}
@@ -534,6 +555,7 @@ pthread_t scheduler_listen(thread_fun fun){
 	} else{
 		warning_time("Failed to connect to scheduler\n");
 	}
+	UNLOCK(mutex_psock);
 #endif
 	return ans;
 }
@@ -719,13 +741,13 @@ int print_backtrace_symbol(void* const* buffer, int size){
 	if(MAOS_DISABLE_SCHEDULER||is_scheduler||connect_failed){
 		char line[200];
 		if(!call_addr2line(line, sizeof line, cmdstr)){
-			dbg("%s\n", line);
+			logdbg(-3, YELLOW, "%s\n", line);//same level as info3 used by print_mem_debug and error()
 			if(strlen(line)){
 				ans=0;
 			}
 		} else{
 			char *prog=strrchr(cmdstr, '/');
-			dbg("%s\n", prog?(prog+1):cmdstr);
+			logdbg(-3, YELLOW, "%s\n", prog?(prog+1):cmdstr);
 		}
 	} else{
 #if MAOS_DISABLE_SCHEDULER == 0
@@ -746,7 +768,8 @@ int print_backtrace_symbol(void* const* buffer, int size){
 			} else if(streadint(sock, &len) || len<=0 || len>=PATH_MAX || stread(sock, line, len)){
 				dbg("read cmd failed\n");
 			} else{
-				dbg(" %s\n", line);
+				line[len]='\0';
+				logdbg(-3, YELLOW, " %s\n", line);
 				if(strlen(line)){
 					ans=0;
 				}

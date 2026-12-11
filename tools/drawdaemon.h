@@ -32,6 +32,16 @@ extern int sock_idle;
  * Data coordinate:  in internal data. scale sd=sv/scalex
  * Zoomed data coordinate: zoomed data. scale sz=sv/scalex/zoomx
   */
+#define CLIM_NBIN 16 /*maximum number of time bins of the recent ranges*/
+/**State of the automatic color limits of an image (clim_update in drawdaemon_io.c).*/
+typedef struct climstate_t{
+	double display[2];//limits returned for the last frame
+	double bin[CLIM_NBIN][4];//recent ranges: start time, end time, low, high of each time bin
+	int nbin;		//number of bins in use
+	int nx, ny;		//size of the data. The state starts over when it changes.
+	int frame;		//frame_io of the last frame. Converting it again does not change the state.
+	int valid;		//display is set
+}climstate_t;
 struct drawdata_t{
 	struct drawdata_t *next;//form an linked list.
 	char* fig; 			//topnb tab
@@ -53,6 +63,7 @@ struct drawdata_t{
 	int nmax;     		/*allocated size of p0 array*/
 	float zlim[4];		//zlim. first two elements are for zlog=0; last two elements are for zlog=1.
 	int zlim_manual;	//zlim is manually set.
+	climstate_t clim[2];//automatic zlim for zlog=0 and zlog=1
 	int zlim_changed;	//zlim has changed.
 	int zlog; 	    	/*draw image in log scale*/
 	int zlog_last; 		/*zlog status during previous call to cairo_draw()*/
@@ -211,7 +222,7 @@ gboolean addpage(drawdata_t *drawdata);
 int delete_page(drawdata_t *drawdata);
 /*from drawdaemon_io */
 void* listen_draw(void*);
-void flt2pix(const float *restrict p, void *pix, long nx, long ny, int gray, float *zlim, int zlim_manual, int zlog);
+void flt2pix(const float *restrict p, void *pix, long nx, long ny, int gray, float *zlim, int zlim_manual, int zlog, climstate_t *clim, int frame);
 void fmaxmin(const float* p, long n, float* max, float* min);
 void round_limit(float* xmin, float* xmax, int logscale);
 gboolean update_title(gpointer data);

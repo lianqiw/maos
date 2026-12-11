@@ -156,15 +156,17 @@ __global__ void addcabs2_do(Real *restrict a,
 /*reduction routines*/
 
 /**
-   Reduction: *res+=sum(a), accumulated in double precision. *res must be
-   initialized by the caller. Needs blockDim.x*sizeof(double) dynamic shared
-   memory with blockDim.x a power of 2; see sum_wrap().
+   Partial reduction: part[blockIdx.x]=sum of the elements of a handled by
+   the block, in double precision. reduce_add_do() adds the partials in a fixed
+   order, so that the result does not change between runs (unlike atomicAdd).
+   Needs blockDim.x*sizeof(double) dynamic shared memory with blockDim.x a
+   power of 2; see sum_wrap().
 
-   @param[in,out] res Result in device memory, accumulated into.
+   @param[out] part Partial sum of each block in device memory.
    @param[in] a Input array of length n.
    @param[in] n Number of elements.
 */
-__global__ void sum_do(Real* restrict res, const Real* a, const int n){
+__global__ void sum_do(double* restrict part, const Real* a, const int n){
 	extern __shared__ double sbd[];
 	sbd[threadIdx.x]=0;
 	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
@@ -181,55 +183,47 @@ __global__ void sum_do(Real* restrict res, const Real* a, const int n){
 		}
 	}
 	if(threadIdx.x==0){
-		atomicAdd(res, sbd[0]);
+		part[blockIdx.x]=sbd[0];
 	}
 }
 /**
-  In each block, we first do the reduction in each warp. This avoid syncthreads
-  and if test. Then we copy results from each wrap to the first wrap and do the
-  reduction again. *res+=sum(a); *res must be initialized by the caller.
+  Partial reduction as sum_do(), in double precision with warp shuffle: each
+  warp reduces with warp shuffle, then the first warp reduces the partial sums
+  of the warps. Requires blockDim.x to be a multiple of WRAP_SIZE and at most
+  WRAP_SIZE*WRAP_SIZE (DIM_REDUCE is used by sum2_wrap()). Uses static shared
+  memory.
 
-  @param[in,out] res Result in device memory, accumulated into.
+  @param[out] part Partial sum of each block in device memory.
   @param[in] a Input array of length n.
   @param[in] n Number of elements.
 */
-__global__ void sum2_do(Real* restrict res, const Real* a, const int n){
+__global__ void sum2_do(double* restrict part, const Real* a, const int n){
 	typedef double sumtype;//use double to reduce truncation errors
-	__shared__ sumtype ssb[REDUCE_WRAP*REDUCE_STRIDE];
+	__shared__ sumtype ssb[WRAP_SIZE];
 	const int idx=threadIdx.x;
 	const int wrap=idx/WRAP_SIZE; //which wrap
 	const int jdx=(WRAP_SIZE-1)&idx;//index within this wrap
-	volatile sumtype* s=ssb+REDUCE_STRIDE*wrap+jdx+WRAP_SIZE/2;
-	s[-16]=0;
-	//Read in vector from global mem
+	const int nwrap=blockDim.x/WRAP_SIZE;
 	sumtype sum=0;
 	const int step=blockDim.x*gridDim.x;
 	for(int i=blockIdx.x*blockDim.x+idx; i<n; i+=step){
 		sum+=a[i];
 	}
-	s[0]=sum;
-	//Handle each wrap without sync
+	//reduce within each wrap
 #pragma unroll
-	for(int i=0; i<5; i++){
-		int offset=1<<i;
-		sum+=s[-offset];//every thread retrives current value
-		s[0]=sum;//every thread write new value.
+	for(int offset=WRAP_SIZE/2; offset>0; offset>>=1){
+		sum+=__shfl_down_sync(0xffffffffu, sum, offset);
 	}
+	if(jdx==0) ssb[wrap]=sum;
 	__syncthreads();//synchronize different wraps
-	if(idx<REDUCE_WRAP){//use a few threads for reduce
-		sumtype sum2=ssb[REDUCE_STRIDE*idx+WRAP_SIZE/2+WRAP_SIZE-1];
-		//reuse sb for size of REDUCE_WRAP+REDUCE_WRAP/2;
-		ssb[idx]=0;
-		volatile sumtype* s2=ssb+REDUCE_WRAP/2+idx;
-		s2[0]=sum2;
-#pragma unroll	
-		for(int i=0; i<REDUCE_WRAP_LOG2; i++){
-			int offset=1<<i;
-			sum2+=s2[-offset];
-			s2[0]=sum2;
+	if(wrap==0){//reduce the results of the wraps
+		sum=(jdx<nwrap)?ssb[jdx]:0;
+#pragma unroll
+		for(int offset=WRAP_SIZE/2; offset>0; offset>>=1){
+			sum+=__shfl_down_sync(0xffffffffu, sum, offset);
 		}
-		if(idx+1==REDUCE_WRAP){
-			atomicAdd(res, sum2);
+		if(jdx==0){
+			part[blockIdx.x]=sum;
 		}
 	}
 }
@@ -291,16 +285,17 @@ __global__ void maxabs_do(Real* restrict res, const Real* a, const int n){
 	}
 }
 /**
-   Reduction: *res_add+=sum(a.*b), accumulated in double precision. Needs
+   Partial reduction: part[blockIdx.x]=sum of a.*b over the elements handled
+   by the block, in double precision; see sum_do() and inn_wrap(). Needs
    blockDim.x*sizeof(double) dynamic shared memory with blockDim.x a power of
-   2; see inn_wrap().
+   2.
 
-   @param[in,out] res_add Result in device memory, accumulated into.
+   @param[out] part Partial sum of each block in device memory.
    @param[in] a First array of length n.
    @param[in] b Second array of length n.
    @param[in] n Number of elements.
 */
-__global__ void inn_do(Real* res_add, const Real* a, const Real* b, const int n){
+__global__ void inn_do(double* part, const Real* a, const Real* b, const int n){
 	extern __shared__ double sbd[];
 	sbd[threadIdx.x]=0;
 	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
@@ -313,7 +308,36 @@ __global__ void inn_do(Real* res_add, const Real* a, const Real* b, const int n)
 		}
 	}
 	if(threadIdx.x==0){
-		atomicAdd(res_add, sbd[0]);
+		part[blockIdx.x]=sbd[0];
+	}
+}
+/**
+   Add the partial sums of blocks in a fixed order: res[k]+=sum_j part[k*npart+j]
+   for k=blockIdx.x (nv blocks), in double precision. Each thread adds a fixed
+   subset in order, then a tree reduction combines the threads, so that the
+   result does not change between runs. Needs blockDim.x*sizeof(double) dynamic
+   shared memory with blockDim.x a power of 2.
+
+   @param[in,out] res Results (nv elements) in device memory, accumulated into.
+   @param[in] part Partial sums, npart for each result.
+   @param[in] npart Number of partial sums of each result.
+*/
+__global__ void reduce_add_do(Real* res, const double* part, int npart){
+	extern __shared__ double sbd[];
+	const double* p=part+blockIdx.x*npart;
+	double s=0;
+	for(int j=threadIdx.x; j<npart; j+=blockDim.x){
+		s+=p[j];
+	}
+	sbd[threadIdx.x]=s;
+	for(int step=(blockDim.x>>1);step>0;step>>=1){
+		__syncthreads();
+		if(threadIdx.x<step){
+			sbd[threadIdx.x]+=sbd[threadIdx.x+step];
+		}
+	}
+	if(threadIdx.x==0){
+		res[blockIdx.x]+=(Real)sbd[0];
 	}
 }
 /**
@@ -480,33 +504,6 @@ __global__ void corner2center_abs2_do(Real* restrict out, int noutx, int nouty,
 }
 
 /**
-   Same as corner2center_abs2_do(), but accumulates with atomicAdd so that
-   multiple kernels can add to out concurrently.
-
-   @param[in,out] out Real output array of noutx*nouty, accumulated into.
-   @param[in] noutx Size along x (contiguous dimension) of out.
-   @param[in] nouty Size along y of out.
-   @param[in] in Complex input array of ninx*niny.
-   @param[in] ninx Size along x (contiguous dimension) of in.
-   @param[in] niny Size along y of in.
-*/
-__global__ void corner2center_abs2_atomic_do(Real* restrict out, int noutx, int nouty,
-	const Comp* restrict in, int ninx, int niny){
-	int nx, ny;
-	ny=MIN(niny, nouty)>>1;
-	nx=MIN(ninx, noutx)>>1;
-	int noutx2=noutx>>1;
-	int nouty2=nouty>>1;
-	for(int iy=threadIdx.y+blockDim.y*blockIdx.y; iy<ny; iy+=blockDim.y*gridDim.y){
-		for(int ix=threadIdx.x+blockDim.x*blockIdx.x; ix<nx; ix+=blockDim.x*gridDim.x){
-			atomicAdd(&out[(iy+nouty2)*noutx+(ix+noutx2)], CABS2(in[iy*ninx+ix]));
-			atomicAdd(&out[(iy+nouty2)*noutx+(noutx2-1-ix)], CABS2(in[iy*ninx+(ninx-1-ix)]));
-			atomicAdd(&out[(nouty2-1-iy)*noutx+(noutx2-1-ix)], CABS2(in[(niny-1-iy)*ninx+(ninx-1-ix)]));
-			atomicAdd(&out[(nouty2-1-iy)*noutx+(ix+noutx2)], CABS2(in[(niny-1-iy)*ninx+(ix)]));
-		}
-	}
-}
-/**
    FFT shift of an nx*ny complex array in place by swapping quadrants. nx and
    ny must be even. Uses a 2-d grid-stride loop over the first quadrant.
 
@@ -653,9 +650,12 @@ mvm_do(const Real* restrict mvm, Real* restrict a, const Real* restrict g, int n
 }
 /**
    Matrix vector multiply a+=mvm*g with the gradients split among multiple
-   threads per actuator, combined with atomicAdd. The number of total threads
-   should be multiple times of nact, to maximize occupancy. The caller should
-   setup shared memory to contain blockDim.x*sizeof(Real).
+   threads per actuator. Each block handles a range of actuators (whole warps)
+   with all the threads of them, whose partial sums are added in a fixed order,
+   so that the result does not change between runs (unlike atomicAdd). The
+   number of total threads should be multiple times of nact, to maximize
+   occupancy. The caller should setup shared memory to contain
+   blockDim.x*sizeof(Real).
 
    @param[in] mvm Matrix of size nact*ng.
    @param[in,out] a Vector of size nact*1, accumulated into.
@@ -666,17 +666,40 @@ mvm_do(const Real* restrict mvm, Real* restrict a, const Real* restrict g, int n
 __global__ void
 multimv_do(const Real* restrict mvm, Real* restrict a, const Real* restrict g, int nact, int ng){
 	extern __shared__ Real acc[];
-	const int ind=threadIdx.x+blockIdx.x*blockDim.x;//max at blockDim.x*gridDim.x
-	const int nset=(blockDim.x*gridDim.x)/nact;//total number of over runs
-	const int iset=ind/nact;
-	if(iset>=nset) return;
-	const int iact=ind-nact*iset;//actual actuator
-	acc[threadIdx.x]=0;
-	/*This block handle grads from igi to ngi.*/
-	const int igi=(iset*ng)/nset;
-	const int ngi=((iset+1)*ng)/nset;
-	for(int ig=igi; ig<ngi; ig++){
-		acc[threadIdx.x]+=mvm[nact*ig+iact]*g[ig];
+	if(nact<=0) return;
+	const int nab=((nact+gridDim.x-1)/gridDim.x+31)/32*32;//actuators of this block, whole warps for coalesced access
+	if(nab>(int)blockDim.x){//fewer threads than actuators: each thread handles whole actuators.
+		for(int ia=threadIdx.x; ia<nab; ia+=blockDim.x){
+			const int iact=blockIdx.x*nab+ia;
+			if(iact<nact){
+				Real sum=0;
+				for(int ig=0; ig<ng; ig++){
+					sum+=mvm[nact*ig+iact]*g[ig];
+				}
+				a[iact]+=sum;
+			}
+		}
+		return;
 	}
-	atomicAdd(&a[iact], acc[threadIdx.x]);
+	const int nset=blockDim.x/nab;//threads of each actuator, each for a range of gradients
+	const int ia=threadIdx.x%nab;
+	const int iset=threadIdx.x/nab;
+	const int iact=blockIdx.x*nab+ia;
+	Real sum=0;
+	if(iset<nset&&iact<nact){
+		/*This thread handles grads from igi to ngi.*/
+		const int igi=(iset*ng)/nset;
+		const int ngi=((iset+1)*ng)/nset;
+		for(int ig=igi; ig<ngi; ig++){
+			sum+=mvm[nact*ig+iact]*g[ig];
+		}
+	}
+	acc[threadIdx.x]=sum;
+	__syncthreads();
+	if(iset==0&&iact<nact){
+		for(int is=1; is<nset; is++){
+			sum+=acc[ia+is*nab];
+		}
+		a[iact]+=sum;
+	}
 }

@@ -16,12 +16,13 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /*
-  Tests of lib/libmisc.c (noise, CoG, polynomial fitting, wrapping and
-  interpolation helpers, distortion calibration, WFE vs field), lib/hyst.c
-  (DM hysteresis), lib/comb.c (star combinations), lib/cn2est.c (SLODAR Cn2
+  Tests of aos/libmisc.c (noise, CoG, polynomial fitting, wrapping and
+  interpolation helpers, distortion calibration, WFE vs field), aos/hyst.c
+  (DM hysteresis), aos/comb.c (star combinations), aos/cn2est.c (SLODAR Cn2
   estimation from synthesized gradients) and the remaining parts of
-  lib/turbulence.c.
+  aos/turbulence.c.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 
 /*mean and variance of an array*/
@@ -153,7 +154,7 @@ static void misc_cog_multi(void **state){
 	dfree(im);
 }
 
-/** cog_nea: Monte Carlo NEA of a photon noise limited Gaussian spot is sigma^2/N. */
+/** shwfs_cog_nea_sa: Monte Carlo NEA of a photon noise limited Gaussian spot is sigma^2/N. */
 static void misc_cog_nea(void **state){
 	(void)state;
 	const real sigma=1.5, nph=1e4;
@@ -162,7 +163,7 @@ static void misc_cog_nea(void **state){
 	dscale(ints, nph/dsum(ints));
 	rand_t rstat;
 	real nea[4];
-	cog_nea(nea, ints, NULL, 0, 0, 2000, &rstat, 0, 0, NULL, NULL, 0);
+	shwfs_cog_nea_sa(nea, ints, NULL, 0, 0, 2000, &rstat, 0, 0, NULL, NULL, 0);
 	real ref=sigma*sigma/nph;
 	assert_float_equal(nea[0], ref, 0.15*ref);
 	assert_float_equal(nea[3], ref, 0.15*ref);
@@ -170,15 +171,15 @@ static void misc_cog_nea(void **state){
 	assert_true(fabs(nea[1])<0.15*ref);
 	//read out noise increases NEA. Result is reproducible as the seed is reset.
 	real nea2[4];
-	cog_nea(nea2, ints, NULL, 0, 0, 2000, &rstat, 1, 1, NULL, NULL, 3);
+	shwfs_cog_nea_sa(nea2, ints, NULL, 0, 0, 2000, &rstat, 1, 1, NULL, NULL, 3);
 	assert_true(nea2[0]>nea[0]*1.2);
 	real nea3[4];
-	cog_nea(nea3, ints, NULL, 0, 0, 2000, &rstat, 1, 1, NULL, NULL, 3);
+	shwfs_cog_nea_sa(nea3, ints, NULL, 0, 0, 2000, &rstat, 1, 1, NULL, NULL, 3);
 	assert_float_equal(nea3[0], nea2[0], 0);
 	dfree(ints);
 }
 
-/** poly2fit recovers a polynomial coordinate transform exactly; polyfit/polyval round trip. */
+/** dpoly2fit recovers a polynomial coordinate transform exactly; dpolyfit/dpolyval round trip. */
 static void misc_polyfit(void **state){
 	(void)state;
 	rand_t rstat;
@@ -192,7 +193,7 @@ static void misc_polyfit(void **state){
 		P(out, i, 0)=0.1+1.01*x+0.02*y+0.003*x*x-0.004*x*y;
 		P(out, i, 1)=-0.2+0.99*y-0.01*x+0.005*y*y;
 	}
-	dmat *coeff=poly2fit(in, out, 2);
+	dmat *coeff=dpoly2fit(in, out, 2);
 	assert_int_equal(NX(coeff), 6);
 	assert_int_equal(NY(coeff), 4);
 	for(long i=0; i<np; i++){
@@ -202,8 +203,8 @@ static void misc_polyfit(void **state){
 			fx+=P(coeff, ic, 2)*t;
 			fy+=P(coeff, ic, 3)*t;
 		}
-		assert_float_equal(fx, P(out, i, 0), 1e-10);
-		assert_float_equal(fy, P(out, i, 1), 1e-10);
+		assert_float_equal(fx, P(out, i, 0), 40*TEPS);
+		assert_float_equal(fy, P(out, i, 1), 40*TEPS);
 	}
 	//constant term
 	for(long ic=0; ic<NX(coeff); ic++){
@@ -218,18 +219,18 @@ static void misc_polyfit(void **state){
 		P(out, i, 0)=1+P(in, i, 0)*P(in, i, 1);
 		P(out, i, 1)=P(in, i, 1);
 	}
-	coeff=poly2fit(in, out, -1);
+	coeff=dpoly2fit(in, out, -1);
 	assert_int_equal(NX(coeff), 4);
 	for(long ic=0; ic<4; ic++){
 		real xo=P(coeff, ic, 0), yo=P(coeff, ic, 1);
-		assert_float_equal(P(coeff, ic, 2), (xo==yo)?1:0, 1e-10);
-		assert_float_equal(P(coeff, ic, 3), (xo==0&&yo==1)?1:0, 1e-10);
+		assert_float_equal(P(coeff, ic, 2), (xo==yo)?1:0, 10*TEPS);
+		assert_float_equal(P(coeff, ic, 3), (xo==0&&yo==1)?1:0, 10*TEPS);
 	}
 	dfree(coeff);
 	//mismatch
 	dmat *bad=dnew(np, 3);
 	signal_caught=0;
-	assert_null(poly2fit(in, bad, 1));
+	assert_null(dpoly2fit(in, bad, 1));
 	assert_int_equal(signal_caught, SIGUSR2);
 	signal_caught=0;
 	dfree(bad);
@@ -238,29 +239,29 @@ static void misc_polyfit(void **state){
 	dmat *x=dlinspace(-2, 0.1, 41);
 	dmat *c0=dnew(3, 1);
 	P(c0, 0)=2; P(c0, 1)=-3; P(c0, 2)=1;
-	dmat *y=polyval(x, c0, 0);
+	dmat *y=dpolyval(x, c0, 0);
 	for(long i=0; i<PN(x); i++){
 		real xi=P(x, i);
-		assert_float_equal(P(y, i), 2*xi*xi-3*xi+1, 1e-12);
+		assert_float_equal(P(y, i), 2*xi*xi-3*xi+1, 10*TEPS);
 	}
-	dmat *ys=polyval(x, c0, 1);//separate terms
+	dmat *ys=dpolyval(x, c0, 1);//separate terms
 	assert_int_equal(NY(ys), 3);
 	for(long i=0; i<PN(x); i++){
-		assert_float_equal(P(ys, i, 0)+P(ys, i, 1)+P(ys, i, 2), P(y, i), 1e-12);
+		assert_float_equal(P(ys, i, 0)+P(ys, i, 1)+P(ys, i, 2), P(y, i), 10*TEPS);
 		assert_float_equal(P(ys, i, 2), 1, 0);
 	}
-	dmat *c1=polyfit(x, y, 2);
-	assert_dmat_near(c1, c0, 1e-9);
+	dmat *c1=dpolyfit(x, y, 2);
+	assert_dmat_near(c1, c0, 50*TEPS);
 	dfree(c1);
 	//row vector input
 	reshape(x, 1, PN(x));
-	c1=polyfit(x, y, 2);
-	assert_dmat_near(c1, c0, 1e-9);
+	c1=dpolyfit(x, y, 2);
+	assert_dmat_near(c1, c0, 50*TEPS);
 	dfree(c1);
 	//not vectors
 	dmat *m=dnew(2, 2);
 	signal_caught=0;
-	assert_null(polyfit(m, m, 1));
+	assert_null(dpolyfit(m, m, 1));
 	assert_int_equal(signal_caught, SIGUSR2);
 	signal_caught=0;
 	dfree(m);
@@ -727,30 +728,30 @@ static void misc_cn2est(void **state){
 	locfree(saloc);
 }
 
-/** Turbulence statistics helpers: calc_aniso, calc_aniso2, calc_greenwood, turbcov, turbpsd/spatial_psd. */
+/** Turbulence statistics helpers: turb_theta0, turb_theta2, turb_greenwood, turbcov, turbpsd/spatial_psd. */
 static void turb_calc(void **state){
 	(void)state;
 	real ht[2]={10000, 0}, wt[2]={1, 0.001};
 	//single layer (weights below 0.01 are ignored)
-	assert_float_equal(calc_aniso(0.2, 2, ht, wt), 0.3144*0.2/10000, 1e-12);
+	assert_float_equal(turb_theta0(0.2, 2, ht, wt), 0.3144*0.2/10000, 1e-12);
 	real ws[1]={10}, wt1[1]={1};
-	assert_float_equal(calc_greenwood(0.2, 1, ws, wt1), 0.426/0.2*10, 1e-10);
+	assert_float_equal(turb_greenwood(0.2, 1, ws, wt1), 0.426/0.2*10, 1e-10);
 	//two layers: greenwood frequency scales with weighted v^(5/3)
 	real ws2[2]={10, 20}, wt2[2]={0.5, 0.5};
 	real fg=0.426/0.2*pow(0.5*pow(10, 5./3.)+0.5*pow(20, 5./3.), 3./5.);
-	assert_float_equal(calc_greenwood(0.2, 2, ws2, wt2), fg, 1e-10);
+	assert_float_equal(turb_greenwood(0.2, 2, ws2, wt2), fg, 1e-10);
 	//a layer conjugated to one of the two DMs is corrected perfectly
 	real ht1[1]={8000};
-	assert_true(isinf(calc_aniso2(0.2, 1, ht1, wt1, 0, 8000)));
+	assert_true(isinf(turb_theta2(0.2, 1, ht1, wt1, 0, 8000)));
 	//better than a single DM.
 	real ht2[1]={5000};
-	real t2a=calc_aniso2(0.2, 1, ht2, wt1, 0, 8000);
-	assert_true(t2a>calc_aniso(0.2, 1, ht2, wt1));
+	real t2a=turb_theta2(0.2, 1, ht2, wt1, 0, 8000);
+	assert_true(t2a>turb_theta0(0.2, 1, ht2, wt1));
 	//symmetric in the order of the conjugates
-	assert_float_equal(calc_aniso2(0.2, 1, ht2, wt1, 8000, 0), t2a, 1e-12*t2a);
+	assert_float_equal(turb_theta2(0.2, 1, ht2, wt1, 8000, 0), t2a, 1e-12*t2a);
 	//two layers at the DM conjugates
 	real ht3[2]={0, 8000}, wt3[2]={0.6, 0.4};
-	assert_true(isinf(calc_aniso2(0.2, 2, ht3, wt3, 0, 8000)));
+	assert_true(isinf(turb_theta2(0.2, 2, ht3, wt3, 0, 8000)));
 
 	//turbcov
 	dmat *r=dlinspace(0, 0.5, 20);
@@ -770,9 +771,11 @@ static void turb_calc(void **state){
 	assert_float_equal(P(covs, 0), P(cov, 0), 1e-3*P(cov, 0));
 	/*structure function D(r)=2(C(0)-C(r)) approaches 6.88(r/r0)^(5/3) for
 	  r<<L0. The von Karman correction is about 1-1.485*(r/L0)^(1/3).*/
+#if !CPU_SINGLE //D(r)/C(0) is about 3e-6, below the precision of float
 	real d=2*(P(cov, 0)-P(covs, 1));
 	real dref=6.88*pow(P(rs, 1)/r0, 5./3.)*k2*(1-1.485*pow(P(rs, 1)/L0, 1./3.));
 	assert_float_equal(d, dref, 0.02*dref);
+#endif
 	dfree(covs);
 	dfree(cov);
 	//kolmogorov
@@ -868,12 +871,12 @@ static void turb_genscreen(void **state){
 	locfree(loc);
 
 	//rms specification: same as specifying the corresponding r0
-	mapcell *ss=genscreen_str("rms=100;L0=4;nx=64;dx=0.0625;seed=3");
+	mapcell *ss=genscreen_str("rms=100;L0=4;nx=64;dx=0.0625;seed=3", 1);
 	assert_int_equal(NX(P(ss, 0)), 64);
 	assert_true(dsumsq(P(ss, 0)->dmat)>0);
 	cellfree(ss);
 	//zernike mode
-	ss=genscreen_str("rms=100;mode=4;nx=32;dx=0.0625;ht=500;vx=3");
+	ss=genscreen_str("rms=100;mode=4;nx=32;dx=0.0625;ht=500;vx=3", 1);
 	assert_float_equal(P(ss, 0)->ht, 500, 0);
 	assert_float_equal(P(ss, 0)->vx, 3, 0);
 	loc=mksqloc_auto(32, 32, 0.0625, 0.0625);
@@ -886,7 +889,7 @@ static void turb_genscreen(void **state){
 	locfree(loc);
 	cellfree(ss);
 	//a single petal
-	ss=genscreen_str("rms=50;petal=-1;npetal=6;nx=32;dx=0.0625;r0=0.2");
+	ss=genscreen_str("rms=50;petal=-1;npetal=6;nx=32;dx=0.0625;r0=0.2", 1);
 	dmat *mod=dnew(6, 1);
 	P(mod, 1)=1;
 	dadds(mod, -1./6.);
@@ -897,11 +900,43 @@ static void turb_genscreen(void **state){
 	dfree(mod);
 	cellfree(ss);
 	//random petals: piston free
-	ss=genscreen_str("r0=0.2;petal=1;npetal=4;nx=32;dx=0.0625;seed=2;L0=10");
+	ss=genscreen_str("r0=0.2;petal=1;npetal=4;nx=32;dx=0.0625;seed=2;L0=10", 1);
 	assert_true(dsumsq(P(ss, 0)->dmat)>0);
 	cellfree(ss);
 }
 
+/** psf_ee_size(), mag2flux(), and wvl2band(). */
+static void misc_psf_photometry(void **state){
+	(void)state;
+	/*a point source in the center pixel*/
+	dmat *psf=dnew(8, 8);
+	P(psf, 4, 4)=1;
+	assert_int_equal(psf_ee_size(psf, 0.5, 0), 2);
+	dfree(psf);
+	psf=dnew(9, 9);
+	P(psf, 4, 4)=1;
+	assert_int_equal(psf_ee_size(psf, 0.5, 0), 1);
+	/*the total includes energy outside of the array*/
+	assert_int_equal(psf_ee_size(psf, 0.5, 4), 9);
+	dfree(psf);
+	/*uniform: the square of size 4 has 1/4 of the energy*/
+	psf=dnew(8, 8);
+	dset(psf, 1);
+	assert_int_equal(psf_ee_size(psf, 0.25, 0), 4);
+	assert_int_equal(psf_ee_size(psf, 0.26, 0), 6);
+	assert_int_equal(psf_ee_size(psf, 1, 0), 8);
+	dfree(psf);
+	/*bands in um or m*/
+	dmat *bzero=dnew(2, 2);
+	P(bzero, 0, 0)=1.25; P(bzero, 1, 0)=1e10;
+	P(bzero, 0, 1)=1.65e-6; P(bzero, 1, 1)=2e10;
+	assert_float_equal(mag2flux(bzero, 1.2e-6, 5), 1e8, 1e8*TEPS);
+	assert_float_equal(mag2flux(bzero, 1.65e-6, 0), 2e10, 2e10*TEPS);
+	dfree(bzero);
+	assert_string_equal(wvl2band(1.65e-6), "H");
+	assert_string_equal(wvl2band(2.2), "K");
+	assert_string_equal(wvl2band(550), "V");
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(misc_addnoise),
 	cmocka_unit_test(misc_addnoise_grad),
@@ -910,6 +945,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(misc_polyfit),
 	cmocka_unit_test(misc_wrap_interp),
 	cmocka_unit_test(misc_wfe_fov),
+	cmocka_unit_test(misc_psf_photometry),
 	cmocka_unit_test(misc_loc_calib),
 	cmocka_unit_test(misc_hyst),
 	cmocka_unit_test(misc_comb),

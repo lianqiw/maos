@@ -22,128 +22,139 @@
 #include "../math/prop_map.h"
 
 /**
-   \file test.cu
-   Routines for testing cuda. Execute from test/test_cuda
-
+   \file gpu_test.cu
+   Tests of the GPU math (cuda/math) without the CPU routines of aos: the
+   reduction (sum_wrap) and the ray tracing between maps (map2map_do), whose
+   transpose must be the adjoint of the forward operation. Returns 77
+   (skipped) if no GPU is available. "sum" or "prop" runs only that test.
 */
 
-void test_sum(){
-	TIC;tic;
-	const int BS=128;
-	int N=120*120*6000;
-	X(mat)* As=X(new)(N, 1);
-	//rand_t srand;
-	//seed_rand(&srand, 1);
-	//srandu(As, 1, &srand);
-	X(set)(As, 1);
+/**
+   Sum of N ones with sum_wrap(), which must be N, and its throughput.
+
+   @return 0 if passed, otherwise 1.
+*/
+static int test_sum(){
+	const int N=1<<22;
+	smat* As=snew(N, 1);
+	sset(As, 1);
 	curmat Ap;
 	cp2gpu(Ap, As);
 	Real* res_gpu;
-	cudaMalloc(&res_gpu, sizeof(Real));
-	cudaMemset(res_gpu, 0, sizeof(Real));
-	Real res[4];
+	DO(cudaMalloc(&res_gpu, sizeof(Real)));
+	DO(cudaMemset(res_gpu, 0, sizeof(Real)));
 	cudaStream_t stream;
 	STREAM_NEW(stream);
-	toc2("malloc");tic;
+	TIC;tic;
 	sum_wrap(res_gpu, Ap, N, stream);
-	DO(cudaMemcpyAsync(res, res_gpu, sizeof(Real), D2H, stream));
+	Real res=0;
+	DO(cudaMemcpyAsync(&res, res_gpu, sizeof(Real), D2H, stream));
 	CUDA_SYNC_STREAM;
-	toc2("sum_wrap");tic;
-	sum_do<<<DIM_REDUCE, BS, DIM_REDUCE*sizeof(Real), stream>>>(res_gpu, Ap, N);
-	DO(cudaMemcpyAsync(res+1, res_gpu, sizeof(Real), D2H,stream));
-	CUDA_SYNC_STREAM;
-	real tim=toc3*1024*1024*1024;
-	toc2("sum_wrap");tic;
-	sum2_wrap(res_gpu, Ap, N, stream);
-	DO(cudaMemcpyAsync(res+2, res_gpu, sizeof(Real), D2H, stream));
-	CUDA_SYNC_STREAM;
-	toc2("sum2_wrap");tic;
-	sum2_do<<<DIM_REDUCE, BS, 0, stream>>>(res_gpu, Ap, N);
-	//sum2_wrap(res_gpu, Ap, N, stream);
-	DO(cudaMemcpyAsync(res+3, res_gpu, sizeof(Real), D2H, stream));
-	CUDA_SYNC_STREAM;
-	real tim2=toc3*1024*1024*1024;
-	toc2("sum2_wrap");
-
-	dbg("sum_wrap  %.2f GB/s\n", N*sizeof(Real)/tim);
-	dbg("sum2_wrap %.2f GB/s\n", N*sizeof(Real)/tim2);
-	dbg("Result: %g %g %g %g\n", res[0], res[1]-res[0], res[2]-res[1], res[3]-res[2]);
+	real tim=toc3;
+	info("sum_wrap of %d ones: %g (%.2f GB/s)\n", N, (double)res, N*sizeof(Real)/tim/1e9);
+	cudaFree(res_gpu);
+	STREAM_DONE(stream);
+	sfree(As);
+	return fabs(res-N)<1e-6*N?0:1;
 }
 /**
-   Ray trace from map in to map out with displacement (dispx, dispy) using
-   map2map_do. Synchronous.
-
-   @param[in,out] out Output map; alpha times the ray traced input is added to it.
-   @param[in] in Input map (accumulated into instead when trans is 't').
-   @param[in] dispx Displacement along x (m).
-   @param[in] dispy Displacement along y (m).
-   @param[in] alpha Scaling factor.
-   @param[in] cc Cubic interpolation coefficients; empty for linear interpolation.
-   @param[in] trans 'n' for forward, 't' for transpose ray tracing.
+   A grid of nx*nx points at sampling dx, centered, at height ht.
 */
-void gpu_map2map(cumap_t& out, const cumap_t& in, Real dispx, Real dispy, Real alpha, const curmat& cc, char trans){
-	map2map_t wrap;
-	Array<map2map_t, Gpu> wrap_gpu(1);
-	//cudaMalloc(&wrap_gpu, sizeof(PROP_WRAP_T));
-	map2map_prep(&wrap, out, in, dispx, dispy, cc);
-	wrap.togpu(wrap_gpu());
-	Real** p;
-	cudaMalloc(&p, sizeof(Real*)*2);
-	const Real* tmp[2]={out(), in()};
-	DO(cudaMemcpy(p, tmp, sizeof(Real*)*2, H2D));
-	map2map_do<<<dim3(4, 4, 1), dim3(WRAP_TX, 4), 0, 0>>>
-		(wrap_gpu, p, p+1, 0, 1, 1, alpha, 0, trans);
-	DO(cudaMemcpy(&wrap, wrap_gpu(), sizeof(map2map_t), D2H));
-	if(wrap.reverse){
-		cudaFree(wrap.reverse);
-	}
-	cudaFree(p);
+static cugrid_t mkgrid(long nx, Real dx, Real ht){
+	cugrid_t grid;
+	grid.nx=grid.ny=nx;
+	grid.dx=grid.dy=dx;
+	grid.ox=grid.oy=-(nx/2)*dx;
+	grid.ht=ht;
+	return grid;
 }
-
 /**
-   Test GPU ray tracing (gpu_map2map) against CPU prop() and save both results.
+   Fill a GPU array with random numbers.
 */
-void test_prop(){
-	cudaSetDevice(0);
-	map_t* mapin=mapnew(30, 30, 0.5, 0.5);
-	map_t* mapout=mapnew(200, 200, 0.1, 0.1);
+static void fill_random(curmat& out, rand_t* rstat){
+	smat* tmp=snew(out.Nx(), out.Ny());
+	srandn(tmp, 1, rstat);
+	cp2gpu(out, tmp);
+	sfree(tmp);
+}
+/**
+   Inner product of two GPU arrays of the same size, computed in CPU.
+*/
+static real inner(const curmat& a, const curmat& b){
+	smat* ac=NULL, * bc=NULL;
+	cp2cpu(&ac, a);
+	cp2cpu(&bc, b);
+	real res=sdot(ac, bc);
+	sfree(ac); sfree(bc);
+	return res;
+}
+/**
+   Ray tracing from a grid at a height (like a DM or a layer) to a pupil grid
+   along a direction (map2map), with linear and cubic interpolation: the
+   transpose ray tracing (backward(), a gather or, for matched sampling, the
+   reverse interpolation) must be the adjoint of the forward one,
+   <y, H x> = <H' y, x>. The cases cover an input that covers the output, one
+   that does not (points beyond its edge are clamped or the cubic stencil cut),
+   and matched sampling with and without clamped points.
+
+   @return Number of failures.
+*/
+static int test_prop(){
 	rand_t rstat;
 	seed_rand(&rstat, 1);
-	drandn(mapin->dmat, 1, &rstat);
-	mapin->iac=0.3;
-	writebin(mapin, "prop_mapin_cpu");
-	cumap_t cumapin; cumapin=mapin;
-	cumap_t cumapout; cumapout=mapout;
-	cp2gpu(cumapin.p, mapin->dmat);
-	cuwrite(cumapin.p, 0, "prop_mapin");
-	Real alpha=1;
-	Real dispx=0;
-	Real dispy=0;
-	curmat cc=iac2cc(mapin->iac);
-	gpu_map2map(cumapout, cumapin, dispx, dispy, alpha, cc, 'n');
-	cuwrite(cumapout.p, 0, "prop_mapout");
-	propdata_t propdata={.mapin=mapin, .mapout=mapout, .alpha=alpha, .shiftx=dispx, .shifty=dispy};
-	prop(&propdata);
-	writebin(mapout, "prop_mapout_cpu");
+	int nfail=0;
+	stream_t stream;
+	const struct{
+		long nin; Real dxin; long nout; Real dxout; const char* name;
+	} cases[]={
+		{30, 0.5, 100, 0.1, "covered"},
+		{18, 0.5, 100, 0.1, "edge"},
+		{95, 0.1, 100, 0.1, "matched edge"},
+		{104, 0.1, 100, 0.1, "matched"},
+	};
+	for(unsigned int ic=0; ic<sizeof(cases)/sizeof(cases[0]); ic++){
+		for(int icubic=0; icubic<3; icubic++){//linear, cubic with iac 0.3 and 0.223 (negative weights)
+			cugridcell gin(1, 1);
+			gin[0]=mkgrid(cases[ic].nin, cases[ic].dxin, 1000);
+			if(icubic) gin[0].cubic_cc=iac2cc(icubic==1?0.3:0.223);
+			const cugrid_t gout=mkgrid(cases[ic].nout, cases[ic].dxout, 0);
+			dir_t dir;
+			dir.thetax=0.13/1000;//displacement of 0.13 m at the height of the grid
+			dir.thetay=-0.07/1000;
+			map2map h;
+			h.init_l2d(gout, &dir, 1, gin);
+			curcell x(1, 1, gin[0].nx, gin[0].ny), hty(1, 1, gin[0].nx, gin[0].ny);
+			curcell y(1, 1, gout.nx, gout.ny), hx(1, 1, gout.nx, gout.ny);
+			fill_random(x[0], &rstat);
+			fill_random(y[0], &rstat);
+			h.forward(hx.pm, x.pm, 1, NULL, stream);//hx=H*x
+			h.backward(y.pm, hty.pm, 1, NULL, stream);//hty=H'*y
+			CUDA_SYNC_STREAM;
+			const real a=inner(y[0], hx[0]), b=inner(hty[0], x[0]);
+			const real err=fabs(a-b)/fabs(a);
+			info("map2map %s %s: <y,Hx>=%g <H'y,x>=%g, relative difference %.2e\n", cases[ic].name,
+				icubic?(icubic==1?"cubic 0.3":"cubic 0.223"):"linear", a, b, err);
+			if(!(err<1e-5)||a==0) nfail++;
+		}
+	}
+	return nfail;
 }
-
 /**
-   Run GPU tests: "sum" for reduction, "prop" (default) for ray tracing.
+   Run the tests.
 
    @param[in] argc Number of command line arguments.
-   @param[in] argv Command line arguments: optional test name.
-   @return Exit status (0).
+   @param[in] argv Command line arguments: optional test name ("sum" or "prop").
+   @return 0 if all passed, 77 if no GPU is available, otherwise 1.
 */
 int main(int argc, char** argv){
-	const char* cmd=0;
-	if(argc>1){
-		cmd=argv[1];
+	int ngpu=0;
+	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess||ngpu==0){
+		info("No GPU is available. Skipped.\n");
+		return 77;
 	}
-	if(!cmd){
-		test_prop();
-	} else if(!strcmp(cmd, "sum")){
-		test_sum();
-	} else if(!strcmp(cmd, "prop")){
-		test_prop();
-	}
+	const char* cmd=argc>1?argv[1]:NULL;
+	int nfail=0;
+	if(!cmd||!strcmp(cmd, "sum")) nfail+=test_sum();
+	if(!cmd||!strcmp(cmd, "prop")) nfail+=test_prop();
+	return nfail?1:0;
 }

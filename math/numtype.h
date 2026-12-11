@@ -54,8 +54,10 @@ typedef std::complex<float> fcomplex;
 #ifdef I
 #undef I
 #endif
-#define I dcomplex(0,1)
-#define COMPLEX(A,B) dcomplex(A,B)
+//std::complex does not convert between precisions as C does, so COMPLEX and I
+//use comp, the complex type of real (complex float with --disable-double).
+#define I comp(0,1)
+#define COMPLEX(A,B) comp(A,B)
 #define DCOMPLEX(A,B) dcomplex(A,B)
 #define FCOMPLEX(A,B) fcomplex(A,B)
 
@@ -202,6 +204,46 @@ static inline dcomplex operator-(float A, const dcomplex& B){
 */
 static inline dcomplex operator-(const dcomplex& B, float A){
 	return B-(double)A;
+}
+/**
+   Compute A/B for double A and fcomplex B. A is converted to float.
+
+   @param[in] A The real operand.
+   @param[in] B The complex operand.
+   @return The quotient, of the complex type.
+*/
+static inline fcomplex operator/(double A, const fcomplex& B){
+	return (float)A/B;
+}
+/**
+   Compute B/A for double A and fcomplex B. A is converted to float.
+
+   @param[in] B The complex operand.
+   @param[in] A The real operand.
+   @return The quotient, of the complex type.
+*/
+static inline fcomplex operator/(const fcomplex& B, double A){
+	return B/(float)A;
+}
+/**
+   Compute A/B for float A and dcomplex B. A is converted to double.
+
+   @param[in] A The real operand.
+   @param[in] B The complex operand.
+   @return The quotient, of the complex type.
+*/
+static inline dcomplex operator/(float A, const dcomplex& B){
+	return (double)A/B;
+}
+/**
+   Compute B/A for float A and dcomplex B. A is converted to double.
+
+   @param[in] B The complex operand.
+   @param[in] A The real operand.
+   @return The quotient, of the complex type.
+*/
+static inline dcomplex operator/(const dcomplex& B, float A){
+	return B/(double)A;
 }
 #endif
 #endif//#ifndef AOS_CUDA_H

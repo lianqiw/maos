@@ -23,7 +23,7 @@
 #include "utils.h"
 #include "star.h"
 /**
-   \file skyc/setup_aster.c
+   \file skyc/aster.c
    Routines to handle asterisms.
  */
 /**
@@ -315,9 +315,20 @@ static void aster_remove_wfs(aster_s *aster){
 	aster->nwfs=iwfs;
 }
 /**
-  	For the multirate case, setup the dtrat of each WFS.
-	- First, the fastest rate of each wfs is computed based on snr threshold.
-	- If skyc.ttffastest is set, the fast rate is forced to be the TTF OIWFS rate. Otherwise, it is set to the fastest OIWFS.
+  	For the multirate case, setup the dtrat of each WFS. Only two rates are used: a fast rate for tip/tilt (and
+	focus) control and a slow rate for the remaining modes.
+	- For each WFS, the fastest rate (highest idtrat) whose SNR meets skyc.snrmin_fast is found. The fast rate is
+	  that of the last TTF OIWFS if skyc.ttffastest is set, otherwise the fastest over all WFS.
+	- For each WFS, the fastest rate whose SNR meets skyc.snrmin_slow is found. The slow rate is the slowest of them.
+	- The slow rate is lowered (and then the fast rate) until the slow dtrat is a multiple of the fast dtrat. The
+	  asterism is disabled (use=0) if no such pair exists.
+	- Each WFS is assigned the fast rate if its SNR at the original fast rate meets the threshold, otherwise the slow
+	  rate if its SNR there meets snrmin_slow, otherwise it is removed from the asterism.
+	- The modes not controllable by the WFS at the fast rate are marked in mdirect (see mode_mask()).
+
+	@param[in,out] aster The asterism. The idtrat of each WFS, idtrats, dtrats, mdirect, idtratest, idtratmin, and
+	idtratmax are set; unused WFS are removed and use is set to 0 if no valid rate pair is found.
+	@param[in] parms Simulation parameters.
 */
 static void
 setup_aster_multirate(aster_s* aster, const parms_s* parms){
@@ -506,7 +517,7 @@ static void setup_aster_servo(sim_s* simu, aster_s* aster, const parms_s* parms)
 	dmat* gmfast=NULL;
 	const long nmod=parms->maos.nmod;
 	
-	dcell* nea=dcellnew3(aster->nwfs, 1, aster->ngrad, 0);
+	dcell* nea=dcellnew_dims(aster->nwfs, 1, aster->ngrad, 0);
 	lmat* fast_mask=multirate?lnew(aster->nwfs, 1):0;
 	real res_ngs=0;/*residual error due to signal after servo rejection. */
 	real res_ngsn=0;/*residual error due to noise. */
@@ -791,7 +802,7 @@ static void setup_aster_kalman(sim_s* simu, aster_s* aster, const parms_s* parms
 			lfree(idtrats);
 		}
 		if(!skip){
-			aster->kalman[idtrat]=sde_kalman(simu->sdecoeff, parms->maos.dt, dtrats, aster->mdirect, aster->g, neam, 0);
+			aster->kalman[idtrat]=kalman_new(simu->sdecoeff, parms->maos.dt, dtrats, aster->mdirect, aster->g, neam, 0);
 		}
 		if(!aster->kalman[idtrat]){//failed to converge
 			P(aster->res_ngs, idtrat, 0)=simu->varol;
@@ -905,7 +916,8 @@ static int sortdbl(const void *pa, const void *pb){
 /**
    Select a few asterisms that have decent performance (less than maxerror)
 
-   @param[out] result Minimum error of the field (m^2), index of the best asterism, and its sampling frequency (Hz).
+   @param[out] result Minimum error of the field (m^2), index of the best asterism (-1 if none), and its sampling
+   frequency (Hz). result[2] is left unchanged if there is no usable asterism.
    @param[in,out] aster Array of asterisms. Selected ones get use=2.
    @param[in] naster Number of asterisms.
    @param[in,out] star Array of stars. Stars in the selected asterisms are marked as used.
@@ -963,7 +975,7 @@ int setup_aster_select(real* result, aster_s* aster, int naster, star_s* star,
 				if(parms->skyc.estimate&&parms->skyc.nsky==1){
 					char temp2[1023];
 					snprintf(temp2, 1023, "(x=%.1f, y=%.1f, J=%.1f) ", star[istar].thetax*RAD2AS, star[istar].thetay*RAD2AS, P(star[istar].mags,0));
-					strncat(temp1, temp2, 1023);
+					strncat(temp1, temp2, sizeof(temp1)-strlen(temp1)-1);//the limit is the space left
 				}
 			}
 			if(parms->skyc.estimate){

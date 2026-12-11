@@ -40,27 +40,27 @@ static void mathmisc_factorial(void **state){
 	assert_true(isinf((double)factorial(1, 5000)));
 }
 
-/** calc_gcd() and calc_lcm() for assorted values, including negative ones. */
+/** gcd() and lcm() for assorted values, including negative ones. */
 static void mathmisc_gcd_lcm(void **state){
 	(void)state;
-	assert_int_equal(calc_gcd(12, 18), 6);
-	assert_int_equal(calc_gcd(18, 12), 6);
-	assert_int_equal(calc_gcd(7, 7), 7);
-	assert_int_equal(calc_gcd(17, 5), 1);
-	assert_int_equal(calc_gcd(0, 5), 5);
-	assert_int_equal(calc_gcd(5, 0), 5);
-	assert_int_equal(calc_gcd(1071, 462), 21);
-	assert_int_equal(calc_lcm(4, 6), 12);
-	assert_int_equal(calc_lcm(6, 4), 12);
-	assert_int_equal(calc_lcm(7, 13), 91);
-	assert_int_equal(calc_lcm(0, 0), 0);
-	assert_int_equal(calc_lcm(5, 5), 5);
+	assert_int_equal(gcd(12, 18), 6);
+	assert_int_equal(gcd(18, 12), 6);
+	assert_int_equal(gcd(7, 7), 7);
+	assert_int_equal(gcd(17, 5), 1);
+	assert_int_equal(gcd(0, 5), 5);
+	assert_int_equal(gcd(5, 0), 5);
+	assert_int_equal(gcd(1071, 462), 21);
+	assert_int_equal(lcm(4, 6), 12);
+	assert_int_equal(lcm(6, 4), 12);
+	assert_int_equal(lcm(7, 13), 91);
+	assert_int_equal(lcm(0, 0), 0);
+	assert_int_equal(lcm(5, 5), 5);
 	//negative input uses absolute values
-	assert_int_equal(calc_gcd(-12, 18), 6);
-	assert_int_equal(calc_gcd(12, -18), 6);
-	assert_int_equal(calc_gcd(-12, -18), 6);
-	assert_int_equal(calc_gcd(-7, 0), 7);
-	assert_int_equal(calc_lcm(-4, 6), 12);
+	assert_int_equal(gcd(-12, 18), 6);
+	assert_int_equal(gcd(12, -18), 6);
+	assert_int_equal(gcd(-12, -18), 6);
+	assert_int_equal(gcd(-7, 0), 7);
+	assert_int_equal(lcm(-4, 6), 12);
 	//brute force comparison
 	for(long a=1; a<30; a++){
 		for(long b=1; b<30; b++){
@@ -68,13 +68,13 @@ static void mathmisc_gcd_lcm(void **state){
 			for(long k=1; k<=a&&k<=b; k++){
 				if(a%k==0&&b%k==0) g=k;
 			}
-			assert_int_equal(calc_gcd(a, b), g);
-			assert_int_equal(calc_lcm(a, b), a*b/g);
+			assert_int_equal(gcd(a, b), g);
+			assert_int_equal(lcm(a, b), a*b/g);
 		}
 	}
 }
 
-/** invperm() inverts a permutation, maxminlong() finds extremes. */
+/** invperm() inverts a permutation, lvecmaxmin() finds extremes. */
 static void mathmisc_perm_maxmin(void **state){
 	(void)state;
 	long p[6]={3, 0, 5, 1, 4, 2};
@@ -89,21 +89,21 @@ static void mathmisc_perm_maxmin(void **state){
 
 	long v[7]={4, -9, 12, 0, 12, -9, 3};
 	long mx=0, mn=0;
-	maxminlong(v, 7, &mx, &mn);
+	lvecmaxmin(v, 7, &mx, &mn);
 	assert_int_equal(mx, 12);
 	assert_int_equal(mn, -9);
-	maxminlong(v, 7, NULL, &mn);//optional output
+	lvecmaxmin(v, 7, NULL, &mn);//optional output
 	assert_int_equal(mn, -9);
 	mx=mn=100;
-	maxminlong(NULL, 7, &mx, &mn);//no-op
+	lvecmaxmin(NULL, 7, &mx, &mn);//no-op
 	assert_int_equal(mx, 100);
 	assert_int_equal(mn, 100);
-	maxminlong(v, 0, &mx, &mn);//empty: no-op, does not read v[0]
+	lvecmaxmin(v, 0, &mx, &mn);//empty: no-op, does not read v[0]
 	assert_int_equal(mx, 100);
 	assert_int_equal(mn, 100);
 }
 
-/** nextpow2(), nextfftsize() and mylog2(). */
+/** nextpow2(), nextfftsize() and ilog2(). */
 static void mathmisc_sizes(void **state){
 	(void)state;
 	assert_int_equal(nextpow2(1), 1);
@@ -113,7 +113,7 @@ static void mathmisc_sizes(void **state){
 	assert_int_equal(nextpow2(65), 128);
 	assert_int_equal(nextpow2(1000000), 1048576);
 	for(unsigned long m=0; m<40; m++){
-		assert_int_equal(mylog2(1UL<<m), m);
+		assert_int_equal(ilog2(1UL<<m), m);
 	}
 	//nextfftsize: smallest even number >=n with only factors 2,3,5,7.
 	for(long n=0; n<400; n++){
@@ -145,10 +145,10 @@ static void mathmisc_golden(void **state){
 	(void)state;
 	real x0=1.234;
 	real xm=golden_section_search(parabola, &x0, -3, 7, 1e-8);
-	assert_float_equal(xm, x0, 1e-5);
+	assert_float_equal(xm, x0, 10*sqrt(TEPS));//the minimum is flat to sqrt(eps)
 	x0=-2.5;
 	xm=golden_section_search(parabola, &x0, -10, 1, 1e-8);
-	assert_float_equal(xm, x0, 1e-5);
+	assert_float_equal(xm, x0, 10*sqrt(TEPS));//the minimum is flat to sqrt(eps)
 	xm=golden_section_search(absval, NULL, 0, 2, 1e-8);
 	assert_float_equal(xm, 0.25, 1e-6);
 }
@@ -214,8 +214,7 @@ static void mathmisc_readvec(void **state){
 			zfclose(fp);
 			int fcomp=(mf==M_CMP||mf==M_ZMP);
 			int pcomp=(mp==M_CMP||mp==M_ZMP);
-			int psmall=(mp==M_INT16||mp==M_UINT8);
-			if((fcomp&&!pcomp)||(psmall&&mf!=mp)){//complex to real, and conversion to int16 or uint8 are not supported
+			if(fcomp&&!pcomp){//complex to real or integer is not supported
 				assert_int_not_equal(ans, 0);
 			}else{
 				assert_int_equal(ans, 0);
@@ -285,9 +284,9 @@ static void mathmisc_readspint(void **state){
 		assert_float_equal(mx, amax, TOL);			\
 		assert_float_equal(mn, amin, TOL);			\
 		X##vecmaxmin(p, n, NULL, NULL);				\
-		R ma=X##vecmaxabs(p, n);				\
+		R ma=X##vecabsmax(p, n);				\
 		assert_float_equal(ma, fabs((double)amax)>fabs((double)amin)?fabs((double)amax):fabs((double)amin), TOL); \
-		assert_float_equal(X##vecmaxabs(NULL, 0), 0, 0);	\
+		assert_float_equal(X##vecabsmax(NULL, 0), 0, 0);	\
 	}
 
 #define VD(i) ((double)(i)*1.5-4.)
@@ -359,16 +358,16 @@ static void mathmisc_bessik(void **state){
 	const double xs[]={0.05, 0.3, 1.0, 1.7, 2.5, 6.0};
 	for(int i=0; i<6; i++){
 		const double x=xs[i];
-		double ri, rk, rip, rkp;
+		real ri, rk, rip, rkp;
 		dbessik(x, 0.5, &ri, &rk, &rip, &rkp);
 		const double rk0=sqrt(M_PI/(2*x))*exp(-x);
 		const double ri0=sqrt(2/(M_PI*x))*sinh(x);
 		//the float precision Chebyshev coefficients of Gamma1/2 gave errors of 1e-9.
-		assert_float_equal(rk, rk0, 1e-12*rk0);
-		assert_float_equal(ri, ri0, 1e-12*ri0);
-		assert_float_equal(rkp, -rk0*(1+0.5/x), 1e-12*rk0*(1+0.5/x));
+		assert_float_equal(rk, rk0, 1000*TEPS*rk0);
+		assert_float_equal(ri, ri0, 1000*TEPS*ri0);
+		assert_float_equal(rkp, -rk0*(1+0.5/x), 1000*TEPS*rk0*(1+0.5/x));
 		//Wronskian: I*K'-I'*K=-1/x
-		assert_float_equal(ri*rkp-rip*rk, -1./x, 1e-14/x);
+		assert_float_equal(ri*rkp-rip*rk, -1./x, 10*TEPS/x);
 	}
 	//Reference values from numerical integration (K) and power series (I).
 	const struct{
@@ -386,11 +385,11 @@ static void mathmisc_bessik(void **state){
 		{1./3., 1.7, 0.16992206277162125, 1.7313127900072365},
 	};
 	for(unsigned int i=0; i<sizeof(refs)/sizeof(refs[0]); i++){
-		double ri, rk, rip, rkp;
+		real ri, rk, rip, rkp;
 		dbessik(refs[i].x, refs[i].nu, &ri, &rk, &rip, &rkp);
-		assert_float_equal(rk, refs[i].rk, 1e-12*refs[i].rk);
-		assert_float_equal(ri, refs[i].ri, 1e-12*refs[i].ri);
-		assert_float_equal(ri*rkp-rip*rk, -1./refs[i].x, 1e-14/refs[i].x);
+		assert_float_equal(rk, refs[i].rk, 1000*TEPS*refs[i].rk);
+		assert_float_equal(ri, refs[i].ri, 1000*TEPS*refs[i].ri);
+		assert_float_equal(ri*rkp-rip*rk, -1./refs[i].x, 10*TEPS/refs[i].x);
 		float fi, fk, fip, fkp;
 		sbessik((float)refs[i].x, (float)refs[i].nu, &fi, &fk, &fip, &fkp);
 		assert_float_equal(fk, refs[i].rk, 1e-5*refs[i].rk);

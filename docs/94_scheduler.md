@@ -15,15 +15,66 @@ in \c sys/scheduler_client.h. Existing values must not be changed, because
   \c test/cmocka_scheduler.c.
 - \c tools/scheduler_http.c &ndash; the built-in HTTP(S) and websocket
   server on the scheduler port.
-- \c tools/scheduler_lws.c &ndash; the same with libwebsockets on port + 100.
+- \c tools/scheduler_lws.c &ndash; the same with libwebsockets on port + 100,
+  with the same authentication (http_auth_expected()).
 - \c tools/scheduler_proxy.c &ndash; commands from the browser and the
   forwarding of \c maos data to it.
 - \c sys/scheduler_client.c &ndash; the client side used by \c maos,
   \c monitor, and \c drawdaemon.
 
 All sockets are served by one thread with \c poll() in \c listen_port()
-(\c sys/sock.c). A handler must therefore not block: replies are written with
-a timeout and a client that does not read is disconnected.
+(\c sys/sock.c). A handler must therefore not block, so that a slow or stalled
+peer does not stop the scheduler:
+
+- Browser connections (both servers) are non-blocking. Requests, websocket
+  frames, and the TLS handshake are handled as data arrives, and messages to a
+  browser are queued and sent as it accepts them. For a browser that is slow,
+  the oldest large drawing messages are dropped beyond 32 MB pending, and it is
+  disconnected when other messages (e.g., job status) exceed 64 MB (or 10000
+  messages with libwebsockets). A monitor reconnects and receives the full
+  status.
+- Drawing data from \c maos (\c ws_proxy_read() in \c scheduler_proxy.c) is
+  read as it arrives and forwarded once a message is complete, so a \c maos
+  that stops in the middle of a message (e.g., in a debugger) does not block.
+- Messages to the GTK monitors (TCP or unix socket) are queued per monitor and
+  sent as the socket accepts them (\c monitor_write()), so a slow monitor does
+  not stall the scheduler; a monitor with more than 16 MB pending is
+  disconnected and receives the full status when it reconnects. Replies to
+  \c maos are still written with a timeout.
+
+When \c maos asks for a new drawing connection (\c CMD_DRAWCLI), the request
+is queued and sent to the monitor that the user is using
+(\c monitor_request_draw()):
+
+1. The monitor where the user chose "Send plots here" (\c ACTIVE_PREFER)
+   within the last hour. Choosing it in another monitor replaces it.
+2. Otherwise the monitor used most recently (\c ACTIVE_USED: focused, or
+   input) within the last 10 minutes and not hidden (\c ACTIVE_HIDDEN).
+3. Otherwise, or if the chosen monitor does not answer within 3 seconds, all
+   browser monitors with plotting enabled (or else one GTK monitor). Hidden
+   monitors are asked only if no monitor that is not hidden can be, so that
+   a background tab does not take the plots. A browser monitor reports that
+   it is hidden also when it connects.
+
+The monitors report the activity with \c CMD_ACTIVE (GTK) or \c ACTIVE
+(browser). The first browser that answers with \c DRAW is used; the
+connections of the others are closed. When the drawing link to \c maos ends,
+or cannot be set up, the browser connection is closed too. When the browser
+connection drops without a websocket close (e.g., the browser loses the
+network), the scheduler keeps the drawing link for 60 seconds, so that \c maos
+keeps drawing, and queues what \c maos sends (dropping the oldest large
+messages beyond 32 MB). A browser that asks \c DRAW for the pid of that
+\c maos (from its \c DRAW_PID message) within this time takes the link over
+and receives the queue; the browser does so 0.5, 3, 6, ... seconds after the
+drop.
+
+When \c maos exits, \c draw() saves its drawing connections in the scheduler,
+and the next \c maos reuses one instead of asking for a new one, so plots stay
+in the same window or tab. While a monitor is in use (1 or 2 above), only a
+connection that it opened (as the chosen monitor, not after asking all of
+them) is reused. Otherwise a new one is requested from it, so plots do not
+keep going to another monitor. The scheduler recognizes the saved copy of a
+connection by its socket inode.
 
 \section sched-conn Connections
 
@@ -31,6 +82,14 @@ The scheduler listens on a unix socket \c $TEMP/scheduler and on TCP port
 \c PORT (\c ~/.aos/port, or computed from the user name). \c maos on the same
 host uses the unix socket. Connections from other hosts, \c monitor and
 \c drawdaemon connecting by host name, and \c maos_client.py use TCP.
+
+Only one scheduler runs for a socket and port. The lock file \c
+$TEMP/scheduler.pid allows one per \c $TEMP; it is replaced by a scheduler of a
+newer \c scheduler_version. In addition, a scheduler exits at startup if
+another process accepts connections on the unix socket or holds \c PORT or
+\c PORT+100 (libwebsockets), e.g., a scheduler started with another \c HOME
+but the same port. \c maos that cannot connect launches the scheduler, which
+exits if one is already running.
 
 The unix socket is protected by file permissions and is not authenticated.
 A TCP connection must first authenticate with \c CMD_AUTH; any other command
@@ -79,6 +138,11 @@ follows the header and the reply. Commands without a reply get none.
 | CMD_DUMMY   | 17 | (unused) | 0 | | |
 | CMD_LAUNCH  | 18 | maos -d, skyc -d | number of strings: 2 for exe and command line, 1 for the command line only | strings | int 0 or -1 |
 | CMD_AUTH    | 19 | TCP clients | 0 | see above | |
+| CMD_ACTIVE  | 20 | monitor | ACTIVE_HIDDEN (0), ACTIVE_USED (1), ACTIVE_PREFER (2), or ACTIVE_UNPREFER (3) | | |
+
+CMD_ACTIVE is new in \c scheduler_version 55. An older scheduler closes the
+connection for an unknown command, so the GTK monitor sends it only after
+receiving MON_VERSION 55 or later.
 
 CMD_DRAWCLI passes descriptors and is only accepted over the unix socket.
 CMD_DRAWSER and CMD_MAOSCLI hand the connection to another process and
@@ -95,7 +159,8 @@ The GTK monitor receives \c int[3] = {MON_*, pidnew, pid} messages, with
   the lower 16 bits and the CPU usage percentage in the upper bits.
 - \c MON_DRAWDAEMON (2) with the job pid asks the monitor to start a
   drawdaemon.
-- \c MON_VERSION (13) answers CMD_PROBE.
+- \c MON_VERSION (13) answers CMD_PROBE. It is also sent when the monitor
+  connects, with \c scheduler_version as the second int (55 or later).
 
 The browser (websocket protocol \c maos-monitor-protocol) receives text
 messages instead, each terminated by \c $ and with fields separated by \c &:
@@ -105,7 +170,8 @@ messages instead, each terminated by \c $ and with fields separated by \c &:
 
 Each command it sends is \c pid&NAME followed by \c ; (or a newline), where
 NAME is \c REMOVE, \c KILL, \c RESTART, \c DRAW, \c DRAW_FIGFN, \c DRAW_PAUSE, \c DRAW_RESUME, or
-\c DRAW_SINGLE (see \c ws_proxy_command()). Plot data from \c maos is
+\c DRAW_SINGLE (see \c ws_proxy_command()). \c ACTIVE reports the activity of
+the user, with the \c ACTIVE_* value in place of pid. Plot data from \c maos is
 forwarded to the browser as binary messages through the
 \c maos-drawdaemon-protocol connection.
 

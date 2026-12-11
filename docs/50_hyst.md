@@ -45,7 +45,7 @@ a new command \f$x\f$, the position \f$y\f$ is updated as
 
 # Implementation {#hyst-impl}
 
-The model is implemented in \c lib/hyst.c:
+The model is implemented in \c aos/hyst.c:
 
 - hyst_new() creates the model for one DM. It takes the hysteresis ratio
   \f$h\f$, the dimensionless \f$\alpha S\f$ (a negative value uses the default

@@ -17,6 +17,7 @@
 */
 /**
    \file cmath.h
+   Complex (double, or float with --disable-double) arrays.
 */
 #ifndef AOS_MATH_CMATH_H
 #define AOS_MATH_CMATH_H
@@ -24,21 +25,32 @@
 #define AOS_LIB_TYPE
 #include "type.h"
 #include "mat.h"
-#include "matmath.h"
+#include "matreduce.h"
+#include "matarith.h"
+#include "linalg.h"
+#include "matinterp.h"
+#include "matimage.h"
+#include "matfft.h"
+#include "cellmath.h"
 #include "sp.h"
-#include "fft.h"
 #include "matbin.h"
 #include "spbin.h"
 #endif
+
 #define AOS_CMAT(A) c##A
 #define AOS_DMAT(A) d##A
-//Real, which can be double or float
-AOS_MAT_DEF(AOS_CMAT, comp, real);//; to bypass doxygen problem
-AOS_MATMATH_DEF(AOS_CMAT, AOS_DMAT, comp, real);
-AOS_CMATMATH_DEF(AOS_CMAT, AOS_DMAT, comp, real);
-AOS_MATBIN_DEF(AOS_CMAT, comp);
-AOS_SP_DEF(AOS_CMAT, comp, real, comp);
-AOS_SPBIN_DEF(AOS_CMAT, comp);
-AOS_FFT_DEF(AOS_CMAT, AOS_DMAT);
+AOS_MAT_DEF(AOS_CMAT,comp,real);//;to bypass doxygen problem
+AOS_MATREDUCE_DEF(AOS_CMAT,comp,real);
+AOS_MATARITH_DEF(AOS_CMAT,AOS_DMAT,comp,real);
+AOS_CMATARITH_DEF(AOS_CMAT,AOS_DMAT,comp,real);
+AOS_LINALG_DEF(AOS_CMAT,AOS_DMAT,comp,real);
+AOS_MATINTERP_DEF(AOS_CMAT,AOS_DMAT,comp,real);
+AOS_MATIMAGE_DEF(AOS_CMAT,AOS_DMAT,comp,real);
+AOS_MATFFT_DEF(AOS_CMAT,AOS_DMAT,comp,real);
+AOS_CMATFFT_DEF(AOS_CMAT,AOS_DMAT,comp,real);
+AOS_FFT_DEF(AOS_CMAT,AOS_DMAT);
+AOS_CELLMATH_DEF(AOS_CMAT,AOS_DMAT,comp,real);
+AOS_MATBIN_DEF(AOS_CMAT,comp);
+AOS_SP_DEF(AOS_CMAT,comp,real,comp);
+AOS_SPBIN_DEF(AOS_CMAT,comp);
 #endif
-

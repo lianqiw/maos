@@ -103,6 +103,18 @@ static void sysutil_path(void **state){
 	char *defconf=stradd(config, "/default.conf", NULL);
 	assert_true(isfile(defconf));
 	free(defconf);
+	//the sub-folders of the configuration: files are found by name in any of them
+	freepath();
+	addpath_subdirs(0, config);
+	char *keck=search_file("keck.conf", 0);
+	char *expect_keck=stradd(config, "/systems/keck.conf", NULL);
+	assert_non_null(keck);
+	assert_string_equal(keck, expect_keck);
+	free(keck); free(expect_keck);
+	assert_null(search_file("default.conf", 0));//the folder itself is not added
+	addpath_subdirs(0, "/nonexistent-maos-dir");//no effect
+	addpath_subdirs(0, NULL);
+	freepath();
 	free(config);
 	assert_null(find_config("nonexistent-maos-config"));
 	//MAOS_CONFIG_PATH may point to the folder containing config or config itself

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_CUDA_PROP_WRAP_H
-#define AOS_CUDA_PROP_WRAP_H
+#ifndef AOS_CUDA_PROP_MAP_H
+#define AOS_CUDA_PROP_MAP_H
 #include "types.h"
 /**
    data to be used by kernel
@@ -30,7 +30,10 @@ struct map2map_t{
 	Real dispx, dispy;
 	Real xratio, yratio;
 	int nx, ny;
+	Real alpha;/*Amplitude scaling: cos(theta*dratio+aoi) of the input grid in the direction (1 by default), as prop_prep() in CPU.*/
 	int isreverse;/*Indicate this is an reverse*/
+	int edge;/*Some points are near the edge of the input: their stencil is clamped (bilinear) or cut and renormalized
+	           (cubic), or, for a reverse, the missing points are zero.*/
 	map2map_t* reverse;/*store pointer for the reversely prepared data.*/
 	map2map_t(){ /*This is not good. zeros out already initialized childs.*/
 		memset(this, 0, sizeof(*this));
@@ -64,8 +67,6 @@ typedef struct{
 	Real dispy;
 	Real xratio;
 	Real yratio;//nohelp
-	Real fx[9];//9 to avoid bank conflict
-	Real fy[9];
 }map2map_shared_t;
 
 __global__ void map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss,

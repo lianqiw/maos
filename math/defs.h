@@ -27,6 +27,7 @@
 #undef MAT_TYPE
 #undef XR
 #undef XC
+#undef XG
 #undef R
 #undef RD
 #undef FFTW
@@ -46,8 +47,13 @@
 #undef PSPCELL
 #undef M_SPT
 #undef EXPI
+#if defined(COMP_LONG) || defined(COMP_INT)
+#define COMP_INTEGER /*integer types: lmat and imat*/
+#endif
 #ifdef COMP_LONG
 #define X(A) l##A
+#elif defined(COMP_INT)
+#define X(A) i##A
 #else
 
 /*
@@ -57,22 +63,27 @@
 #ifndef COMP_SINGLE
 #ifndef COMP_COMPLEX 
 #define X(A) d##A
+#define XG(A) gpu_d##A /*the GPU version (gpu_ext.h)*/
 #else
 #define X(A) c##A
+#define XG(A) gpu_c##A
 #endif
 #define XR(A) d##A
 #define XC(A) c##A
 #else 
 #ifndef COMP_COMPLEX 
 #define X(A) s##A
+#define XG(A) gpu_s##A
 #else
 #define X(A) z##A
+#define XG(A) gpu_z##A
 #endif
 #define XR(A) s##A
 #define XC(A) z##A
 #endif
 #endif
-//Long Integers
+//Integers
+#ifdef COMP_INTEGER
 #ifdef COMP_LONG
 #define T long
 #define TD long
@@ -80,14 +91,24 @@
 #define RD long
 #define ABS labs
 #define FABS labs
+#define M_T M_LONG
+#define PRINT(A) info(" %ld",A);
+#else //COMP_INT
+#define T int
+#define TD int
+#define R int
+#define RD int
+#define ABS abs
+#define FABS abs
+#define M_T M_INT
+#define PRINT(A) info(" %d",A);
+#endif
 #define REAL(A) A
 #define REALC(A) A
 #define IMAG(A) 0
 #define CONJ(A) A
 #define ARG(A) 0
-#define M_T M_LONG
-#define PRINT(A) info(" %ld",A);
-#else //if COMP_LONG
+#else //if COMP_INTEGER
 
 #define MAT_TYPE
 
@@ -222,7 +243,7 @@ static inline int issp(const void* id){
 	return id?(*((const M_ID*)id)==M_SPT):0;
 }
 
-#endif //if COMP_LONG
+#endif //if COMP_INTEGER
 #define DO_PRAGMA(A...) _Pragma(#A)
 #if defined(COMP_COMPLEX) || _OPENMP < 201511
 #define OMP_SIMD(A...) //DO_PRAGMA(omp simd A) //simd is not available for complex numbers

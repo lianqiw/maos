@@ -131,7 +131,11 @@ function maybeDecompress(buffer) {
     return buffer;
   }
 }
-let session=1 //increment for each new plotting session
+//Parse one drawing message (a page) received from the scheduler into a drawData object. The buffer may be zstd
+//compressed (maybeDecompress). The format matches aos/draw.c and listen_draw() in tools/drawdaemon_io.c: a sequence
+//of DRAW_ENTRY, payload length, command, and payload (little endian). Floating point arrays use byteFloat bytes per
+//element (draw.float), which persists across messages. Parsing stops at draw.end; unknown commands are skipped
+//using the payload length. Errors are logged and the data parsed so far is returned.
 function procBuffer(rawBuffer) {
   //rawBuffer may be compressed.
   //console.log("Got ArrayBuffer data with bytes ", wsBuf.byteLength);
@@ -224,7 +228,6 @@ function procBuffer(rawBuffer) {
         break;
       case draw.fig:
         drawData.fig = getStr();
-        drawData.session=session
         break;
       case draw.name:
         drawData.name = getStr();
@@ -255,8 +258,6 @@ function procBuffer(rawBuffer) {
       case draw.final:
         //console.log("DRAW_FINAL");
         drawData.final=1;
-        drawData.session=session
-        session+=1
         break;
       case draw.float:
         byteFloat = getInt();
@@ -299,6 +300,8 @@ function procBuffer(rawBuffer) {
   }
   return drawData;
 }//function procbuffer
+//Make the x and y values of a line plot with x spacing dx. If cumPlot is set, y is replaced by its cumulative root
+//mean square starting from cumStart (a fraction of the length if less than 1, otherwise an index).
 function makeCumu(y, dx, cumStart, cumPlot){
   if(cumPlot){
     if(cumStart<0){
@@ -308,6 +311,7 @@ function makeCumu(y, dx, cumStart, cumPlot){
     }else {
       cumStart=Math.round(cumStart);
     }
+    if(cumStart>y.length) cumStart=y.length;//avoid negative array size
     let y2;
     if (byteFloat == 4) {//use slice to avoid byteoffset alignment error.
       y2 = new Float32Array(y.length-cumStart);
@@ -327,65 +331,101 @@ function makeCumu(y, dx, cumStart, cumPlot){
   }
 }
   
-function updateclim(data, layout, lpf) {
-  if(!lpf) lpf=1
-  //data is 2d
-  const dmin = data.reduce(
-    (m, row) => row.reduce(
-      (m, x) => Number.isFinite(x) ? Math.min(m, x) : m, m), Infinity
-  );
-
-  const dmax = data.reduce(
-      (m, row) => row.reduce(
-          (m, x) => Number.isFinite(x) ? Math.max(m, x) : m, m), -Infinity
-  );
-  //const dmin = Math.min(...data.filter(Number.isFinite));
-  //const dmax = Math.max(...data.filter(Number.isFinite));
-  
-  if (Number.isFinite(dmin) && Number.isFinite(dmax)){
-    if(!layout.clim || !layout.clim[0] || !layout.clim[1]){
-      layout.clim=[dmin,dmax];
-    //}else if(lpf<1){//use LPF
-      //layout.clim=[layout.clim[0]*(1.-lpf)+lpf*dmin, layout.clim[1]*(1.-lpf)+lpf*dmax]
-    }else{ //use hysteresis
-      let [cmin, cmax] = layout.clim;
-      const widthd=dmax-dmin
-      const widthc=cmax-cmin
-      const midd=(dmax+dmin)*0.5
-      const midc=(cmax+cmin)*0.5
-      if(Math.abs(widthc-widthd)<widthc*0.1 && Math.abs(midd-midc)>widthc*0.1){
-        //width change is small, but center shifts
-        cmin=midd-widthc*0.5
-        cmax=midd+widthc*0.5
-      }else{
-        const width = Math.min(widthd, widthc);
-        if(dmin<cmin-width*0.1){
-          cmin=dmin
-        }else if(lpf<1){
-          cmin=cmin*(1-lpf)+lpf*dmin
-        }else if(dmin>cmin+width*0.5){
-          cmin=dmin
-        }
-        if(dmax>cmax+width*0.1){
-          cmax=dmax
-        }else if(lpf<1){
-          cmax=cmax*(1-lpf)+lpf*dmax
-        }else if(dmax<cmax-width*0.5){
-          cmax=dmax
-        }
-        if(cmin>=cmax){
-          cmin=dmin
-          cmax=dmax
-        }
-      }
-      //console.log(now(), {cmin, cmax, dmin, dmax, clim:layout.clim})
-      layout.clim=[cmin, cmax]
-    }
-  }else if(!('clim' in layout)){
-    layout.clim=[null, null];
+//Automatic color limits (also in tools/drawdaemon_io.c, clim_update). To avoid changing the color bar often, the
+//limits stay fixed while the data fit. They widen at once when a frame exceeds them, and narrow only when the
+//range of the recent frames has become much smaller. They are the recent range with a margin, rounded outwards.
+const CLIM_PLO=0.005; //lower percentile of the data range
+const CLIM_PHI=0.995; //upper percentile of the data range. A few outlier pixels are shown saturated.
+const CLIM_NSAMPLE=4096; //number of pixels sampled to compute the percentiles
+const CLIM_PAD=0.1; //margin added on each side of the recent range, as a fraction of its width
+const CLIM_OVER=0.05; //the limits widen when a frame exceeds them by more than this fraction of the width
+const CLIM_SHRINK=0.6; //the limits narrow when the recent range needs less than this fraction of the width
+const CLIM_NBIN=16; //maximum number of time bins of the recent ranges
+const CLIM_NMIN=4; //the recent range covers at least this number of bins (frames, if they are slow)
+/**
+ * The CLIM_PLO and CLIM_PHI percentiles of the finite values of a 2-d array, using up to CLIM_NSAMPLE samples.
+ * Returns [lo, hi] with lo<hi, or null if there is no finite value.
+ */
+function climRange(data) {
+  const ny = data.length;
+  const nx = ny ? data[0].length : 0;
+  const stride = Math.max(1, Math.ceil(nx * ny / CLIM_NSAMPLE));
+  const v = [];
+  for (let i = 0; i < nx * ny; i += stride) {
+    const x = data[Math.floor(i / nx)][i % nx];
+    if (Number.isFinite(x)) v.push(x);
   }
-  return layout.clim;
+  if (!v.length) return null;
+  v.sort((a, b) => a - b);
+  let lo = v[Math.floor(CLIM_PLO * (v.length - 1))];
+  let hi = v[Math.ceil(CLIM_PHI * (v.length - 1))];
+  if (!(hi > lo)) {//all equal (or nearly): use the full range, or a small range around the value
+    lo = v[0]; hi = v[v.length - 1];
+    if (!(hi > lo)) {
+      const d = Math.abs(lo) * 1e-3 || 1e-6;
+      lo -= d; hi += d;
+    }
+  }
+  return [lo, hi];
 }
+/**Round the limits outwards to a step that is 1% to 10% of the width.*/
+function climRound(lim) {
+  const w = lim[1] - lim[0];
+  const step = Math.pow(10, Math.floor(Math.log10(w)) - 1);
+  return [Math.floor(lim[0] / step) * step, Math.ceil(lim[1] / step) * step];
+}
+/**
+ * Update the automatic color limits of a plot (state in layout.climState) with a new frame and return the
+ * limits to display. The recent range is that of the frames in the last tau seconds (or of the last frame if
+ * tau is 0). A frame that is plotted again (e.g., when switching pages) does not change the state.
+ */
+function updateclim(data, layout, tau, drawData) {
+  const st = layout.climState || (layout.climState = {});
+  if (st.drawData === drawData && st.display) return st.display;
+  st.drawData = drawData;
+  if (!(tau >= 0)) tau = 3;//e.g., the input is empty
+  const r = climRange(data);
+  if (!r) return st.display || [null, null];
+  const t = performance.now() / 1000;
+  const shape = data.length + 'x' + data[0].length;
+  if (!st.display || st.shape !== shape) {//first frame, or different data: start over
+    st.shape = shape;
+    st.bins = [];
+    st.display = null;
+  }
+  //record the range in time bins of tau/(CLIM_NBIN/2)
+  const bins = st.bins;
+  const last = bins[bins.length - 1];
+  if (last && t - last.t0 < tau * 2 / CLIM_NBIN) {
+    last.t1 = t;
+    last.lo = Math.min(last.lo, r[0]);
+    last.hi = Math.max(last.hi, r[1]);
+  } else {
+    bins.push({ t0: t, t1: t, lo: r[0], hi: r[1] });
+    if (bins.length > CLIM_NBIN) bins.shift();
+  }
+  const env = [r[0], r[1]];//the recent range
+  if (tau > 0) {
+    bins.forEach((b, i) => {
+      if (t - b.t1 <= tau || i >= bins.length - CLIM_NMIN) {
+        env[0] = Math.min(env[0], b.lo);
+        env[1] = Math.max(env[1], b.hi);
+      }
+    });
+  }
+  const pad = CLIM_PAD * (env[1] - env[0]);
+  const target = climRound([env[0] - pad, env[1] + pad]);
+  const d = st.display;
+  const w = d ? d[1] - d[0] : 0;
+  if (!d || r[0] < d[0] - CLIM_OVER * w || r[1] > d[1] + CLIM_OVER * w || target[1] - target[0] < CLIM_SHRINK * w) {
+    st.display = target;
+  }
+  return st.display;
+}
+//Convert a parsed drawData into plotly traces and update layout (title, axis labels, log scale, aspect ratio).
+//An image becomes a heatmap with manual (zlim) or automatic (updateclim) color limits, optionally in log scale.
+//Points with ny==2 are x-y pairs (markers if square), others are lines versus index times dx (or xRange), which may
+//be cumulative (makeCumu). Circles are added as closed lines. Returns the array of traces.
 function makeTraces(drawData, layout) {
   Object.assign(layout.title, {'text':('title' in drawData?drawData['title']:"")})
   Object.assign(layout.xaxis, { showgrid: true, showline: true, mirror: true, ticks: "inside", zeroline: false, 
@@ -407,7 +447,7 @@ function makeTraces(drawData, layout) {
       square = (nx>1 && ny>1)?1:2;
       let zdata=drawData.data;
       let zmin, zmax;
-      if(drawData.zim && drawData.zlimManual) {
+      if(drawData.zlim && drawData.zlimManual) {
         zmin=drawData.zlim[0];
         zmax=drawData.zlim[1];
         if(zmin<zmax){
@@ -416,11 +456,11 @@ function makeTraces(drawData, layout) {
       }      
       if(drawData.zlog) {
         zdata=zdata.map(row => row.map(val => (val>0)?Math.log10(val):null));
-        if(zmin) zmin=zmin>0?Math.log10(zmin):null
-        if(zmax) zmax=zmax>0?Math.log10(zmax):null
+        if(zmin!=null) zmin=zmin>0?Math.log10(zmin):null
+        if(zmax!=null) zmax=zmax>0?Math.log10(zmax):null
       }
-      if(!zmin || !zmax){
-        [zmin, zmax] = updateclim(zdata, layout, drawData.climLpf);
+      if(zmin==null || zmax==null || !(zmin<zmax)){//automatic limits (0 is a valid limit)
+        [zmin, zmax] = updateclim(zdata, layout, drawData.climTau, drawData);
       }
       let trace={z: zdata, type: 'heatmap', colorscale: 'Jet', showlegend: false, zmin: zmin, zmax: zmax};
       if (drawData.limit) {

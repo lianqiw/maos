@@ -150,7 +150,7 @@ void twfs_setup_RR(recon_t* recon, const parms_t* parms){
 	
 	if(recon->GRtwfs){
 		cellfree(recon->RRtwfs);
-		recon->RRtwfs=dcellpinv2(recon->GRtwfs, neai, parms->recon.twfs_svdthres, 0.1);
+		recon->RRtwfs=dcellpinv_thres(recon->GRtwfs, neai, parms->recon.twfs_svdthres, 0.1);
 	}
 
 	if(parms->save.setup){
@@ -184,6 +184,28 @@ void twfs_recon(sim_t* simu){
 		}
 		if(parms->save.extra){
 			zfarr_push(simu->save->restwfs, simu->wfsflags[itpowfs].gradout-1, Rmod);
+		}
+		if(parms->plot.run){//RMS of all modes and of spherical of each layer
+			const int nsph=parms->itwfssph>-1?1:0;
+			dmat *rms=dnew((1+nsph)*nlayer, 1);
+			const char **legend=mycalloc((1+nsph)*nlayer, const char *);
+			char *names=mycalloc(32*(1+nsph)*nlayer, char);
+			for(int ilayer=0; ilayer<nlayer; ilayer++){
+				const dmat *rmod=P(Rmod, ilayer);
+				for(int im=0; im<1+nsph; im++){
+					const int ind=ilayer*(1+nsph)+im;
+					if(rmod){
+						P(rms, ind)=(im==0?dnorm(rmod):fabs(PR(rmod, parms->itwfssph)))*1e9;
+					}
+					snprintf(names+32*ind, 32, "Layer %d %s", ilayer, im==0?"All":"Spherical");
+					legend[ind]=names+32*ind;
+				}
+			}
+			plot_history(&simu->twfs_hist, &simu->twfs_hist_isim, rms, simu->wfsisim, parms, (const char *const *)legend,
+				"Truth WFS Measurement", "Zernike RMS (nm)", "Truth WFS");
+			free(names);
+			free(legend);
+			dfree(rms);
 		}
 		if(parms->recon.twfs_offsetdm){
 			info_once("Step %5d: TWFS output to dmoff with gain %g every %d steps.\n", simu->wfsisim, simu->eptwfs, parms->powfs[itpowfs].dtrat);

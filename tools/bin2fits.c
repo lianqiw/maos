@@ -20,7 +20,7 @@
    Convert bin files to fits files. Supports matrix and zfarray of matrix.
 */
 
-#include "../lib/aos.h"
+#include "../math/mathdef.h"
 
 /**
    Convert each .bin file given on the command line to a .fits file with the

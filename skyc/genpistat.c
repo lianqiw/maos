@@ -69,14 +69,10 @@ static void* calc_pistat(void *pdata){
 		long msa=parms->maos.msa[ipowfs];/*in 1-d */
 		const long avgstart=100;
 		char fnwvf[PATH_MAX], fnpistat[PATH_MAX], fnphygrad[PATH_MAX], fnneaspec[PATH_MAX];
-		snprintf(fnwvf, PATH_MAX, "%s/wvfout/wvfout_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
-		snprintf(fnpistat, PATH_MAX, "%s/pistat/pistat_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
-		snprintf(fnphygrad, PATH_MAX, "%s/phygrad/phygrad_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
-		snprintf(fnneaspec, PATH_MAX, "%s/neaspec/neaspec_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
+		skyc_fn(fnwvf, parms, dirstart, "wvfout", seed, ipowfs, thetax, thetay);
+		skyc_fn(fnpistat, parms, dirstart, "pistat", seed, ipowfs, thetax, thetay);
+		skyc_fn(fnphygrad, parms, dirstart, "phygrad", seed, ipowfs, thetax, thetay);
+		skyc_fn(fnneaspec, parms, dirstart, "neaspec", seed, ipowfs, thetax, thetay);
 
 		if(zfexist("%s",fnwvf)&&(!zfexist("%s",fnpistat)||!zfexist("%s",fnphygrad)||!zfexist("%s",fnneaspec))){
 			dmat* mapply=dnew(2, 1);
@@ -139,7 +135,7 @@ static void* calc_pistat(void *pdata){
 						ccp(&wvfc, P(wvfi, isa, iwvl));
 						cembed(wvf, wvfc, 0);
 						cfft2(wvf, -1);
-						cabs22d(&psf, 0, wvf, 1);//peak in corner.
+						cabs2_to(&psf, 0, wvf, 1);//peak in corner.
 						dfftshift(psf);//peak in center
 
 						real grad[2]={0,0};
@@ -173,7 +169,7 @@ static void* calc_pistat(void *pdata){
 							ngsmod2wvf(wvfc, wvl, mapply, powfs+ipowfs, isa, thetax, thetay, parms);
 							cembed(wvf, wvfc, 0);
 							cfft2(wvf, -1);
-							cabs22d(&P(ppistat, isa, iwvl), 1, wvf, 1);
+							cabs2_to(&P(ppistat, isa, iwvl), 1, wvf, 1);
 						}
 					}
 
@@ -200,11 +196,11 @@ static void* calc_pistat(void *pdata){
 				for(int iwvl=0; iwvl<nwvl; iwvl++){
 					long i=isa+nsa*iwvl;
 					psf=P(pistat,i);//peak in corner
-					ccpd(&otf, psf);
+					ccp_real(&otf, psf);
 					cfft2(otf, -1);//turn to otf. peak in corner
 					ctilt(otf, P(pgmean, 0, isa)/dtheta[iwvl], P(pgmean, 1, isa)/dtheta[iwvl], 0);
 					cfft2i(otf, 1);//turn to psf, peak in corner
-					creal2d(&psf, 0, otf, 1);
+					creal_to(&psf, 0, otf, 1);
 				}
 			}
 			dfree(gmean);
@@ -306,7 +302,6 @@ void prep_bspstrehl(sim_s* simu){
 		}
 	}
 	for(int ipowfs=0; ipowfs<parms->maos.npowfs; ipowfs++){
-		long msa=parms->maos.msa[ipowfs];
 		long nsa=parms->maos.nsa[ipowfs];
 		long nwvl=parms->maos.nwvl;
 		dcell* strehlgrid=dcellnew(nsa, nwvl);
@@ -318,9 +313,7 @@ void prep_bspstrehl(sim_s* simu){
 			for(long gx=-ng; gx<=ng; gx++){
 				real thetax=gx*ngsgrid;
 				char fnpistat[PATH_MAX];
-				snprintf(fnpistat, PATH_MAX,
-					"%s/pistat/pistat_seed%ld_sa%ld_x%g_y%g",
-					dirstart, seed, msa, thetax, thetay);
+				skyc_fn(fnpistat, parms, dirstart, "pistat", seed, ipowfs, thetax, thetay);
 
 				if(zfexist("%s",fnpistat)){
 					dcell* tmp=dcellread("%s", fnpistat);
@@ -377,7 +370,6 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 			P(nonlin, ipowfs)=dcellread("%s", fnnonlin);
 		} else{
 			dcell* avgpi=0;
-			const long msa=parms->maos.msa[ipowfs];
 			const long nsa=parms->maos.nsa[ipowfs];
 			const long pixpsa=parms->skyc.pixpsa[ipowfs];
 			const real pixtheta=parms->skyc.pixtheta[ipowfs];
@@ -385,13 +377,13 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 			for(int isa=0; isa<nsa; isa++){
 				pixpsas[isa]=pixpsa;
 			}
-			dcell* i0=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gx=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gy=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* i0s=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gxs=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gys=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* is=dcellnew3(nsa, 1, pixpsas, pixpsas);
+			dcell* i0=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gx=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gy=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* i0s=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gxs=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gys=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* is=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
 			dcell* mtche=0;
 			dmat* sanea=0;
 			ccell* otf1=ccellnew(nsa, nwvl);
@@ -419,8 +411,7 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 				for(int rx=-1; rx<=1; rx++){
 					for(int ry=-1; ry<=1; ry++){
 						if(ig==0?(abs(rx)+abs(ry))!=0:(abs(rx)+abs(ry))!=1) continue;
-						snprintf(fnpistat, PATH_MAX, "%s/pistat/pistat_seed%ld_sa%ld_x%g_y%g",
-							dirstart, seed, msa, ig*ngsgrid*rx, ig*ngsgrid*ry);
+						skyc_fn(fnpistat, parms, dirstart, "pistat", seed, ipowfs, ig*ngsgrid*rx, ig*ngsgrid*ry);
 						if(!zfexist("%s",fnpistat)){
 							error("%s doesn't exist\n", fnpistat);
 						} else{
@@ -440,7 +431,7 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 					/*Assume each WVL has same weighting*/
 						for(long iwvl=0; iwvl<nwvl; iwvl++){
 							psf2i0gxgy(P(i0,isa), P(gx,isa), P(gy,isa), P(pavgpi, isa, iwvl), powfs[ipowfs].dtf+iwvl, 1);
-							ccpd(&P(otf1,isa,iwvl), P(pavgpi, isa, iwvl));
+							ccp_real(&P(otf1,isa,iwvl), P(pavgpi, isa, iwvl));
 							cfft2(P(otf1,isa,iwvl), -1);//turn to otf, peak in corner
 						}
 					}
@@ -476,10 +467,9 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 								for(long iwvl=0; iwvl<nwvl; iwvl++){
 									ccp(&P(otf2,isa,iwvl), P(otf1,isa,iwvl));
 									ctilt(P(otf2,isa,iwvl), sx/dtheta[iwvl], sy/dtheta[iwvl], 0);
-									ccwm(P(otf2,isa,iwvl), powfs[ipowfs].dtf[iwvl].nominal);
-									cfft2i(P(otf2,isa,iwvl), 1);//turn to psd space
-									dspmulcreal(P(P(is,isa)), powfs[ipowfs].dtf[iwvl].si,
-										P(P(otf2,isa,iwvl)), sig);
+									ccwmd(P(otf2,isa,iwvl), P(powfs[ipowfs].dtf[iwvl].nominal, 0));
+									//cfft2i(): scaled by 1/(ncomp*ncomp)
+									dtf_otf2ints(P(is,isa), &powfs[ipowfs].dtf[iwvl], 0, 0, P(otf2,isa,iwvl), sig/(real)(ncomp*ncomp));
 								}
 								dmulvec(sout, P(mtche,isa), P(P(is,isa)), 1);
 #if SCAN

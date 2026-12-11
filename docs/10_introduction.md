@@ -133,7 +133,7 @@ The source code is organized in layers, each using only the ones above it:
 - `math`: numerical data structures (dense and sparse matrices, cell arrays,
   coordinates `loc_t`, maps `map_t`) and their functions, with wrappers for
   BLAS, LAPACK, FFTW, and CHOLMOD.
-- `lib`: adaptive optics building blocks such as turbulence generation, ray
+- `aos`: adaptive optics building blocks such as turbulence generation, ray
   tracing, WFS and DM models, and the configuration file parser. It is also
   built as `aolib.so` for use from Python.
 - `cuda`: the GPU versions of the simulation and reconstruction code.

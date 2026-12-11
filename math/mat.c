@@ -19,6 +19,10 @@
 #include "random.h"
 #include "mathdef.h"
 #include "defs.h"/*Defines T, X, etc */
+/**
+   \file mat.c
+   Creating, referencing, copying, resizing, and showing arrays and cell arrays (containers).
+*/
 
 /**
    The only function that allocates memory for the matrix object. It ensures that all
@@ -49,7 +53,7 @@ static int X(init_do)(X(mat) **pout, long nx, long ny, T *p, mem_t *mem){
 		ny=0;
 	}
 	
-	if(out->id && (out->id&M_T)!=M_T){
+	if(out->id && (out->id&0xFFFF)!=M_T){//the lower 16 bits are the numerical type (loc_t/map_t have flags above)
 		error("Mismatch: pout is of type %u, expect %u.\n", out->id, M_T);
 		return -1;
 	}else if(out->id && out->p){//data exists. check dimension
@@ -166,7 +170,7 @@ void X(free_content)(X(mat)* A){
 		if(A->fp) {zfclose(A->fp); A->fp=NULL;}
 		mem_unref(&A->mem);//takes care of freeing memory.
 		if(A->deinit) A->deinit((cell*)A);//for derived types
-#ifndef COMP_LONG
+#ifndef COMP_INTEGER
 		if(A->fft) {X(fft_free_plan)(A->fft); A->fft=NULL;}
 #endif
 		if(A->keywords) {free(A->keywords); A->keywords=NULL;}
@@ -207,7 +211,6 @@ X(mat)* X(ref_reshape)(const X(mat)* in, long nx, long ny){
 	}
 	return out;
 }
-
 /**
    creat a reference to an existing matrix. header is duplicated if exists.
 
@@ -220,7 +223,6 @@ X(mat) *X(ref)(const X(mat) *in){
 	if(out&&in->keywords) out->keywords=strdup(in->keywords);
 	return out;
 }
-
 /**
    creat a new matrix referencing columns in existing
    matrix. reference counted. 
@@ -374,10 +376,12 @@ int X(resize)(X(mat)* A, long nx, long ny){
 		}
 		A->nx=nx;
 		A->ny=ny;
+#ifndef COMP_INTEGER
+		if(A->fft) {X(fft_free_plan)(A->fft); A->fft=NULL;}//the plan refers to the old buffer and size
+#endif
 	}
 	return 0;
 }
-
 /**
    Concatenate two matrixes into 1 along "dim" (1 for x, 2 for y)
 
@@ -489,7 +493,6 @@ void X(cp)(X(mat)** out0, const X(mat)* in){
 		X(zero)(*out0);
 	}
 }
-
 /**
    duplicate a matrix including keywords. The caller owns the result.
 
@@ -502,7 +505,6 @@ X(mat)* X(dup)(const X(mat)* in){
 	X(cp)(&out, in);
 	return out;
 }
-
 /**
    transpose a matrix into a newly allocated one.
 
@@ -535,7 +537,6 @@ void X(set)(X(mat)* A, const T val){
 		P(A, i)=val;
 	}
 }
-
 /**
    display the content of a matrix, labeled by the printf-style format, with
    info(). Output is truncated to 20 rows and 12 columns (100 elements for a vector).
@@ -683,323 +684,6 @@ int X(flip)(X(mat)* A, int axis){
 	return 0;
 }
 /**
-   Calculate sum of all the elements in A.
-
-   @param[in] A The matrix.
-   @return The sum; 0 if A is invalid.
-*/
-T X(sum)(const X(mat)* A){
-	T v=0;
-	if(check_mat(A)){
-		v=X(vecsum)(P(A), PN(A));
-	}
-	return v;
-}
-/**
-   Calculate average of all the elements in A.
-
-   @param[in] A The matrix.
-   @return The average; 0 if A is NULL.
-*/
-T X(mean)(const X(mat) *A){
-	if(!A) return 0;
-	return X(sum)(A)/(R)PN(A);
-}
-/**
-   compute the trace (sum of diagonal elements)
-
-   @param[in] A The matrix.
-   @return The trace; 0 if A is invalid.
-*/
-T X(trace)(const X(mat)* A){
-	TD trace=0;
-	if(check_mat(A)){
-		long n=MIN(A->nx, A->ny);
-		for(long i=0; i<n; i++){
-			trace+=P(A, i, i);
-		}
-	}
-	return (T)trace;
-}
-
-#ifndef COMP_COMPLEX
-/**
-   qsort comparison function for ascending order.
-
-   @param[in] pA The first value.
-   @param[in] pB The second value.
-   @return 1, 0, or -1 if *A is greater than, equal to, or less than *B.
-*/
-static int sort_ascend(const void* pA, const void* pB){
-	const T A=*(const T*)pA;
-	const T B=*(const T*)pB;
-	return (A>B)-(A<B);
-}
-/**
-   qsort comparison function for descending order.
-
-   @param[in] pA The first value.
-   @param[in] pB The second value.
-   @return -1, 0, or 1 if *A is greater than, equal to, or less than *B.
-*/
-static int sort_descend(const void* pA, const void* pB){
-	const T A=*(const T*)pA;
-	const T B=*(const T*)pB;
-	return (A<B)-(A>B);
-}
-/**
-  Sort all columns of A, in ascending order if ascend is non zero, otherwise in descending order.
-
-  @param[in,out] A The matrix sorted in place.
-  @param[in] ascend Non zero for ascending order, otherwise descending.
-*/
-void X(sort)(X(mat)* A, int ascend){
-	if(!check_mat(A)) return;
-	for(int i=0; i<A->ny; i++){
-		qsort(PCOL(A, i), A->nx, sizeof(R), ascend?sort_ascend:sort_descend);
-	}
-}
-
-/**
-   Find unique values and sort them.
-
-   @param[in] input Input array.
-   @param[in] ascend Non zero for ascending order, otherwise descending.
-   @return Newly allocated vector of unique values; the caller frees it.
-*/
-X(mat) *X(unique)(const X(mat) *input, int ascend){
-	X(mat) *output=X(new)(PN(input), 1);//unique dtrats
-	int nout=0;
-	for(int ix=0; ix<PN(input); ix++){
-		int found=0;
-		for(int jx=0; jx<nout; jx++){
-			if(P(output,jx)==P(input,ix)){
-				found=1; break;
-			}
-		}
-		if(!found){
-			P(output,nout)=P(input,ix);
-			nout++;
-		}
-	}
-	X(resize)(output, nout, 1);
-	X(sort)(output, ascend);//from fast to slow
-	return output;
-}
-#endif
-/**
-   find the maximum and minimum value
-
-   @param[in] A The matrix.
-   @param[out] max The maximum value. May be NULL.
-   @param[out] min The minimum value. May be NULL.
-*/
-void X(maxmin)(const X(mat)*A, R*max, R*min){
-	if(!check_mat(A)) return ;
-	X(vecmaxmin)(P(A), PN(A), max, min);
-}
-/**
-   find the maximum value
-
-   @param[in] A The matrix.
-   @return The maximum value; 0 if A is invalid or empty.
-*/
-R X(max)(const X(mat)* A){
-	if(!check_mat(A)) return 0;
-	R max=0, min=0;//returned if A is empty
-	X(vecmaxmin)(P(A), PN(A), &max, &min);
-	return max;
-}
-
-/**
-   find the minimum value
-
-   @param[in] A The matrix.
-   @return The minimum value; 0 if A is invalid or empty.
-*/
-R X(min)(const X(mat)* A){
-	if(!check_mat(A)) return 0;
-	R max=0, min=0;//returned if A is empty
-	X(vecmaxmin)(P(A), PN(A), &max, &min);
-	return min;
-}
-/**
-   find the maximum of abs of all elements
-
-   @param[in] A The matrix.
-   @return The maximum absolute value; 0 if A is invalid.
-*/
-R X(maxabs)(const X(mat)* A){
-	if(!check_mat(A)) return 0;
-	return X(vecmaxabs)(P(A), PN(A));
-}
-/**
-   compute the sum of abs of all elements
-
-   @param[in] A The matrix.
-   @return The sum of absolute values; 0 if A is invalid.
-*/
-R X(sumabs)(const X(mat)* A){
-	if(!check_mat(A)) return 0;
-	R out=0;
-	for(long i=0; i<PN(A); i++){
-		out+=ABS(P(A, i));
-	}
-	return out;
-}
-/**
-   compute the sum of A.*A
-
-   @param[in] A The matrix.
-   @return The sum of squared absolute values; 0 if A is invalid.
-*/
-R X(sumsq)(const X(mat)* A){
-	if(!check_mat(A)) return 0;
-	R out=0;
-	for(long i=0; i<PN(A); i++){
-		out+=ABS2(P(A, i));
-	}
-	return out;
-}
-/**
-   compute the sum of (A-B)^2
-
-   @param[in] A The first matrix.
-   @param[in] B The second matrix with the same dimension.
-   @return The sum of squared absolute differences; -1 if the inputs are invalid.
-*/
-R X(sumdiffsq)(const X(mat)* A, const X(mat)* B){
-	if(!check_mat(A)||!check_mat(B)||!check_match(A, B)) return -1;
-	RD out=0;
-	for(long i=0; i<PN(A); i++){
-		out+=ABS2(P(A, i)-P(B, i));
-	}
-	return (R)out;
-}
-
-
-/**
-   shift frequency components by n/2
-
-   @param[in,out] A The matrix shifted in place. Dimensions should be even.
-*/
-void X(fftshift)(X(mat)* A){
-	if(!check_mat(A)) return;
-	long i;
-	const long nx=A->nx;
-	const long ny=A->ny;
-	if((nx&1)==1){
-		warning_once("nx=%ld is not multiple of 2\n", nx);
-	}
-	const long nx2=nx/2;
-	const long ny2=ny/2;
-	const long nx2d=nx2*sizeof(T);
-	T* tmp=(T*)malloc(nx2d);
-	T* data=P(A);
-	if(ny==1){
-		memcpy(tmp, data, nx2d);
-		memcpy(data, data+nx2, nx2d);
-		memcpy(data+nx2, tmp, nx2d);
-	} else{
-		assert((ny&1)==0);
-		for(i=0; i<ny2; i++){
-			memcpy(tmp, data+i*nx, nx2d);
-			memcpy(data+i*nx, data+(i+ny2)*nx+nx2, nx2d);
-			memcpy(data+(i+ny2)*nx+nx2, tmp, nx2d);
-			memcpy(tmp, data+i*nx+nx2, nx2d);
-			memcpy(data+i*nx+nx2, data+(i+ny2)*nx, nx2d);
-			memcpy(data+(i+ny2)*nx, tmp, nx2d);
-		}
-	}
-
-	free(tmp);
-}
-
-/**
-   reorder B and embed/crop into center of A .
-
-   \verbatim
-   4 * * 3
-   * * * *
-   * * * *
-   2 * * 1
-   \endverbatim
-   to
-   \verbatim
-   1 2
-   3 4
-   \endverbatim
-
-   @param[out] A Output matrix. Zeroed if larger than B.
-   @param[in] B Input matrix. Must not share memory with A.
-   @return 0 on success, -1 if the inputs are invalid or A and B share memory.
-*/
-int X(cpcorner2center)(X(mat)* A, const X(mat)* B){
-	if(!check_mat(A)||!check_mat(B) || P(A)==P(B)) return -1;
-	const long Anx=A->nx;
-	const long Any=A->ny;
-	const long Bnx=B->nx;
-	const long Bny=B->ny;
-	if(Anx>Bnx||Any>Bny){
-		X(zero)(A);
-	}
-	if(!((Anx&1)==0&&(Any&1)==0&&(Bnx&1)==0&&(Bny&1)==0)){
-		warning("Arrays with odd index may not work as expected\n");
-	}
-	const long ny2=MIN(Any, Bny)>>1;
-	const long nx2=MIN(Anx, Bnx)>>1;
-	const long xoff=Anx/2-nx2;
-	const long yoff=Any/2-ny2;
-	const size_t nx2d=nx2*sizeof(T);
-	for(long i=0; i<ny2; i++){
-		memcpy(&P(A, xoff, 		yoff+i), 	 &P(B, Bnx-nx2,	Bny-ny2+i), nx2d);
-		memcpy(&P(A, xoff+nx2, 	yoff+i),	 &P(B, 0, 	  	Bny-ny2+i), nx2d);
-		memcpy(&P(A, xoff, 		yoff+i+ny2), &P(B, Bnx-nx2,	i), 		nx2d);
-		memcpy(&P(A, xoff+nx2, 	yoff+i+ny2), &P(B, 0, 		i), 		nx2d);
-	}
-	return 0;
-}
-
-/**
-   cyclic shift A by nx and ny to B.
-   \verbatim
-   4   3     1   2
-
-   2   1 to  3   4
-   \endverbatim
-
-   @param[in,out] B0 Output matrix. Allocated if NULL; otherwise its dimension must match A.
-   @param[in] A Input matrix. Must not share memory with *B0.
-   @param[in] sx Shift along x (rows).
-   @param[in] sy Shift along y (columns).
-   @return 0 on success, -1 if A is invalid or shares memory with *B0.
-*/
-int X(shift)(X(mat)** B0, const X(mat)* A, int sx, int sy){
-	if(!check_mat(A)) return -1;
-	if(X(init)(B0, A->nx, A->ny)) return -1;
-	X(mat)* B=*B0;
-	if(P(B)==P(A)) return -1;
-	const long nx=A->nx;
-	const long ny=A->ny;
-	sx=(int)(sx%nx); if(sx<0) sx+=nx;
-	sy=(int)(sy%ny); if(sy<0) sy+=ny;
-	if(sx!=0||sy!=0){
-		long dy=ny-sy;
-		long dx=nx-sx;
-		for(long iy=0; iy<sy; iy++){
-			memcpy(&P(B, 0, iy), &P(A, dx, iy+dy), sx*sizeof(T));/*3 */
-			memcpy(&P(B, sx, iy), &P(A, 0, iy+dy), dx*sizeof(T));/*4 */
-		}
-		for(long iy=sy; iy<ny; iy++){
-			memcpy(&P(B, 0, iy), &P(A, dx, iy-sy), sx*sizeof(T));/*1 */
-			memcpy(&P(B, sx, iy), &P(A, 0, iy-sy), dx*sizeof(T));/*2 */
-		}
-	} else{
-		X(cp)(B0, A);
-	}
-	return 0;
-}
-/**
    cast a cell object to actual cell after checking.
 
    @param[in] A The cell object.
@@ -1024,7 +708,7 @@ X(cell)* X(cell_cast)(const cell* A){
    @param[in] A The cell to copy the shape from.
    @return Newly allocated zero cell with continuous memory; the caller frees it. NULL if A is NULL.
 */
-X(cell)* X(cellnew2)(const X(cell)* A){
+X(cell)* X(cellnew_like)(const X(cell)* A){
 	if(!A) return NULL;
 	X(cell)* out=X(cellnew)(A->nx, A->ny);
 	long tot=0;
@@ -1045,7 +729,6 @@ X(cell)* X(cellnew2)(const X(cell)* A){
 	}
 	return out;
 }
-
 /**
    Create an new cell with matrix specified. Each block is stored continuously in memory.
 
@@ -1055,7 +738,7 @@ X(cell)* X(cellnew2)(const X(cell)* A){
    @param[in] nny Number of columns of each block, nx*ny entries. A negative pointer value -m means all blocks have m columns. NULL means 1.
    @return Newly allocated zero cell; the caller frees it.
 */
-X(cell)* X(cellnew3)(long nx, long ny, long* nnx, long* nny){
+X(cell)* X(cellnew_dims)(long nx, long ny, long* nnx, long* nny){
 	long tot=0;
 	for(long i=0; i<nx*ny; i++){
 		long mx=(long)nnx>0?nnx[i]:(-(long)nnx);
@@ -1086,8 +769,8 @@ X(cell)* X(cellnew3)(long nx, long ny, long* nnx, long* nny){
 */
 X(cell)* X(cellnew_same)(long nx, long ny, long mx, long my){
 	if(my){
-		return X(cellnew3)(nx, ny, (long*)-mx, (long*)-my);
-	}else{//nny=NULL means 1 column in X(cellnew3)
+		return X(cellnew_dims)(nx, ny, (long*)-mx, (long*)-my);
+	}else{//nny=NULL means 1 column in X(cellnew_dims)
 		X(cell)* out=X(cellnew)(nx, ny);
 		for(long i=0; i<nx*ny; i++){
 			P(out, i)=X(new)(mx, 0);
@@ -1100,8 +783,8 @@ X(cell)* X(cellnew_same)(long nx, long ny, long mx, long my){
 
    @param[in] nx Number of rows of the cell.
    @param[in] ny Number of columns of the cell.
-   @param[in] nnx Number of rows of each block. See X(cellnew3).
-   @param[in] nny Number of columns of each block. See X(cellnew3).
+   @param[in] nnx Number of rows of each block. See X(cellnew_dims).
+   @param[in] nny Number of columns of each block. See X(cellnew_dims).
    @param[in] keywords Keywords to save with the data. May be NULL.
    @param[in] format printf style format of the file name. A leading - disables saving.
    @return Newly allocated cell; the caller frees it. NULL if nx or ny is 0.
@@ -1110,7 +793,7 @@ X(cell)* X(cellnew_file)(long nx, long ny, long* nnx, long* nny, const char* key
 	if(!nx||!ny) return NULL;
 	format2fn;
 	if(fn&&fn[0]=='-') fn=NULL;//leading - disables filename.
-	X(cell)* out=X(cellnew3)(nx, ny, nnx, nny);
+	X(cell)* out=X(cellnew_dims)(nx, ny, nnx, nny);
 	if(out&&keywords) out->keywords=strdup(keywords);
 	if(disable_save&&!IS_SHM(fn))fn=NULL;
 	if(out && fn) {
@@ -1130,7 +813,7 @@ X(cell)* X(cellnew_file)(long nx, long ny, long* nnx, long* nny, const char* key
    @param[in] format printf style format of the file name. A leading - disables saving.
    @return Newly allocated cell; the caller frees it. NULL if nx or ny is 0.
 */
-X(cell)* X(cellnewsame_file)(long nx, long ny, long mx, long my, const char* keywords, const char* format, ...){
+X(cell)* X(cellnew_same_file)(long nx, long ny, long mx, long my, const char* keywords, const char* format, ...){
 	if(!nx||!ny) return NULL;
 	format2fn;
 	if(fn&&fn[0]=='-') fn=NULL;//leading - disables filename.
@@ -1162,7 +845,6 @@ X(cell)* X(cellref)(const X(cell)* in){
 	if(in->keywords) out->keywords=strdup(in->keywords);
 	return out;
 }
-
 /**
    setting all elements of a cell to val.
 
@@ -1176,7 +858,6 @@ void X(cellset)(X(cell)* dc, T val){
 		}
 	}
 }
-
 /**
    transpose a cell object, including each element.
 
@@ -1193,7 +874,6 @@ X(cell)* X(celltrans)(const X(cell)* A){
 	}
 	return B;
 }
-
 /**
    reduce nx*ny cell matrix to 1*ny if dim=1 and nx*1 if dim=2 by merging the cells.
 
@@ -1247,7 +927,6 @@ X(cell)* X(cellreduce)(const X(cell)* A, int dim){
 	free(nys);
 	return out;
 }
-
 /**
    drop empty rows or columns. size of *A0 is changed.
 
@@ -1331,8 +1010,6 @@ void X(celldropempty)(X(cell)** A0, int dim){
 	}
 
 }
-
-
 /**
    convert a vector to cell using dimensions specified in dims. Reference the vector
 
@@ -1364,7 +1041,6 @@ X(cell)* X(2cellref)(const X(mat)* A, long* dims, long ndim){
 	}
 	return B;
 }
-
 /**
    make A a cell array using shape information from ref if *B is NULL.
 
@@ -1429,9 +1105,6 @@ void X(2cell)(X(cell)** B, const X(mat)* A, const X(cell)* ref){
 	free(nxs);
 	free(nys);
 }
-
-
-
 /**
    Create a new sub cell matrix of nx*ny starting from(sx,sy)
 
@@ -1462,7 +1135,6 @@ X(cell)* X(cellsub)(const X(cell)* in, long sx, long nx, long sy, long ny){
 	}
 	return out;
 }
-
 /**
    input is nsa*ncol cell. each cell has npix=nx*ny elements. Extract icol of cell as npix*nsa array.
 
@@ -1499,30 +1171,115 @@ X(mat)* X(cell_col)(X(cell)* input, long icol){
 	}
 }
 /**
-   create sum of all the elements in A.
+   duplicate a X(cell) object.
 
-   @param[in] A The cell.
-   @return The sum of all elements of all matrices; 0 if A is empty.
+   @param[in] in The cell to duplicate.
+   @return The deep copy. Newly allocated; the caller frees it.
 */
-T X(cellsum)(const X(cell)* A){
-	if(isempty(A)) return 0;
-	T v=0;
-	for(long i=0; i<PN(A); i++){
-		v+=X(sum)(P(A, i));
+X(cell)* X(celldup)(const X(cell)* in){
+	X(cell)* out=NULL;
+#ifdef COMP_INTEGER
+	if(in){
+		out=X(cellnew)(NX(in), NY(in));
+		for(long i=0; i<PN(in); i++){
+			P(out, i)=X(dup)(P(in, i));
+		}
+		if(in->keywords) out->keywords=strdup(in->keywords);
 	}
-	return v;
+#else
+	X(cellcp)(&out, in);//also handles the memory layout and keywords of the blocks
+#endif
+	return out;
 }
 /**
-   return sum of each cell in a X(mat)
+   concatenate two cell matrices along dimenstion 'dim'.
 
-   @param[in] A The cell.
-   @return Newly allocated matrix of the same shape as A with the sum of each element; the caller frees it. NULL if A is empty.
+   @param[in] A The first cell.
+   @param[in] B The second cell.
+   @param[in] dim 1: along x, 2: along y.
+   @return The concatenated cell. Newly allocated; the caller frees it.
 */
-X(mat)* X(cellsum_each)(const X(cell)* A){
-	if(isempty(A)) return 0;
-	X(mat) *B=X(new)(NX(A), NY(A));
-	for(long i=0; i<PN(A); i++){
-		P(B,i)+=X(sum)(P(A, i));
+X(cell)* X(cellcat)(const X(cell)* A, const X(cell)* B, int dim){
+	if(!A){
+		if(B) return X(celldup)(B); 
+		else return NULL;
+	}		
+	X(cell)* out=X(celldup)(A);
+	X(cellcat_to)(&out, B, dim);
+	return out;
+}
+/**
+   Concatenate cell B into A along dimension 'dim'.
+
+   @param[in,out] pA The cell A, extended in place. Set to a copy of B if NULL.
+   @param[in] B The cell to append. Its blocks are duplicated.
+   @param[in] dim 1: along x, 2: along y.
+*/
+void X(cellcat_to)(X(cell)** pA, const X(cell)* B, int dim){
+	if(!B) return;
+	if(!pA){error("A must not be NULL\n"); return;}
+	if(!*pA){*pA=X(celldup)(B);	return; }
+	X(cell)*A=*pA;
+	if(A->m){
+		warning("cellcat2 require A->m to be unset. freed.");
+		X(free)(A->m);
 	}
-	return B;
+	if(dim==1){/*along x. */
+		if(A->ny!=B->ny){
+			error("Mismatch: A is (%ld, %ld), B is (%ld, %ld)\n",
+				A->nx, A->ny, B->nx, B->ny);
+			return;
+		}
+		long xoff=A->nx;
+		cellresize(A, NX(A)+NX(B),NY(A));
+		for(long iy=0; iy<A->ny; iy++){
+			for(long ix=0; ix<B->nx; ix++){
+				P(A, ix+xoff, iy)=X(dup)(P(B, ix, iy));
+			}
+		}
+	} else if(dim==2){/*along y. */
+		if(A->nx!=B->nx){
+			error("Mismatch. A is (%ld, %ld), B is (%ld, %ld)\n",
+				A->nx, A->ny, B->nx, B->ny);
+			return;
+		}
+		long yoff=A->ny;
+		cellresize(A, NX(A), NY(A)+NY(B));
+		for(long iy=0; iy<B->ny; iy++){
+			for(long ix=0; ix<B->nx; ix++){
+				P(A, ix, iy+yoff)=X(dup)(P(B, ix, iy));
+			}
+		}
+	} else{
+		error("Invalid dim\n");
+	}
+}
+/**
+   concatenate coresponding elements of each X(cell). They must
+   have the same shape.
+
+   @param[in] A The first cell.
+   @param[in] B The second cell.
+   @param[in] dim 1: along x, 2: along y.
+   @return The cell of concatenated blocks. Newly allocated; the caller frees it.
+*/
+X(cell)* X(cellcat_each)(const X(cell)* A, const X(cell)* B, int dim){
+	if(!A){
+		if(!B){
+			return NULL;
+		} else{
+			return X(celldup)(B);
+		}
+	} else if(!B){
+		return X(celldup)(A);
+	}
+	if(A->nx!=B->nx||A->ny!=B->ny){
+		error("Mismatch: (%ld %ld), (%ld %ld)\n", A->nx, A->ny, B->nx, B->ny);
+		return NULL;
+	}
+	X(cell)* out=X(cellnew)(A->nx, A->ny);
+	for(long ix=0; ix<A->nx*A->ny; ix++){
+		P(out, ix)=X(cat)(P(A, ix), P(B, ix), dim);
+	}
+	return out;
 }

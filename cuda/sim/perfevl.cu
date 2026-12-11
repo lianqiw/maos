@@ -19,6 +19,7 @@
 #include "accphi.h"
 #include "cudata.h"
 #include "perf.h"
+#include "../aos/draw.h"
 #if  defined(__cplusplus) && !USE_CPP
 extern "C"{
 #endif
@@ -39,282 +40,13 @@ extern "C"{
 #else
 #define ctoc(A) toc2(A)
 #endif
-/**Number of thread in a block. (for reduction).*/
-const int TT_NBX=128;
-/**
-   Accumulate the amplitude weighted inner products needed for piston/tip/tilt
-   decomposition: cc={sum(amp*phi*phi), sum(amp*phi), sum(amp*phi*x),
-   sum(amp*phi*y)}. Requires blockDim.x==TT_NBX.
-
-   @param[in,out] cc Coefficients (4 elements), accumulated into. Must be zeroed by the caller.
-   @param[in] loc Location of points.
-   @param[in] nloc Number of points.
-   @param[in] phi Phase at every point.
-   @param[in] amp Amplitude at every point.
-*/
-__global__ static void calc_ptt_do(Real* cc, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
-	const Real* restrict amp){
-	__shared__ Real ccb[4][TT_NBX];
-
-	for(int i=0; i<4; i++){
-		ccb[i][threadIdx.x]=0.f;
-	}
-	int istep=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<nloc; i+=istep){
-		const Real tmp=phi[i]*amp[i];
-		ccb[0][threadIdx.x]+=tmp*phi[i];
-		ccb[1][threadIdx.x]+=tmp;
-		ccb[2][threadIdx.x]+=tmp*loc[i][0];
-		ccb[3][threadIdx.x]+=tmp*loc[i][1];
-	}
-	for(int step=(blockDim.x>>1);step>0;step>>=1){
-		__syncthreads();
-		if(threadIdx.x<step){
-			for(int i=0; i<4; i++){
-				ccb[i][threadIdx.x]+=ccb[i][threadIdx.x+step];
-			}
-		}
-	}
-	__syncthreads();
-	if(threadIdx.x<4){
-		atomicAdd(&cc[threadIdx.x], ccb[threadIdx.x][0]);
-	}
-}
-/**
-   wraps calc_ptt_do. cc is zeroed first.
-
-   @param[out] cc Coefficients (4 elements) in device memory.
-   @param[in] loc Location of points.
-   @param[in] nloc Number of points.
-   @param[in] phi Phase at every point.
-   @param[in] amp Amplitude at every point.
-   @param[in] stream CUDA stream.
-*/
-static void calc_ptt(Real* cc, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
-	const Real* restrict amp, stream_t& stream){
-	DO(cudaMemsetAsync(cc, 0, 4*sizeof(Real), stream));
-	calc_ptt_do<<<DIM(nloc, TT_NBX), 0, stream>>>
-		(cc, loc, nloc, phi, amp);
-}
-/**
-   Let M be the modal matrix of pistion/tip/tilt. From ccb, which contains
-   phi'*diag(amp)*phi and M'*diag(amp)*phi computed by calc_ptt_do where amp is
-   the amptliude weighting, compute the piston/tip/tilt coefficients and the
-   residual wavefront variance.
-
-   @param[out] rmsout If not NULL, receives (piston removed, tip/tilt, piston/tip/tilt removed) variance.
-   @param[out] coeffout If not NULL, receives the piston/tip/tilt coefficients.
-   @param[in] ipcc Inverse of piston mode norm.
-   @param[in] imcc Inverse of piston/tip/tilt mode covariance.
-   @param[in] ccb Inner products computed by calc_ptt_do (4 elements).
-   @return 1 if the sanity check fails (variance is negative), otherwise 0.
-*/
-static int calc_ptt_post(real* rmsout, real* coeffout, const real ipcc, const dmat* imcc, const Real* ccb){
-	real coeff[3];
-	real tot=ccb[0];
-	coeff[0]=ccb[1]; coeff[1]=ccb[2]; coeff[2]=ccb[3];
-	if(coeffout){
-		dmulvec3(coeffout, imcc, coeff);
-	}
-	int ans=0;
-	if(rmsout){
-		real pis=ipcc*coeff[0]*coeff[0];/*piston mode variance */
-		real ptt=dwdot(coeff, imcc, coeff);/*p/t/t mode variance. */
-		rmsout[0]=tot-pis;/*PR */
-		rmsout[1]=ptt-pis;/*TT */
-		rmsout[2]=tot-ptt;/*PTTR*/
-		if(tot+1e-18<pis||tot+1e-18<ptt){//sanity check. allow round off error
-			warning("tot=%g, pis=%g, ptt=%g\n", tot, pis, ptt);
-			ans=1;
-		}
-	}
-	return ans;
-}
-
-/**
-   Accumulate the amplitude weighted inner products needed for NGS mode
-   decomposition: cc={sum(amp*phi*phi), sum(amp*phi), sum(amp*phi*x),
-   sum(amp*phi*y), sum(amp*phi*x*x), sum(amp*phi*y*y), sum(amp*phi*x*y)}.
-   Requires blockDim.x==TT_NBX.
-
-   @param[in,out] cc Coefficients (7 elements), accumulated into. Must be zeroed by the caller.
-   @param[in] loc Location of points.
-   @param[in] nloc Number of points.
-   @param[in] phi Phase at every point.
-   @param[in] amp Amplitude at every point.
-*/
-__global__ static void calc_ngsmod_do(Real* cc, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
-	const Real* restrict amp){
-	__shared__ Real ccb[7][TT_NBX];
-
-#pragma unroll
-	for(int i=0; i<7; i++){
-		ccb[i][threadIdx.x]=0.f;
-	}
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<nloc; i+=blockDim.x*gridDim.x){
-		const Real tmp=phi[i]*amp[i];
-		const Real x=loc[i][0];
-		const Real y=loc[i][1];
-		ccb[0][threadIdx.x]+=tmp*phi[i];
-		ccb[1][threadIdx.x]+=tmp;
-		ccb[2][threadIdx.x]+=tmp*x;
-		ccb[3][threadIdx.x]+=tmp*y;
-		ccb[4][threadIdx.x]+=tmp*x*x;
-		ccb[5][threadIdx.x]+=tmp*y*y;
-		ccb[6][threadIdx.x]+=tmp*x*y;
-	}
-	for(int step=(blockDim.x>>1);step>0;step>>=1){
-		__syncthreads();
-		if(threadIdx.x<step){
-#pragma unroll
-			for(int i=0; i<7; i++){
-				ccb[i][threadIdx.x]+=ccb[i][threadIdx.x+step];
-			}
-		}
-	}
-	__syncthreads();
-
-	if(threadIdx.x<7){
-		atomicAdd(&cc[threadIdx.x], ccb[threadIdx.x][0]);
-	}
-}
-/**
-   wraps calc_ngsmod_do. cc is zeroed first.
-
-   @param[out] cc Coefficients (7 elements) in device memory.
-   @param[in] loc Location of points.
-   @param[in] nloc Number of points.
-   @param[in] phi Phase at every point.
-   @param[in] amp Amplitude at every point.
-   @param[in] stream CUDA stream.
-*/
-static void calc_ngsmod(Real* cc, const Real(*restrict loc)[2], const int nloc, const Real* restrict phi,
-	const Real* restrict amp, stream_t& stream){
-	DO(cudaMemsetAsync(cc, 0, 7*sizeof(Real), stream));
-	calc_ngsmod_do<<<DIM(nloc, TT_NBX), 0, stream>>>
-		(cc, loc, nloc, phi, amp);
-}
-
-/**
-   Accumulate the complex sum of amp*exp(i*kk*opd), whose squared magnitude is
-   the peak of the PSF (Strehl). Requires 2*blockDim.x Real shared memory.
-
-   @param[in,out] strehlc Complex result, accumulated into. Nothing is saved if NULL.
-   @param[in] opd OPD at every point.
-   @param[in] amp Amplitude at every point.
-   @param[in] nloc Number of points.
-   @param[in] kk Wave number 2*pi/wavelength.
-*/
-__global__ static void
-strehlcomp_do(Comp* strehlc,
-	const Real* opd, const Real* amp, const int nloc, const Real kk){
-	extern __shared__ Real sbx[];
-	Real* sby=sbx+blockDim.x;
-	sbx[threadIdx.x]=0;
-	sby[threadIdx.x]=0;
-	Real s, c;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<nloc; i+=blockDim.x*gridDim.x){
-		Z(sincos)(kk*opd[i], &s, &c);
-		sbx[threadIdx.x]+=amp[i]*c;
-		sby[threadIdx.x]+=amp[i]*s;
-	}
-	for(int step=(blockDim.x>>1);step>0;step>>=1){
-		__syncthreads();
-		if(threadIdx.x<step){
-			sbx[threadIdx.x]+=sbx[threadIdx.x+step];
-			sby[threadIdx.x]+=sby[threadIdx.x+step];
-		}
-	}
-	if(threadIdx.x==0){
-		if(strehlc){
-			atomicAdd((Real*)strehlc, sbx[0]);
-			atomicAdd((Real*)strehlc+1, sby[0]);
-		}
-		//donot try to accumuate x*x+y*y. that is not correct because of many blocks.
-	}
-}
-/**
-   Compute complex PSF for each wavelength.
-
-   @param[in,out] psfs Complex PSF of each wavelength. Allocated if empty, otherwise overwritten.
-   @param[in] iopdevl OPD.
-   @param[in] nwvl Number of wavelengths.
-   @param[in] ievl Evaluation direction index (for FFT plan).
-   @param[in] nloc Number of OPD points.
-   @param[in] stream CUDA stream.
-*/
-static void psfcomp(cuccell psfs, const curmat& iopdevl, int nwvl, int ievl, int nloc, cudaStream_t stream){
-	cucmat wvf;
-	for(int iwvl=0; iwvl<nwvl; iwvl++){
-		cucmat& psf=psfs[iwvl];
-		if(!psf){
-			psf=cucmat(cuglobal->perf.psfsize[iwvl], cuglobal->perf.psfsize[iwvl]);
-		}
-		if(cuglobal->perf.psfsize[iwvl]==1){
-			strehlcomp_do<<<REDUCE(nloc), DIM_REDUCE*sizeof(Comp), stream>>>
-				(psf(), iopdevl(), cudata->perf.amp, nloc, 2.*M_PI/cuglobal->perf.wvls[iwvl]);
-		} else{
-			if(wvf.Nx()!=cuglobal->perf.nembed[iwvl]){
-				wvf=cucmat(cuglobal->perf.nembed[iwvl], cuglobal->perf.nembed[iwvl]);
-			} else{
-				cuzero(wvf, stream);
-			}
-			embed_wvf_do<<<DIM(iopdevl.Nx(), 256), 0, stream>>>
-				(wvf(), iopdevl(), cudata->perf.amp, cudata->perf.embed[iwvl], nloc, cuglobal->perf.wvls[iwvl]);
-			CUFFT(cuglobal->perf.plan[iwvl+nwvl*ievl], wvf(), CUFFT_FORWARD);
-			//also works when psfsize==nembed, where it is a fftshift copy.
-			corner2center_do<<<DIM2(psf.Nx(), psf.Ny(), 16), 0, stream>>>
-				(psf(), psf.Nx(), psf.Ny(), wvf(), wvf.Nx(), wvf.Ny());
-		}
-	}
-}
-/**
-   Compute only PSF (intensity) and add to result.
-
-   @param[in,out] psf PSF array of nwvl elements. Allocated if empty, otherwise accumulated into.
-   @param[in] iopdevl OPD.
-   @param[in] nwvl Number of wavelengths.
-   @param[in] ievl Evaluation direction index (for FFT plan).
-   @param[in] nloc Number of OPD points.
-   @param[in] atomic Whether to use atomic add (when multiple directions share psf).
-   @param[in] stream CUDA stream.
-*/
-static void psfcomp_r(curmat* psf, const curmat& iopdevl, int nwvl, int ievl, int nloc, int atomic, cudaStream_t stream){
-	cucmat wvf;
-	for(int iwvl=0; iwvl<nwvl; iwvl++){
-	//cucmat &wvf=cudata->perf.wvf[iwvl];
-		if(wvf.Nx()!=cuglobal->perf.nembed[iwvl]){
-			wvf=cucmat(cuglobal->perf.nembed[iwvl], cuglobal->perf.nembed[iwvl]);
-		} else{
-			cuzero(wvf, stream);
-		}
-		if(!psf[iwvl]) psf[iwvl]=curmat(cuglobal->perf.psfsize[iwvl], cuglobal->perf.psfsize[iwvl]);
-		if(cuglobal->perf.psfsize[iwvl]==1){
-			strehlcomp_do<<<REDUCE(nloc), DIM_REDUCE*sizeof(Real)*2, stream>>>
-				(wvf(), iopdevl(), cudata->perf.amp, nloc, 2.*M_PI/cuglobal->perf.wvls[iwvl]);
-				//do abs2.
-			addcabs2_do<<<1, 1, 0, stream>>>(psf[iwvl](), 1.f, wvf(), 1.f, 1);
-		} else{
-			embed_wvf_do<<<DIM(iopdevl.Nx(), 256), 0, stream>>>
-				(wvf(), iopdevl(), cudata->perf.amp, cudata->perf.embed[iwvl], nloc, cuglobal->perf.wvls[iwvl]);
-			CUFFT(cuglobal->perf.plan[iwvl+nwvl*ievl], wvf(), CUFFT_FORWARD);
-			if(atomic){
-				corner2center_abs2_atomic_do<<<DIM2((psf[iwvl]).Nx(), (psf[iwvl]).Ny(), 16), 0, stream>>>
-					((psf[iwvl])(), (psf[iwvl]).Nx(), (psf[iwvl]).Ny(), wvf(), wvf.Nx(), wvf.Ny());
-			} else{
-				corner2center_abs2_do<<<DIM2((psf[iwvl]).Nx(), (psf[iwvl]).Ny(), 16), 0, stream>>>
-					((psf[iwvl])(), (psf[iwvl]).Nx(), (psf[iwvl]).Ny(), wvf(), wvf.Nx(), wvf.Ny());
-			}
-		}
-	}
-}
 #define PERFEVL_WFE_GPU(cc,ccb)						\
     if((parms->evl.split && recon->ngsmod->nmod==2)			\
        || (!parms->evl.split && parms->evl.nmod==3)){			\
-	calc_ptt(cc, cudata->perf.locs(), nloc, iopdevl(), cudata->perf.amp, stream); \
+	evl->ptt_inn(cc, iopdevl()); \
 	DO(cudaMemcpyAsync(ccb, cc, 4*sizeof(Real), D2H, stream)); \
     }else if(parms->evl.split){					\
-	calc_ngsmod(cc, cudata->perf.locs(), nloc, iopdevl(), cudata->perf.amp, stream); \
+	evl->ngsmod_inn(cc, iopdevl()); \
 	DO(cudaMemcpyAsync(ccb, cc, 7*sizeof(Real), D2H, stream)); \
     }
 
@@ -332,7 +64,8 @@ static void psfcomp_r(curmat* psf, const curmat& iopdevl, int nwvl, int ievl, in
 	ans=ngsmod_dot_post(nmod==3?pclep:0, nmod==3?pclmp:0,		\
 			 pcleNGSmp,ccb[0],coeff,recon->ngsmod, aper,thetax,thetay); \
     }else{								\
-	ans=calc_ptt_post(pclep, pclmp, aper->ipcc, aper->imcc, ccb);	\
+	ans=cuglobal->perf.evl[ievl]->ptt_post(pclep, pclmp, ccb);	\
+	if(ans) warning("PTT variance is negative\n");	\
     }
 /**
    Accumulate the OPD covariance and OPD mean, in GPU or in CPU.
@@ -370,6 +103,73 @@ static void save_cov_opdmean(curmat& opdcov, curmat& opdmean, curmat& iopdevl, d
 
 }
 /**
+   Add the open loop OPD (piston or piston/tip/tilt removed) of a direction to
+   the open loop PSF and OPD statistics (evl.psfol).
+
+   @param[in,out] simu Simulation data. The CPU accumulators are updated if
+   gpu.psf=0.
+   @param[in] ievl The evaluation direction.
+   @param[in] opdcopy The open loop OPD.
+   @param[in] stream Stream of the GPU of the direction.
+*/
+static void gpu_perfevl_ol_add(sim_t* simu, int ievl, curmat& opdcopy, stream_t& stream){
+	const parms_t* parms=simu->parms;
+	const int nwvl=parms->evl.nwvl;
+	cuevl_t* evl=cuglobal->perf.evl[ievl];
+	if(parms->evl.cov||parms->evl.opdmean){
+		save_cov_opdmean(cudata->perf.opdcovol, cudata->perf.opdmeanol, opdcopy,
+						&simu->evlopdcovol, &simu->evlopdmeanol,
+						parms->gpu.psf, parms->evl.cov, parms->evl.opdmean, stream);
+	}
+	if(parms->evl.psfmean){
+		evl->psf_add(cudata->perf.psfol(), opdcopy);
+		if(parms->plot.run){
+			int count=parms->gpu.psf?(simu->perfisim+1-parms->evl.psfisim):1;
+			if(parms->evl.psfol==2){
+				count*=parms->evl.npsf;//number of directions accumulated, as for saving. evl.psf is a bitmask.
+			}
+
+			for(int iwvl=0; iwvl<nwvl; iwvl++){
+				char topname[64];
+				mysnprintf(topname, sizeof(topname), "PSF %.2f", P(parms->evl.wvl,iwvl)*1e6);
+				drawpsf_gpu(topname, cudata->perf.psfol[iwvl], count, stream,
+					parms->plot.psf!=2?1:0, parms->plot.psfmin, "Science Open Loop PSF",
+					"x", "y", "OL%2d", ievl);
+			}
+		}
+		if(!parms->gpu.psf){ //need to move psf from GPU to CPU for accumulation.
+			for(int iwvl=0; iwvl<nwvl; iwvl++){
+				add2cpu(&simu->evlpsfolmean->p[iwvl], 1, cudata->perf.psfol[iwvl], 1, stream);
+				cuzero(cudata->perf.psfol[iwvl]); //do not accumulate in gpu.
+			} 
+		}
+	}
+}
+/**
+   With evl.psfol=2, add the open loop OPD of each direction, saved by
+   gpu_perfevl_queue(), to the open loop PSF and OPD statistics in the order of
+   the directions, after all directions are done. The directions are queued by
+   several threads, so adding them as they are queued would make the result
+   depend on the order of the threads.
+
+   @param[in,out] simu Simulation data.
+*/
+void gpu_perfevl_ol(sim_t* simu){
+	const parms_t* parms=simu->parms;
+	if(parms->evl.psfol!=2||!(parms->evl.psfmean||parms->evl.cov||parms->evl.opdmean)
+		||simu->perfisim<parms->evl.psfisim) return;
+	for(int ievl=0; ievl<parms->evl.nevl; ievl++){
+		if(!parms->evl.psf->p[ievl]) continue;
+		gpu_set(cuglobal->evlgpu[ievl]);
+		gpu_perfevl_ol_add(simu, ievl, cuglobal->perf.opdol[ievl], cudata->perf_stream);
+	}
+	for(int im=0; im<NGPU; im++){//done before saving, which uses another stream
+		gpu_set(im);
+		cudaStream_t stream=cudata->perf_stream;
+		CUDA_SYNC_STREAM;
+	}
+}
+/**
    Performance evaluation. Designed to replace perfevl_ievl in maos/perfevl.c
    Queues the ray tracing, wavefront error and PSF computation for directions
    info->start to info->end without waiting for the results. Used with thread_t.
@@ -385,10 +185,12 @@ void* gpu_perfevl_queue(thread_t* info){
 	const recon_t* recon=simu->recon;
 	const int isim=simu->perfisim;
 	const int imoao=parms->evl.moao;
-	const int nloc=aper->locs->nloc;
 	const int nwvl=parms->evl.nwvl;
 	for(int ievl=info->start; ievl<info->end; ievl++){
 		gpu_set(cuglobal->evlgpu[ievl]);
+		cuevl_t* evl=cuglobal->perf.evl[ievl];
+		const int nloc=evl->Nloc();
+		culoc_t& locs=evl->Loc();
 		//info("thread %ld gpu %d ievl %d start\n", thread_id(), cudata->igpu, ievl);
 		const int do_psf_cov=(parms->evl.psfmean||parms->evl.psfhist||parms->evl.cov||parms->evl.opdmean)
 			&&isim>=parms->evl.psfisim&&parms->evl.psf->p[ievl]!=0;
@@ -408,25 +210,25 @@ void* gpu_perfevl_queue(thread_t* info){
 			mapcell2loc(iopdevl(), cudata->perf.locs_dm[ievl], cudata->dmproj, 
 				parms->evl.hs->p[ievl], 0, thetax, thetay, 0, 0, 1, stream);
 		} else if(simu->atm&&!parms->sim.wfsalias){
-			atm2loc(iopdevl(), cudata->perf.locs, parms->evl.hs->p[ievl], 0, thetax, thetay,
+			atm2loc(iopdevl(), locs, parms->evl.hs->p[ievl], 0, thetax, thetay,
 				0, 0, parms->sim.dt, isim, 1, stream);
 		}
 		if(simu->telws){//Wind shake
 			Real tt=simu->telws->p[isim];
 			Real angle=simu->winddir?simu->winddir->p[0]:0;
-			curaddptt(iopdevl, cudata->perf.locs(), 0, tt*cosf(angle), tt*sinf(angle), stream);
+			curaddptt(iopdevl, locs(), 0, tt*cosf(angle), tt*sinf(angle), stream);
 		}
 		if(cudata->perf.hpetal){//random petal piston
-			gpu_mode_screen_add(iopdevl, cudata->perf.hpetal, cudata->petal_ts, NULL, isim, stream);
+			gpu_mode_screen_add(iopdevl, cudata->perf.hpetal, cudata->petal_ts, isim, 1, stream);
 		}
-		if(cudata->perf.hseg){//random segment errors minus segment control
-			gpu_mode_screen_add(iopdevl, cudata->perf.hseg, cudata->segment_ts, &cudata->segment_cmd, isim, stream);
+		if(cudata->perf.hseg){//random segment errors
+			gpu_mode_screen_add(iopdevl, cudata->perf.hseg, cudata->segment_ts, isim, 1, stream);
 		}
 		if(save_evlopd && simu->save->evlopdol){
 			zfarr_push_scale(simu->save->evlopdol[ievl], isim, iopdevl, 1, stream);
 		}
 		if(parms->plot.run){
-			drawopdamp_gpu("Evlol", aper->locs, iopdevl, stream, aper->amp1, 0,
+			draw_opdamp_gpu("Evlol", aper->locs, iopdevl, stream, aper->amp1, 0,
 				"Science Open Loop OPD", "x (m)", "y (m)", "OL %d", ievl);
 		}
 		PERFEVL_WFE_GPU(cuglobal->perf.cc_ol[ievl](), cuglobal->perf.ccb_ol[ievl]);
@@ -436,67 +238,48 @@ void* gpu_perfevl_queue(thread_t* info){
 				||(parms->evl.psfol==2&&parms->evl.psf->p[ievl]))){
 			  //calculate Openloop PSF. we also test psfisim to synchronize with psfcl.
 			curmat opdcopy;
-			curmv(cuglobal->perf.coeff[ievl](), 0, cudata->perf.imcc,
-				cuglobal->perf.cc_ol[ievl](), 'n', 1, stream);
+			evl->ptt_coeff(cuglobal->perf.coeff[ievl](), cuglobal->perf.cc_ol[ievl]());
 			Copy(opdcopy, iopdevl, stream);
 			if(parms->evl.pttr->p[ievl]){//remove piston/tip/tilt
-				curaddptt(opdcopy, cudata->perf.locs(), cuglobal->perf.coeff[ievl](), -1, -1, -1, stream);
+				curaddptt(opdcopy, locs(), cuglobal->perf.coeff[ievl](), -1, -1, -1, stream);
 				warning_once("Removing piston/tip/tilt from OPD.\n");
 			} else{//remove piston only
-				curaddptt(opdcopy, cudata->perf.locs(), cuglobal->perf.coeff[ievl](), -1, 0, 0, stream);
+				curaddptt(opdcopy, locs(), cuglobal->perf.coeff[ievl](), -1, 0, 0, stream);
 			}
-			if(parms->evl.cov||parms->evl.opdmean){
-				save_cov_opdmean(cudata->perf.opdcovol, cudata->perf.opdmeanol, opdcopy,
-								&simu->evlopdcovol, &simu->evlopdmeanol,
-								parms->gpu.psf, parms->evl.cov, parms->evl.opdmean, stream);
-			}
-			if(parms->evl.psfmean){
-				psfcomp_r(cudata->perf.psfol(), opdcopy, nwvl, ievl, nloc, parms->evl.psfol==2?1:0, stream);
-				if(parms->plot.run){
-					int count=parms->gpu.psf?(simu->perfisim+1-parms->evl.psfisim):1;
-					if(parms->evl.psfol==2){
-						count*=parms->evl.npsf;//number of directions accumulated, as for saving. evl.psf is a bitmask.
-					}
-
-					for(int iwvl=0; iwvl<nwvl; iwvl++){
-						char topname[64];
-						mysnprintf(topname, sizeof(topname), "PSF %.2f", P(parms->evl.wvl,iwvl)*1e6);
-						drawpsf_gpu(topname, cudata->perf.psfol[iwvl], count, stream,
-							parms->plot.psf!=2?1:0, parms->plot.psfmin, "Science Open Loop PSF",
-							"x", "y", "OL%2d", ievl);
-					}
-				}
-				if(!parms->gpu.psf){ //need to move psf from GPU to CPU for accumulation.
-					for(int iwvl=0; iwvl<nwvl; iwvl++){
-						add2cpu(&simu->evlpsfolmean->p[iwvl], 1, cudata->perf.psfol[iwvl], 1, stream);
-						cuzero(cudata->perf.psfol[iwvl]); //do not accumulate in gpu.
-					} 
-				}
+			if(parms->evl.psfol==2){//added in the order of the directions by gpu_perfevl_ol()
+				Copy(cuglobal->perf.opdol[ievl], opdcopy, stream);
+			} else{
+				gpu_perfevl_ol_add(simu, ievl, opdcopy, stream);
 			}
 		}
 		if(parms->sim.evlol) continue;
+		if(cudata->perf.hpetal){//petal actuator (recon.petal=2)
+			gpu_mode_screen_add(iopdevl, cudata->perf.hpetal, cudata->petal_cmd, isim, -1, stream);
+		}
+		if(cudata->perf.hseg){//segment control
+			gpu_mode_screen_add(iopdevl, cudata->perf.hseg, cudata->segment_cmd, isim, -1, stream);
+		}
 		if(simu->telfocusreal){
 			Real focus=-(Real)P(P(simu->telfocusreal,0),0);
-			add_focus_do<<<DIM(nloc, 256), 0, stream>>>(iopdevl, cudata->perf.locs(), nloc, focus, 0, 0);
+			add_focus_do<<<DIM(nloc, 256), 0, stream>>>(iopdevl, locs(), nloc, focus, 0, 0);
 		}
 		if(parms->evl.tomo){
 			if(parms->tomo.square){
-				mapcell2loc(iopdevl(), cudata->perf.locs, cudata->opdr, 
+				mapcell2loc(iopdevl(), locs, cudata->opdr, 
 					parms->evl.hs->p[ievl], 0, thetax, thetay,
 					0, 0, -1, stream);
 			}else{
 				TO_IMPLEMENT;
 			}
 		} else{
-			wait_dmreal(simu, simu->perfisim);
 			mapcell2loc(iopdevl(), cudata->perf.locs_dm[ievl], cudata->dmreal, 
 				parms->evl.hs->p[ievl], 0, thetax, thetay,
 				0, 0, -1, stream);
 			if(simu->ttmreal){
-				curaddptt(iopdevl, cudata->perf.locs(), 0, -simu->ttmreal->p[0], -simu->ttmreal->p[1], stream);
+				curaddptt(iopdevl, locs(), 0, -simu->ttmreal->p[0], -simu->ttmreal->p[1], stream);
 			}
 			if(imoao!=-1){
-				mapcell2loc(iopdevl(), cudata->perf.locs, cudata->dm_evl[ievl], 
+				mapcell2loc(iopdevl(), locs, cudata->dm_evl[ievl], 
 					INFINITY, 0, 0, 0, 0, 0, -1, stream);
 			}
 		}
@@ -505,17 +288,16 @@ void* gpu_perfevl_queue(thread_t* info){
 		}
 
 		if(parms->plot.run){
-			drawopdamp_gpu("Evlcl", aper->locs, iopdevl, stream, aper->amp1, 0,
+			draw_opdamp_gpu("Evlcl", aper->locs, iopdevl, stream, aper->amp1, 0,
 				"Science Closed loop OPD", "x (m)", "y (m)", "CL %d", ievl);
 		}
 		PERFEVL_WFE_GPU(cuglobal->perf.cc_cl[ievl](), cuglobal->perf.ccb_cl[ievl]);
 		if(do_psf_cov&&(parms->evl.psf->p[ievl]&1)){//also do normal psf
-			curmv(cuglobal->perf.coeff[ievl](), 0, cudata->perf.imcc,
-				cuglobal->perf.cc_cl[ievl](), 'n', 1, stream);
+			evl->ptt_coeff(cuglobal->perf.coeff[ievl](), cuglobal->perf.cc_cl[ievl]());
 			if(parms->evl.pttr->p[ievl]){
-				curaddptt(iopdevl, cudata->perf.locs(), cuglobal->perf.coeff[ievl], -1, -1, -1, stream);
+				curaddptt(iopdevl, locs(), cuglobal->perf.coeff[ievl], -1, -1, -1, stream);
 			} else{
-				curaddptt(iopdevl, cudata->perf.locs(), cuglobal->perf.coeff[ievl], -1, 0, 0, stream);
+				curaddptt(iopdevl, locs(), cuglobal->perf.coeff[ievl], -1, 0, 0, stream);
 			}
 			if(parms->evl.cov || parms->evl.opdmean){
 				save_cov_opdmean(cuglobal->perf.opdcov[ievl], cuglobal->perf.opdmean[ievl], iopdevl,
@@ -526,7 +308,7 @@ void* gpu_perfevl_queue(thread_t* info){
 				if(parms->evl.psfhist){
 					//Compute complex.
 					cuccell psfs(nwvl, 1);
-					psfcomp(psfs, iopdevl, nwvl, ievl, nloc, stream);
+					evl->psf(psfs, iopdevl);
 					zfarr_push_scale(simu->save->evlpsfhist[ievl], isim, psfs, 1, stream);
 					if(parms->evl.psfmean){
 						for(int iwvl=0; iwvl<nwvl; iwvl++){
@@ -535,7 +317,7 @@ void* gpu_perfevl_queue(thread_t* info){
 						}
 					}
 				} else if(parms->evl.psfmean){
-					psfcomp_r(cuglobal->perf.psfcl+nwvl*ievl, iopdevl, nwvl, ievl, nloc, 0, stream);
+					evl->psf_add(cuglobal->perf.psfcl+nwvl*ievl, iopdevl);
 				}
 				if(parms->plot.run){
 					int count=parms->gpu.psf?(simu->perfisim+1-parms->evl.psfisim):1;
@@ -586,20 +368,21 @@ void* gpu_perfevl_sync(thread_t* info){
 		real* pclmp=PCOL(simu->clmp->p[ievl], isim);
 		real* polep=PCOL(simu->olep->p[ievl], isim);
 		real* pclep=PCOL(simu->clep->p[ievl], isim);
-		CUDA_SYNC_STREAM;
-		post_dmreal(simu);
-		PERFEVL_WFE_CPU(ans1, polep, polmp, simu->oleNGSmp, cuglobal->perf.ccb_ol[ievl]);
-		PERFEVL_WFE_CPU(ans2, pclep, pclmp, simu->cleNGSmp, cuglobal->perf.ccb_cl[ievl]);
-		if(ans1||ans2){
-			static int status=0;
-			if(status>2){
-				error("Step %5d: Perfevl fails, quite after %d redos\n", isim, status);
+		for(int iredo=0; ; iredo++){
+			CUDA_SYNC_STREAM;
+			PERFEVL_WFE_CPU(ans1, polep, polmp, simu->oleNGSmp, cuglobal->perf.ccb_ol[ievl]);
+			PERFEVL_WFE_CPU(ans2, pclep, pclmp, simu->cleNGSmp, cuglobal->perf.ccb_cl[ievl]);
+			if(!ans1&&!ans2) break;
+			if(iredo>2){
+				error("Step %5d: Perfevl fails, quit after %d redos\n", isim, iredo);
 			}else{
 				warning("Step %5d: Perfevl fails, redo\n", isim);
 			}
-			status++;
-			gpu_perfevl_queue(info);
-			gpu_perfevl_sync(info);
+			//redo this direction only
+			thread_t info2=*info;
+			info2.start=ievl;
+			info2.end=ievl+1;
+			gpu_perfevl_queue(&info2);
 		}
 		//info("thread %ld gpu %d ievl %d end\n", thread_id(), cudata->igpu, ievl);
 	}//for ievl
@@ -616,30 +399,31 @@ void* gpu_perfevl_sync(thread_t* info){
 void gpu_perfevl_ngsr(sim_t* simu, real* cleNGSm){
 	const parms_t* parms=simu->parms;
 	const aper_t* aper=simu->aper;
-	const int nloc=aper->locs->nloc;
 	const int nwvl=parms->evl.nwvl;
 OMP_TASK_FOR(4)	
 	for(int ievl=0; ievl<parms->evl.nevl; ievl++){
 		if((parms->evl.psf->p[ievl] &2)){
 			//warning_once("Compare with CPU code to verify accuracy. Need to verify focus mode\n");
 			gpu_set(cuglobal->evlgpu[ievl]);
+			cuevl_t* evl=cuglobal->perf.evl[ievl];
+			culoc_t& locs=evl->Loc();
 			curmat& iopdevl=cuglobal->perf.opd[ievl];
 			stream_t& stream=cudata->perf_stream;
-			ngsmod2loc(iopdevl, cudata->perf.locs(), simu->recon->ngsmod, cleNGSm,
+			ngsmod2loc(iopdevl, locs(), simu->recon->ngsmod, cleNGSm,
 				parms->evl.thetax->p[ievl], parms->evl.thetay->p[ievl],
 				-1, stream);
 			if(parms->plot.run){
-				drawopdamp_gpu("Evlcl", aper->locs, iopdevl, stream, aper->amp1, 0,
+				draw_opdamp_gpu("Evlcl", aper->locs, iopdevl, stream, aper->amp1, 0,
 					"Science Closed loop OPD", "x (m)", "y (m)", "ngsr %d", ievl);
 			}
 			if(parms->evl.pttr->p[ievl]){
-				calc_ptt(cuglobal->perf.cc_cl[ievl](), cudata->perf.locs(), nloc, iopdevl(), cudata->perf.amp, stream);
+				evl->ptt_inn(cuglobal->perf.cc_cl[ievl](), iopdevl());
 				DO(cudaMemcpyAsync(cuglobal->perf.ccb_cl[ievl], cuglobal->perf.cc_cl[ievl](),
 					4*sizeof(Real), D2H, stream));
 				CUDA_SYNC_STREAM;
 				real ptt[3]={0,0,0};
-				calc_ptt_post(NULL, ptt, aper->ipcc, aper->imcc, cuglobal->perf.ccb_cl[ievl]);
-				curaddptt(iopdevl, cudata->perf.locs(), -ptt[0], -ptt[1], -ptt[2], stream);
+				evl->ptt_post(NULL, ptt, cuglobal->perf.ccb_cl[ievl]);
+				curaddptt(iopdevl, locs(), -ptt[0], -ptt[1], -ptt[2], stream);
 			}
 			if(parms->evl.cov || parms->evl.opdmean){
 				save_cov_opdmean(cuglobal->perf.opdcov_ngsr[ievl], cuglobal->perf.opdmean_ngsr[ievl], iopdevl,
@@ -650,7 +434,7 @@ OMP_TASK_FOR(4)
 				if(parms->evl.psfhist){
 					/*Compute complex. */
 					cuccell psfs(nwvl, 1);
-					psfcomp(psfs, iopdevl, nwvl, ievl, nloc, stream);
+					evl->psf(psfs, iopdevl);
 					zfarr_push_scale(simu->save->evlpsfhist_ngsr[ievl], simu->perfisim, psfs, 1, stream);
 					if(parms->evl.psfmean){
 						for(int iwvl=0; iwvl<nwvl; iwvl++){
@@ -659,7 +443,7 @@ OMP_TASK_FOR(4)
 						}
 					}
 				} else if(parms->evl.psfmean){
-					psfcomp_r(cuglobal->perf.psfcl_ngsr+nwvl*ievl, iopdevl, nwvl, ievl, nloc, 0, stream);
+					evl->psf_add(cuglobal->perf.psfcl_ngsr+nwvl*ievl, iopdevl);
 				}
 				if(parms->plot.run){
 					int count=parms->gpu.psf?(simu->perfisim+1-parms->evl.psfisim):1;
@@ -710,7 +494,7 @@ void gpu_perfevl_save(sim_t* simu){
 				free(temp->p[iwvl]->keywords);
 				temp->p[iwvl]->keywords=evl_keywords(simu->parms, simu->aper, -1, iwvl, isim);
 				evl_psf_push(simu->save->evlpsfolmean, isim*nwvl+iwvl, temp->p[iwvl],
-					parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfolcrop, iwvl));
+					parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfolcrop, iwvl), evl_psf_strehl(simu, -1, iwvl));
 			}
 			dcellfree(temp);
 		}
@@ -729,7 +513,7 @@ void gpu_perfevl_save(sim_t* simu){
 					dmat* tmp=NULL;
 					add2cpu(&tmp, 0, pp, scale, stream);
 					evl_psf_push(simu->save->evlpsfmean[ievl], isim*nwvl+iwvl, tmp,
-						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl));
+						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl), evl_psf_strehl(simu, ievl, iwvl));
 					dfree(tmp);
 				}
 			}
@@ -749,7 +533,7 @@ void gpu_perfevl_save(sim_t* simu){
 					dmat* tmp=NULL;
 					add2cpu(&tmp, 0, pp, scale, stream);
 					evl_psf_push(simu->save->evlpsfmean_ngsr[ievl], isim*nwvl+iwvl, tmp,
-						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl));
+						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl), NULL);
 					dfree(tmp);
 				}
 			}
@@ -760,7 +544,7 @@ void gpu_perfevl_save(sim_t* simu){
 		info("Step %d: Output opdcov\n", isim);
 		int nacc=(simu->perfisim+1-parms->evl.psfisim);//total accumulated.
 		const real scale=1./(real)nacc;
-		for(int ievl=0; ievl<parms->evl.nevl; ievl++){
+		for(int ievl=0; ievl<parms->evl.nevl&&!parms->sim.evlol; ievl++){//closed loop ones are not allocated with evlol
 			if(!parms->evl.psf->p[ievl]) continue;
 			gpu_set(cuglobal->evlgpu[ievl]);
 			cudaStream_t stream=cudata->perf_stream;

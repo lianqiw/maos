@@ -95,7 +95,6 @@ typedef struct sp_thread_t{
 	T alpha;
 	long nthread;
 }sp_thread_t;
-
 /**
    Multiply a sparse matrix with the real part of a complex vector: y=y+A*creal(x)*alpha
 
@@ -114,7 +113,6 @@ void X(spmulcreal)(T* restrict y, const X(sp)* A, const RC* restrict x, R alpha)
 
 	}
 }
-
 /**
    sparse matrix multiply with a vector: y=y+op(A)*x*alpha
    op(A)=A  if trans=='n'
@@ -174,8 +172,6 @@ OMP_FOR(4)
 		}
 	}
 }
-
-
 /**
    Unified sparse matrix multiply with dense matrix to handle sparse*dense or dense*sparse with flexibility.
    op(y)=op(y)+op(A)*op(x)*alpha
@@ -196,7 +192,7 @@ static void X(spmm_do)(X(mat)** yout, const X(sp)* A, const X(mat)* x, const cha
 	mm_t D=parse_trans(A, x, trans);
 	if(!D.nz || X(init)(yout, transy?D.ny:D.nx, transy?D.nx:D.ny)) return;//invalid input
 	X(mat)* y=*yout;
-	if(x->ny==1&&trans[1]=='n'&&transy==0){
+	if(x->ny==1&&trans[1]=='n'&&trans[0]!='N'&&transy==0){//spmv does not handle 'N'
 		X(spmv)(y, A, x, trans[0], alpha);
 	} else{
 
@@ -371,7 +367,6 @@ void X(mulsp)(X(mat)** yout, const X(mat)* x, const X(sp)* A, const char trans[2
 	trans2[0]=reverse_trans(trans[1]);
 	X(spmm_do)(yout, A, x, trans2, 1, alpha);
 }
-
 /**
    Multiply two sparse arrays and add to the third: C0=C0+op(A)*op(B)*scale
 
@@ -381,7 +376,7 @@ void X(mulsp)(X(mat)** yout, const X(mat)* x, const X(sp)* A, const char trans[2
    @param[in] trans Operation on A and B respectively: 'n', 't', or 'c'.
    @param[in] scale Scaling factor.
 */
-void X(spmulsp2)(X(sp)** C0, const X(sp)* A, const X(sp)* B, const char trans[2], const T scale){
+void X(spmulsp_add)(X(sp)** C0, const X(sp)* A, const X(sp)* B, const char trans[2], const T scale){
 	/*return C=C+ alpha*(A*B) */
 	if(!A||!B) return;
 	X(sp)* At=0;
@@ -424,334 +419,7 @@ void X(spmulsp2)(X(sp)** C0, const X(sp)* A, const X(sp)* B, const char trans[2]
 */
 X(sp)* X(spmulsp)(const X(sp)* A, const X(sp)* B, const char trans[2]){
 	X(sp)* res=0;
-	X(spmulsp2)(&res, A, B, trans, 1);
+	X(spmulsp_add)(&res, A, B, trans, 1);
 	X(ss_dropzeros)(res);
 	return res;
-}
-
-/**
-   Compute A*B and add to C0.
-
-   C0=C0+op(A)*op(B)*alpha;
-   op(A)=A  if trans[0]=='n'
-   op(A)=A' if trans[0]=='t'
-   op(A)=conj(A') if trans[0]=='c'
-
-   op(B)=B  if trans[1]=='n'
-   op(B)=B' if trans[1]=='t'
-   op(B)=conj(B') if trans[1]=='c'
-
-   A may be dense or sparse matrix.
-
-   2009-11-09: There was initially a beta parameter It was implemented wrongly
-   for beta!=1 because for every call to dmm, the already accumulated ones are
-   scaled.  removed beta.
-
-   @param[in,out] C0_ Output array, allocated if NULL, otherwise accumulated into.
-   @param[in] A_ Left operand: dense, sparse, or cell array of them.
-   @param[in] B_ Right operand: dense, sparse, or cell array of them.
-   @param[in] trans Operation on A and B respectively: 'n', 't', or 'c'.
-   @param[in] alpha Scaling factor.
-*/
-void X(cellmm)(panyarray C0_, const_anyarray A_, const_anyarray B_, const char trans[2], const R alpha){
-	cell **C0=C0_.c;
-	const cell *A=A_.c;
-	const cell *B=B_.c;
-	if(!A||!B||!PN(A)||!PN(B)) return;
-	if(iscell(A)!=iscell(B) || (*C0 && iscell(A)!=iscell(*C0))){
-		if(iscell(A) && PN(A)==1){
-			A=P(A,0);
-		}
-		if(iscell(B) && PN(B)==1){
-			B=P(B,0);
-		}
-		cell **C=C0;
-		if(*C0 && iscell(*C0) && PN(*C0)==1){
-			C=&P(*C0, 0);
-		}
-		if(A==A_.c && B==B_.c && C==C0){//no progress: avoid infinite recursion
-			error("Mismatch: A is %s, B is %s, C is %s; cannot multiply.\n", 
-				iscell(A)?"cell":"array", iscell(B)?"cell":"array", *C0?(iscell(*C0)?"cell":"array"):"NULL");
-			return;
-		}
-		X(cellmm)(C, A, B, trans, alpha);
-		return;
-	}else if(iscell(A)&&iscell(B)){//multiplication of cells.
-		mm_t D=parse_trans(A, B, trans);
-		if(!D.nz || cellinit(C0, D.nx, D.ny)) return;
-		cell* C=*C0;
-OMP_FOR_COLLAPSE(2, 8)
-		for(long iy=0; iy<D.ny; iy++){
-			for(long ix=0; ix<D.nx; ix++){
-				for(long iz=0; iz<D.nz; iz++){
-					X(cellmm)(P(C)+ix+iy*D.nx, A->p[ix*D.ax+iz*D.az], B->p[iz*D.bz+iy*D.by], trans, alpha);
-				}
-			}
-		}
-	} else{//multiplication between dense or sparse 
-		if(ismat(B)){//dense B
-			if(ismat(A)){ //dense A
-				X(mm)((X(mat)**)C0, 1, (X(mat)*)A, (X(mat)*)B, trans, alpha);
-			} else if(issp(A)){//sparse A
-				X(spmm)((X(mat)**)C0, (X(sp)*)A, (X(mat)*)B, trans, alpha);
-			} else{
-				error("Invalid A type, id=%u.\n", A->id);
-			}
-		} else if(issp(B)){//sparse B
-			if(ismat(A)){//dense A
-				X(mulsp)((X(mat)**)C0, (X(mat)*)A, (X(sp)*)B, trans, alpha);
-			} else if(issp(A)){//sparse A
-				if(!*C0||issp(*C0)){//result is sparse
-					X(spmulsp2)((X(sp)**)C0, (X(sp)*)A, (X(sp)*)B, trans, alpha);
-				} else if(ismat(*C0)){//result is dense
-					X(mat)* Afull=0; X(spfull)(&Afull, (X(sp)*)A, 'n', 1);
-					X(mat)* Bfull=0; X(spfull)(&Bfull, (X(sp)*)B, 'n', 1);
-					X(mm)((X(mat)**)C0, 1, Afull, Bfull, trans, alpha);
-					X(free)(Afull);
-					X(free)(Bfull);
-				} else{
-					error("Invalid C type, id=%u. \n", (*C0)->id);
-				}
-			} else{
-				error("Invalid A type, id=%u.\n", A->id);
-			}
-		} else{
-			error("Invalid B type, id=%u.\n", B->id);
-		}
-	}
-}
-/**
-   C0=C0+op(A)*op(B)*alpha where A is a cell (often sparse) and B, C0 are
-   matrices. Typed wrapper of X(cellmm).
-
-   @param[in,out] C0 Output matrix, allocated if NULL, otherwise accumulated into.
-   @param[in] A Left operand.
-   @param[in] B Right matrix.
-   @param[in] trans Operation on A and B respectively: 'n', 't', or 'c'.
-   @param[in] alpha Scaling factor.
-*/
-void X(mm_cell)(X(mat)** C0, const cell* A, const X(mat)* B, const char trans[2], const R alpha){
-	if(!A||!B||!C0) return;
-	X(cellmm)((cell**)C0, A, B, trans, alpha);
-}
-/*void X(cellmm)(X(cell)** C0, const X(cell)* A, const X(cell)* B, const char trans[2], const R alpha){
-	if(!A || !B || !C0) return;
-	X(cellmm)((cell**)C0, A, B, trans, alpha);
-}*/
-/**
-   a different interface for multiplying cells: returns op(A)*op(B).
-
-   @param[in] A Left cell array.
-   @param[in] B Right cell array.
-   @param[in] trans Operation on A and B respectively: 'n', 't', or 'c'.
-   @return Newly allocated cell array; the caller frees it.
-*/
-X(cell)* X(cellmm2)(const X(cell)* A, const X(cell)* B, const char trans[2]){
-	X(cell)* res=0;
-	X(cellmm)(&res, A, B, trans, 1);
-	return res;
-}
-
-/**
-   Add alpha to diagonal elements of A_. A_ is a square cell array whose
-   diagonal blocks can be matrix or sparse matrix.
-
-   @param[in,out] A_ Cell array, modified in place.
-   @param[in] alpha Value to add to the diagonal.
-*/
-void X(celladdI)(anyarray A_, T alpha){
-	cell* A=A_.c;
-	if(!A) return;
-	assert(A->nx==A->ny);
-OMP_FOR(8)
-	for(long ii=0; ii<A->ny; ii++){
-		if(!P(A, ii, ii)){
-		} else if(ismat(P(A, ii, ii))){
-			X(addI)(X(mat_cast)(P(A, ii, ii)), alpha);
-		} else if(issp(P(A, ii, ii))){
-			X(sp)* tmp=X(spaddI)(X(sp_cast)(P(A, ii, ii)), alpha);
-			cellfree(P(A,ii,ii));
-			P(A,ii,ii)=(cell*)tmp;
-		} else{
-			error("Invalid id=%u", P(A, ii, ii)->id);
-		}
-	}
-}
-
-/**
-   Calculate A_=A_*ac+B_*bc;
-
-   Takes parameters of matrix, sparse matrix, or cell array of them.
-
-   @param[in,out] pA_ Array A, allocated if NULL (except for sparse B).
-   @param[in] ac Scaling of A.
-   @param[in] B_ Array B. If NULL, only A is scaled.
-   @param[in] bc Scaling of B.
-*/
-void X(celladd)(panyarray pA_, R ac, const_anyarray B_, R bc){
-	const cell* B=B_.c;
-	cell** pA=pA_.c;
-	if(!pA){
-		error("pA is null\n");
-		return; 
-	}
-	if(!B){
-		if(ac!=1){
-			X(cellscale)(*pA, ac);
-		}
-		return;
-	}
-	if(iscell(B) && PN(B)==1 && *pA && !iscell(*pA)){
-		B=P(B, 0);//convert single cell to num array if A is num array
-	}else if(!iscell(B) && iscell(*pA)){
-		X(celladd)(&P(*pA, 0), ac, B, bc);
-		return;
-	}
-	if(iscell(B)){//cell add to cell
-		cellinit2(pA, B);
-		cell* A=*pA;
-OMP_FOR(8)
-		for(long i=0; i<B->nx*B->ny; i++){
-			X(celladd)(&P(A,i), ac, P(B,i), bc);
-		}
-	} else{//non cell
-		if(ismat(B)){//Add dense to dense
-			if(!*pA||ismat(*pA)){//A is dense
-				X(add)((X(mat)**)pA, ac, (X(mat)*)B, bc);
-			}else{
-				error("Unsupported A (id=%u) for dense B (id=%u)\n", (*pA)->id, B->id);
-			}
-		}else if(issp(B)){
-			if(!*pA){
-				error("Ambiguity operation. Please initialize A first.\n");
-			}else if(ismat(*pA)){//add sparse to dense
-				if(ac!=1) X(scale)((X(mat*))*pA, ac);
-				X(spfull)((X(mat)**)(pA), (X(sp)*)B, 'n', bc);
-			} else if(issp(*pA)){//add sparse to sparse
-				X(sp)* tmp=X(spadd2)((X(sp)*)(*pA), ac, (X(sp)*)B, bc);
-				X(spmove)((X(sp)*)(*pA), (X(sp)*)tmp);
-				free(tmp);
-			} else{
-				error("Unsupported A (id=%u) for sparse B (id=%u)\n", (*pA)->id, B->id);
-			}
-		} else{
-			error("Invalid operand B (id=%u\n", B->id);
-		}
-	}
-}
-/**
-   Copy B to A.
-
-   Takes parameters of matrix, sparse matrix, or cell array of them.
-
-   @param[in,out] A_ Destination, allocated if NULL. Zeroed if B_ is NULL.
-   @param[in] B_ Source.
-*/
-void X(cellcp)(X(cell)** A_, const X(cell)* B_){
-	if(!B_){
-		if(A_ && *A_) X(cellzero)(*A_);
-	} else{
-		X(celladd)(A_, 0, B_, 1);
-	}
-}
-
-/**
-   scale each element of A.
-
-   @param[in,out] A_ Matrix, sparse matrix, or cell array of them, scaled in place.
-   @param[in] w Scaling factor.
-*/
-void X(cellscale)(anyarray A_, R w){
-	cell* A=A_.c;
-	if(!A) {
-		return;
-	}else if(iscell(A)){
-OMP_FOR(8)
-		for(long i=0; i<A->nx*A->ny; i++){
-			X(cellscale)(P(A,i), w);
-		}
-	} else{
-		if(ismat(A)){
-			X(scale)((X(mat*))A, w);
-		} else if(issp(A)){
-			X(spscale)((X(sp*))A, w);
-		} else if(A){
-			error("Invalid type: id=%u\n", A->id);
-		}
-	}
-}
-
-/**
-   Setting all elements of a cell to zero.
-
-   @param[in,out] dc Cell array to zero.
-*/
-void X(cellzero)(X(cell)* dc){
-	if(dc) X(cellscale)(dc, 0);
-}
-
-/**
-   Convert dense or sparse matrix cell to matrix.
-
-   @param[in] A_ Cell array of dense or sparse matrices.
-   @return Newly allocated matrix, or NULL if A_ is NULL; the caller frees it.
-*/
-X(mat)* X(cell2m)(const_anyarray A_){
-	const cell* A=A_.c;
-	if(!A) return 0;
-	long nx=0, ny=0, *nxs=NULL, *nys=NULL;
-	celldim(A, &nx, &ny, &nxs, &nys);
-	if(!nxs||!nys){//empty or invalid
-		free(nxs); free(nys);
-		return PN(A)?NULL:X(new)(0, 0);
-	}
-	X(mat)* out=X(new)(nx, ny);
-	long jcol=0;
-	for(long iy=0; iy<A->ny; iy++){
-		for(long icol=0; icol<nys[iy]; icol++){
-			long kr=0;
-			for(long ix=0; ix<A->nx; ix++){
-				if(!isempty(P(A, ix, iy))){
-					T* pout=&P(out, kr, icol+jcol);
-					if(ismat(P(A, ix, iy))){
-						memcpy(pout, PCOL(((X(mat*))P(A, ix, iy)), icol), nxs[ix]*sizeof(T));
-					} else if(issp(P(A, ix, iy))){//convert sparse col to full
-						X(sp*)Asp=(X(sp*))P(A, ix, iy);
-						for(long j=Asp->pp[icol]; j<Asp->pp[icol+1]; j++){
-							pout[Asp->pi[j]]=Asp->px[j];
-						}
-					}
-				}
-				kr+=nxs[ix];
-			}
-		}
-		jcol+=nys[iy];
-	}
-	free(nxs);
-	free(nys);
-	return out;
-}
-
-/**
-   Rotate a or multiple 2d array ccw by angle
-
-   @param[in,out] A_ Matrix or cell array of matrices, rotated in place.
-   @param[in] theta Rotation angle (radian).
-*/
-void X(maprot)(anyarray A_, real theta){
-	const cell* A=A_.c; 
-	if(!A|| !theta) return;
-	if(iscell(A)){
-		for(int i=0; i<PN(A); i++){
-			X(maprot)(P(A,i),theta);
-		}
-	}else if(ismat(A)){
-		X(mat)*Am=X(mat_cast)(A);
-		X(mat)*B=X(dup)(Am);
-		X(zero)(Am);
-		X(embed)(Am, B, theta);
-		X(free)(B);
-	}else{
-		error("Invalid usage\n");
-	}
 }

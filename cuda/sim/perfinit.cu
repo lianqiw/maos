@@ -21,8 +21,9 @@
 #include "perf.h"
 
 /**
-   Initialize performance evaluation in GPU: copy aperture loc, amplitude and
-   per-DM loc to the GPUs, create FFT plans for PSF computation, and allocate
+   Initialize performance evaluation in GPU: make the evaluation (cuevl_t of
+   cuda/aos, with the aperture and the FFT plans for PSF computation) of each
+   direction on its GPU, copy the per-DM loc to the GPUs, and allocate
    per-direction accumulation arrays. Does nothing if parms->gpu.evl is not set.
 
    @param[in] parms Simulation parameters.
@@ -34,33 +35,19 @@ void gpu_perfevl_init(const parms_t* parms, aper_t* aper){
 	}
 	const int nevl=parms->evl.nevl;
 	const int nwvl=parms->evl.nwvl;
-	/*The following lives in CPU. */
-	if(parms->evl.psfmean||parms->evl.psfhist){
-		cuglobal->perf.nembed.init(nwvl, 1);
-		cuglobal->perf.psfsize.init(nwvl, 1);
-		cuglobal->perf.wvls.init(nwvl, 1);
-
-		for(int iwvl=0; iwvl<nwvl; iwvl++){
-			cuglobal->perf.nembed[iwvl]=(int)aper->locfft->nembed->p[iwvl];
-			cuglobal->perf.psfsize[iwvl]=parms->evl.psfsize->p[iwvl];
-			cuglobal->perf.wvls[iwvl]=parms->evl.wvl->p[iwvl];
-		}
-	}
-	/*The following lives in GPU. */
+	const int dopsf=parms->evl.psfmean||parms->evl.psfhist;
 	for(int im=0; im<NGPU; im++){
 		gpu_set(im);
-		cudata->perf.locs=culoc_t(aper->locs);
 		if(aper->hpetal) cudata->perf.hpetal=cusp(aper->hpetal);
 		if(aper->hseg) cudata->perf.hseg=cusp(aper->hseg);
-		cp2gpu(cudata->perf.amp, aper->amp);
-		cp2gpu(cudata->perf.imcc, aper->imcc);
-		if(parms->evl.psfmean||parms->evl.psfhist){
-			cudata->perf.embed.init(nwvl, 1);//(int**) calloc(nwvl, sizeof(int*));
-			for(int iwvl=0; iwvl<nwvl; iwvl++){
-				cp2gpu(cudata->perf.embed[iwvl], P(aper->locfft->embed->p[iwvl]), aper->locs->nloc, 1);
-			}
-		}
 	}/*for igpu */
+	cuglobal->perf.evl.init(nevl, 1);
+	for(int ievl=0; ievl<nevl; ievl++){
+		gpu_set(cuglobal->evlgpu[ievl]);
+		//Use the stream per GPU in order to share resource within GPU between different evl dir.
+		cuglobal->perf.evl[ievl]=new cuevl_t(aper->locs, aper->amp, dopsf?aper->locfft:NULL,
+			parms->evl.psfsize, &cudata->perf_stream);
+	}
 	for(int ievl=0; ievl<nevl; ievl++){
 		gpu_set(cuglobal->evlgpu[ievl]);
 		if(!cudata->perf.locs_dm){
@@ -77,24 +64,11 @@ void gpu_perfevl_init(const parms_t* parms, aper_t* aper){
 			cudata->perf.locs_dm[ievl][idm]=culoc_t(loc_dm);
 		}
 	}
-	if(parms->evl.psfmean||parms->evl.psfhist){
-		cuglobal->perf.plan.init(nwvl*nevl, 1);
-	}
-	for(int ievl=0; ievl<nevl; ievl++){
-		gpu_set(cuglobal->evlgpu[ievl]);
-		//STREAM_NEW(cuglobal->perf.stream[ievl]);
-		//Use stream created per GPU in order to share resource within GPU between different evl dir.
-		//cuglobal->perf.stream[ievl]=cudata->perf_stream;
-		if(parms->evl.psfmean||parms->evl.psfhist){
-			for(int iwvl=0; iwvl<nwvl; iwvl++){
-				DO(cufftPlan2d(&cuglobal->perf.plan[iwvl+nwvl*ievl], cuglobal->perf.nembed[iwvl],
-					cuglobal->perf.nembed[iwvl], FFT_T_C2C));
-				DO(cufftSetStream(cuglobal->perf.plan[iwvl+nwvl*ievl], cudata->perf_stream));
-			}/*for iwvl */
-		}
-	}
 	cuglobal->perf.nevl=nevl;
 	cuglobal->perf.opd.init(nevl, 1);
+	if(parms->evl.psfol==2){
+		cuglobal->perf.opdol.init(nevl, 1);//allocated by Copy() in the GPU of each direction
+	}
 	cuglobal->perf.cc_cl.init(nevl, 1);
 	cuglobal->perf.cc_ol.init(nevl, 1);
 	cuglobal->perf.coeff.init(nevl, 1);
@@ -158,8 +132,8 @@ void gpu_perfevl_init_sim(const parms_t* parms, aper_t* aper){
 				} else{
 					cudata->perf.psfol.init(nwvl, 1);
 					for(int iwvl=0; iwvl<nwvl; iwvl++){
-						cudata->perf.psfol[iwvl].init(cuglobal->perf.psfsize[iwvl],
-							cuglobal->perf.psfsize[iwvl]);
+						const int psfsize=P(parms->evl.psfsize, iwvl);
+						cudata->perf.psfol[iwvl].init(psfsize, psfsize);
 					}
 				}
 			}
@@ -190,13 +164,12 @@ void gpu_perfevl_init_sim(const parms_t* parms, aper_t* aper){
 			}
 			gpu_set(cuglobal->evlgpu[ievl]);
 			for(int iwvl=0; iwvl<nwvl; iwvl++){
+				const int psfsize=P(parms->evl.psfsize, iwvl);
 				if((parms->evl.psf->p[ievl]&2)){//ngs mode removed PSF
-					initzero(cuglobal->perf.psfcl_ngsr[iwvl+nwvl*ievl],
-						cuglobal->perf.psfsize[iwvl], cuglobal->perf.psfsize[iwvl]);
+					initzero(cuglobal->perf.psfcl_ngsr[iwvl+nwvl*ievl], psfsize, psfsize);
 				}
 				if((parms->evl.psf->p[ievl]&1)){//regular PSF
-					initzero(cuglobal->perf.psfcl[iwvl+nwvl*ievl],
-						cuglobal->perf.psfsize[iwvl], cuglobal->perf.psfsize[iwvl]);
+					initzero(cuglobal->perf.psfcl[iwvl+nwvl*ievl], psfsize, psfsize);
 				}
 			}
 		}
@@ -246,26 +219,30 @@ void gpu_segment_cmd2gpu(const dmat* segment_cmd){
 	mode2gpu(&cudata_t::segment_cmd, segment_cmd);
 }
 /**
-   Add the OPD of the simulated modes of time step isim, minus the control
-   command. Temporary views are used so that concurrent streams do not share
-   cusparse descriptors.
+   Copy the petal actuator command (recon.petal=2) to every GPU. It is used by
+   both perfevl and wfsgrad. Must be called when they are not running.
+
+   @param[in] petal_cmd The command (npetal*1). NULL to clear.
+*/
+void gpu_petal_cmd2gpu(const dmat* petal_cmd){
+	mode2gpu(&cudata_t::petal_cmd, petal_cmd);
+}
+/**
+   Add the OPD of the modes of time step isim, scaled by alpha. It uses
+   cuspmv_csr(), as hmode is shared by the concurrent streams of the WFS or the
+   directions (the work buffer of cuspmul() is not, making results vary).
 
    @param[in,out] opd The OPD to add to.
    @param[in] hmode Mapping from the modes to OPD on the grid of opd.
-   @param[in] ts The time series of the modes (nmod*nsim). Only one column is used if nsim is 1.
-   @param[in] cmd The control command of the modes (nmod*1). Can be NULL.
+   @param[in] ts The time series (nmod*nsim) or the control command (nmod*1) of the modes. Only one column is used if nsim is 1. Can be empty.
    @param[in] isim The time step.
+   @param[in] alpha The scaling: 1 to add the simulated modes, -1 to subtract the control command.
    @param[in] stream The stream.
 */
-void gpu_mode_screen_add(curmat &opd, const cusp &hmode, const curmat &ts, const curmat *cmd, int isim, stream_t &stream){
-	if(ts){
-		const long nmod=ts.Nx();
-		const long icol=ts.Ny()==1?0:isim;
-		curmat mode(nmod, 1, (Real*)ts()+nmod*icol, 0);
-		cuspmul(opd, hmode, mode, 1, 'n', 1, stream);
-	}
-	if(cmd&&*cmd){
-		curmat cmd2(cmd->Nx(), 1, (Real*)(*cmd)(), 0);
-		cuspmul(opd, hmode, cmd2, 1, 'n', -1, stream);
-	}
+void gpu_mode_screen_add(curmat &opd, const cusp &hmode, const curmat &ts, int isim, Real alpha, stream_t &stream){
+	if(!ts) return;
+	const long nmod=ts.Nx();
+	const long icol=ts.Ny()==1?0:isim;
+	curmat mode(nmod, 1, (Real*)ts()+nmod*icol, 0);
+	cuspmv_csr(opd, hmode, mode, alpha, stream);
 }

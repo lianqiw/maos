@@ -15,26 +15,30 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_RECON_H
-#define AOS_RECON_H
+#ifndef AOS_MAOS_RECON_H
+#define AOS_MAOS_RECON_H
 #include "common.h"
 void free_recon_cxx(recon_t* recon);
 recon_t *setup_recon_prep(const parms_t *parms, const map_t *aper, const powfs_t *powfs);
-void setup_recon_saneai(recon_t *recon, const parms_t *parms, const powfs_t *powfs);
+void setup_recon_wt(recon_t *recon, const parms_t *parms);
+int nea_from_powfs(const parms_t *parms, const powfs_t *powfs, int ipowfs);
+void setup_recon_saneai(recon_t *recon, const parms_t *parms, const powfs_t *powfs, int runtime);
 void setup_recon_fit(recon_t *recon, const parms_t *parms);
 void setup_powfs_fit(powfs_t *powfs, const recon_t *recon, const parms_t *parms);
 void free_powfs_fit(powfs_t *powfs, const parms_t *parms);
-void free_fit(fit_t *fit, int nfit);
 void setup_recon_GA(recon_t* recon, const parms_t* parms, const powfs_t *powfs);
 void setup_recon_GF(recon_t* recon, const parms_t* parms);
 void setup_recon_tomo_reg(recon_t *recon, const parms_t *parms);
+void setup_recon_tomo_op(recon_t *recon, const parms_t *parms, const mapcell *atm);
 void setup_recon_tomo_matrix(recon_t *recon, const parms_t *parms);
 void setup_recon_update_cn2(recon_t *recon, const parms_t *parms);
 void setup_recon_tomo(recon_t *recon, const parms_t *parms, const powfs_t *powfs);
 void setup_recon_lsr(recon_t *recon, const parms_t *parms);
 void setup_recon_mvm(const parms_t *parms, recon_t *recon, const powfs_t *powfs);
+void setup_recon_mvm_update(const parms_t *parms, recon_t *recon, const powfs_t *powfs);
 void setup_recon_control(recon_t *recon, const parms_t *parms, const powfs_t *powfs);
 void setup_recon_misc(recon_t *recon, const parms_t *parms, loc_t *locs, const powfs_t *powfs);
+void setup_recon_sigmanhi(recon_t *recon, const parms_t *parms, int save);
 void setup_recon_HXW(recon_t *recon, const parms_t *parms, mapcell *atm);
 void free_recon(const parms_t *parms, recon_t *recon);
 void free_recon_unused(const parms_t *parms, recon_t *recon);
@@ -43,12 +47,7 @@ void setup_recon_mvst(recon_t *recon, const parms_t *parms);
 //void setup_recon_dmttr(recon_t *recon, const parms_t *parms);
 void setup_recon_dither_dm(recon_t *recon, const powfs_t *powfs, const parms_t *parms);
 
-void TomoR(dcell **xout, const void *A, const dcell *xin, const real alpha);
-void TomoRt(dcell **gout, const void *A, const dcell *xin, const real alpha);
-void TomoL(dcell **xout, const void *A, const dcell *xin, const real alpha);
 
-void FitL(dcell **xout, const void *A, const dcell *xin, const real alpha);
-void FitR(dcell **xout, const void *A, const dcell *xin, const real alpha);
 
 void tomofit(dcell **dmout, sim_t *simu, dcell *gradin);
 void* reconstruct(sim_t *simu);

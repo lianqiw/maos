@@ -46,7 +46,6 @@
 #define TIM(A)
 #endif
 extern int KEEP_MEM;
-PNEW(mutex_psfol);//protects open loop PSF/OPD accumulation shared by directions (evl.psfol==2)
 /**
    Propagate only controllable component of turbulence to evaluation grid.
 
@@ -93,7 +92,7 @@ static void perfevl_psfcl(const parms_t* parms, const aper_t* aper, const char* 
 	if(parms->evl.psfmean){
 		dcell* pevlpsfmean=evlpsfmean/*PDELL*/;
 		for(int iwvl=0; iwvl<nwvl; iwvl++){
-			cabs22d(&P(pevlpsfmean, iwvl, ievl), 1, P(psf2s,iwvl), 1);
+			cabs2_to(&P(pevlpsfmean, iwvl, ievl), 1, P(psf2s,iwvl), 1);
 		}
 	}
 	if(parms->evl.psfhist){
@@ -103,6 +102,76 @@ static void perfevl_psfcl(const parms_t* parms, const aper_t* aper, const char* 
 		plot_psf(psf2s, psfname, 1, ievl, parms->evl.wvl, parms->plot.psf!=2, parms->plot.psfmin);
 	}
 	ccellfree(psf2s);
+}
+/**
+   Add the open loop OPD (piston or piston/tip/tilt removed) of a direction to
+   the open loop PSF and OPD statistics (evl.psfol).
+
+   @param[in,out] simu Simulation data. The accumulators are updated.
+   @param[in] ievl The evaluation direction.
+   @param[in] opd The open loop OPD.
+*/
+static void perfevl_ol_add(sim_t* simu, int ievl, const dmat* opd){
+	const parms_t* parms=simu->parms;
+	if(parms->evl.cov){
+		dmm(&simu->evlopdcovol, 1, opd, opd, "nt", 1);
+	}
+	if(parms->evl.cov || parms->evl.opdmean){
+		dadd(&simu->evlopdmeanol, 1, opd, 1);
+	}
+	if(parms->evl.psfmean){
+		ccell* psf2s=0;
+		locfft_psf(&psf2s, simu->aper->locfft, opd, parms->evl.psfsize, 0);
+		for(int iwvl=0; iwvl<parms->evl.nwvl; iwvl++){
+			cabs2_to(&P(simu->evlpsfolmean,iwvl), 1, P(psf2s,iwvl), 1);
+		}
+		if(parms->plot.run){
+			plot_psf(psf2s, "OL", 0, ievl, parms->evl.wvl, parms->plot.psf!=2, parms->plot.psfmin);
+		}
+		ccellfree(psf2s);
+	}
+}
+/**
+   With evl.psfol=2, add the open loop OPD of each direction, saved by
+   perfevl_ievl(), to the open loop PSF and OPD statistics in the order of the
+   directions, after all directions are done, so that the result does not
+   depend on the order the threads finish.
+
+   @param[in,out] simu Simulation data.
+*/
+static void perfevl_ol(sim_t* simu){
+	const parms_t* parms=simu->parms;
+	if(!simu->evlopdol||simu->perfisim<parms->evl.psfisim) return;
+	for(int ievl=0; ievl<parms->evl.nevl; ievl++){
+		if(P(simu->evlopdol, ievl)){
+			perfevl_ol_add(simu, ievl, P(simu->evlopdol, ievl));
+			dfree(P(simu->evlopdol, ievl));
+		}
+	}
+}
+/**
+   Compute the wavefront error and mode coefficients of opd when evl.rmax>1.
+   The first three entries are the same as loc_calc_ptt() (PR, TT, and PTTR
+   variance; piston in m and tip/tilt in radian) so that the output is
+   compatible with evl.rmax=1. Entry imod>=3 contains the variance after
+   removing the first imod+1 orthonormal Zernike modes and the coefficient of
+   mode imod (m).
+
+   @param[out] rmsout Wavefront variance (nmod).
+   @param[out] coeffout Mode coefficients (nmod). Skipped if NULL.
+   @param[in] aper Aperture of science evaluation.
+   @param[in] nmod Number of modes (evl.nmod).
+   @param[in] opd Science OPD defined on aper->locs.
+*/
+static void perfevl_calc_mod(real* rmsout, real* coeffout, const aper_t* aper, int nmod, real* opd){
+	loc_calc_ptt(rmsout, coeffout, aper->locs, aper->ipcc, aper->imcc, P(aper->amp), opd);
+	real rms2[nmod];
+	real coeff2[nmod];
+	loc_calc_mod(rms2, coeff2, aper->mod, P(aper->amp), opd);
+	for(int imod=3; imod<nmod; imod++){
+		rmsout[imod]=rms2[imod];
+		if(coeffout) coeffout[imod]=coeff2[imod];
+	}
 }
 /*computes the wavefront mode/error, and ngsmod. Same operation for OL/CL
   evaluations.*/
@@ -116,18 +185,30 @@ if(parms->evl.split){/*for split tomography */	\
 	}else{/*more modes are wanted. */				\
 	    ngsmod_dot(NULL,NULL, PCOL(pcleNGSmp,isim),		\
 			    parms,recon->ngsmod,aper, P(iopdevl),ievl);	\
-	    loc_calc_mod(PCOL(pclep,isim),PCOL(pclmp,isim), aper->mod,P(aper->amp),P(iopdevl)); \
+	    perfevl_calc_mod(PCOL(pclep,isim),PCOL(pclmp,isim), aper, nmod, P(iopdevl)); \
 	}								\
 }else{/*for integrated tomography. */				\
 	if(nmod==3){							\
 	    loc_calc_ptt(PCOL(pclep,isim),PCOL(pclmp,isim), aper->locs, aper->ipcc, aper->imcc, P(aper->amp), P(iopdevl)); \
 	}else{								\
-	    loc_calc_mod(PCOL(pclep,isim),PCOL(pclmp,isim), aper->mod,P(aper->amp),P(iopdevl));	\
+	    perfevl_calc_mod(PCOL(pclep,isim),PCOL(pclmp,isim), aper, nmod, P(iopdevl));	\
 	}								\
 }									\
 
 /**
    Performance evaluation for each direction in parallel mode.
+
+   For each direction: form the open loop OPD by ray tracing the turbulence
+   (or the controllable part with sim.idealevl, or the cached ground layer),
+   adding wind shake, petal and segment errors, and the surfaces along the
+   science path; compute the open loop wavefront error and modes (and the open
+   loop PSF/OPD statistics for evl.psfol). Unless sim.evlol, subtract the
+   correction (DM, tip/tilt mirror, segment, telescope focus, MOAO DM, or the
+   tomography output directly with evl.tomo) and compute the closed loop error
+   and modes, and accumulate the closed loop OPD mean, covariance and PSF for
+   directions with evl.psf set. With split tomography, the NGS mode dot
+   products are also computed for perfevl_mean(). For evl.psf&2, a reference to
+   the OPD is kept in simu->evlopd for NGS mode removal in perfevl_mean().
 
    @param[in,out] info Thread info. info->data is the simulation struct and [info->start, info->end) is the range of directions.
    @return NULL.
@@ -200,8 +281,8 @@ void* perfevl_ievl(thread_t* info){
 			real ptt[3]={0, tmp*cos(angle), tmp*sin(angle)};
 			loc_add_ptt(iopdevl, ptt, aper->locs);
 		}
-		mode_screen_add(iopdevl, aper->hpetal, simu->petal_ts, NULL, isim);
-		mode_screen_add(iopdevl, aper->hseg, simu->segment_ts, simu->segment_cmd, isim);
+		mode_screen_add(iopdevl, aper->hpetal, simu->petal_ts, isim, 1);
+		mode_screen_add(iopdevl, aper->hseg, simu->segment_ts, isim, 1);
 		/*Add surfaces along science path. prepared in setup_surf.c */
 		if(aper->opdadd&&P(aper->opdadd,ievl)){
 			dadd(&iopdevl, 1, P(aper->opdadd,ievl), 1);
@@ -212,8 +293,8 @@ void* perfevl_ievl(thread_t* info){
 			zfarr_push(simu->save->evlopdol[ievl], simu->perfisim, iopdevl);
 		}
 		if(parms->plot.run){
-			drawopdamp("Evlol", aper->locs, iopdevl, aper->amp1, parms->plot.opdmax,
-				"Science Open Loop OPD", "x (m)", "y (m)", "OL %d", ievl);
+			draw_opdamp("Evlol", aper->locs, iopdevl, aper->amp1,
+				(plot_opts_t){.zlim=parms->plot.opdmax, .title="Science Open Loop OPD", .xlabel="x (m)", .ylabel="y (m)"}, "OL %d", ievl);
 		}
 		PERFEVL_WFE(polep, polmp, simu->oleNGSmp);
 		/*evaluate time averaged open loop PSF. */
@@ -232,33 +313,19 @@ void* perfevl_ievl(thread_t* info){
 			} else{
 				opdevlcopy=dref(iopdevl);
 			}
-			//With evl.psfol==2, several directions (threads) accumulate into the same arrays.
-			LOCK(mutex_psfol);
-			if(parms->evl.cov){
-				dmm(&simu->evlopdcovol, 1, opdevlcopy, opdevlcopy, "nt", 1);
-			}
-			if(parms->evl.cov || parms->evl.opdmean){
-				dadd(&simu->evlopdmeanol, 1, opdevlcopy, 1);
-			}/*opdcov*/
-			UNLOCK(mutex_psfol);
-			if(parms->evl.psfmean){
-				ccell* psf2s=0;
-				locfft_psf(&psf2s, aper->locfft, opdevlcopy, parms->evl.psfsize, 0);
-				int nwvl=parms->evl.nwvl;
-				LOCK(mutex_psfol);
-				for(int iwvl=0; iwvl<nwvl; iwvl++){
-					cabs22d(&P(simu->evlpsfolmean,iwvl), 1, P(psf2s,iwvl), 1);
-				}
-				UNLOCK(mutex_psfol);
-				if(parms->plot.run){
-					plot_psf(psf2s, "OL", 0, ievl, parms->evl.wvl, parms->plot.psf!=2, parms->plot.psfmin);
-				}
-				ccellfree(psf2s);
+			if(parms->evl.psfol==2){//added in the order of the directions by perfevl_ol()
+				dcp(&P(simu->evlopdol, ievl), opdevlcopy);
+			} else{
+				perfevl_ol_add(simu, ievl, opdevlcopy);
 			}
 			dfree(opdevlcopy);
 		}
 		if(parms->sim.evlol) continue;
 		TIM(2);
+		if(parms->recon.petal==2){//petal actuator
+			mode_screen_add(iopdevl, aper->hpetal, simu->petal_cmd, isim, -1);
+		}
+		mode_screen_add(iopdevl, aper->hseg, simu->segment_cmd, isim, -1);//segment control
 		if(simu->telfocusreal){
 			loc_add_focus(iopdevl, aper->locs, -P(P(simu->telfocusreal,0),0));
 		}
@@ -286,7 +353,6 @@ void* perfevl_ievl(thread_t* info){
 			}
 		} else{
 			/* Apply dm correction. tip/tilt command is contained in DM commands */
-			wait_dmreal(simu, simu->perfisim);
 			if(simu->dmreal){
 				int ndm=parms->ndm;
 				for(int idm=0; idm<ndm; idm++){
@@ -299,7 +365,6 @@ void* perfevl_ievl(thread_t* info){
 				real ptt[3]={0, -P(simu->ttmreal,0), -P(simu->ttmreal,1)};
 				loc_add_ptt(iopdevl, ptt, aper->locs);
 			}
-			post_dmreal(simu);
 		}
 		TIM(4);
 		if(imoao>-1){
@@ -314,8 +379,8 @@ void* perfevl_ievl(thread_t* info){
 		}
 
 		if(parms->plot.run){
-			drawopdamp("Evlcl", aper->locs, iopdevl, aper->amp1, parms->plot.opdmax,
-				"Science Closed Loop OPD", "x (m)", "y (m)", "CL %d", ievl);
+			draw_opdamp("Evlcl", aper->locs, iopdevl, aper->amp1,
+				(plot_opts_t){.zlim=parms->plot.opdmax, .title="Science Closed Loop OPD", .xlabel="x (m)", .ylabel="y (m)"}, "CL %d", ievl);
 		}
 		if(save_evlopd){
 			zfarr_push(simu->save->evlopdcl[ievl], isim, iopdevl);
@@ -364,6 +429,16 @@ void* perfevl_ievl(thread_t* info){
 }
 /**
    Evaluation field averaged performance.
+
+   Average the open and closed loop wavefront error of all directions with
+   evl.wt. With split tomography (evl.split), the weighted NGS mode dot
+   products are converted to NGS modes with IMCC and the closed loop error is
+   split into the LGS (high order), tip/tilt, NGS, and focus parts (simu->clem),
+   also per direction (simu->clemp) using MCCP. With tomo.ahst_idealngs=2 the
+   NGS mode residual is used as the low order error signal (simu->Merr_lo).
+   The NGS mode removed OPD statistics and PSF (evl.psf&2) are then computed.
+   Finally, it detects loop divergence and requests exit after more than 10
+   consecutive diverging steps.
 
    @param[in,out] simu The simulation struct. The field averaged results are stored in it.
 */
@@ -428,6 +503,9 @@ static void perfevl_mean(sim_t* simu){
 		dmulvec(pcleNGSm, recon->ngsmod->IMCC, pcleNGSdot, 1);
 		real* poleNGSm=PCOL(simu->oleNGSm, isim);
 		dmulvec(poleNGSm, recon->ngsmod->IMCC, poleNGSdot, 1);
+		//NGS mode residual for clemp and NGS mode removal. pcleNGSm may get mintc added below.
+		real* pcleNGSmr=pcleNGSm;
+		real cleNGSm_res[nngsmod];
 		if(parms->recon.split){
 			if(simu->parms->tomo.ahst_idealngs==1){
 				//Magically remove NGS modes
@@ -437,10 +515,18 @@ static void perfevl_mean(sim_t* simu){
 			} else if(simu->parms->tomo.ahst_idealngs==2){
 				//Simulate close loop correction using ideal NGS mod.
 				simu->Merr_lo=simu->Merr_lo_store;
+				if(!P(simu->Merr_lo,0)){//allocated on first use
+					P(simu->Merr_lo,0)=dnew(nngsmod, 1);
+				}
 				memcpy(P(P(simu->Merr_lo,0)), pcleNGSm, nngsmod*sizeof(real));
 				//Add current low order command to form PSOL measurement for skyc.
-				for(int imod=0; imod<nngsmod; imod++){
-					pcleNGSm[imod]+=P(P(P(simu->Mint_lo->mintc,0),0),imod);
+				const dcell* mintc=P(simu->Mint_lo->mintc,0);//empty before the first low order update.
+				if(mintc&&P(mintc,0)){
+					memcpy(cleNGSm_res, pcleNGSm, nngsmod*sizeof(real));
+					pcleNGSmr=cleNGSm_res;
+					for(int imod=0; imod<nngsmod; imod++){
+						pcleNGSm[imod]+=P(P(mintc,0),imod);
+					}
 				}
 			}
 		}
@@ -467,9 +553,9 @@ static void perfevl_mean(sim_t* simu){
 			real* pcleNGSmp=PCOL(P(simu->cleNGSmp,ievl), isim);
 			real sum=0;
 			for(int imod=0; imod<nngsmod; imod++){
-				sum+=pcleNGSmp[imod]*pcleNGSm[imod];
+				sum+=pcleNGSmp[imod]*pcleNGSmr[imod];
 			}
-			real sum2=dwdot(pcleNGSm, P(recon->ngsmod->MCCP,ievl), pcleNGSm);
+			real sum2=dwdot(pcleNGSmr, P(recon->ngsmod->MCCP,ievl), pcleNGSmr);
 			real tot2=P(P(simu->clep,ievl),0,isim)-2.*sum+sum2;
 			P(P(simu->clemp,ievl),0,isim)=tot2;/*LGS mode */
 			P(P(simu->clemp,ievl),1,isim)=tt;/*TT mode */
@@ -479,7 +565,7 @@ static void perfevl_mean(sim_t* simu){
 		if(isim>=parms->evl.psfisim&&(do_psf||parms->evl.cov||parms->evl.opdmean)){
 #if USE_CUDA
 			if(parms->gpu.evl){
-				gpu_perfevl_ngsr(simu, pcleNGSm);
+				gpu_perfevl_ngsr(simu, pcleNGSmr);
 			} else{
 #endif
 				const aper_t* aper=simu->aper;
@@ -490,10 +576,10 @@ OMP_TASK_FOR(4)
 						dmat* iopdevl=P(simu->evlopd,ievl);
 						ngsmod_opd(iopdevl, aper->locs, recon->ngsmod,
 							P(parms->evl.thetax,ievl), P(parms->evl.thetay,ievl),
-							pcleNGSm, -1);
+							pcleNGSmr, -1);
 						if(parms->plot.run){
-							drawopdamp("Evlcl", aper->locs, iopdevl, aper->amp1, parms->plot.opdmax,
-								"Science Closed loop OPD", "x (m)", "y (m)", "ngsr %ld", ievl);
+							draw_opdamp("Evlcl", aper->locs, iopdevl, aper->amp1,
+								(plot_opts_t){.zlim=parms->plot.opdmax, .title="Science Closed loop OPD", .xlabel="x (m)", .ylabel="y (m)"}, "ngsr %ld", ievl);
 						}
 						if(P(parms->evl.pttr,ievl)){
 							/*we cannot use clmp because the removed ngsmod
@@ -526,20 +612,19 @@ OMP_TASK_FOR(4)
 	}/*if split */
 
 	if(parms->sim.noatm==0){
-		static int ct=0;
 		if(P(simu->cle,0,isim)>MAX(P(simu->ole,0,isim)*100, 1e-12)){
-			ct++;
+			simu->diverge_count++;
 			warning("Step %5d: The loop is diverging: OL: %g CL: %g\n",
 				isim, sqrt(P(simu->ole,0,isim))*1e9,
 				sqrt(P(simu->cle,0,isim))*1e9);
 			simu->last_report_time=0; //force print out.
 			draw_single=0;
-			if(ct>10){
+			if(simu->diverge_count>10){
 				warning("Exit after this time step.\n");
 				signal_caught=1;
 			}
 		} else{
-			ct=0;
+			simu->diverge_count=0;
 		}
 	}
 }
@@ -566,7 +651,7 @@ static void perfevl_save(sim_t* simu){
 					free(P(pcl, iwvl, ievl)->keywords);//update keywords for exposure time.
 					P(pcl, iwvl, ievl)->keywords=evl_keywords(simu->parms, simu->aper, ievl, iwvl, isim);
 					evl_psf_push(simu->save->evlpsfmean[ievl], isim*parms->evl.nwvl+iwvl, P(pcl, iwvl, ievl),
-						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl));
+						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl), evl_psf_strehl(simu, ievl, iwvl));
 				}
 			}
 			dcellscale(simu->evlpsfmean, 1./scale);
@@ -581,7 +666,7 @@ static void perfevl_save(sim_t* simu){
 					free(P(pcl, iwvl, ievl)->keywords);
 					P(pcl, iwvl, ievl)->keywords=evl_keywords(simu->parms, simu->aper, ievl, iwvl, isim);
 					evl_psf_push(simu->save->evlpsfmean_ngsr[ievl], isim*parms->evl.nwvl+iwvl, P(pcl, iwvl, ievl),
-						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl));
+						parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfcrop, iwvl, ievl), NULL);
 				}
 			}
 			dcellscale(simu->evlpsfmean_ngsr, 1./scale);
@@ -595,7 +680,7 @@ static void perfevl_save(sim_t* simu){
 				free(pcl[iwvl]->keywords);
 				pcl[iwvl]->keywords=evl_keywords(simu->parms, simu->aper, -1, iwvl, isim);
 				evl_psf_push(simu->save->evlpsfolmean, isim*parms->evl.nwvl+iwvl, pcl[iwvl],
-					parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfolcrop, iwvl));
+					parms->evl.psfcrop, P(simu->aper->psftot, iwvl), &P(simu->aper->psfolcrop, iwvl), evl_psf_strehl(simu, -1, iwvl));
 			}
 			dcellscale(simu->evlpsfolmean, 1./scaleol);
 		}
@@ -633,15 +718,15 @@ static void perfevl_save(sim_t* simu){
 			if(P(simu->evlopdmean, ievl)){
 				zfarr_push(simu->save->evlopdmean[ievl], isim, P(simu->evlopdmean,ievl));
 				if(parms->plot.run){
-					drawopdamp("Evlclm", simu->aper->locs, P(simu->evlopdmean, ievl), simu->aper->amp1, parms->plot.opdmax,
-						"Science Closed Loop OPD Mean", "x (m)", "y (m)", "CL mean %d", ievl);
+					draw_opdamp("Evlclm", simu->aper->locs, P(simu->evlopdmean, ievl), simu->aper->amp1,
+						(plot_opts_t){.zlim=parms->plot.opdmax, .title="Science Closed Loop OPD Mean", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "CL mean %d", ievl);
 				}
 			}
 			if(P(simu->evlopdmean_ngsr, ievl)){
 				zfarr_push(simu->save->evlopdmean_ngsr[ievl], isim, P(simu->evlopdmean_ngsr,ievl));
 				if(parms->plot.run){
-					drawopdamp("Evlclm", simu->aper->locs, P(simu->evlopdmean_ngsr, ievl), simu->aper->amp1, parms->plot.opdmax,
-						"Science Closed Loop OPD Mean", "x (m)", "y (m)", "CL mean ngsr %d", ievl);
+					draw_opdamp("Evlclm", simu->aper->locs, P(simu->evlopdmean_ngsr, ievl), simu->aper->amp1,
+						(plot_opts_t){.zlim=parms->plot.opdmax, .title="Science Closed Loop OPD Mean", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "CL mean ngsr %d", ievl);
 				}
 			}
 		}
@@ -654,8 +739,8 @@ static void perfevl_save(sim_t* simu){
 			dscale(simu->evlopdmeanol, scaleol);
 			zfarr_push(simu->save->evlopdmeanol, isim, simu->evlopdmeanol);
 			if(parms->plot.run){
-				drawopdamp("Evlol", simu->aper->locs, simu->evlopdmeanol, simu->aper->amp1, parms->plot.opdmax,
-					"Science Open Loop OPD Mean", "x (m)", "y (m)", "OL mean");
+				draw_opdamp("Evlol", simu->aper->locs, simu->evlopdmeanol, simu->aper->amp1,
+					(plot_opts_t){.zlim=parms->plot.opdmax, .title="Science Open Loop OPD Mean", .xlabel="x (m)", .ylabel="y (m)", .always=1}, "OL mean");
 			}
 			dscale(simu->evlopdmeanol, 1./scaleol);
 		}
@@ -706,6 +791,12 @@ void* perfevl(sim_t* simu){
 	if(simu->perfevl_post){//only in GPU mode
 		CALL_THREAD(simu->perfevl_post, 0);
 	}
+#if USE_CUDA
+	if(parms->gpu.evl){
+		gpu_perfevl_ol(simu);
+	} else
+#endif
+		perfevl_ol(simu);
 	perfevl_mean(simu);
 #if USE_CUDA
 	if(parms->gpu.evl&&parms->gpu.psf){

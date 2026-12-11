@@ -1,3 +1,72 @@
+2026-12-09:
+Fixes that change results:
+- A surface (ncpa.surf) with SURFNAME=M1 or M2 followed by other keywords in its
+  header was not taken as M1 or M2, so it did not rotate with aper.rotdeg.
+- GPU fft2 of arrays with more than 1024 rows, which the CPU math routines use in maos
+  runs with GPUs, had the dimensions and the direction reversed.
+- GPU tomography: with a rotated WFS (misregc), the WFS without rotation were dropped
+  from R and R'; the modes removed only in L (PTTF_LHS without PTTF) were not removed;
+  the piston constraint used a weight 16 times smaller than ZZT.
+- CPU tomography (not assembled): the gradients of a WFS not used in tomography
+  (powfs.skip, e.g., a truth WFS) were included in the right hand side.
+- Ray tracing at the edge of the input, now the same in all CPU and GPU routines as
+  mkh(): with bilinear interpolation, a point within one grid step beyond the edge
+  gets the edge value (renormalized weights); before, the CPU map routines other
+  than map to loc dropped it, and the GPU dropped also the points on the last row
+  and column. With cubic influence functions, the stencil is cut at the edge and
+  the weights renormalized; the CPU map routines required a guard ring. The GPU
+  transpose of matched bilinear ray tracing (e.g., in tomography) dropped the
+  contributions of the points at the edge of the footprint.
+- CPU cubic influence functions dropped the negative weights of iac<0.25 (the
+  default dm.iac=0.223); the GPU kept them.
+- Shack-Hartmann images (physical optics, CPU and GPU, also in skyc) are evaluated
+  exactly at the pixel centers from the OTF (DFT; or, with DTF_FFT=1 at compile time,
+  the inverse FFT to the PSF followed by trigonometric interpolation). The bilinear
+  interpolation of the PSF used before blurred the images, by up to cos(pi*f*dtheta)
+  where the pixels lie half way between the PSF samples, which wiped out the pixel
+  Nyquist frequency with pixels as large as the PSF sampling (e.g., the TT/TTF
+  OIWFS with pixtheta=-0.5). Radial pixels (powfs.radpix) still use bilinear
+  interpolation.
+New features:
+- An ncpa.surf file name may be followed by ;key=value entries that add to or
+  override the keywords of the file header, e.g., "surf.fits;SURFNAME=M1".
+- recon.petal=2 corrects the petal modes with a petal actuator in the pupil (the
+  petal modes themselves, as recon.segment does for the segments) instead of the
+  ground DM (recon.petal=1).
+- recon.segmentsaat (0.5 by default) leaves the partially illuminated subapertures at the
+  pupil edge out of the segment control estimate. Their physical optics response to a
+  segment step differs from the geometric model.
+- recon.segmentclip (0.25 by default) clips the segment piston command to this fraction
+  of the shortest wavelength of the WFS, which kept segments from drifting to a wrong
+  solution (one wave off) in long simulations without turbulence.
+- recon.petalgain sets the integrator gain of petal mode control, 1 by default (was
+  fixed at 1, or 0.5 with recon.petaldtrat=1).
+- Petal mode reconstruction (recon.petal) runs its phase retrieval in the GPU of the
+  OIWFS when the WFS run in GPU (gpu_gs_new() of aos/phase_gpu.h, also from Python).
+- Threaded FFTW runs its jobs in an OpenMP team of as many threads as jobs, and the
+  nested parallel loops of a job inline. The full team took about 10 ms per call
+  regardless of the array size, which made medium arrays (e.g., 352x352) many times
+  slower than with one thread (the CPU phase retrieval of petal mode control took 5 s
+  per update), and the nested loops, as OpenMP tasks, made large arrays (e.g.,
+  2048x2048) 4 times slower. FFTW uses one thread per 32768 points of an array (up to
+  the number of threads; measured from 256x256 to 4096x4096) instead of all threads
+  above 256x256.
+- When a browser plotting connection drops without closing (e.g., on a network change), the
+  scheduler keeps the link to maos for 60 seconds, queuing the plots, and the browser
+  reconnects (after 0.5 s, was 3 s) and takes it over, so that maos keeps drawing and the
+  final plots of a run are not lost.
+Interface changes:
+- Detector images from an OTF are formed by dtf_otf2ints() and, with the derivatives
+  for matched filters, dtf_otf2i0g() (aos/mkdtf.h), used by maos, skyc, and the tools;
+  dtf_t has si only for radial pixels, and ex/ey (DFT) and sx/sy (interpolation of
+  the PSF, dtf_sample()) otherwise. skyc uses dtf_t from mkdtf().
+- The folder lib is renamed aos (and cuda/lib cuda/aos), after the libaos library.
+- The GPU functions callable from C and Python have gpu_ in front of their names
+  (gpu_pywfs_*, gpu_shwfs_*, gpu_evl_*, gpu_atm_*; were cupywfs_*, ...), with the
+  reconstruction in GPU (aos/recon_gpu.h: gpu_tomo_*, gpu_dmfit_*, gpu_moaofit_*,
+  gpu_fdpcg_*, gpu_muv_*), also from Python. gpu_pywfs_mkg() takes locfft as
+  pywfs_mkg() does, and pywfs_t.gpu makes pywfs_mkg() compute in GPU.
+
 2011-01-01:
 Happy New Year!
 Fractal generation of atmospheric turbulence is implemented

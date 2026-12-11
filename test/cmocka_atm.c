@@ -20,13 +20,10 @@
   genscreen_str). Ported from test_atm.c, which generated a large screen and
   wrote it to file.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-5
-#else
-#define TOL 1e-10
-#endif
+#define TOL (100*TEPS)
 
 /*Configuration of the old test, with a smaller screen.*/
 typedef struct{
@@ -96,7 +93,7 @@ static void test_layers(void **state){
 			assert_float_equal(m->dy, 1./64., 0);
 			const real rms=sqrt(map_var(m));
 			assert_true(rms>1e-9 && rms<1e-5);//order of magnitude of a turbulence screen in meter
-			assert_float_equal(map_mean(m), 0, 1e-10*rms);//piston is removed
+			assert_float_equal(map_mean(m), 0, 100*TEPS*rms);//piston is removed
 		}
 		//layers are different
 		assert_true(map_diff(P(map, 0), 1, P(map, 1))>0);
@@ -227,13 +224,17 @@ static void test_simple(void **state){
 	data.slope=-11./3.; data.nx=nx; data.ny=nx; data.nlayer=1;
 	mapcell *map=genscreen(&data);
 	assert_float_equal(map_diff(atm, 1, P(map, 0)), 0, 0);
-	mapcell *map2=genscreen_str("r0=0.2;L0=30;dx=0.0625;nx=64;seed=5;ht=1000;vx=10;vy=-5");
+	mapcell *map2=genscreen_str("r0=0.2;L0=30;dx=0.0625;nx=64;seed=5;ht=1000;vx=10;vy=-5", 1);
 	assert_non_null(map2);
 	assert_int_equal(PN(map2), 1);
 	assert_int_equal(NX(P(map2, 0)), nx);
 	assert_float_equal(P(map2, 0)->ht, 1000, 0);
 	assert_float_equal(P(map2, 0)->vx, 10, 0);
 	assert_float_equal(P(map2, 0)->vy, -5, 0);
+	assert_float_equal(map_diff(atm, 1, P(map2, 0)), 0, 0);
+	cellfree(map2);
+	/*Without seed in the string, seed_default is used.*/
+	map2=genscreen_str("r0=0.2;L0=30;dx=0.0625;nx=64", 5);
 	assert_float_equal(map_diff(atm, 1, P(map2, 0)), 0, 0);
 	cellfree(map2);
 	cellfree(map);
@@ -269,7 +270,29 @@ static void test_r0log(void **state){
 	dfree(r0logpsds);
 }
 
+/** denc(): the encircled energy of a turbulence screen from genatm_simple() does not depend on the sampling of the radii or on the padding. */
+static void atm_denc(void **state){
+	(void)state;
+	dmat *screen=(dmat *)genatm_simple(0.186, 0, -11./3., 1./64., 129, 1);
+	/*dmat *screen=dnew(129,129);
+	rand_t rstat;
+	seed_rand(&rstat, 1);
+	drandn(screen,1,&rstat);*/
+	dmat *xx, *enc;
+	real ss1=0, ss2=0, ss3=0;
+	xx=dlinspace(0, 1, 60); enc=denc(screen, xx, -1, 10); ss1=P(enc, 10); dfree(enc); dfree(xx);
+	xx=dlinspace(0, 1, 70); enc=denc(screen, xx, -1, 10); ss2=P(enc, 10); dfree(enc); dfree(xx);
+	dmat *screen2=dnew(128, 128);
+	dembed(screen2, screen, 0);
+	xx=dlinspace(0, 1, 70); enc=denc(screen2, xx, -1, 10); ss3=P(enc, 10); dfree(enc); dfree(xx);
+	//info("ss=%g,%g,%g\n", ss1, ss2, ss3);
+	assert_float_equal(ss1, ss2, 1e-9);
+	assert_float_equal(ss1, ss3, 1e-9);
+	dfree(screen2);
+	dfree(screen);
+}
 UNITTEST_MAIN(
+	cmocka_unit_test(atm_denc),
 	cmocka_unit_test(test_layers),
 	cmocka_unit_test(test_seed),
 	cmocka_unit_test(test_scaling),

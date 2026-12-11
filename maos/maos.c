@@ -48,6 +48,8 @@ static void* find_var(const char* name){
 //recon and powfs are NULL in evlol mode.
 #define VAR_GET(STRUCT,FIELD) {#STRUCT "." #FIELD, global->STRUCT?(void*)global->STRUCT->FIELD:NULL}
 #define VAR_GET_2(STRUCT,FIELD,NUM) {#STRUCT "[" #NUM "]." #FIELD, global->STRUCT?(void*)global->STRUCT[NUM].FIELD:NULL}
+//FIELD of the GROUP struct pointer of STRUCT[NUM], named as STRUCT[NUM].FIELD
+#define VAR_GET_3(STRUCT,GROUP,FIELD,NUM) {#STRUCT "[" #NUM "]." #FIELD, (global->STRUCT&&global->STRUCT[NUM].GROUP)?(void*)global->STRUCT[NUM].GROUP->FIELD:NULL}
 	struct VAR_MAP simu_map[]={
 	//VAR_GET(simu,atm),//skip this, too big
 	VAR_GET(simu,wfsopd),
@@ -140,12 +142,12 @@ static void* find_var(const char* name){
 	};
 	struct VAR_MAP powfs_map[]={
 	VAR_GET_2(powfs,saloc,0),
-	VAR_GET_2(powfs,pts,0),
+	VAR_GET_3(powfs,lenslet,pts,0),
 	VAR_GET_2(powfs,saa,0),
 	VAR_GET_2(powfs,loc,0),
 	VAR_GET_2(powfs,amp,0),
-	VAR_GET_2(powfs,srot,0),
-	VAR_GET_2(powfs,srsa,0),
+	VAR_GET_3(powfs,lgs,srot,0),
+	VAR_GET_3(powfs,lgs,srsa,0),
 
 	VAR_GET_2(powfs,neasim,0),
 	VAR_GET_2(powfs,opdadd,0),
@@ -456,15 +458,25 @@ int main(int argc, const char* argv[]){
 			info2("Failed to start maos_listener\n");
 		}
 		setup_parms_gpu(parms, arg->gpus, arg->ngpu);//only do this after start running
+		/*Output the parameters after the checks and adjustments in
+		  setup_parms() and setup_parms_gpu(), which can differ from the input
+		  in the .conf files.*/
+		if(!disable_save){
+			char fn[PATH_MAX];
+			snprintf(fn, PATH_MAX, "maos_%s_%ld.yaml", HOST, (long)getpid());
+			parms_yaml(parms, "%s", fn);
+			mysymlink(fn, "maos_recent.yaml");
+		}
 		extern real tk_setup; tk_setup=myclockd();
 		/* do not use prallel single in maos(). It causes blas to run single threaded
 		 * during preparation. Selective enable parallel for certain setup functions
 		 * that doesn't use blas*/
-
-		info2("\n*** Preparation started at %s in %s. ***\n\n", myasctime(0), HOST);
-		THREAD_POOL_INIT(NTHREAD);
-		maos_setup(parms);
-		parms->save.setup=0; //setup is finished. do not save if calling again.
+		if(parms->sim.end>=0){//sim.end<0: only process the parameters (maos_done.yaml)
+			info2("\n*** Preparation started at %s in %s. ***\n\n", myasctime(0), HOST);
+			THREAD_POOL_INIT(NTHREAD);
+			maos_setup(parms);
+			parms->save.setup=0; //setup is finished. do not save if calling again.
+		}
 		if(parms->sim.end>parms->sim.start){
 			/*if(!disable_save){
 				remove("maos");

@@ -18,7 +18,9 @@
 
 #include "common.h"
 #include "dither_utils.h"
-#include "powfs_utils.h"
+#include "plot_utils.h"
+#include "powfs.h"
+#include "recon.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
 #endif
@@ -105,7 +107,15 @@ static void wfsgrad_focus_drift(dmat* grad, sim_t* simu, real gain, int iwfs, in
 }
 
 /**
-   Controls gradient drift of individual subapertures due to dithering for matched filter
+   Controls gradient drift of individual subapertures due to dithering for matched filter.
+
+   Two outer loops keep the matched filter reference from drifting:
+   - Offset: the CoG of i0 plus gradoff is compared with the bootstrap
+     reference (simu->gradoffdrift or powfs gradoff) and the difference is
+     removed from simu->gradoff with gain powfs.dither_gdrift.
+   - Angle: the CoG of i0 shifted along gx and gy by 0.1 pixel gives the
+     direction of the derivatives in each subaperture. The average rotation
+     from the x and y axes is fed back to the PLL phase as dither deltao.
 
    @param[in,out] simu Simulation data. simu->gradoff and the dither deltao are updated.
    @param[in] ipowfs WFS type index.
@@ -113,20 +123,20 @@ static void wfsgrad_focus_drift(dmat* grad, sim_t* simu, real gain, int iwfs, in
 static void wfsgrad_sa_drift(sim_t* simu, int ipowfs){
 	const parms_t* parms=simu->parms;
 	const powfs_t* powfs=simu->powfs;
-	if(parms->powfs[ipowfs].dither_gdrift==0||parms->powfs[ipowfs].phytype_sim!=PTYPE_MF) return;
+	if(parms->powfs[ipowfs].dither_gdrift==0||powfs[ipowfs].rt.phytype_sim!=PTYPE_MF) return;
 	dmat* goff=0;
-	intstat_t* intstat=simu->powfs[ipowfs].intstat;
+	const shwfs_model_t* model=powfs_model(&powfs[ipowfs]);
 	const int isim=simu->wfsisim;
 	gradoff_acc(simu, ipowfs);
 
 	for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 		int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-		const long nsa=NX(intstat->i0);
+		const long nsa=NX(model->i0);
 		//outer loop to prevent i0 from drifting
 		//Compute CoG of i0 + goff and drive it toward gradoff with low gain (0.1)
 		if(1){
 			dzero(goff);
-			shwfs_grad(&goff, PCOL(intstat->i0, jwfs), parms, powfs, iwfs, PTYPE_COG);//force cog
+			shwfs_grad_wrap(&goff, model->i0, parms, powfs, iwfs, PTYPE_COG);//force cog
 			dadd(&goff, 1, P(simu->gradoff, iwfs), 1);
 			if(simu->gradoffdrift&&P(simu->gradoffdrift, iwfs)){//cog boot strapped
 				dadd(&goff, 1, P(simu->gradoffdrift, iwfs), -1);
@@ -151,11 +161,11 @@ static void wfsgrad_sa_drift(sim_t* simu, int ipowfs){
 
 			for(long isa=0; isa<nsa; isa++){
 				real g0[2], gx[2], gy[2];
-				dcp(&i0sx, PR(intstat->i0, isa, jwfs));
+				dcp(&i0sx, PR(model->i0, isa, jwfs));
 				dcog(g0, i0sx, 0., 0., cogthres, cogoff, 0, NULL);
-				dcp(&i0sy, PR(intstat->i0, isa, jwfs));
-				dadd(&i0sx, 1, PR(intstat->gx, isa, jwfs), gshift);
-				dadd(&i0sy, 1, PR(intstat->gy, isa, jwfs), gshift);
+				dcp(&i0sy, PR(model->i0, isa, jwfs));
+				dadd(&i0sx, 1, PR(model->gx, isa, jwfs), gshift);
+				dadd(&i0sy, 1, PR(model->gy, isa, jwfs), gshift);
 				dcog(gx, i0sx, 0., 0., cogthres, cogoff, 0, NULL);
 				dcog(gy, i0sy, 0., 0., cogthres, cogoff, 0, NULL);
 
@@ -187,16 +197,13 @@ static void wfsgrad_sa_drift(sim_t* simu, int ipowfs){
 */
 void dither_acc_i0(const parms_t *parms, dither_t* pd, dcell *ints, int iwfs, int isim){
 	const int ipowfs=parms->wfs[iwfs].powfs;
-	dcelladd(&pd->imb, 1, ints, 1.);
+	real cs=0, ss=0;
 	if(parms->powfs[ipowfs].dither==1){
-		real cs, ss;
 		dither_position(&cs, &ss, parms->powfs[ipowfs].alfsm, parms->powfs[ipowfs].dtrat,
 			parms->powfs[ipowfs].dither_npoint, isim, pd->deltam);
-		//accumulate for matched filter
-
-		dcelladd(&pd->imx, 1, ints, cs);
-		dcelladd(&pd->imy, 1, ints, ss);
 	}
+	//accumulate for matched filter
+	dither_acc_add(&pd->acc, ints, NULL, parms->powfs[ipowfs].dither==1, cs, ss);
 }
 /**
    Accumulate dithering parameters
@@ -211,7 +218,6 @@ void dither_acc_i0(const parms_t *parms, dither_t* pd, dcell *ints, int iwfs, in
 void dither_acc(sim_t* simu, int iwfs){
 	const parms_t* parms=simu->parms;
 	const recon_t* recon=simu->recon;
-	const powfs_t* powfs=simu->powfs;
 	const int ipowfs=parms->wfs[iwfs].powfs;
 	const int iwfsr=parms->recon.glao?ipowfs:iwfs;
 	const int isim=simu->wfsisim;
@@ -232,21 +238,12 @@ void dither_acc(sim_t* simu, int iwfs){
 		tip/tilt). In actual system, the LGS uplink propagation
 		needs to be accounted.
 		*/
-		real err;
-		err=(-ss*(P(P(simu->fsmerr, iwfs), 0))
-			+cs*(P(P(simu->fsmerr, iwfs), 1)))/(parms->powfs[ipowfs].dither_amp);
-		pd->delta+=parms->powfs[ipowfs].dither_gpll*(err/pllrat);
+		pd->delta=dither_pll_add(pd->delta, P(P(simu->fsmerr, iwfs), 0), P(P(simu->fsmerr, iwfs), 1), cs, ss,
+			parms->powfs[ipowfs].dither_amp, parms->powfs[ipowfs].dither_gpll, pllrat);
 
 		//For SHWFS CoG gaim update.
 		if(parms->powfs[ipowfs].type==WFS_SH&&parms->powfs[ipowfs].phytype_sim2!=PTYPE_MF&&isim>=parms->powfs[ipowfs].dither_ogskip){
-			const long nsa=powfs[ipowfs].saloc->nloc;
-			if(!pd->ggm){
-				pd->ggm=dnew(nsa*2, 1);
-			}
-			for(long isa=0; isa<nsa; isa++){
-				P(pd->ggm, isa)+=cs*P(P(simu->gradcl, iwfs), isa);
-				P(pd->ggm, isa+nsa)+=ss*P(P(simu->gradcl, iwfs), isa+nsa);
-			}
+			dither_acc_add(&pd->acc, NULL, P(simu->gradcl, iwfs), 1, cs, ss);
 		}
 	} else if(parms->powfs[ipowfs].dither>1){ //DM dithering.
 
@@ -348,21 +345,9 @@ void dither_acc(sim_t* simu, int iwfs){
 			real scale1=1./pllrat;
 			real amp=pd->a2m;
 			real scale2=amp?(scale1*2./(amp)):0;
-			if(pd->imb){//computer i0, gx, gy for matched filter
-				dcellscale(pd->imb, scale1);
-				//Accumulate data for matched filter
-				dcelladd(&pd->i0, 1, pd->imb, 1);//imb was already scaled
-				dcellzero(pd->imb);
-				if(parms->powfs[ipowfs].dither==1){
-					dcelladd(&pd->gx, 1, pd->imx, scale2);
-					dcelladd(&pd->gy, 1, pd->imy, scale2);
-
-					dcellzero(pd->imx);
-					dcellzero(pd->imy);
-				}
-			} else if(pd->ggm&&parms->powfs[ipowfs].dither==1){//cog
-				dadd(&pd->gg0, 1, pd->ggm, scale2);
-				dzero(pd->ggm);
+			//i0, gx, gy for the matched filter, or the CoG gain (only with tip/tilt dithering)
+			if(pd->acc.imb||parms->powfs[ipowfs].dither==1){
+				dither_acc_cycle(&pd->acc, scale1, scale2);
 			}
 		}
 	}
@@ -387,12 +372,104 @@ void dither_acc(sim_t* simu, int iwfs){
 }
 
 /**
-   Dither update: zoom corrector, matched filter, gain ajustment, TWFS.
+   Plot the time history of the ratio of the measured to the applied dithering
+   amplitude of each WFS of a powfs and, for CoG or pyramid WFS, the gradient
+   gain updated from it.
+
+   @param[in,out] simu Simulation data. dither_hist is updated.
+   @param[in] ipowfs The powfs index.
+*/
+static void dither_plot(sim_t *simu, int ipowfs){
+	const parms_t *parms=simu->parms;
+	const int nwfs=parms->powfs[ipowfs].nwfs;
+	const int has_gain=parms->powfs[ipowfs].phytype_sim2!=PTYPE_MF;
+	const int nline=nwfs*(1+has_gain);
+	if(!simu->dither_hist){
+		simu->dither_hist=dccellnew(parms->npowfs, 1);
+		simu->dither_hist_isim=mycalloc(parms->npowfs, int);
+	}
+	dmat *val=dnew(nline, 1);
+	const char **legend=mycalloc(nline, const char *);
+	char *names=mycalloc(32*nline, char);
+	for(int jwfs=0; jwfs<nwfs; jwfs++){
+		const int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
+		const dither_t *pd=simu->dither[iwfs];
+		for(int im=0; im<1+has_gain; im++){
+			const int ind=jwfs*(1+has_gain)+im;
+			if(im==0){
+				P(val, ind)=pd->a2m?pd->a2me/pd->a2m:0;
+			}else{
+				const dmat *gs=P(simu->gradscale, iwfs);
+				P(val, ind)=gs?dsum(gs)/PN(gs):parms->powfs[ipowfs].gradscale;
+			}
+			snprintf(names+32*ind, 32, "WFS %d %s", iwfs, im==0?"Ratio":"Gain");
+			legend[ind]=names+32*ind;
+		}
+	}
+	char fn[32];
+	snprintf(fn, sizeof(fn), "Dither %d", ipowfs);
+	plot_history(&P(simu->dither_hist, ipowfs), &simu->dither_hist_isim[ipowfs], val, simu->wfsisim, parms,
+		(const char *const *)legend, "Dithering Measured/Applied Amplitude and Gain", "Ratio", fn);
+	free(names);
+	free(legend);
+	dfree(val);
+}
+/**
+   Request a reconstructor update (simu->tomo_update=2, see postproc_isim())
+   after the NEA of ipowfs is updated (powfs.rt.nea_update is set), if
+   the reconstructor uses this NEA (setup_recon_saneai()).
+
+   @param[in,out] simu Simulation data.
+   @param[in] ipowfs The powfs index.
+*/
+static void dither_recon_nea_update(sim_t *simu, int ipowfs){
+	const parms_t *parms=simu->parms;
+	if(simu->powfs[ipowfs].rt.nea_update&&parms->powfs[ipowfs].skip!=3
+		&&parms->powfs[ipowfs].nwfsr>0&&!parms->load.saneai){
+		simu->tomo_update=2;
+	}
+}
+/**
+   Apply the statistics accumulated by dither_acc() at the end of each optical
+   gain update cycle (wfsflags.ogout) of every dithering powfs.
+
+   For matched filter (phytype_sim2=PTYPE_MF) or i0 collection (dither=-1):
+   - Low pass filter (powfs.dither_glpf) the averaged images into model->i0
+     (and gx, gy for tip/tilt dithering).
+   - Adjust simu->gradoff according to dbg.gradoff_reset so that the change of
+     the reference does not cause a jump of the measured gradient.
+   - For LGS, feed the uplink tip/tilt and focus measured from i0 to the drift
+     controllers, and with dither=-1 fit the sodium profile (sodium_fit_wrap())
+     to regenerate i0, gx, gy (MF) or the gradient offset (CoG).
+   - Regenerate the matched filter or the CoG references
+     (shwfs_model_update()) and, when LGS focus is high pass filtered, absorb the focus
+     step caused by the new reference into simu->lgsfocuslpf.
+   - Request a reconstructor update (simu->tomo_update=2) when the NEA used by
+     the reconstructor is updated (any WFS type, MVR or LSR).
+
+   Otherwise (CoG or pyramid WFS), update the gradient scaling (optical gain)
+   simu->gradscale either globally from the ratio of the applied to the
+   measured dithering amplitude, or per gradient from pd->acc.gg0, with the
+   adjustment clipped to avoid divergence, and scale sanea by the square of the
+   change of the average gain, as the noise of the scaled gradients scales so.
+   If the reconstructor uses sanea (physical optics with powfs.phyusenea=0;
+   not the pyramid WFS, which requires phyusenea=1), powfs.rt.nea_update is
+   set so that the next reconstructor update uses the scaled NEA; an update is
+   not requested for this small change, as a rebuild is costly.
+
+   The physical optics gradient type in use (powfs.rt.phytype_sim) is
+   switched to powfs.phytype_sim2 after the first update; parms is not
+   modified. The new i0, gx, gy are along x/y (not radgx) and the NEA is
+   always computed from i0 (not phyusenea or neareconfile); powfs.rt.nea_update
+   makes the reconstructor use it when it is rebuilt (postproc_isim()). The
+   model and NEA are updated in powfs.rt (powfs_model_rt(), powfs_sanea_rt());
+   the setup ones are not modified, and powfs.rt is discarded at the start of
+   the next seed (powfs_runtime_reset()).
 
    @param[in,out] simu Simulation data.
 */
 void dither_post(sim_t* simu){
-	powfs_t* powfs=simu->powfs;//not const to set instat. //todo: move intstat to simu.
+	powfs_t* powfs=simu->powfs;//not const to update powfs.rt
 	const parms_t* parms=simu->parms;
 	const recon_t* recon=simu->recon;
 	const int isim=simu->wfsisim;
@@ -414,23 +491,19 @@ void dither_post(sim_t* simu){
 				} else{
 					info2("Step %5d: Update matched filter for powfs %d\n", isim, ipowfs);
 				}
-				//For matched filter
-				if(!powfs[ipowfs].intstat){
-					powfs[ipowfs].intstat=mycalloc(1, intstat_t);
+				//For matched filter. The model is updated in powfs.rt; the setup one is kept for the next seed.
+				shwfs_model_t* model=powfs_model_rt(&powfs[ipowfs]);
+				int pixpsax=powfs[ipowfs].det?powfs[ipowfs].det->pixpsax:0;
+				int pixpsay=powfs[ipowfs].det?powfs[ipowfs].det->pixpsay:0;
+				if(!model->i0||NY(model->i0)!=nwfs){
+					dcellfree(model->i0);
+					model->i0=dcellnew_same(nsa, nwfs, pixpsax, pixpsay);
 				}
-				intstat_t* intstat=powfs[ipowfs].intstat;
-				parms->powfs[ipowfs].radgx=0;//ensure derivate is interpreted as along x/y.
-				int pixpsax=powfs[ipowfs].pixpsax;
-				int pixpsay=powfs[ipowfs].pixpsay;
-				if(!intstat->i0||NY(intstat->i0)!=nwfs){
-					dcellfree(intstat->i0);
-					intstat->i0=dcellnew_same(nsa, nwfs, pixpsax, pixpsay);
-				}
-				if(!intstat->gx||NY(intstat->gx)!=nwfs){
-					dcellfree(intstat->gx);
-					dcellfree(intstat->gy);
-					intstat->gx=dcellnew_same(nsa, nwfs, pixpsax, pixpsay);
-					intstat->gy=dcellnew_same(nsa, nwfs, pixpsax, pixpsay);
+				if(!model->gx||NY(model->gx)!=nwfs){
+					dcellfree(model->gx);
+					dcellfree(model->gy);
+					model->gx=dcellnew_same(nsa, nwfs, pixpsax, pixpsay);
+					model->gy=dcellnew_same(nsa, nwfs, pixpsax, pixpsay);
 				}
 				real g2=parms->powfs[ipowfs].dither_glpf;
 				if(simu->wfsflags[ipowfs].ogout*g2<1){//not enough accumulations yet.
@@ -445,18 +518,18 @@ void dither_post(sim_t* simu){
 					dither_t* pd=simu->dither[iwfs];
 					//Scale the output due to accumulation
 					//TODO: remove the LPF which is not useful.
-					//TODO: combine pd->i0 with intstat->i0
-					//TODO: accumulate directly to intstat->i0 instead of to pd->imx
+					//TODO: combine pd->i0 with model->i0
+					//TODO: accumulate directly to model->i0 instead of to pd->acc.imx
 					for(long isa=0; isa<nsa; isa++){
-						dadd(&P(intstat->i0, isa, jwfs), 1-g2, P(pd->i0, isa), scale1*g2);
+						dadd(&P(model->i0, isa, jwfs), 1-g2, P(pd->acc.i0, isa), scale1*g2);
 						if(parms->powfs[ipowfs].dither==1){
-							dadd(&P(intstat->gx, isa, jwfs), 1-g2, P(pd->gx, isa), scale1*g2);
-							dadd(&P(intstat->gy, isa, jwfs), 1-g2, P(pd->gy, isa), scale1*g2);
+							dadd(&P(model->gx, isa, jwfs), 1-g2, P(pd->acc.gx, isa), scale1*g2);
+							dadd(&P(model->gy, isa, jwfs), 1-g2, P(pd->acc.gy, isa), scale1*g2);
 						}
 					}
-					dcellzero(pd->i0);
-					dcellzero(pd->gx);
-					dcellzero(pd->gy);
+					dcellzero(pd->acc.i0);
+					dcellzero(pd->acc.gx);
+					dcellzero(pd->acc.gy);
 					if(parms->powfs[ipowfs].dither==1){
 						if(parms->dbg.gradoff_reset==0){
 							if(jwfs==0) info("Step %5d: powfs%d reducing gradoff by grad of i0.\n", isim, ipowfs);
@@ -464,7 +537,7 @@ void dither_post(sim_t* simu){
 							/*Compute the gradient of i0 using old gradient
 							algorithm and subtract from the gradient offset to
 							prevent sudden jump of gradient measurement.*/
-							shwfs_grad(&goff, PCOL(intstat->i0, jwfs), parms, powfs, iwfs, parms->powfs[ipowfs].phytype_sim);
+							shwfs_grad_wrap(&goff, model->i0, parms, powfs, iwfs, powfs[ipowfs].rt.phytype_sim);
 							dadd(&P(simu->gradoff, iwfs), 1, goff, -1);
 							dfree(goff);
 							if(parms->powfs[ipowfs].dither_glpf!=1){
@@ -484,12 +557,12 @@ void dither_post(sim_t* simu){
 				}
 				if(ptype2==PTYPE_MF&&parms->powfs[ipowfs].llt){
 					//for LGS only. tip/tilt and focus drift control is needed for matched filter with either dithering or sodium fitting
-					//2022-07-12: moved before the next block because sodium_fit_wrap() modifies intstat->i0 in place.
+					//2022-07-12: moved before the next block because sodium_fit_wrap() modifies model->i0 in place.
 					//obsolete: use sodium fit for LGS instead. It works much better and avoids cog bootstrap problem and can work without TWFS.
 					dmat *i0grad=0;
 					for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-						shwfs_grad(&i0grad, PCOL(intstat->i0, jwfs), parms, powfs, iwfs, PTYPE_COG);
+						shwfs_grad_wrap(&i0grad, model->i0, parms, powfs, iwfs, PTYPE_COG);
 						if(parms->save.dither){
 							writebin(i0grad, "extra/wfs%d_i0grad_%d", iwfs, isim);
 						}
@@ -498,6 +571,28 @@ void dither_post(sim_t* simu){
 					}
 					dfree(i0grad);
 				}
+				/*When LGS focus is used in reconstruction with a high pass filter
+				  (sim.mffocus with finite sim.fcfocus), the change of the matched
+				  filter reference below changes the measured LGS focus as a step,
+				  which the HPF only removes slowly. Record the focus measured with
+				  the current matched filter from the averaged images, and absorb
+				  the change into lgsfocuslpf after the matched filter is updated.*/
+				dcell* i0avg=NULL;//averaged images of each WFS before they are replaced.
+				dmat* focus_old=NULL;
+				if(ptype2==PTYPE_MF&&parms->powfs[ipowfs].llt&&simu->lgsfocuslpf&&model->mtche){
+					i0avg=dcelldup(model->i0);
+					focus_old=dnew(nwfs, 1);
+					dmat* grad=NULL;
+					dmat* focus=NULL;
+					for(int jwfs=0; jwfs<nwfs; jwfs++){
+						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
+						shwfs_grad_wrap(&grad, i0avg, parms, powfs, iwfs, PTYPE_MF);
+						dmm(&focus, 0, P(recon->RFlgsg, iwfs, iwfs), grad, "nn", 1);
+						P(focus_old, jwfs)=P(focus, 0);
+					}
+					dfree(grad);
+					dfree(focus);
+				}
 				//i0 is collected
 				if(parms->powfs[ipowfs].dither==-1){
 					if(parms->powfs[ipowfs].llt){//LGS, require fiting sodium profile
@@ -505,25 +600,25 @@ void dither_post(sim_t* simu){
 						dcell* grad=0;
 						//don't need gradient output for matched filter
 						dcell** pgrad=(ptype2==PTYPE_COG)?&grad:NULL;
-						dcell** pi0=(ptype2==PTYPE_MF)?&intstat->i0:NULL;
-						dcell** pgx=(ptype2==PTYPE_MF)?&intstat->gx:NULL;
-						dcell** pgy=(ptype2==PTYPE_MF)?&intstat->gy:NULL;
+						dcell** pi0=(ptype2==PTYPE_MF)?&model->i0:NULL;
+						dcell** pgx=(ptype2==PTYPE_MF)?&model->gx:NULL;
+						dcell** pgy=(ptype2==PTYPE_MF)?&model->gy:NULL;
 						//1 iteration of cog/mtch is necessary to get sodium profile, 3 iterations of mtche is necessary for gradient of i0
 						int niter=parms->powfs[ipowfs].llt->na_fit_maxit?parms->powfs[ipowfs].llt->na_fit_maxit:(ptype2==PTYPE_MF?1:3);
 
 						if(parms->save.dither){
-							writebin(intstat->i0, "extra/powfs%d_i0i_%d", ipowfs, isim);
+							writebin(model->i0, "extra/powfs%d_i0i_%d", ipowfs, isim);
 						}
-						sodium_fit_wrap(&sodium, pgrad, pi0, pgx, pgy, intstat->i0, parms, powfs, ipowfs,
-							recon->r0, recon->L0, niter, 1);
+						sodium_fit_wrap(&sodium, pgrad, pi0, pgx, pgy, model->i0, parms, powfs, ipowfs,
+							recon->r0, recon->L0, niter, 1, isim);
 						if(parms->save.extra){
 							writebin(sodium, "extra/powfs%d_fit_sodium_%d", ipowfs, isim);
 							if(grad) writebin(grad, "extra/powfs%d_fit_grad_%d", ipowfs, isim);
 						}
 						if(parms->save.dither){
-							if(pi0) writebin(intstat->i0, "extra/powfs%d_i0o_%d", ipowfs, isim);
-							if(pgx) writebin(intstat->gx, "extra/powfs%d_gxo_%d", ipowfs, isim);
-							if(pgy) writebin(intstat->gy, "extra/powfs%d_gyo_%d", ipowfs, isim);
+							if(pi0) writebin(model->i0, "extra/powfs%d_i0o_%d", ipowfs, isim);
+							if(pgx) writebin(model->gx, "extra/powfs%d_gxo_%d", ipowfs, isim);
+							if(pgy) writebin(model->gy, "extra/powfs%d_gyo_%d", ipowfs, isim);
 						}
 
 						if(ptype2==PTYPE_COG){//project pgrad to TWFS corrected modes
@@ -582,7 +677,7 @@ void dither_post(sim_t* simu){
 				}
 				if(parms->powfs[ipowfs].dither==1&&(!simu->gradoffdrift||!P(simu->gradoffdrift, P(parms->powfs[ipowfs].wfs, 0)))){
 					//Use gradoff before adjustment is not good. There are difference between i and i0.
-					if(parms->powfs[ipowfs].phytype_sim==PTYPE_MF){
+					if(powfs[ipowfs].rt.phytype_sim==PTYPE_MF){
 						info2("Step %5d: powfs%d set gradoffdrift to cog of initial i0\n", isim, ipowfs);
 					} else{
 						info2("Step %5d: powfs%d set gradoffdrift to cog of created i0 + gradoff\n", isim, ipowfs);
@@ -592,60 +687,70 @@ void dither_post(sim_t* simu){
 					}
 					for(int jwfs=0; jwfs<nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-						shwfs_grad(&P(simu->gradoffdrift, iwfs), PCOLR(powfs[ipowfs].intstat->i0, jwfs), parms, powfs, iwfs, PTYPE_COG);
-						if(parms->powfs[ipowfs].phytype_sim!=PTYPE_MF){
+						shwfs_grad_wrap(&P(simu->gradoffdrift, iwfs), powfs_model(&powfs[ipowfs])->i0, parms, powfs, iwfs, PTYPE_COG);
+						if(powfs[ipowfs].rt.phytype_sim!=PTYPE_MF){
 							dadd(&P(simu->gradoffdrift, iwfs), 1, P(simu->gradoff, iwfs), 1);//added on 2021-08-11
 						}
 					}
 				}
 
-				if(parms->powfs[ipowfs].phytype_sim!=ptype2){
-					//the following parms changes need to be moved to simu. It affects the next seed.
-					parms->powfs[ipowfs].phytype_sim=ptype2;
-					parms->powfs[ipowfs].phytype_recon=parms->powfs[ipowfs].phytype_sim;
+				if(powfs[ipowfs].rt.phytype_sim!=ptype2){
+					powfs[ipowfs].rt.phytype_sim=ptype2;
 					info2("Step %5d: powfs %d changed to %s\n", isim, ipowfs,
-						parms->powfs[ipowfs].phytype_sim==PTYPE_MF?"matched filter":"CoG");
+						ptype2==PTYPE_MF?"matched filter":"CoG");
 				}
-				//Generating matched filter
-				if(parms->powfs[ipowfs].neareconfile||parms->powfs[ipowfs].phyusenea){
-					dbg("Step %5d: powfs %d disable neareconfile and phyusenea\n", isim, ipowfs);
-					parms->powfs[ipowfs].neareconfile=NULL;
-					parms->powfs[ipowfs].phyusenea=0;
+				//Generating matched filter or CoG references, with NEA from i0.
+				shwfs_model_update(parms, powfs, ipowfs, 1);
+				if(ptype2==PTYPE_MF||ptype2==PTYPE_COG){//the reconstructor uses the new sanea (setup_recon_saneai)
+					powfs[ipowfs].rt.nea_update=1;
 				}
-				if(ptype2==PTYPE_MF){
-					parms->powfs[ipowfs].phytype_recon=PTYPE_MF;//Make sure nea is used for reconstruction.
-					mtch_wrap(parms, powfs, ipowfs);
 #if USE_CUDA
-					if(parms->gpu.wfs){
-						gpu_wfsgrad_update_ref(parms, powfs, ipowfs);
-					}
-#endif
+				if(parms->gpu.wfs&&(ptype2==PTYPE_MF||ptype2==PTYPE_COG)){
+					gpu_wfsgrad_update_ref(parms, powfs, ipowfs, ptype2);
 				}
+#endif
+				if(focus_old){//see above
+					dmat* grad=NULL;
+					dmat* focus=NULL;
+					for(int jwfs=0; jwfs<nwfs; jwfs++){
+						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
+						shwfs_grad_wrap(&grad, i0avg, parms, powfs, iwfs, PTYPE_MF);
+						dmm(&focus, 0, P(recon->RFlgsg, iwfs, iwfs), grad, "nn", 1);
+						const real dfocus=P(focus, 0)-P(focus_old, jwfs);
+						P(simu->lgsfocuslpf, iwfs)+=dfocus;
+						if(jwfs==0||parms->save.dither){
+							info2("Step %5d: wfs %d LGS focus changed by %g due to matched filter update; absorbed in its low pass filter.\n", isim, iwfs, dfocus);
+						}
+					}
+					dfree(grad);
+					dfree(focus);
+				}
+				dfree(focus_old);
+				cellfree(i0avg);
 				if(parms->save.dither>1){
-					writebin(intstat->i0, "extra/powfs%d_i0_%d", ipowfs, isim);
+					writebin(model->i0, "extra/powfs%d_i0_%d", ipowfs, isim);
 					if(ptype2==PTYPE_MF){
-						writebin(intstat->gx, "extra/powfs%d_gx_%d", ipowfs, isim);
-						writebin(intstat->gy, "extra/powfs%d_gy_%d", ipowfs, isim);
-						writebin(intstat->mtche, "extra/powfs%d_mtche_%d", ipowfs, isim);
-						writebin(powfs[ipowfs].sanea, "extra/powfs%d_sanea_%d", ipowfs, isim);
+						writebin(model->gx, "extra/powfs%d_gx_%d", ipowfs, isim);
+						writebin(model->gy, "extra/powfs%d_gy_%d", ipowfs, isim);
+						writebin(model->mtche, "extra/powfs%d_mtche_%d", ipowfs, isim);
+						writebin(powfs_sanea(&powfs[ipowfs]), "extra/powfs%d_sanea_%d", ipowfs, isim);
 					}
 				}
 
-				if(!parms->powfs[ipowfs].lo&&parms->recon.alg==RECON_MVR){//no need to update LSR.
-					simu->tomo_update=2;
-				}
+				dither_recon_nea_update(simu, ipowfs);
 				if(parms->powfs[ipowfs].dither_gdrift>0&&parms->powfs[ipowfs].dither==1){
 					wfsgrad_sa_drift(simu, ipowfs);
 				}
 			} else {
-				if(parms->powfs[ipowfs].phytype_sim!=ptype2){
+				if(powfs[ipowfs].rt.phytype_sim!=ptype2){
 					error("Does not support switching to CoG.\n");
 				}
 				//For CoG gain
+				int sanea_scaled=0;
 				for(int jwfs=0; jwfs<nwfs; jwfs++){
 					int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
 					dither_t* pd=simu->dither[iwfs];
-					const int ogsingle=!pd->gg0||parms->powfs[ipowfs].dither_ogsingle;
+					const int ogsingle=!pd->acc.gg0||parms->powfs[ipowfs].dither_ogsingle;
 					const long ng=ogsingle?1:(powfs[ipowfs].saloc->nloc*parms->powfs[ipowfs].ng);
 					const int nd=(int)PN(pd->a2mv);
 					if(!P(simu->gradscale, iwfs)){
@@ -656,28 +761,16 @@ void dither_post(sim_t* simu){
 						P(simu->gradscale2, iwfs)=dnew(nd, 1);
 						dset(P(simu->gradscale2, iwfs), 1);
 					}
-					real mgold=dsum(P(simu->gradscale, iwfs))/ng;
-					real mgnew=0;//,mgnew2=0;
-					const char* ogtype=0;
-					//gg0 is output/input of dither dithersig.
-					if(ogsingle){//single gain for all subapertures. For Pyramid WFS
-						ogtype="globally";
-						real gerr=pd->a2m/pd->a2me;
-#define HIA_G_UPDATA 0
-#if HIA_G_UPDATE //HIA method.
-						real adj=parms->powfs[ipowfs].dither_gog*mgold*(gerr-1);
-						if(fabs(adj)>0.1) adj*=0.1/fabs(adj);
-						while(adj+mgold<0){//prevent negative value
-							adj*=0.5;
-						}
-						dadds(P(simu->gradscale, iwfs), adj);
-						mgnew=mgold+adj;
-#else
-						real adj=pow(gerr, parms->powfs[ipowfs].dither_gog);
-						CLIP(adj, 0.7, 1.5);//0.5, 1.5 //clip the adjustment to prevent divergence.
-						dscale(P(simu->gradscale, iwfs), adj);
-						mgnew=mgold*adj;
-#endif
+					const real mgold=dsum(P(simu->gradscale, iwfs))/ng;
+					const char* ogtype=ogsingle?"globally":"on average";
+					if(!ogsingle){
+						dscale(pd->acc.gg0, scale1); //Scale value at end of accumulation
+					}
+					//gg0 is output/input of dither dithersig. A single gain for all subapertures with ogsingle (Pyramid WFS).
+					const real mgnew=dither_gain_update(P(simu->gradscale, iwfs), ogsingle?NULL:pd->acc.gg0,
+						pd->a2m, pd->a2me, parms->powfs[ipowfs].dither_gog);
+					if(ogsingle){
+#define HIA_G_UPDATE 0
 						if(nd>1){//multi-mode dithering
 							dmat *gs2=P(simu->gradscale2, iwfs);
 							for(int id=0; id<nd; id++){
@@ -701,25 +794,7 @@ void dither_post(sim_t* simu){
 						}
 
 					} else{//separate gain for each gradient. For shwfs.
-						ogtype="on average";
-						dscale(pd->gg0, scale1); //Scale value at end of accumulation
-						for(long ig=0; ig<ng; ig++){
-							if(P(pd->gg0, ig)>0.01){//skip weakly determined subapertures.
-#if HIA_G_UPDATE //HIA method.
-								real adj=parms->powfs[ipowfs].dither_gog*mgold*(1.-P(pd->gg0, ig));
-								while(adj+P(P(simu->gradscale, iwfs), ig)<0){
-									adj*=0.5;
-								}
-								P(P(simu->gradscale, iwfs), ig)+=adj;
-#else
-								real adj=pow(P(pd->gg0, ig), -parms->powfs[ipowfs].dither_gog);
-								if(adj>1.5) adj=1.5; else if(adj<0.5) adj=0.5;
-								P(P(simu->gradscale, iwfs), ig)*=adj;
-#endif
-							}
-						}
-						mgnew=dsum(P(simu->gradscale, iwfs))/ng;
-						dzero(pd->gg0);
+						dzero(pd->acc.gg0);
 					}
 					/*if(mgnew2){
 						info2("Step %5d: wfs %d estimate/dither=%.2f, updated CoG gain=(%5.2f, %5.2f) %s\n",
@@ -734,8 +809,9 @@ void dither_post(sim_t* simu){
 					}
 					//adjust WFS measurement dither dithersig by gain adjustment. used for dither t/t removal from gradients.
 					pd->a2me*=(mgnew/mgold);//Adjust for updated gain
-					if(powfs[ipowfs].sanea&&jwfs<PN(powfs[ipowfs].sanea)){//sanea is per wfs or shared (by the first wfs)
-						dscale(P(powfs[ipowfs].sanea, jwfs), pow(mgnew/mgold, 2));
+					if(powfs_sanea(&powfs[ipowfs])&&jwfs<PN(powfs_sanea(&powfs[ipowfs]))){//sanea is per wfs or shared (by the first wfs)
+						dscale(P(powfs_sanea_rt(&powfs[ipowfs]), jwfs), pow(mgnew/mgold, 2));
+						sanea_scaled=1;
 					}
 					if(parms->save.dither){
 						writebin(P(simu->gradscale, iwfs), "extra/gradscale_wfs%d_%d", iwfs, isim);
@@ -744,250 +820,24 @@ void dither_post(sim_t* simu){
 						}
 					}
 				}
-			}
-		}
-	}
-}
-struct fit_cache{
-	dccell *sepsf;
-	dccell *i0m;
-	dcell *grad;
-	dcell *i0mv;
-}fit_cache={0};
-/**
-   Free the cached data used by sodium_fit().
-*/
-void fit_cache_free(){
-	cellfree(fit_cache.sepsf);
-	cellfree(fit_cache.i0m);
-	cellfree(fit_cache.i0mv);
-	cellfree(fit_cache.grad);
-}
-
-/**
-   Fit i0 to sodium profile using iterative algorithm. The steps are as follows
-   1. Create sub images for each sodium profile bin
-   2. Fit such sub-images against i0 to determine the profile
-   3. Determine subaperture tip/tilt comparing i0 and fitted i0 (using matched filter)
-   4. Repeat 1-4.
-
-   @param[out] sodium The sodium profile determined by fit (height in the first column). Reused (resized) if allocated,
-   otherwise allocated. May be NULL.
-   @param[out] pgrad The gradients determined by fit. Allocated if NULL. May be NULL.
-   @param[out] pi0 The output i0. May be NULL.
-   @param[out] pgx The output gx. May be NULL.
-   @param[out] pgy The output gy. May be NULL.
-   @param[in] i0i The input i0.
-   @param[in] sepsf Short exposure PSF.
-   @param[in] dtf Detector transfer function.
-   @param[in] saloc Subaperture grid.
-   @param[in] saa Subaperture area.
-   @param[in] srsa Subaperture to LLT distance.
-   @param[in] srot Subaperture to LLT clocking.
-   @param[in] siglevs Subaperture signal level.
-   @param[in] wvlwts Wavelength weights.
-   @param[in] gradoff NCPA gradient to be used for pi0,pgx,pgy output and as the initial gradient.
-   @param[in] dh The sodium profile sampling in meters.
-   @param[in] hs LGS focusing height (m).
-   @param[in] htel Telescope height (m).
-   @param[in] za Telescope zenith angle (radian).
-   @param[in] svdthres SVD threshold.
-   @param[in] nrep Number of iterations.
-   @param[in] save Save results to file.
-   @param[in] use_cache Use cache.
-*/
-void sodium_fit(dmat** sodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0i,
-	const dccell* sepsf, const dtf_t* dtf, const loc_t* saloc, const dcell* saa, const dcell* srsa, const dcell* srot,
-	const dmat* siglevs, const dmat* wvlwts, const dcell* gradoff, real dh, real hs, real htel, real za,
-	real svdthres, int nrep, int save, int use_cache){
-	static int count=-1; count++;
-	//const real ht=25000;//total thickness
-	const real hmin=80000;
-	const real hmax=105000;//wrapp around happens at 10000 for 10 pixel if alined along x/y.
-
-	long nh=(long)floor((hmax-hmin)/dh)+1;
-	const int radgx=0;
-	dmat *nai=(sodium&&*sodium)?*sodium:NULL;
-	if(!nai){
-		nai=dnew(nh, 2);
-		if(sodium) *sodium=nai;
-	}else if(NX(nai)!=nh || NY(nai)!=2){
-		dresize(nai, nh, 2);
-	}
-
-	for(long ix=0; ix<nh; ix++){
-		P(nai, ix, 0)=hmin+ix*dh;
-	}
-	const long nsa=NX(i0i);
-	const long ni0=NY(i0i);
-	real pixthetax=dtf[0].pixthetax;
-	real pixthetay=dtf[0].pixthetay;
-
-	dcell* i0tmp=0;
-	dcell* gxtmp=0;
-	dcell* gytmp=0;
-	dcell* gradtmp=0;
-	
-	//avoid overriding i0 input. Array for gensei full output to build temporal matched filter
-	dcell **pi0tmp=(pi0 && (nrep==1 || *pi0 != i0i))?pi0:&i0tmp;
-	dcell **pgxtmp=pgx?pgx:&gxtmp;//ok to override input
-	dcell **pgytmp=pgy?pgy:&gytmp;
-	if(!pgrad) pgrad=&gradtmp;
-	if(!*pgrad && (nrep>1 || pgrad!=&gradtmp)){//need output
-		*pgrad=dcellnew_same(ni0, 1, nsa*2, 1);
-	}
-	print_mem("grad");
-	TIC;tic;
-	dcell* i02=dcellnew(1, 1);
-	if(!i0i->m){
-		error("i0i->m is not set\n");
-	}
-	P(i02, 0)=dref(i0i->m);
-	dcell* mtche=0;
-	dcell* res=0;
-	//etf_t** etfs=use_cache?fit_cache.etfs:NULL;
-	dccell* i0m=use_cache?fit_cache.i0m:NULL;//sa image for each sodium bin
-	dcell* i0mv=use_cache?fit_cache.i0mv:NULL;//vectorized i0m
-	dcell *grad=use_cache?fit_cache.grad:NULL;//model gradient. do not alias *pgrad which is output.
-	int skip_first=0;
-
-	if(!i0m){//prepare to create the sub layer image model
-		i0mv=dcellnew(1, nh);
-		i0m=dccellnew(nh, 1);
-		if(gradoff){
-			dcellcp(&grad, gradoff);
-		}else{
-			grad=dcellnew_same(ni0, 1, nsa*2, 1);
-		}
-		dbg("Initial gradient uses %s.\n", gradoff?"gradoff":"zero");
-		
-		if(use_cache){
-			fit_cache.i0m=i0m;
-			fit_cache.i0mv=i0mv;
-			fit_cache.grad=grad;
-		}
-		if(save){
-			writebin(grad, "sodium_grad_in");
-		}
-	}else{
-		skip_first=1;//cache available.
-		dbg("reuse previous grad, i0m, i0mv\n");
-	}
-
-	dbg("svdthres=%g, nrep=%d\n", svdthres, nrep);
-	//don't try to cachc fotf. It is per WFS and uses too much storage.
-	dcell* ata=0, * atb=0;
-	etf_t *etf_full=0;
-	dcell *na2s=dcellnew_same(nh, 1, 1, 2);
-	for(int irep=0; irep<nrep; irep++){
-		dbg("repeat %d of %d\n", irep+1, nrep);
-		if(irep>0 || !skip_first){//Compute subaperture sublayer imaging model
-			if(irep>0 && &grad!=pgrad){
-				dcellcp(&grad, *pgrad);
-			}
-			OMP_FOR(NTHREAD)
-			for(long ix=0; ix<nh; ix++){
-				dmat *na2i=P(na2s, ix);
-				P(na2i, 0, 0)=P(nai, ix, 0);
-				P(na2i, 0, 1)=1;
-				//ETF takes a lot of storage but is inexpensive to build. So we choose to build it on the fly
-				etf_t *etf_i=mketf(dtf, na2i, 0, srot, srsa, hs, htel, za, 1);
-				gensei(&P(i0m, ix), NULL, NULL, NULL, sepsf, dtf, etf_i, saa, radgx?srot:NULL, siglevs, wvlwts, grad, 0, 0);
-				etf_free(etf_i);
-				if(!P(i0mv, 0, ix)||P(P(i0mv, 0, ix))!=P(P(i0m, ix)->m)){
-					dfree(P(i0mv, 0, ix));
-					P(i0mv, 0, ix)=dref(P(i0m, ix)->m);
-				}
-
-			}
-			toc2("gensei each");tic;
-			print_mem("gensei");
-		}
-		dcellzero(ata);
-		dcellzero(atb);
-		dcellmm(&ata, i0mv, i0mv, "tn", 1);
-		dcellmm(&atb, i0mv, i02, "tn", 1);
-		if(save){
-			writebin(ata, "sodium_ata_%d_%d", count, irep);
-			writebin(atb, "sodium_atb_%d_%d", count, irep);
-			if(count==0&&irep==0) writebin(i0m, "sodium_i0m_%d_%d", count, irep);
-		}
-		dcellsvd_pow2(ata, -1, svdthres, 1e-3);
-		dcellzero(res);
-		dcellmm(&res, ata, atb, "nn", 1);
-		real scale=1./dcellsum(res);//make sure nai sum to 1.
-		for(long ix=0; ix<nh; ix++){
-			P(nai, ix, 1)=P(P(res, ix), 0)*scale;
-		}
-		if(nrep>1 || pgrad!=&gradtmp){//need to determine error in applying gradient offset
-			if(etf_full) etf_free(etf_full);
-			//mketf for full profile must use the same no_interp flag 
-			etf_full=mketf(dtf, nai, 0, srot, srsa, hs, htel, za, 1);
-			toc2("mketf full"); tic;
-			gensei(pi0tmp, pgxtmp, pgytmp, NULL, sepsf, dtf, etf_full, saa, radgx?srot:NULL, siglevs, wvlwts, grad, 0, 0);
-			toc2("gensei full"); tic;
-			mtch_cell(&mtche, NULL, NULL, NULL, *pi0tmp, *pgxtmp, *pgytmp, NULL, NULL, NULL, 0, 0, 3,
-				pixthetax, pixthetay, NULL, radgx, 1, 1);
-			toc2("mtche create"); tic;
-
-			for(long ii0=0; ii0<ni0; ii0++){
-				dmat* grad1=P(grad, ii0);//model
-				dmat* grad2=P(*pgrad, ii0);//output
-OMP_FOR(NTHREAD)
-				for(long isa=0; isa<nsa; isa++){
-					real g[2]={0,0};
-					dmulvec(g, P(mtche, isa, ii0), P(P(i0i, isa, ii0)), 1);
-					P(grad2, isa)    =P(grad1, isa    )+g[0];
-					P(grad2, isa+nsa)=P(grad1, isa+nsa)+g[1];
+				if(sanea_scaled&&nea_from_powfs(parms, powfs, ipowfs)){//the reconstructor uses sanea
+					/*The scaled NEA is used at the next reconstructor update (e.g., a
+					  matched filter update) and restored for the next seed. A
+					  rebuild of the reconstructor for each optical gain update, a
+					  small change, would be too costly.*/
+					powfs[ipowfs].rt.nea_update=1;
 				}
 			}
-			toc2("mtche apply"); tic;
-			
-OMP_FOR(NTHREAD)
-			for(long ii0=0; ii0<ni0; ii0++){
-				//Remove focus mode from the gradients as it degenerates with sodium profile shift.
-				loc_remove_focus_grad(P(*pgrad, ii0), saloc, 1);
-			}
-			if(save){
-				writebin(nai, "sodium_prof_%d_%d", count, irep);
-				writebin(*pgrad, "sodium_grad_%d_%d", count, irep);
-				//writebin(mtche, "sodium_mtche_%d_%d", count, irep);
-				//writebin(*pi0tmp, "sodium_i0_%d_%d", count, irep);
+		}
+	}
+	if(parms->plot.run){
+		for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+			if(parms->powfs[ipowfs].dither>0&&simu->wfsflags[ipowfs].pllout){
+				dither_plot(simu, ipowfs);
 			}
 		}
 	}
-
-	//output is desired. build final i0, gx, gy with the final gradient or ncpa gradient.
-	if(pi0 || pgx || pgy){
-		dbg("Replacing i0, gx, gy with fitted value\n");
-		if(!etf_full){
-			etf_full=mketf(dtf, nai, 0, srot, srsa, hs, htel, za, 1);
-			toc2("mketf final");tic;
-		}
-		const dcell *gradf=gradoff?gradoff:(pgrad?(*pgrad):grad);
-		gensei(pi0, pgx, pgy, NULL, sepsf, dtf, etf_full, saa, radgx?srot:NULL, siglevs, wvlwts, gradf, 0, 0);
-		toc2("gensei final");tic;
-	}
-
-	if(etf_full) etf_free(etf_full);
-	dcellfree(ata);
-	dcellfree(atb);
-	if(!use_cache){
-		cellfree(i0m);
-		cellfree(i0mv);
-		cellfree(grad);
-	}
-	cellfree(mtche);
-	cellfree(i02);
-	cellfree(res);
-	if(!sodium) dfree(nai);
-	cellfree(na2s);
-	cellfree(i0tmp);
-	cellfree(gxtmp);
-	cellfree(gytmp);
-	cellfree(gradtmp);
 }
-
 /**
    Fit i0 to sodium profile and replace i0, gx, gy with derived parameters
 
@@ -1004,41 +854,70 @@ OMP_FOR(NTHREAD)
    @param[in] L0 outer scale (m).
    @param[in] nrep Number of iterations. 1 for mtche, 3 for cog
    @param[in] use_cache cache intermediate results.
+   @param[in] isim Simulation step, used to name the saved files (save.dither). -1 during setup.
 */
 void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0in,
-	const parms_t* parms, powfs_t* powfs, int ipowfs, real r0, real L0, int nrep, int use_cache){
-	dccell* sepsf=use_cache?fit_cache.sepsf:NULL;
+	const parms_t* parms, powfs_t* powfs, int ipowfs, real r0, real L0, int nrep, int use_cache, int isim){
+	//The cache is per powfs as the data depends on the powfs configuration.
+	dccell* sepsf=use_cache?powfs[ipowfs].lgs->sodium_sepsf:NULL;
 	if(!sepsf){
-		cccell* otf=NULL, * lotf=NULL;
-		otf=genseotf(powfs[ipowfs].pts, powfs[ipowfs].amp,
-			NULL, powfs[ipowfs].saa, parms->powfs[ipowfs].wvl, r0, L0,
-			parms->powfs[ipowfs].embfac);
-		if(parms->powfs[ipowfs].llt){
-						//genselotf(parms, powfs, ipowfs);
-			lotf=genseotf(powfs[ipowfs].llt->pts, powfs[ipowfs].llt->amp,
-				NULL, NULL, parms->powfs[ipowfs].wvl, r0, L0, 
-				parms->powfs[ipowfs].embfac);
-		}
-		gensepsf(&sepsf, otf, lotf, powfs[ipowfs].saa,
-			parms->powfs[ipowfs].wvl, powfs[ipowfs].notfx, powfs[ipowfs].notfy);
-		cellfree(otf);
-		cellfree(lotf);
+		//Include the same static aberrations as setup_shwfs_phygrad(), so that
+		//the model images have the same spot size as the actual ones.
+		const shwfs_sepsf_cfg_t secfg={
+			.lenslet=powfs[ipowfs].lenslet,
+			.amp=powfs[ipowfs].amp,
+			.saa=powfs[ipowfs].saa,
+			.opdbias=parms->powfs[ipowfs].ncpa_method==NCPA_I0?powfs[ipowfs].opdbias:0,
+			.wvl=parms->powfs[ipowfs].wvl,
+			.r0=r0,
+			.L0=L0,
+			.embfac=parms->powfs[ipowfs].embfac,
+			.notfx=powfs[ipowfs].det->notfx,
+			.notfy=powfs[ipowfs].det->notfy,
+			.uplink=parms->powfs[ipowfs].llt?powfs[ipowfs].lgs->llt:NULL,
+		};
+		shwfs_sepsf(&sepsf, NULL, &secfg);
 		if(use_cache){
-			fit_cache.sepsf=sepsf;
+			powfs[ipowfs].lgs->sodium_sepsf=sepsf;
 		}
 		if(parms->save.dither){
-			static int count=0;
-			writebin(sepsf, "sodium_sepsf_%d", count);
-			count++;
+			if(isim>=0){
+				writebin(sepsf, "extra/powfs%d_sodium_sepsf_%d", ipowfs, isim);
+			}else{
+				writebin(sepsf, "powfs%d_sodium_sepsf_init", ipowfs);
+			}
 		}
 	}
 
-	sodium_fit(psodium, pgrad, pi0, pgx, pgy, i0in,
-		sepsf, powfs[ipowfs].dtf, powfs[ipowfs].saloc, powfs[ipowfs].saa,
-		powfs[ipowfs].srsa, powfs[ipowfs].srot,
-		parms->powfs[ipowfs].siglevs, parms->powfs[ipowfs].wvlwts, powfs[ipowfs].gradoff,
-		parms->powfs[ipowfs].llt->na_fit_dh, parms->powfs[ipowfs].hs, parms->sim.htel, parms->sim.za, 
-		parms->powfs[ipowfs].llt->na_fit_svdthres, nrep, parms->save.dither>1, use_cache);//parms->save.setup);
+	char fnsave[64];
+	if(isim>=0){
+		snprintf(fnsave, sizeof(fnsave), "extra/powfs%d_sodium_%d", ipowfs, isim);
+	}else{
+		snprintf(fnsave, sizeof(fnsave), "powfs%d_sodium_init", ipowfs);
+	}
+	const sodium_fit_cfg_t cfg={
+		.sepsf=sepsf,
+		.dtf=powfs[ipowfs].det->dtf,
+		.saloc=powfs[ipowfs].saloc,
+		.srot=powfs[ipowfs].lgs->srot,
+		.srsa=powfs[ipowfs].lgs->srsa,
+		.saa=powfs[ipowfs].saa,
+		.siglev=parms->powfs[ipowfs].siglevs,
+		.wvlwts=parms->powfs[ipowfs].wvlwts,
+		//The NCPA is either in sepsf (opdbias) or in gradoff (its gradients), not both.
+		.gradoff=parms->powfs[ipowfs].ncpa_method==NCPA_G?powfs[ipowfs].gradoff:NULL,
+		.hs=parms->powfs[ipowfs].hs,
+		.htel=parms->sim.htel,
+		.za=parms->sim.za,
+		.dh=parms->powfs[ipowfs].llt->na_fit_dh,
+		.svdthres=parms->powfs[ipowfs].llt->na_fit_svdthres,
+		.niter=nrep,
+		.fnsave=parms->save.dither>1?fnsave:NULL,
+	};
+	if(use_cache&&!powfs[ipowfs].rt.sodium_cache){
+		powfs[ipowfs].rt.sodium_cache=sodium_fit_cache_new();
+	}
+	sodium_fit(psodium, pgrad, pi0, pgx, pgy, i0in, &cfg, use_cache?powfs[ipowfs].rt.sodium_cache:NULL);
 	
 	/*if(parms->save.setup){
 		if(pi0) writebin(*pi0, "powfs%d_i0_fit", ipowfs);
@@ -1047,12 +926,6 @@ void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dc
 		if(psodium) writebin(*psodium, "powfs%d_sodium_fit", ipowfs);
 	}*/
 	if(!use_cache){
-		dcellfree(sepsf);
-	}else{
-		static int registered=0;
-		if(!registered){
-			registered=1;
-			register_deinit(fit_cache_free, NULL);
-		}
+		cellfree(sepsf);
 	}
 }

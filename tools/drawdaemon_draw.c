@@ -768,7 +768,8 @@ repeat:
 		const cairo_format_t format=(cairo_format_t)(drawdata->gray?CAIRO_FORMAT_A8:CAIRO_FORMAT_ARGB32);
 		const int stride=cairo_format_stride_for_width(format, nx);
 		flt2pix(drawdata->p0, drawdata->p, nx, ny, drawdata->gray,
-			drawdata->zlim+(drawdata->zlog?2:0), drawdata->zlim_manual, drawdata->zlog);
+			drawdata->zlim+(drawdata->zlog?2:0), drawdata->zlim_manual, drawdata->zlog,
+			drawdata->clim+(drawdata->zlog?1:0), drawdata->frame_io);
 		cairo_surface_destroy(drawdata->image);
 		drawdata->image=cairo_image_surface_create_for_data((unsigned char*)drawdata->p, format, nx, ny, stride);
 		drawdata->zlim_changed=0;

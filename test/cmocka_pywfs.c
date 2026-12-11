@@ -15,9 +15,10 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 /*
-  Tests of the pyramid wavefront sensor (lib/pywfs.c) using the library API
+  Tests of the pyramid wavefront sensor (aos/pywfs.c) using the library API
   with a small configuration. pywfs_mkg() is not tested since it caches the
   interaction matrix in a file; the interaction matrix is built here by
   poking modes with pywfs_ints() and pywfs_grad().
@@ -116,15 +117,15 @@ static void pywfs_setup(void **state){
 	/*gradient of a flat wavefront is zero after the reference subtraction*/
 	dmat *grad=pygrad(py, opd);
 	assert_int_equal(PN(grad), nsa*2);
-	assert_float_equal(dmaxabs(grad), 0, 1e-12);
+	assert_float_equal(dabsmax(grad), 0, 1e-12);
 	/*gradoff is the gradient before subtraction: nonzero but small*/
 	assert_non_null(py->gradoff);
 	dfree(grad); dfree(ints); dfree(opd);
 	pywfs_free(py);
-	pycfg_free(cfg);
+	pywfs_cfg_free(cfg);
 	/*missing required parameters*/
 	pywfs_free(NULL);
-	pycfg_free(NULL);
+	pywfs_cfg_free(NULL);
 }
 /**
    pywfs_new() with dim subapertures removed (saat>0) derives the intensity of
@@ -142,7 +143,7 @@ static void pywfs_gradoff(void **state){
 	assert_true(nsa<ORDER*ORDER);/*some subapertures are removed*/
 	dmat *opd0=dnew(loc->nloc, 1);
 	dmat *grad=pygrad(py, opd0);
-	assert_float_equal(dmaxabs(grad), 0, 1e-12*dmaxabs(py->gradoff));
+	assert_float_equal(dabsmax(grad), 0, 10000*TEPS*dabsmax(py->gradoff));
 	dfree(grad);
 	/*opdbias: astigmatism of 20 nm*/
 	dmat *opd=dnew(loc->nloc, 1);
@@ -158,16 +159,16 @@ static void pywfs_gradoff(void **state){
 	assert_dmat_near(py2->GTT, py->GTT, 0);
 	/*the gradient of opdbias is zero after the reference subtraction*/
 	grad=pygrad(py2, opd);
-	assert_float_equal(dmaxabs(grad), 0, 1e-12*dmaxabs(py2->gradoff));
+	assert_float_equal(dabsmax(grad), 0, 1e-12*dabsmax(py2->gradoff));
 	/*and equals the difference of the offsets with the flat reference*/
 	dmat *grad1=pygrad(py, opd);
 	dmat *diff=ddup(py2->gradoff);
 	dadd(&diff, 1, py->gradoff, -1);
-	assert_true(dmaxabs(diff)>0);
-	assert_dmat_near(grad1, diff, 1e-10*dmaxabs(diff));
+	assert_true(dabsmax(diff)>0);
+	assert_dmat_near(grad1, diff, 1e-10*dabsmax(diff));
 	dfree(grad); dfree(grad1); dfree(diff); dfree(opd); dfree(opd0);
 	pywfs_free(py); pywfs_free(py2);
-	pycfg_free(cfg); pycfg_free(cfg2);
+	pywfs_cfg_free(cfg); pywfs_cfg_free(cfg2);
 	locfree(loc);
 }
 /**
@@ -191,12 +192,12 @@ static void pywfs_linear(void **state){
 	opd=mktilt(loc, 2*a, 0);
 	dmat *g2=pygrad(py, opd);
 	dmat *g2h=ddup(g2); dscale(g2h, 0.5);
-	assert_dmat_near(g2h, g1, 0.05*dmaxabs(g1));
+	assert_dmat_near(g2h, g1, 0.05*dabsmax(g1));
 	dfree(opd); dfree(g2h);
 	opd=mktilt(loc, -a, 0);
 	dmat *gm=pygrad(py, opd);
 	dscale(gm, -1);
-	assert_dmat_near(gm, g1, 0.05*dmaxabs(g1));
+	assert_dmat_near(gm, g1, 0.05*dabsmax(g1));
 	dfree(opd);
 	/*y tilt*/
 	opd=mktilt(loc, 0, a);
@@ -225,7 +226,7 @@ static void pywfs_linear(void **state){
 	dmat *gtt=drefcols(py->GTT, 0, 1);
 	dmat *gz=drefcols(G, 0, 1);
 	dmat *gtts=ddup(gtt); dscale(gtts, ts);
-	assert_dmat_near(gz, gtts, 0.1*dmaxabs(gtts));
+	assert_dmat_near(gz, gtts, 0.1*dabsmax(gtts));
 	dfree(gtt); dfree(gz); dfree(gtts);
 	/*all modes are sensed: G'G is well conditioned*/
 	dmat *GG=NULL;
@@ -237,7 +238,7 @@ static void pywfs_linear(void **state){
 	dfree(G); dfree(mod);
 	dfree(g1); dfree(g2); dfree(gm); dfree(gy);
 	pywfs_free(py);
-	pycfg_free(cfg);
+	pywfs_cfg_free(cfg);
 }
 /**
    Variants: raw intensities as gradients, 3-sided pyramid, roof (2 sides),
@@ -274,7 +275,7 @@ static void pywfs_variants(void **state){
 		dmat *opd=dnew(loc->nloc, 1);
 		dmat *g0=pygrad(py, opd);
 		assert_int_equal(PN(g0), nsa*ng);
-		assert_float_equal(dmaxabs(g0), 0, 1e-12);
+		assert_float_equal(dabsmax(g0), 0, 4e-4*TEPS);
 		dfree(opd);
 		opd=mktilt(loc, a, 0);
 		dmat *g=pygrad(py, opd);
@@ -287,7 +288,7 @@ static void pywfs_variants(void **state){
 		} else if(iv==10){
 			/*zernike sensor: one pupil image*/
 			assert_int_equal(ng, 1);
-			assert_true(dmaxabs(g)>0);
+			assert_true(dabsmax(g)>0);
 		} else if(iv==0){
 			/*raw: normalized intensities of the 4 pupils; x tilt moves light
 			  from pupils 1,3 to 0,2 (or the reverse), not between top/bottom*/
@@ -317,7 +318,7 @@ static void pywfs_variants(void **state){
 		}
 		dfree(g); dfree(g0); dfree(opd);
 		pywfs_free(py);
-		pycfg_free(cfg);
+		pywfs_cfg_free(cfg);
 	}
 }
 /**
@@ -345,7 +346,7 @@ static void pywfs_simu_gain(void **state){
 	dmat *ints=NULL, *grad=NULL;
 	//siglev is optional when pycfg is set: pycfg->siglev is used.
 	pywfs_simu(&ints, &grad, cfg2, 0, NULL, 0, loc, amp, opd);
-	assert_dmat_near(grad, gref, 1e-12*dmaxabs(gref));
+	assert_dmat_near(grad, gref, 1e-12*dabsmax(gref));
 	assert_int_equal(NY(ints), 4);
 	real isum=dsum(ints);
 	dfree(ints); dfree(grad);
@@ -361,7 +362,7 @@ static void pywfs_simu_gain(void **state){
 	assert_float_equal(vmean(P(grad), ORDER*ORDER)/(0.001*AS2RAD), 1, 0.05);
 	assert_float_equal(vmean(P(grad)+ORDER*ORDER, ORDER*ORDER)/(-0.0005*AS2RAD), 1, 0.05);
 	dfree(grad); dfree(wvl);
-	pycfg_free(cfg2);
+	pywfs_cfg_free(cfg2);
 	/*gain calibration (r0=0: no fitting error added)*/
 	real gain0=py->gain;
 	pywfs_gain_calibrate(py, gref, 0);
@@ -372,7 +373,7 @@ static void pywfs_simu_gain(void **state){
 	pywfs_test(NULL);
 	dfree(gref);
 	pywfs_free(py);
-	pycfg_free(cfg);
+	pywfs_cfg_free(cfg);
 	dfree(opd); dfree(amp); locfree(loc);
 }
 UNITTEST_MAIN(

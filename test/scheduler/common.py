@@ -9,7 +9,8 @@ HOME = sys.argv[1]
 PORT = int(open(HOME + "/.aos/port").read())
 UNIX = glob.glob(HOME + "/.aos/tmp/*")[0] + "/scheduler"
 (CMD_START, CMD_FINISH, CMD_STATUS, CMD_CRASH, CMD_MONITOR, CMD_PATH, CMD_KILL, CMD_TRACE, CMD_PROBE, CMD_DRAWCLI,
- CMD_REMOVE, CMD_DRAWSER, CMD_MAOSCLI, CMD_MAOSSER, CMD_RESTART, CMD_KILLED, CMD_DUMMY, CMD_LAUNCH, CMD_AUTH) = range(1, 20)
+ CMD_REMOVE, CMD_DRAWSER, CMD_MAOSCLI, CMD_MAOSSER, CMD_RESTART, CMD_KILLED, CMD_DUMMY, CMD_LAUNCH, CMD_AUTH,
+ CMD_ACTIVE) = range(1, 21)
 MON_STATUS, MON_PATH, MON_VERSION, MON_LOAD = 3, 6, 13, 14
 STATUS_SIZE = 144  # sizeof(status_t) on 64 bit platforms
 ok = True
@@ -86,9 +87,10 @@ def status(pid, isim, info=1):
     struct.pack_into("<iii", st, 84, isim, 0, 100000)  # isim simstart simend
     struct.pack_into("<i", st, 120, info)
     return ints(CMD_STATUS, pid) + bytes(st)
-def ws_connect(proto="maos-monitor-protocol", port=PORT, authorize=True):
-    """Open a websocket. Return the socket and the http response header."""
+def ws_connect(proto="maos-monitor-protocol", port=PORT, authorize=True, wrap=None):
+    """Open a websocket (wrap the socket with wrap, e.g., for TLS). Return the socket and the http response header."""
     s = tcp_raw(port)
+    if wrap: s = wrap(s)
     key = base64.b64encode(os.urandom(16)).decode()
     hdr = ("GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n"
            "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: %s\r\n" % (key, proto))

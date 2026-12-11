@@ -21,6 +21,7 @@
 #endif
 #endif
 #include <signal.h>
+#include <dlfcn.h> //RTLD_DEFAULT requires _GNU_SOURCE in Linux
 #include "common.h"
 #include "thread.h"
 /**
@@ -99,6 +100,24 @@ thread_t* thread_prep(long start, long end, long nthread, thread_wrapfun fun, vo
 	return thd;
 }
 
+/**
+   Set the number of threads used by the BLAS library inside each call. The
+   BLAS library is looked up at run time as it is not known at compile time.
+   Without it, a threaded BLAS (e.g., pthread OpenBLAS) uses all CPUs regardless
+   of the -n option.
+
+   @param[in] nthread Number of threads.
+*/
+void blas_set_nthread(int nthread){
+	static const char *const funs[]={"openblas_set_num_threads", "MKL_Set_Num_Threads", "bli_thread_set_num_threads"};
+	for(unsigned int i=0; i<sizeof(funs)/sizeof(funs[0]); i++){
+		void (*fun)(int)=(void (*)(int))dlsym(RTLD_DEFAULT, funs[i]);
+		if(fun){
+			fun(nthread);
+			dbg("BLAS uses %d threads (%s).\n", nthread, funs[i]);
+		}
+	}
+}
 /**
    After calling this routine, this thread will nolonger receive signals
  */

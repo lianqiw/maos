@@ -17,6 +17,7 @@
 */
 /**
    \file lmath.h
+   Long integer arrays.
 */
 #ifndef AOS_MATH_LMATH_H
 #define AOS_MATH_LMATH_H
@@ -24,20 +25,21 @@
 #define AOS_LIB_TYPE
 #include "type.h"
 #include "mat.h"
-#include "matmath.h"
+#include "matreduce.h"
+#include "matarith.h"
+#include "linalg.h"
+#include "matinterp.h"
+#include "matimage.h"
+#include "matfft.h"
+#include "cellmath.h"
 #include "sp.h"
-#include "fft.h"
 #include "matbin.h"
 #include "spbin.h"
 #endif
 
 #define AOS_LMAT(A) l##A
-
-//Long
-
-AOS_MAT_DEF(AOS_LMAT, long,long)
-
-AOS_MATBIN_DEF(AOS_LMAT,long)
-
-
+AOS_MAT_DEF(AOS_LMAT,long,long);//;to bypass doxygen problem
+AOS_MATREDUCE_DEF(AOS_LMAT,long,long);
+AOS_RMATREDUCE_DEF(AOS_LMAT,long,long);
+AOS_MATBIN_DEF(AOS_LMAT,long);
 #endif

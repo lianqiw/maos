@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_SETUP_STARS_H
-#define SKYC_SETUP_STARS_H
+#ifndef AOS_SKYC_STAR_H
+#define AOS_SKYC_STAR_H
 star_s *setup_star(int *nstarout,sim_s* simu, dmat *stars, int seed);
 void free_istar(star_s *star, const parms_s *parms);
 void free_star(star_s *star, int nstar, const parms_s *parms);

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_PROC_H
-#define AOS_PROC_H
+#ifndef AOS_SYS_PROCESS_H
+#define AOS_SYS_PROCESS_H
 #include "common.h"
 /**
    \file process.h

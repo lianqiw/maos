@@ -24,7 +24,7 @@
 typedef int16_t char16_t;
 #endif
 #include <mex.h>
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 
 /*
   2020-03-24: removed data reference from C to matlab capability. 
@@ -44,6 +44,22 @@ mxArray *loc2mx(const loc_t*loc){
     return out;
 }
 /**
+   Copy the sparse index arrays to a Matlab sparse array, converting spint
+   (which may be 32 bit) to mwIndex.
+
+   @param[in,out] out Matlab sparse array with nzmax and ny+1 index entries allocated.
+   @param[in] pi Row indices (nzmax entries).
+   @param[in] pp Column pointers (ny+1 entries).
+   @param[in] nzmax Number of nonzeros.
+   @param[in] ny Number of columns.
+*/
+static inline void sp2mx_index(mxArray *out, const spint *pi, const spint *pp, long nzmax, long ny){
+    mwIndex *ir=mxGetIr(out);
+    mwIndex *jc=mxGetJc(out);
+    for(long i=0; i<nzmax; i++) ir[i]=(mwIndex)pi[i];
+    for(long i=0; i<=ny; i++) jc[i]=(mwIndex)pp[i];
+}
+/**
    Convert a real sparse matrix to a Matlab sparse array. Data is copied.
 
    @param[in] A Sparse matrix. May be NULL.
@@ -53,8 +69,7 @@ mxArray *dsp2mx(const dsp*A){
     if(!A) return mxCreateSparse(0, 0, 0, mxREAL);
     mxArray *out=0;
     out=mxCreateSparse(A->nx,A->ny,A->nzmax,mxREAL);
-    memcpy(mxGetIr(out),A->pi,A->nzmax*sizeof(long));
-    memcpy(mxGetJc(out),A->pp,(A->ny+1)*sizeof(long));
+    sp2mx_index(out, A->pi, A->pp, A->nzmax, A->ny);
     memcpy(mxGetPr(out),A->px,A->nzmax*sizeof(double));
     return out;
 }
@@ -68,8 +83,7 @@ mxArray *csp2mx(const csp*A){
     if(!A) return mxCreateSparse(0, 0, 0, mxCOMPLEX);
     mxArray *out=0;
     out=mxCreateSparse(A->nx,A->ny,A->nzmax,mxCOMPLEX);
-    memcpy(mxGetIr(out),A->pi,A->nzmax*sizeof(long));
-    memcpy(mxGetJc(out),A->pp,(A->ny+1)*sizeof(long));
+    sp2mx_index(out, A->pi, A->pp, A->nzmax, A->ny);
 #if MX_HAS_INTERLEAVED_COMPLEX
     memcpy(mxGetData(out),A->px,A->nzmax*sizeof(dcomplex));
 #else
@@ -159,6 +173,23 @@ mxArray *l2mx(const lmat *A){
     dfree(out);
     return B;
 }
+/**
+   Convert imat to a Matlab double array (Matlab integer types are not used).
+
+   @param[in] A Integer matrix.
+   @return New Matlab double array.
+*/
+mxArray *i2mx(const imat *A){
+    dmat *out=A?dnew(A->nx, A->ny):NULL;
+    if(A){
+        for(long i=0; i<A->nx*A->ny; i++){
+            P(out, i)=(real)P(A, i);
+        }
+    }
+    mxArray *B=d2mx(out);
+    dfree(out);
+    return B;
+}
 /*
 mxArray *dcell2mx(const dcell *A){
     if(!A) return mxCreateCellMatrix(0,0);
@@ -181,7 +212,7 @@ mxArray *ccell2mx(const ccell *A){
     return out;
     }*/
 /**
-   Convert any supported maos object (dmat, cmat, loc_t, dsp, lmat, or a cell array of them,
+   Convert any supported maos object (dmat, cmat, loc_t, dsp, lmat, imat, or a cell array of them,
    recursively) to the corresponding Matlab array, dispatching on its id. Data is copied.
 
    @param[in] A_ maos object. May be NULL.
@@ -216,7 +247,7 @@ mxArray *any2mx(const void *A_){
 	out=l2mx((lmat*)A_);
 	break;
     case M_INT32:
-	out=l2mx((lmat*)A_);
+	out=i2mx((imat*)A_);
 	break;
     default:
 	dbg("id=%ld is not handled.\n", id);
@@ -245,6 +276,7 @@ dsp *mx2dsp(const mxArray *A){
     if(!mxIsDouble(A) || mxIsComplex(A)) error("Only double is supported\n");
     dsp *out=0;
     if(A && mxGetM(A) && mxGetN(A)){
+	if(sizeof(spint)!=sizeof(mwIndex)) error("Sparse index type does not match Matlab's (requires 64 bit spint)\n");
 	out=(dsp*)calloc(1, sizeof(dsp));
 	out->id=M_DSP64;
 	out->nx=mxGetM(A);
@@ -269,6 +301,7 @@ csp *mx2csp(const mxArray *A){
     if(!mxIsDouble(A) || !mxIsComplex(A)) error("Only double dcomplex is supported\n");
     csp *out=0;
     if(A && mxGetM(A) && mxGetN(A)){
+	if(sizeof(spint)!=sizeof(mwIndex)) error("Sparse index type does not match Matlab's (requires 64 bit spint)\n");
 	out=(csp*)calloc(1, sizeof(csp));
 	out->id=M_CSP64;
 	out->nx=mxGetM(A);
@@ -444,7 +477,8 @@ void *mx2any(const mxArray *A, void*(*fun)(const mxArray*)){
 	    out=cellnew(mxGetM(A), mxGetN(A));
 	    for(int i=0; i<out->nx*out->ny; i++){
 		mxArray *Ai=mxGetCell(A, i);
-		out->p[i]=(cell*)mx2any(Ai, fun);
+		//an element that is not a cell is converted by fun without the warning
+		out->p[i]=(cell*)((Ai && fun && !mxIsCell(Ai))?fun(Ai):mx2any(Ai, fun));
 	    }
 	}
 	return out;
@@ -469,11 +503,10 @@ dcell *mx2dcell(const mxArray *A){
    Convert a Matlab cell array of complex dense matrices using mx2c().
 
    @param[in] A Matlab cell array.
-   @return Newly allocated cell array. The elements are cmat (referencing Matlab's memory) even
-   though the return type is dcell.
+   @return Newly allocated cell array of cmat (referencing Matlab's memory).
 */
-dcell *mx2ccell(const mxArray *A){
-    return (dcell*)mx2any(A, mx2c_any);
+ccell *mx2ccell(const mxArray *A){
+    return (ccell*)mx2any(A, mx2c_any);
 }
 /**
    Convert a Matlab cell array of double matrices to lcell using mx2l() (elements are copied).
@@ -497,11 +530,10 @@ loccell *mx2loccell(const mxArray *A){
    Convert a Matlab cell array of real sparse matrices using mx2dsp().
 
    @param[in] A Matlab cell array.
-   @return Newly allocated cell array. The elements are dsp (referencing Matlab's memory) even
-   though the return type is dcell.
+   @return Newly allocated cell array of dsp (referencing Matlab's memory).
 */
-dcell *mx2dspcell(const mxArray *A){
-    return (dcell*)mx2any(A, mx2dsp_any);
+dspcell *mx2dspcell(const mxArray *A){
+    return (dspcell*)mx2any(A, mx2dsp_any);
 }
 /**
    Convert a Matlab array or cell array to cell, choosing the conversion by each element's type (see mx2any()).
@@ -594,19 +626,23 @@ static inline mxArray *cn2est2mx(cn2est_t *cn2est){
 
 }
 /**
-   Convert the dtf_t array (one per wavelength) to a Matlab struct array with fields nominal and si.
+   Convert the dtf_t array (one per wavelength) to a Matlab struct array with fields nominal, si, sx, sy, ex, and ey.
 
    @param[in] dtf Array of dtf_t, one per wavelength. The count is taken from dtf->nwvl.
    @return New Matlab struct array. Data is copied.
 */
 static inline mxArray *dtf2mx(dtf_t *dtf){
-    const int nfield=2;
-    const char *fieldnames[]={"nominal","si"};
+    const int nfield=6;
+    const char *fieldnames[]={"nominal","si","sx","sy","ex","ey"};
     mxArray *A=mxCreateStructMatrix(dtf->nwvl,1,nfield,fieldnames);
     for(int iwvl=0; iwvl<dtf->nwvl; iwvl++){
 	int pos=0;
 	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].nominal));
 	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].si));
+	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].sx));
+	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].sy));
+	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].ex));
+	mxSetFieldByNumber(A, iwvl, pos++, any2mx(dtf[iwvl].ey));
 	if(pos!=nfield){
 	    error("Invalid number of elements\n");
 	}
@@ -618,9 +654,10 @@ static inline mxArray *dtf2mx(dtf_t *dtf){
    Convert a Matlab char array to a C string.
 
    @param[in] A Matlab char array.
-   @return Newly allocated string; the caller frees it.
+   @return Newly allocated string; the caller frees it. NULL if A is empty ([] or '').
 */
 static inline char *mx2str(const mxArray *A){
+    if(!A || mxIsEmpty(A)) return NULL;
     int nlen=mxGetNumberOfElements(A)+1;
     char *fn=(char*)malloc(nlen);
     mxGetString(A, fn, nlen);

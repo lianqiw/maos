@@ -145,8 +145,8 @@ static void* skysim_isky(void *psimu){
 	OMP_TASK_FOR(4)
 		for(long iaster=0; iaster<naster; iaster++){
 			if(parms->skyc.dbgaster<0||iaster==parms->skyc.dbgaster){
-				/*Parallelizing over aster gives same random stream. */
-				seed_rand(&asters[iaster].rand, parms->skyc.seed+iaster+isky+40);
+				/*Parallelizing over aster gives same random stream. Unique per field and asterism (seed+iaster+isky collided).*/
+				seed_rand(&asters[iaster].rand, parms->skyc.seed+40+((unsigned long)isky<<16)+(unsigned long)iaster);
 				/*Compute the reconstructor, nea, sigman and optimize controller. */
 				setup_aster_controller(simu, &asters[iaster], star, parms);
 			}
@@ -450,8 +450,8 @@ static void skysim_calc_psd(sim_s* simu){
 		for(int im=0; im<x->ny; im++){
 			dmat* xi=dsub(x, 20, 0, im, 1);
 			dmat* psdi=psd1dt(xi, 1, parms->maos.dt);
-			add_psd2(&P(simu->psds,im*iratio), psdi, P(MCC, im, im));//convert from rad^2 to m^2
-			var_all+=psd_inte2(psdi);
+			psd_add_to(&P(simu->psds,im*iratio), psdi, P(MCC, im, im));//convert from rad^2 to m^2
+			var_all+=psd_inte_mat(psdi);
 			dfree(xi);
 			dfree(psdi);
 		}
@@ -463,13 +463,13 @@ static void skysim_calc_psd(sim_s* simu){
 
 	info("PSD integrates to %.2f nm. varol=%.2f nm\n", sqrt(var_all)*1e9, sqrt(simu->varol)*1e9);
 	if(parms->skyc.psd_ws){
-		real var_ws=psd_inte2(parms->skyc.psd_ws);
+		real var_ws=psd_inte_mat(parms->skyc.psd_ws);
 		info("Windshake PSD integrates to %g nm\n", sqrt(var_ws)*1e9);
 		simu->varol+=var_ws;//testing
 
 		//add windshake PSD to ngs/tt. 
 		int im_ws=(parms->skyc.addws==1||NX(simu->psds)<2)?0:1;//psds has a single entry when gsplit=0
-		add_psd2(&P(simu->psds, im_ws), parms->skyc.psd_ws, 1); //all in m^2 unit.
+		psd_add_to(&P(simu->psds, im_ws), parms->skyc.psd_ws, 1); //all in m^2 unit.
 	}
 	writebin(simu->psds, "psds_m2.bin");
 }
@@ -613,10 +613,10 @@ void skysim(const parms_s* parms){
 		simu->res_iaster=0;
 		int ng=parms->skyc.ngain;
 		if(parms->skyc.servo>0&&!parms->skyc.multirate){
-			simu->gain=dcellnewsame_mmap(nsky, 1, ng, parms->maos.nmod,
+			simu->gain=dcellnew_same_mmap(nsky, 1, ng, parms->maos.nmod,
 				NULL, "Res%d_%d_gain", seed_maos, parms->skyc.seed);
 		}
-		simu->mres=dcellnewsame_mmap(nsky, 1, parms->maos.nmod, parms->maos.nstep,
+		simu->mres=dcellnew_same_mmap(nsky, 1, parms->maos.nmod, parms->maos.nstep,
 			NULL, "Res%d_%d_mres", seed_maos, parms->skyc.seed);
 		simu->isky_start=parms->skyc.start;
 		simu->isky_end=nsky;

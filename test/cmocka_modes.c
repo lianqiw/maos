@@ -15,25 +15,26 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 /*
-  Tests of modal bases in lib/: Zernike modes and their Kolmogorov / von
+  Tests of modal bases in aos/: Zernike modes and their Kolmogorov / von
   Karman covariance and KL modes (zernike.c), petal modes and petal phase
-  retrieval (petal.c), and disk harmonic (Fourier-Bessel) modes
-  (bessel_mode.c).
+  retrieval (petal.c), disk harmonic (Fourier-Bessel) modes
+  (bessel_mode.c), and hexagonal segments (segment.c).
 */
 /*Non-static library functions without a public prototype.*/
 void petal_connect(dmat **mout, dmat *mphi, int npetal, long nsa);
 void deblur(dmat *psf, const dmat *otf);
-double find_next_root(int m, double start, double k_cutoff, int type);
-double target_func(int m, double x, int type);
+double bessel_next_root(int m, double start, double k_cutoff, int type);
+double bessel_target_func(int m, double x, int type);
 
 /** max |A'*A/n-I| */
 static real ortho_err(const dmat *A, real n){
 	dmat *C=NULL;
 	dmm(&C, 0, A, A, "tn", 1./n);
 	daddI(C, -1);
-	real e=dmaxabs(C);
+	real e=dabsmax(C);
 	dfree(C);
 	return e;
 }
@@ -109,26 +110,26 @@ static void modes_zernike_misc(void **state){
 	{
 		long i=0;/*find a point with x>0, y=0 if any, else any point with y!=0*/
 		for(i=0; i<loc->nloc; i++){
-			if(loc->locx[i]>0.3&&fabs(loc->locy[i])<1e-12) break;
+			if(loc->locx[i]>0.3&&fabs(loc->locy[i])<10*TEPS) break;
 		}
 		assert_true(i<loc->nloc);
 		assert_true(P(zall, i, 1)>0);
-		assert_float_equal(P(zall, i, 2), 0, 1e-12);
-		assert_float_equal(P(zall, i, 4), 0, 1e-12);/*Z5: sin(2theta)*/
+		assert_float_equal(P(zall, i, 2), 0, 10*TEPS);
+		assert_float_equal(P(zall, i, 4), 0, 10*TEPS);/*Z5: sin(2theta)*/
 		assert_true(P(zall, i, 5)>0);/*Z6: cos(2theta)*/
 	}
 	dfree(zall);
 	/*fft_mode*/
 	dmat *fm=fft_mode(loc, 2, 1, 0.5);
 	for(long i=0; i<loc->nloc; i++){
-		assert_float_equal(P(fm, i), cos(M_PI*loc->locx[i])*cos(M_PI*0.5*loc->locy[i]), 1e-12);
+		assert_float_equal(P(fm, i), cos(M_PI*loc->locx[i])*cos(M_PI*0.5*loc->locy[i]), 10*TEPS);
 	}
 	dfree(fm);
 	assert_null(fft_mode(NULL, 1, 1, 1));
 	assert_null(cov_vonkarman(NULL, NULL, 1));
-	assert_null(cov_diagnolize(NULL, NULL));
-	assert_null(KL_vonkarman(NULL, 0, 1));
-	assert_null(KL_vonkarman_full(NULL, 0, 0, 1));
+	assert_null(cov_diagonalize(NULL, NULL));
+	assert_null(kl_vonkarman(NULL, 0, 1));
+	assert_null(kl_vonkarman_full(NULL, 0, 0, 1));
 	locfree(loc);
 }
 /**
@@ -174,10 +175,10 @@ static void modes_cov_vonkarman(void **state){
 	dfree(cov); dfree(z); locfree(loc);
 }
 /**
-   cov_diagnolize(): modes are rotated by the eigenvectors of the covariance;
+   cov_diagonalize(): modes are rotated by the eigenvectors of the covariance;
    modes after a sudden drop of variance are removed.
 */
-static void modes_cov_diagnolize(void **state){
+static void modes_cov_diagonalize(void **state){
 	(void)state;
 	const long n=5;
 	rand_t rstat; seed_rand(&rstat, 3);
@@ -190,7 +191,7 @@ static void modes_cov_diagnolize(void **state){
 	for(long j=0; j<n; j++) for(long i=0; i<n; i++) P(tmp, i, j)*=s[j];
 	dmm(&cov, 0, tmp, U, "nt", 1);
 	dmat *mod=dnew(n, n); daddI(mod, 1);
-	dcell *res=cov_diagnolize(mod, cov);
+	dcell *res=cov_diagonalize(mod, cov);
 	dmat *kl=P(res, 0), *var=P(res, 1);
 	assert_int_equal(NY(kl), 4);/*last one dropped*/
 	assert_int_equal(PN(var), 4);
@@ -203,7 +204,7 @@ static void modes_cov_diagnolize(void **state){
 	dmm(&t2, 0, kl, t1, "tn", 1);
 	for(int j=0; j<4; j++){
 		for(int i=0; i<4; i++){
-			assert_float_equal(P(t2, i, j), i==j?s[i]:0, 1e-10*s[0]);
+			assert_float_equal(P(t2, i, j), i==j?s[i]:0, 5*TEPS*s[0]);
 		}
 	}
 	dfree(t1); dfree(t2);
@@ -211,7 +212,7 @@ static void modes_cov_diagnolize(void **state){
 	dfree(mod); dfree(cov); dfree(tmp); dfree(U); dfree(S); dfree(Vt); dfree(R);
 }
 /**
-   KL_vonkarman(): KL modes are orthonormal (rms 1), piston free (and
+   kl_vonkarman(): KL modes are orthonormal (rms 1), piston free (and
    tip/tilt free with ttr), sorted by decreasing variance, and their covariance
    is diagonal. The first two modes are dominated by tip/tilt. Cubic influence
    function variant.
@@ -222,15 +223,15 @@ static void modes_kl(void **state){
 	loc_t *loc=mkannloc(D, 0, D/10, 0);
 	const long nloc=loc->nloc;
 	assert_true(nloc<500);/*no caching*/
-	dcell *res=KL_vonkarman_full(loc, 0, 0, 30);
+	dcell *res=kl_vonkarman_full(loc, 0, 0, 30);
 	dmat *kl=P(res, 0), *var=P(res, 1);
 	assert_int_equal(NX(kl), nloc);
 	assert_int_equal(NY(kl), nloc-1);/*piston dropped*/
-	assert_float_equal(ortho_err(kl, nloc), 0, 1e-8);
+	assert_float_equal(ortho_err(kl, nloc), 0, 200*TEPS);
 	for(long im=0; im<NY(kl); im++){
 		real sum=0;
 		for(long i=0; i<nloc; i++) sum+=P(kl, i, im);
-		assert_float_equal(sum, 0, 1e-8*sqrt(nloc));
+		assert_float_equal(sum, 0, 100*TEPS*sqrt(nloc));
 		if(im>0) assert_true(P(var, im)<=P(var, im-1)*(1+1e-10));
 	}
 	/*first two modes are almost tip/tilt*/
@@ -246,20 +247,20 @@ static void modes_kl(void **state){
 	real cmax=P(var, 0);
 	for(long j=0; j<NY(kl); j++){
 		for(long i=0; i<NY(kl); i++){
-			assert_float_equal(P(cov, i, j), i==j?P(var, i):0, 1e-8*cmax);
+			assert_float_equal(P(cov, i, j), i==j?P(var, i):0, 10*TEPS*cmax);
 		}
 	}
 	dfree(cov);
 	dcellfree(res);
 	/*tip/tilt removed*/
-	dmat *kl2=KL_vonkarman(loc, 1, 30);
+	dmat *kl2=kl_vonkarman(loc, 1, 30);
 	dmm(&proj, 0, tt, kl2, "tn", 1./nloc);
-	assert_float_equal(dmaxabs(proj), 0, 1e-8);
-	assert_float_equal(ortho_err(kl2, nloc), 0, 1e-8);
+	assert_float_equal(dabsmax(proj), 0, 10*TEPS);
+	assert_float_equal(ortho_err(kl2, nloc), 0, 200*TEPS);
 	dfree(proj); dfree(kl2);
 	/*cubic influence function*/
-	dcell *res3=KL_vonkarman_full(loc, 0, 0.3, 30);
-	assert_float_equal(ortho_err(P(res3, 0), nloc), 0, 1e-8);
+	dcell *res3=kl_vonkarman_full(loc, 0, 0.3, 30);
+	assert_float_equal(ortho_err(P(res3, 0), nloc), 0, 200*TEPS);
 	assert_true(NY(P(res3, 0))>nloc/2);
 	dcellfree(res3);
 	dfree(tt);
@@ -273,18 +274,18 @@ static void modes_kl(void **state){
 static void modes_bessel(void **state){
 	(void)state;
 	/*first roots: J0 2.404826, J1 3.831706, J0' (after 0) 3.831706, J1' 1.841184, J2' 3.054237*/
-	assert_float_equal(find_next_root(0, -1, 10, 0), 2.404825557695773, 1e-9);
-	assert_float_equal(find_next_root(1, -1, 10, 0), 3.831705970207512, 1e-9);
-	assert_float_equal(find_next_root(0, 2.5, 10, 0), 5.520078110286311, 1e-9);
-	assert_float_equal(find_next_root(0, -1, 10, 1), 0, 0);
-	assert_float_equal(find_next_root(0, 0, 10, 1), 3.831705970207512, 1e-9);
-	assert_float_equal(find_next_root(1, -1, 10, 1), 1.841183781340659, 1e-9);
-	assert_float_equal(find_next_root(2, -1, 10, 1), 3.054236928227140, 1e-9);
+	assert_float_equal(bessel_next_root(0, -1, 10, 0), 2.404825557695773, 1e-9);
+	assert_float_equal(bessel_next_root(1, -1, 10, 0), 3.831705970207512, 1e-9);
+	assert_float_equal(bessel_next_root(0, 2.5, 10, 0), 5.520078110286311, 1e-9);
+	assert_float_equal(bessel_next_root(0, -1, 10, 1), 0, 0);
+	assert_float_equal(bessel_next_root(0, 0, 10, 1), 3.831705970207512, 1e-9);
+	assert_float_equal(bessel_next_root(1, -1, 10, 1), 1.841183781340659, 1e-9);
+	assert_float_equal(bessel_next_root(2, -1, 10, 1), 3.054236928227140, 1e-9);
 	/*no root before the cutoff*/
-	assert_true(find_next_root(5, -1, 2, 0)>1e8);
-	assert_float_equal(target_func(2, 1.3, 1), 0.5*(jn(1, 1.3)-jn(3, 1.3)), 1e-15);
-	assert_float_equal(target_func(1, 0, 1), 0.5, 0);//J1'(0)=(J0(0)-J2(0))/2
-	assert_float_equal(target_func(2, 0, 1), 0, 0);
+	assert_true(bessel_next_root(5, -1, 2, 0)>1e8);
+	assert_float_equal(bessel_target_func(2, 1.3, 1), 0.5*(jn(1, 1.3)-jn(3, 1.3)), 1e-15);
+	assert_float_equal(bessel_target_func(1, 0, 1), 0.5, 0);//J1'(0)=(J0(0)-J2(0))/2
+	assert_float_equal(bessel_target_func(2, 0, 1), 0, 0);
 	const real D=2;
 	loc_t *loc=mkannloc(D, 0, D/64, 0);
 	const long nloc=loc->nloc;
@@ -311,8 +312,8 @@ static void modes_bessel(void **state){
 		real r=sqrt(pow(loc->locx[i], 2)+pow(loc->locy[i], 2))*2/loc_diam(loc);
 		real th=atan2(loc->locy[i], loc->locx[i]);
 		/*ratio of mode 1 and 2 is cot(theta); mode 3,4 has 2*theta*/
-		assert_float_equal(P(mn, i, 1)*sin(th), P(mn, i, 2)*cos(th), 1e-10);
-		assert_float_equal(P(mn, i, 3)*sin(2*th), P(mn, i, 4)*cos(2*th), 1e-10);
+		assert_float_equal(P(mn, i, 1)*sin(th), P(mn, i, 2)*cos(th), 10*TEPS);
+		assert_float_equal(P(mn, i, 3)*sin(2*th), P(mn, i, 4)*cos(2*th), 10*TEPS);
 		(void)r;
 	}
 	assert_float_equal(ortho_err(mn, nloc), 0, 0.1);
@@ -482,29 +483,29 @@ static void modes_deblur(void **state){
 	dmat *otf=NULL;
 	dtf_otf(&otf, n, n, 1, 1, 0, 0.3, 2);/*peak in corner*/
 	cmat *wvf=NULL;
-	ccpd(&wvf, psf);
+	ccp_real(&wvf, psf);
 	cfft2(wvf, -1);
 	for(long i=0; i<PN(wvf); i++) P(wvf, i)*=P(otf, i);
 	cfft2(wvf, 1);
 	dmat *blur=NULL;
-	creal2d(&blur, 0, wvf, 1./PN(wvf));
-	assert_true(ddiff(blur, psf)>1e-3);
+	creal_to(&blur, 0, wvf, 1./PN(wvf));
+	assert_true(dreldiff(blur, psf)>1e-3);
 	deblur(blur, otf);
-	assert_dmat_near(blur, psf, 1e-10);
+	assert_dmat_near(blur, psf, 30*TEPS);
 	/*smaller psf than otf: embedded*/
 	dmat *small=dnew(8, 8);
 	dembed(small, psf, 0);
 	dmat *small0=ddup(small);
 	dmat *se=dnew(n, n);
 	dembed(se, small, 0);
-	ccpd(&wvf, se);
+	ccp_real(&wvf, se);
 	cfft2(wvf, -1);
 	for(long i=0; i<PN(wvf); i++) P(wvf, i)*=P(otf, i);
 	cfft2(wvf, 1);
-	creal2d(&se, 0, wvf, 1./PN(wvf));
+	creal_to(&se, 0, wvf, 1./PN(wvf));
 	dembed(small, se, 0);
 	deblur(small, otf);/*only an approximate inverse since the blurred wings are cropped*/
-	assert_true(ddiff(small, small0)<0.2);
+	assert_true(dreldiff(small, small0)<0.2);
 	dfree(se); dfree(small); dfree(small0);
 	dfree(blur); cfree(wvf); dfree(otf); dfree(psf);
 }
@@ -516,7 +517,7 @@ static dmat *mkpsf(const dmat *amp, const dmat *phi, long npsf){
 	cfft2(wvf, -1);
 	cfftshift(wvf);
 	dmat *psf0=NULL;
-	cabs22d(&psf0, 0, wvf, 1);
+	cabs2_to(&psf0, 0, wvf, 1);
 	dmat *psf=dnew(npsf, npsf);
 	dembed(psf, psf0, 0);
 	dfree(psf0);
@@ -524,7 +525,7 @@ static dmat *mkpsf(const dmat *amp, const dmat *phi, long npsf){
 	return psf;
 }
 /**
-   petal_setup()/petal_solve(): phase retrieval of differential petal piston
+   petal_new()/petal_solve(): phase retrieval of differential petal piston
    from the PSF of a single (TT) aperture. The reconstruction with nsa=1 uses
    modes of opposing petal differences. A phase with tip/tilt content needs
    the tip/tilt modes (the PSF is not recentered); a tilt free phase is
@@ -555,7 +556,7 @@ static void modes_petal_solve(void **state){
 		dcell *ints=dcellnew(1, 1);
 		P(ints, 0)=mkpsf(amp, phi, npsf);
 		const int withtt=mc==0?1:0;
-		petal_t *petal=petal_setup(NULL, 1, amp, 0, 0, 6, 0, npsf, withtt);
+		petal_t *petal=petal_new(NULL, 1, amp, 0, 0, 6, 0, npsf, withtt);
 		assert_non_null(petal);
 		dcell *phi1=NULL;
 		dmat *mphi=NULL;
@@ -579,13 +580,13 @@ static void modes_petal_solve(void **state){
 			dmat *otf=NULL;
 			dtf_otf(&otf, npsf, npsf, 1, 1, 0, 0.2, 2);
 			cmat *wvf=NULL;
-			ccpd(&wvf, P(ints, 0));
+			ccp_real(&wvf, P(ints, 0));
 			cfft2(wvf, -1);
 			for(long i=0; i<PN(wvf); i++) P(wvf, i)*=P(otf, i);
 			cfft2(wvf, 1);
 			dcell *ints2=dcellnew(1, 1);
-			creal2d(&P(ints2, 0), 0, wvf, 1./PN(wvf));
-			petal_t *p2=petal_setup(NULL, 1, amp, 1, 0.2, 6, 0, npsf, withtt);
+			creal_to(&P(ints2, 0), 0, wvf, 1./PN(wvf));
+			petal_t *p2=petal_new(NULL, 1, amp, 1, 0.2, 6, 0, npsf, withtt);
 			dmat *mphi4=NULL;
 			petal_solve(NULL, &mphi4, p2, ints2, NULL, 50);
 			for(int i=0; i<npetal; i++){
@@ -595,7 +596,7 @@ static void modes_petal_solve(void **state){
 			petal_free(p2);
 			dcellfree(ints2); cfree(wvf); dfree(otf);
 			/*wrapper with the default number of PSF pixels (16)*/
-			petal_t *p3=petal_setup(NULL, 1, amp, 0, 0, 6, 0, 16, 0);
+			petal_t *p3=petal_new(NULL, 1, amp, 0, 0, 6, 0, 16, 0);
 			dmat *mphi3=NULL, *mphi5=NULL;
 			petal_solve(NULL, &mphi3, p3, ints, NULL, 0);
 			petal_solve_wfs(NULL, &mphi5, ints, NULL, NULL, amp, 0, 0, 6, 0, 0, 0);
@@ -615,13 +616,13 @@ static void modes_petal_solve(void **state){
 	petal_solve(NULL, &mphi, NULL, NULL, NULL, 1);
 	assert_null(mphi);
 	petal_free(NULL);
-	petal_free_arr(NULL, 0);
+	petal_free_all(NULL, 0);
 	dfree(amp);
 }
 /**
-   petal_setup()/petal_solve() with several subapertures (quadrants): each
+   petal_new()/petal_solve() with several subapertures (quadrants): each
    subaperture sees some petals; the connected solution recovers the petal
-   pistons relative to the first one. petal_free_arr() frees an array.
+   pistons relative to the first one. petal_free_all() frees an array.
 */
 static void modes_petal_quadrant(void **state){
 	(void)state;
@@ -657,7 +658,7 @@ static void modes_petal_quadrant(void **state){
 		P(ints, isa)=mkpsf(a, ph, 2*ns);
 		dfree(a); dfree(ph);
 	}
-	petal_t *petal=petal_setup(saloc, 1, amp, 0, 0, 6, 0, 2*ns, 1);
+	petal_t *petal=petal_new(saloc, 1, amp, 0, 0, 6, 0, 2*ns, 1);
 	dmat *mphi=NULL;
 	dcell *phi1=NULL;
 	/*A tiny random initial phase avoids exactly zero fields (NaN in gerchberg_saxton, see report).*/
@@ -677,22 +678,57 @@ static void modes_petal_quadrant(void **state){
 	/*array of petal_t pointers*/
 	petal_t **parr=mycalloc(2, petal_t *);
 	parr[0]=petal;
-	parr[1]=petal_setup(NULL, 1, P(ints, 0), 0, 0, 6, 0, ns, 0);
-	petal_free_arr(parr, 2);
+	parr[1]=petal_new(NULL, 1, P(ints, 0), 0, 0, 6, 0, ns, 0);
+	petal_free_all(parr, 2);
 	dfree(mphi); dcellfree(phi1);
 	dcellfree(ints); dfree(amp); locfree(saloc);
 	dfree(phif); dfree(m); dfree(ampf);
+}
+/**
+   segment_centers() and segment_rotate(): Keck has 36 segments; a rotation passed to
+   segment_rotate() rotates the centers; the defaults are filled.
+*/
+static void modes_segment(void **state){
+	(void)state;
+	dmat *keck=dnew(7, 1);
+	const real cfg[7]={1, 1.8, 0.005, 11, 1, 1.75, 0};
+	for(int i=0; i<7; i++) P(keck, i)=cfg[i];
+	dmat *c0=segment_centers(keck);
+	assert_non_null(c0);
+	assert_int_equal(NX(c0), 36);
+	/*rotation by 30 degrees*/
+	const real rot=M_PI/6;
+	dmat *keck2=segment_rotate(keck, rot);
+	assert_float_equal(P(keck2, 6), 30, 1e-12);
+	dmat *c1=segment_centers(keck2);
+	assert_int_equal(NX(c1), 36);
+	for(long i=0; i<NX(c0); i++){
+		const real x=P(c0, i, 0)*cos(rot)-P(c0, i, 1)*sin(rot);
+		const real y=P(c0, i, 0)*sin(rot)+P(c0, i, 1)*cos(rot);
+		assert_float_equal(P(c1, i, 0), x, fmax(1e-9, 1000*TEPS));//coordinates up to about 5 m
+		assert_float_equal(P(c1, i, 1), y, fmax(1e-9, 1000*TEPS));
+	}
+	/*the optional values take their default; no rotation keeps the input*/
+	dmat *short4=dsub(keck, 0, 4, 0, 1);
+	dmat *r4=segment_rotate(short4, rot);
+	assert_int_equal(PN(r4), 7);
+	assert_float_equal(P(r4, 4), 0, 0);
+	assert_float_equal(P(r4, 5), 1, 0);
+	dmat *r0=segment_rotate(short4, 0);
+	assert_dmat_near(r0, short4, 0);
+	dfree(r0); dfree(r4); dfree(short4); dfree(c1); dfree(keck2); dfree(c0); dfree(keck);
 }
 UNITTEST_MAIN(
 	cmocka_unit_test(modes_zernike_cov),
 	cmocka_unit_test(modes_zernike_misc),
 	cmocka_unit_test(modes_cov_vonkarman),
-	cmocka_unit_test(modes_cov_diagnolize),
+	cmocka_unit_test(modes_cov_diagonalize),
 	cmocka_unit_test(modes_kl),
 	cmocka_unit_test(modes_bessel),
 	cmocka_unit_test(modes_petal_h),
 	cmocka_unit_test(modes_petal_connect),
 	cmocka_unit_test(modes_deblur),
 	cmocka_unit_test(modes_petal_solve),
-	cmocka_unit_test(modes_petal_quadrant)
+	cmocka_unit_test(modes_petal_quadrant),
+	cmocka_unit_test(modes_segment)
 )

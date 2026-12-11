@@ -91,6 +91,35 @@ __device__ static inline double atomicMax(double* address, double val){
 	return old;
 }
 /**
+   The two input points along one axis of the bilinear interpolation at index
+   i+f (i=floor, 0<=f<1) on a grid of n points, without wrapping, as
+   edge_clamp() in aos/accphi.c: a neighbor outside the grid is dropped and the
+   weights are renormalized, which gives the edge value within one grid step
+   beyond the edge.
+
+   @return 0 if the point is not covered.
+*/
+__device__ static inline int edge_clamp(int& i0, int& i1, int i, Real f, int n){
+	if(i>=0&&i<n-1){
+		i0=i; i1=i+1;
+	} else if(i==-1&&f>EPS){
+		i0=i1=0;
+	} else if(i==n-1&&f<1.f-EPS){
+		i0=i1=n-1;
+	} else{
+		return 0;
+	}
+	return 1;
+}
+/**
+   The range [k0, k1) of the offsets k=-1 to 2 of the cubic stencil of the point
+   at index i on a grid of n points that are within the grid.
+*/
+__device__ static inline void cubic_range(int& k0, int& k1, int i, int n){
+	k0=i<1?-i:-1;
+	k1=i>n-3?n-i:3;
+}
+/**
    Squared magnitude of a complex number.
 
    @param[in] r Complex number.
@@ -217,13 +246,57 @@ __global__ void addcabs2_do(Real *restrict a, Real alpha, const Comp *restrict b
 __global__ void addcabs2_do(Real *restrict a, const Comp *restrict b, Real beta, int n);
 __global__ void max_do(Real* restrict res, const Real* a, const int n);
 __global__ void maxabs_do(Real* restrict res, const Real* a, const int n);
-__global__ void sum_do(Real* restrict res, const Real* a, const int n);
-__global__ void sum2_do(Real* restrict res, const Real* a, const int n);
-__global__ void inn_do(Real* res_add, const Real* a, const Real* b, const int n);
+__global__ void sum_do(double* restrict part, const Real* a, const int n);
+__global__ void sum2_do(double* restrict part, const Real* a, const int n);
+__global__ void inn_do(double* part, const Real* a, const Real* b, const int n);
+__global__ void reduce_add_do(Real* res, const double* part, int npart);
+/**
+   Number of blocks of a reduction over n elements (the grid size of REDUCE(n)).
+*/
+static inline int reduce_nblock(long n){
+	return (int)MIN((n+DIM_REDUCE-1)/DIM_REDUCE, NG1D);
+}
+/**
+   Device memory for the partial sums of the deterministic reductions,
+   allocated in the stream order (freed by reduce_part_free()).
+
+   @param[in] n Number of partial sums.
+   @param[in] stream Stream to run in.
+   @return The device memory.
+*/
+static inline double* reduce_part_new(long n, cudaStream_t stream){
+	double* part=NULL;
+	DO(cudaMallocAsync((void**)&part, n*sizeof(double), stream));
+	return part;
+}
+/**
+   Free the memory of reduce_part_new() in the stream order.
+
+   @param[in] part The device memory.
+   @param[in] stream Stream to run in.
+*/
+static inline void reduce_part_free(double* part, cudaStream_t stream){
+	DO(cudaFreeAsync(part, stream));
+}
+/**
+   Add the nv sets of npart partial sums in part to res[0..nv-1] in a fixed
+   order and free part. See reduce_add_do().
+
+   @param[in,out] res Results in device memory, accumulated into.
+   @param[in] part Partial sums from reduce_part_new(), npart for each result.
+   @param[in] npart Number of partial sums of each result.
+   @param[in] nv Number of results.
+   @param[in] stream Stream to run in.
+*/
+static inline void reduce_part_add(Real* res, double* part, int npart, int nv, cudaStream_t stream){
+	reduce_add_do<<<nv, DIM_REDUCE, DIM_REDUCE*sizeof(double), stream>>>(res, part, npart);
+	reduce_part_free(part, stream);
+}
 
 /**
    Accumulate the inner product: *res_add+=sum(a.*b). *res_add (device memory)
-   must be initialized by the caller.
+   must be initialized by the caller. Deterministic: the partial sums of the
+   blocks are added in a fixed order (reduce_part_add()).
 
    @param[in,out] res_add Result in device memory, accumulated into.
    @param[in] a First array of length n.
@@ -232,7 +305,11 @@ __global__ void inn_do(Real* res_add, const Real* a, const Real* b, const int n)
    @param[in] stream Stream to run in.
 */
 static inline void inn_wrap(Real* res_add, const Real* a, const Real* b, const int n, cudaStream_t stream){
-	inn_do<<<REDUCE(n), DIM_REDUCE*sizeof(double), stream>>>(res_add, a, b, n);
+	if(n<=0) return;
+	const int nb=reduce_nblock(n);
+	double* part=reduce_part_new(nb, stream);
+	inn_do<<<nb, DIM_REDUCE, DIM_REDUCE*sizeof(double), stream>>>(part, a, b, n);
+	reduce_part_add(res_add, part, nb, 1, stream);
 }
 /**
    Accumulate the inner product of each of the acol columns of a (each of
@@ -246,9 +323,13 @@ static inline void inn_wrap(Real* res_add, const Real* a, const Real* b, const i
    @param[in] stream Stream to run in.
 */
 static inline void inn_multi_wrap(Real* res_add, const Real* a, const int acol, const Real* b, const int n, cudaStream_t stream){
+	if(n<=0||acol<=0) return;
+	const int nb=reduce_nblock(n);
+	double* part=reduce_part_new((long)nb*acol, stream);
 	for(int icol=0; icol<acol; icol++){
-		inn_do<<<REDUCE(n), DIM_REDUCE*sizeof(double), stream>>>(res_add+icol, a+icol*n, b, n);
+		inn_do<<<nb, DIM_REDUCE, DIM_REDUCE*sizeof(double), stream>>>(part+icol*nb, a+icol*n, b, n);
 	}
+	reduce_part_add(res_add, part, nb, acol, stream);
 }
 /**
    Accumulate the sum of a into *res (device memory); *res must be initialized.
@@ -259,11 +340,16 @@ static inline void inn_multi_wrap(Real* res_add, const Real* a, const int acol, 
    @param[in] stream Stream to run in.
 */
 static inline void sum_wrap(Real* res, const Real* a, const int n, cudaStream_t stream){
-	sum_do<<<REDUCE(n), DIM_REDUCE*sizeof(double), stream>>>(res, a, n);
+	if(n<=0) return;
+	const int nb=reduce_nblock(n);
+	double* part=reduce_part_new(nb, stream);
+	sum_do<<<nb, DIM_REDUCE, DIM_REDUCE*sizeof(double), stream>>>(part, a, n);
+	reduce_part_add(res, part, nb, 1, stream);
 }
 /**
-   Accumulate the sum of a into *res (device memory) using the warp-shuffle
-   reduction sum2_do; *res must be initialized.
+   Accumulate the sum of a into *res (device memory) using the warp shuffle
+   reduction sum2_do; *res must be initialized. Launched with DIM_REDUCE
+   threads per block.
 
    @param[in,out] res Result in device memory, accumulated into.
    @param[in] a Array of length n.
@@ -271,7 +357,11 @@ static inline void sum_wrap(Real* res, const Real* a, const int n, cudaStream_t 
    @param[in] stream Stream to run in.
 */
 static inline void sum2_wrap(Real* res, const Real* a, const int n, cudaStream_t stream){
-	sum2_do<<<REDUCE(n), 0, stream>>>(res, a, n);
+	if(n<=0) return;
+	const int nb=reduce_nblock(n);
+	double* part=reduce_part_new(nb, stream);
+	sum2_do<<<nb, DIM_REDUCE, 0, stream>>>(part, a, n);
+	reduce_part_add(res, part, nb, 1, stream);
 }
 /**
    *res=max(*res, max(a)) in device memory. See max_do().
@@ -307,8 +397,6 @@ __global__ void embed_wvf_do(Comp* restrict wvf,
 __global__ void corner2center_do(Comp* restrict out, int noutx, int nouty,
 	const Comp* restrict in, int ninx, int niny);
 __global__ void corner2center_abs2_do(Real* restrict out, int noutx, int nouty,
-	const Comp* restrict in, int ninx, int niny);
-__global__ void corner2center_abs2_atomic_do(Real* restrict out, int noutx, int nouty,
 	const Comp* restrict in, int ninx, int niny);
 __global__ void fftshift_do(Comp* wvf, const int nx, const int ny);
 __global__ void add_tilt_do(Real* opd, int nx, int ny, Real ox, Real oy, Real dx, Real ttx, Real tty);

@@ -20,17 +20,13 @@
 
    Contains utility routines to dithering or sodium profile fitting to update LGS WFS gain.
 */
-#ifndef AOS_DITHER_UTILS_H
-#define AOS_DITHER_UTILS_H
+#ifndef AOS_MAOS_DITHER_UTILS_H
+#define AOS_MAOS_DITHER_UTILS_H
 #include "common.h"
 void gradoff_acc(sim_t* simu, int ipowfs);
 void dither_acc_i0(const parms_t *parms, dither_t* pd, dcell *ints, int iwfs, int isim);
 void dither_acc(sim_t* simu, int iwfs);
 void dither_post(sim_t* simu);
 void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0in, 
-  const parms_t* parms, powfs_t* powfs, int ipowfs, real r0, real L0, int nrep, int use_cache);
-void sodium_fit(dmat** sodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0i, const dccell* sepsf, 
-  const dtf_t* dtf, const loc_t* saloc, const dcell* saa, const dcell* srsa, const dcell* srot, const dmat* siglev, 
-  const dmat* wvlwts, const dcell* gradoff, real dh, real hs, real htel, real za, real svdthres, int nrep, int save, int use_cache);
-  
+  const parms_t* parms, powfs_t* powfs, int ipowfs, real r0, real L0, int nrep, int use_cache, int isim);
 #endif

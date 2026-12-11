@@ -30,7 +30,12 @@ Set the environment variable \c MAOS_MEM_DEBUG=1 before launching \c maos to
 track memory allocation and free. Unreleased memory is printed at exit
 together with the backtrace of its allocation, which helps to find memory
 leaks. Memory accounting is enabled by default in debug builds; set
-\c MAOS_MEM_DEBUG=0 to disable it. Related options:
+\c MAOS_MEM_DEBUG=0 to disable it. \c MAOS_MEM_DEBUG=2 records only the
+address and size of each allocation, without the backtrace: it reports the
+amount of unreleased memory at a smaller cost in time and memory (the table of
+backtraces takes about 4 GB of virtual memory), and is used by
+\c scripts/maos_check.sh; rerun with 1 to find where the memory was allocated.
+Related options:
 
 - \c MAOS_MEM_VERBOSE=1 prints every allocation and free.
 - \c MAOS_MEM_FUNTRACE=1 records the file, line, and function of the
@@ -53,7 +58,7 @@ compile with gcov instrumentation. Then:
   \c test/coverage/ in the build directory.
 - \c make \c doc runs the unit tests from a clean coverage state, and
   \c test/unittest_coverage.sh summarizes the line coverage of \c sys,
-  \c math, and \c lib using \c gcov. The summary is included in the unit test
+  \c math, and \c aos using \c gcov. The summary is included in the unit test
   page of the manual (\ref page96_unittest). If \c lcov and \c genhtml are
   installed, \c scripts/gcov.sh also generates the line by line HTML report
   of these folders, which is copied to \c coverage/ of the HTML manual and
@@ -73,8 +78,6 @@ compile with gcov instrumentation. Then:
 MAOS is multi-threaded, and the \c gprof based profiling does not generate
 useful information. Instead, use a system wide sampling profiler, such as
 \c perf, OProfile, or Intel VTune, to find the hotspots. Setting
-\c MAOS_PARALLEL=0 disables running the main tasks of each time step in
-parallel, which helps to obtain more accurate timing of each part, and
 \c MAOS_NO_WFS=1, \c MAOS_NO_EVL=1, or \c MAOS_NO_RECON=1 skip the WFS,
 performance evaluation, or reconstruction. The option \c -n sets the number
 of threads.
@@ -82,13 +85,13 @@ of threads.
 For example, with OProfile:
 
     operf ./maos [options]
-    opreport -cgf -l maos | gprof2dot.py -f oprofile | dot -Tpng -o output.png
+    opreport -cgf -l maos | gprof2dot -f oprofile | dot -Tpng -o output.png
 
-\c gprof2dot.py can be found in the \c scripts folder. With \c perf, use
+\c gprof2dot is installed with `pip install gprof2dot`. With \c perf, use
 
     perf record -g ./maos [options]
     perf report
 
-or draw the call graph with \c gprof2dot.py (requires \c graphviz):
+or draw the call graph with \c gprof2dot (requires \c graphviz):
 
-    perf script | c++filt | scripts/gprof2dot.py -f perf | dot -Tpng -o output.png
+    perf script | c++filt | gprof2dot -f perf | dot -Tpng -o output.png

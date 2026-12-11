@@ -20,13 +20,10 @@
   pupil (proj_rect_grid, m3proj). Ported from test_proj.c, which read the M3
   surface and aperture from files. The surface is now synthesized in memory.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-5
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 
 /*Geometry from the old test (TMT M3).*/
 static const real d_m3_f=20.;/*from m3 to focus */
@@ -219,7 +216,7 @@ static void test_amp_and_bounds(void **state){
 	//Too much tilt is rejected and output is untouched
 	dset(phi2, 5);
 	proj_rect_grid(P(phi2), map, 0.04, M_PI/2, loc, ratio, ratio, NULL, 1, hs, ht, 0, 0);
-	assert_float_equal(dmaxabs(phi2), 5, 0);
+	assert_float_equal(dabsmax(phi2), 5, 0);
 	assert_float_equal(dmin(phi2), 5, 0);
 	rmapfree(small);
 	dfree(amp);
@@ -252,12 +249,12 @@ static void test_m3proj(void **state){
 		loc, -r_exitpupil/r_pupil, r_exitpupil/r_pupil,
 		NULL, -2, d_exitpupil_f, D_EXITPUPIL_M3, bx, by);
 	assert_dmat_near(phi1, phi2, TOL);
-	assert_true(dmaxabs(phi1)>0.1);
-	//m3proj2 takes the parameters from the keywords string (rmap_make_keywords round trip)
+	assert_true(dabsmax(phi1)>0.1);
+	//m3proj_dmat takes the parameters from the keywords string (rmap_make_keywords round trip)
 	rmap_make_keywords((cell*)map);
 	char *keywords=strdup(map->keywords);
 	dmat *data=ddup(map->dmat);
-	dmat *phi3=m3proj2(data, keywords, loc, thx, thy, INFINITY);
+	dmat *phi3=m3proj_dmat(data, keywords, loc, thx, thy, INFINITY);
 	assert_dmat_near(phi1, phi3, 1e3*TOL);
 	dfree(phi3);
 	dfree(data);

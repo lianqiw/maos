@@ -21,7 +21,7 @@
 */
 #include <unistd.h>
 #include <errno.h>
-#include "../lib/aos.h"
+#include "../math/mathdef.h"
 
 static int use_trans=1;
 /**

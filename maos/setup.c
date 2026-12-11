@@ -38,7 +38,7 @@ const char *dirskysim=NULL;
  debugging maos itself. Not pertinent to a particular simulation*/
 /**Without this, NEA inverse overflows in float point number mode.*/
 real TOMOSCALE=1e-12;
-/**DO wfs, evl, and recon in parallel*/
+/**Do wfs, evl, and recon in parallel. Disabled in open loop or with evl.tomo.*/
 int PARALLEL=1;
 /**keep allocated memory during steps.*/
 int KEEP_MEM=0;
@@ -47,12 +47,11 @@ int NO_EVL=0;
 int NO_RECON=0;
 /* end*/
 /**
-   Read simulation flags TOMOSCALE, PARALLEL, NO_WFS, NO_EVL, NO_RECON, and
+   Read simulation flags TOMOSCALE, NO_WFS, NO_EVL, NO_RECON, and
    KEEP_MEM from environment variables.
 */
 static void read_sim_env(){
 	READ_ENV_DBL(TOMOSCALE, 0, INFINITY);
-	READ_ENV_INT(PARALLEL, 0, 2);
 	READ_ENV_INT(NO_WFS, 0, 1);
 	READ_ENV_INT(NO_EVL, 0, 1);
 	READ_ENV_INT(NO_RECON, 0, 1);
@@ -78,18 +77,6 @@ void maos_setup(const parms_t* parms){
 	if(PARALLEL&&(parms->sim.closeloop==0||parms->evl.tomo)){
 		PARALLEL=0;	/*need to disable parallelizing the big loop. */
 	}
-	//dmproj/non-frozen flow does not work with PRALLEL=1 implementation
-	if(PARALLEL==2&&parms->sim.dmproj){
-		warning("dmproj does not work with PRALLEL=2 implementation. Set to 1.\n");
-		PARALLEL=1;
-	}
-#ifndef _OPENMP
-	if(PARALLEL==2){
-		warning("PRALLEL=2 requires OpenMP. Set to 1.\n");
-		PARALLEL=1;
-	}
-#endif
-
 	if(parms->sim.skysim){
 		dirskysim="skysim";
 		mymkdir("%s", dirskysim);
@@ -105,11 +92,6 @@ void maos_setup(const parms_t* parms){
 #if USE_CUDA
 	extern int cuda_dedup;
 	cuda_dedup=1;
-	
-	if(use_cuda){
-		extern dmat *(*pywfs_mkg_ext)(const pywfs_t*pywfs, const loc_t*locin, const loc_t*locfft, const dmat*mod, real displacex, real displacey);
-		pywfs_mkg_ext=gpu_pywfs_mkg;
-	}
 #endif
 	global->aper=aper=setup_aper(parms);
 	print_mem("After setup_aper");
@@ -137,12 +119,8 @@ void maos_setup(const parms_t* parms){
 		//setting up M1/M2/M3, Instrument, Lenslet surface OPD. DM Calibration, WFS bias.
 		setup_surf(parms, aper, powfs, recon);
 		print_mem("After setup_surf");
-		//set up physical optics powfs data. It needs dmncpa and wfsadd from setup_surf()
-		setup_shwfs_phy(parms, powfs);
-		//setup gradient noise during simulation.
-		setup_powfs_neasim(parms, powfs);
-		//calibrate gradient offset of NCPA
-		setup_powfs_calib(parms, powfs);
+		//physical optics, NEA for simulation, and gradient offset of NCPA. It needs dmncpa and wfsadd from setup_surf()
+		setup_powfs_phy(parms, powfs);
 #if USE_CUDA
 		if(parms->gpu.wfs&&powfs&&has_pywfs){
 			gpu_wfsgrad_init(parms, powfs);//needed by pywfs_mkg
@@ -160,7 +138,7 @@ void maos_setup(const parms_t* parms){
 		}
 		//assemble subaperture noise equivalent angle (SANEA) from powfs information
 		//The following solvers needs SANEA
-		setup_recon_saneai(recon, parms, powfs);
+		setup_recon_saneai(recon, parms, powfs, 0);
 		setup_recon_dither_dm(recon, powfs, parms);//depends on saneai
 		if(!NO_RECON){
 			setup_recon_control(recon, parms, powfs);
@@ -173,13 +151,6 @@ void maos_setup(const parms_t* parms){
 		}
 		print_mem("After setup_recon");
 		{//testing
-			if(parms->dbg.wfslinearity!=-1){//testing wfs linearity
-				int iwfs=parms->dbg.wfslinearity;
-				assert(iwfs>-1&&iwfs<parms->nwfs);
-				info2("Studying wfslineariy for WFS %d\n", iwfs);
-				wfslinearity(parms, powfs, iwfs);
-				((parms_t*)parms)->sim.end=parms->sim.start;//indicate no simulation
-			}
 			int LGS_SPH_PSD=-1;
 			READ_ENV_INT(LGS_SPH_PSD, -1, INFINITY);
 			if(LGS_SPH_PSD>-1){
@@ -245,7 +216,7 @@ void maos_setup(const parms_t* parms){
 		const int nwvl=(int)NX(psf2s);
 		dcell* evlpsfdl=dcellnew(nwvl, 1);
 		for(int iwvl=0; iwvl<nwvl; iwvl++){
-			cabs22d(&P(evlpsfdl,iwvl), 1, P(psf2s,iwvl), 1);
+			cabs2_to(&P(evlpsfdl,iwvl), 1, P(psf2s,iwvl), 1);
 			P(evlpsfdl,iwvl)->keywords=evl_keywords(parms, aper, -1, iwvl, parms->evl.psfisim-1);
 		}
 		if(parms->plot.run||parms->plot.psf){

@@ -16,8 +16,7 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 #define COMP_LONG
-#include "vec.c"
 #include "mat.c"
-
+#include "matreduce.c"
 #include "matbin.c"
 #include "matmmap.c"

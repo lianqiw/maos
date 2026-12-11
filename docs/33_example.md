@@ -8,20 +8,22 @@
 
 \section sect-example-list Available configurations
 
-The baseline configurations in `config/maos` are complete and can be used with
-`-c`:
+The baseline configurations in `config/maos/systems` (and \ref default in
+`config/maos`) are complete and can be used with `-c`:
 
 - \ref default (includes \ref mcao_lgs): LGS MCAO, the default.
 - \ref mcao_ngs -- NGS MCAO.
 - \ref scao_lgs, \ref scao_ngs, \ref scao_pywfs -- single conjugate AO with LGS,
   Shack-Hartmann NGS, or pyramid NGS WFS.
 - \ref ltao -- LGS LTAO with a single DM and on axis DM fitting.
-- \ref glao -- GLAO with a single DM.
+- \ref glao -- GLAO with a single DM, using minimum variance tomography and DM
+  fitting over the field (better than averaging the gradients, recon.glao=1).
 
-The folder `config/maos/examples` contains telescope apertures, which are
-included by other files (\ref keck, \ref tmt, \ref gemini, \ref elt), and
+The folder `config/maos/systems` contains telescope apertures, which are
+included by other files (\ref keck, \ref tmt, \ref gemini, \ref elt, \ref gmt), and
 configurations of existing or planned AO systems, for example:
 
+- \ref tmt_glao -- GLAO on TMT with the adaptive secondary mirror.
 - \ref keck_ngs -- Keck NGS AO.
 - \ref keck_kapa -- Keck KAPA LGS LTAO.
 - \ref strata and the `strata_*.conf` variants: Keck STRATA with the adaptive
@@ -62,10 +64,13 @@ turn include the following files to define all the parameters.
 
 - \ref wfs_lgs_ttf_tt to define the wavefront sensors which is composed of the following
 
-    - \ref powfs_none to clear the WFS list. It includes \ref powfs_common for the common WFS parameters.
+    - \ref powfs_none to clear the WFS list. It includes \ref powfs_common for the defaults and descriptions of all WFS parameters.
     - \ref powfs_shlgs for six Shack-Hartmann LGS WFS. It uses \ref llt_CL for the laser launch telescope (`powfs.fnllt`).
     - \ref powfs_shttf for one tip/tilt/focus NGS WFS (it includes \ref powfs_shtt).
     - \ref powfs_shtt for two tip/tilt NGS WFS (it includes \ref powfs_shngs).
+
+  Each `powfs_*.conf` defines one WFS type in a block (`powfs.new=name` ... `powfs.end`) that sets only the
+  values that differ from the defaults, or from the type file it includes (see \ref sect-config-syntax).
 
 The TMT NFIRAOS configuration \ref nfiraos_lgs is \ref mcao_lgs with the TMT
 aperture (\ref tmt) and NFIRAOS specific parameters.

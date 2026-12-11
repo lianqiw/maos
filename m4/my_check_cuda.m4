@@ -117,16 +117,17 @@ AC_DEFUN([MY_CHECK_CUDA],[
 				devarch=`echo $devarch |tr ' ' '\n' |sed 's/\.//g' |sort -n |head -1`
 			fi
 			
-			if test -n "$devarch" ; then
-				if test $devarch -lt $cuarchmin ;then
-					AC_MSG_ERROR([CUDA version supports compute capability $cuarchmin - $cuarchmax, but device is at $devarch])
-				else
-					if test $devarch -gt $cuarchmax ;then
-						cuarch=$cuarchmax
-					else
-						cuarch=$devarch
-					fi
-				fi
+			if test -z "$devarch" ; then
+				devarch=$cuarchmin
+			fi
+			if test $devarch -lt $cuarchmin ;then
+				#e.g., configure on a machine with an older GPU for another machine
+				AC_MSG_WARN([CUDA $cudaver supports compute capability $cuarchmin - $cuarchmax, but the GPU is at $devarch. The GPU code is compiled for $cuarchmin, which this GPU cannot run.])
+				cuarch=$cuarchmin
+			elif test $devarch -gt $cuarchmax ;then
+				cuarch=$cuarchmax
+			else
+				cuarch=$devarch
 			fi
 		fi
 	fi
@@ -191,7 +192,7 @@ AC_DEFUN([MY_CHECK_CUDA],[
 		if test $CN = CLANG -a x${enable_nvcc} != xyes ;then #use clang to compile GPU code. Which is as fast as nvcc but more tolerant.
 			NVCC=$CC
 			AC_MSG_NOTICE([Use $CC with cuda in directory $CUDADIR])
-			if test $CC_VERSION -ge 50 ;then
+			if test "${CC_VERSION%%.*}" -ge 5 ;then #CC_VERSION is like 21.1.8
 				CUDA_CFLAGS+=" --std=c++17" #fix __float128 error. see https://discourse.llvm.org/t/error-float128-is-not-supported-on-this-target/72397
 			fi
 			CUDA_CFLAGS+=" --cuda-gpu-arch=sm_${cuarch} $CCBIN_CFLAGS --cuda-path=$CUDADIR"

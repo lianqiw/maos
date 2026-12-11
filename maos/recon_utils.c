@@ -26,195 +26,6 @@
 */
 
 /**
-   Apply Laplacian2 to xin and accumulates to xout: xout+=alpha*L2'*L2*xin.
-
-   @param[in,out] xout The output; accumulated into.
-   @param[in] L2 The Laplacian operator.
-   @param[in] xin The input.
-   @param[in] alpha Scaling factor.
-*/
-void apply_L2(dcell** xout, const dspcell* L2, const dcell* xin,
-	real alpha){
-	dcell* xx=NULL;
-	dcellmm(&xx, L2, xin, "nn", 1.);
-	dcellmm(xout, L2, xx, "tn", alpha);
-	dcellfree(xx);
-}
-/**
-   Apply turbulence invpsd to xin in Fourier space, scaled by alpha and add to xout.
-   Not thread safe for the same block: A holds the work space. Concurrent callers need a private copy of A (see setup_recon_mvr_mvm_iact()).
-
-   @param[in,out] xout The output; accumulated into. Must already be allocated.
-   @param[in] A The invpsd_t struct. Its fftxopd is used as work space.
-   @param[in] xin The input.
-   @param[in] alpha Scaling factor.
-   @param[in] xb Block index. If -1, do all blocks.
-   @param[in] yb Block index. Do nothing if xb != yb, since we apply to diagonal only.
-*/
-void apply_invpsd(dcell** xout, const void* A, const dcell* xin, real alpha, int xb, int yb){
-	if(xb!=yb) return;
-	const invpsd_t* extra=(const invpsd_t*)A;
-	dcell* invpsd=extra->invpsd;
-	ccell* fftxopd=extra->fftxopd;
-	int ips1, ips2;
-	if(xb<0){/*do all cells */
-		ips1=0;
-		ips2=(int)(NX(xin)*NY(xin));
-	} else{/*do the specified cell */
-		ips1=xb;
-		ips2=xb+1;
-	}
-	for(int ips=ips1; ips<ips2; ips++){
-	/*for(int ips=0; ips<NX(xin)*NY(xin); ips++){ */
-		long nx=P(fftxopd, ips)->nx;
-		long ny=P(fftxopd, ips)->ny;
-		if(extra->square){
-			dmat* xini=dref_reshape(P(xin, ips), nx, ny);
-			ccpd(&P(fftxopd, ips), xini);
-			dfree(xini);
-		} else{
-			czero(P(fftxopd, ips));
-			cembed_locstat(&P(fftxopd, ips), 0, P(extra->xloc, ips), P(P(xin, ips)), alpha, 0);
-		}
-		cfft2(P(fftxopd, ips), -1);
-		ccwmd(P(fftxopd, ips), P(invpsd, ips));
-		cfft2(P(fftxopd, ips), 1);
-		if(extra->square){
-			dmat* xouti=NULL;
-			xouti=dref_reshape(P(*xout, ips), nx, ny);
-			creal2d(&xouti, 1, P(fftxopd, ips), alpha);
-			dfree(xouti);
-		} else{
-			cembed_locstat(&P(fftxopd, ips), 1, P(extra->xloc, ips), P(P(*xout, ips)), 1, 1);
-		}
-	}
-}
-
-/**
-   Apply fractal regularization to xin, scaled by alpha and add to xout.
-   Not thread safe for the same block: A holds the work space. Concurrent callers need a private copy of A (see setup_recon_mvr_mvm_iact()).
-
-   @param[in,out] xout The output; accumulated into. Must already be allocated.
-   @param[in] A The fractal_t struct. Its xopd is used as work space.
-   @param[in] xin The input.
-   @param[in] alpha Scaling factor.
-   @param[in] xb Block index. If -1, do all blocks.
-   @param[in] yb Block index. Do nothing if xb != yb, since we apply to diagonal only.
-*/
-void apply_fractal(dcell** xout, const void* A, const dcell* xin, real alpha, int xb, int yb){
-	if(xb!=yb) return;
-	const fractal_t* extra=(const fractal_t*)A;
-	int ips1, ips2;
-	if(xb<0){/*do all cells */
-		ips1=0;
-		ips2=(int)(NX(xin)*NY(xin));
-	} else{/*do the specified cell */
-		ips1=xb;
-		ips2=xb+1;
-	}
-	for(int ips=ips1; ips<ips2; ips++){
-	/*for(int ips=0; ips<NX(xin)*NY(xin); ips++){ */
-		dzero(P(extra->xopd, ips));
-		real r0i=extra->r0*pow(extra->wt[ips], -3./5.);
-		dembed_locstat(&P(extra->xopd, ips), 0, P(extra->xloc, ips), P(P(xin, ips)),
-			alpha*extra->scale, 0);
-		fractal_inv(P(extra->xopd, ips),
-			P(extra->xloc, ips)->dx, r0i, extra->L0, extra->ninit);
-		fractal_inv_trans(P(extra->xopd, ips),
-			P(extra->xloc, ips)->dx, r0i, extra->L0, extra->ninit);
-		dembed_locstat(&P(extra->xopd, ips), 1, P(extra->xloc, ips), P(P(*xout, ips)), 1, 1);
-	}
-}
-/**
-   Remove projection onto modes: x = x - M * (PM * x).
-
-   @param[in,out] x The vector. Nothing is done if any of x, M, or PM is NULL.
-   @param[in] M The modes.
-   @param[in] PM The mode projection matrix.
-*/
-void remove_mode(dcell *x, const dcell *M, const dcell *PM){
-	if(!x || !M || !PM) return;
-	dcell* junk=NULL;
-	dcellmm(&junk, PM, x, "nn", 1);
-	dcellmm(&x, M, junk, "nn", -1);
-	dcellfree(junk);
-}
-
-/**
-   Apply weighting W0/W1 to a vector: \f$wt*(W0*x-W1*(W1'*x))\f$.
-
-   @param[in] xin The input vector.
-   @param[in] W0 The sparse weighting matrix.
-   @param[in] W1 The low rank weighting vector.
-   @param[in] wt Scaling factor.
-   @return The weighted vector. Newly allocated (or a reference to xin if W0 or W1 is NULL); the caller frees it.
-*/
-static dmat* applyWeach(dmat* xin, const dsp* W0, const dmat* W1, const real wt){
-	if(!W0||!W1){
-		warning("W0 or W1 is NULL\n");
-		return dref(xin);
-	}
-	dmat* xout=NULL;//do not use out. it maybe the same as xin
-	dmat* tmp=NULL;
-	dspmm(&xout, W0, xin, "nn", wt);
-	dmm(&tmp, 0, W1, xin, "tn", -1);
-	dmm(&xout, 1, W1, tmp, "nn", wt);
-	dfree(tmp);
-	return xout;
-}
-/**
-   Apply weighting W0/W1 with weighting wt for each block:
-   \f$xin<-wt*(W0-W1*W1')*xin;\f$
-
-   @param[in,out] xin The vectors (one per direction in each column); replaced by the weighted vectors.
-   @param[in] W0 The sparse weighting matrix.
-   @param[in] W1 The low rank weighting vector.
-   @param[in] wt Weight of each direction (row of xin).
-*/
-void applyW(dcell* xin, const dsp* W0, const dmat* W1, const real* wt){
-	const int nevl=(int)NX(xin);
-	for(int iy=0; iy<NY(xin); iy++){
-		for(int ievl=0; ievl<nevl; ievl++){
-			dmat *xout=applyWeach(P(xin, ievl, iy), W0, W1, wt[ievl]);
-			dcp(&P(xin, ievl, iy), xout);
-			dfree(xout);
-		}
-	}
-}
-
-/**
-   Compute W0/W1 weighted dot product: \f$\sum_i wt_i A_i'*(W0-W1*W1')*B_i\f$ where i is the direction.
-
-   @param[in] A First operand, nevl x nA.
-   @param[in] B Second operand, nevl x nB.
-   @param[in] W0 The sparse weighting matrix.
-   @param[in] W1 The low rank weighting vector.
-   @param[in] wt Weight of each direction, nevl x 1.
-   @return nA x nB result. Newly allocated; the caller frees it.
-*/
-dcell* calcWmcc(const dcell* A, const dcell* B, const dsp* W0,
-	const dmat* W1, const dmat* wt){
-
-	assert(NX(wt)==NX(B)&&NY(wt)==1&&NX(A)==NX(B));
-	const int nevl=(int)NX(B);
-	dcell* res=dcellnew(NY(A), NY(B));
-	OMP_FOR(4)
-	for(int iy=0; iy<(int)NY(B); iy++){
-		for(int ievl=0; ievl<nevl; ievl++){
-			dmat* xout=applyWeach(P(B, ievl, iy), W0, W1, P(wt, ievl));
-			OMP_FOR(4)
-			for(int ix=0; ix<(int)NY(A); ix++){
-				dmm(&P(res, ix, iy), 1, P(A, ievl, ix), xout, "tn", 1);
-			}
-			dfree(xout);
-		}
-	}
-	return res;
-}
-
-
-
-/**
    Compute and save PSF reconstruction telemetry.  For pseudo open loop
    estimations, like high order loop, we add opdr to, and subtract dmpsol from
    the OPD.  For closed loop estimations, like ahst low order or lsr, we add
@@ -409,30 +220,27 @@ static void cn2est_moveht(recon_t* recon){
    tomography weights.
 
    @param[in,out] cn2res Saved results. cn2res[0] holds r0 and cn2res[1] holds the layer weights, one column per estimation. May be NULL.
+   @param[in,out] icn2 Number of estimations saved in cn2res (per seed).
    @param[in,out] recon The reconstruction struct. recon->wt, r0, and L0 are updated if cn2.tomo is set.
    @param[in] parms The parameter struct.
    @param[in] grad The WFS gradients.
-   @param[out] tomo_update Set to 1 if the tomography needs to be updated.
+   @param[in,out] tomo_update Set to 1 if the tomography needs to be updated (kept if already set).
 */
-void cn2est_isim(dcell* cn2res, recon_t* recon, const parms_t* parms, const dcell* grad, int* tomo_update){
+void cn2est_isim(dcell* cn2res, int *icn2, recon_t* recon, const parms_t* parms, const dcell* grad, int* tomo_update){
 	cn2est_t* cn2est=recon->cn2est;
 	cn2est_push(cn2est, grad);
-	static int icn2=-1;
 	if(cn2est->count%parms->cn2.step==0){
-		icn2++;
 		int nset=cn2est->count/parms->cn2.step;
 		cn2est_est(cn2est, parms->cn2.verbose);/*do the CN2 estimation */
-		if(parms->cn2.reset&&(nset%parms->cn2.reset)==0){
-			cn2est_reset(cn2est);
-		}
-
-		//icn2 is static and not reset between seeds. Guard against writing past the end of cn2res.
-		if(cn2res && icn2<NX(P(cn2res, 0))){
-			P(P(cn2res, 0), icn2)=cn2est->r0m;
-			memcpy(PCOL(P(cn2res, 1), icn2), P(P(cn2est->wtrecon, 0)),
+		if(cn2res && *icn2<NX(P(cn2res, 0))){
+			P(P(cn2res, 0), *icn2)=cn2est->r0m;
+			memcpy(PCOL(P(cn2res, 1), *icn2), P(P(cn2est->wtrecon, 0)),
 				NX(cn2est->htrecon)*sizeof(real));
 		}
-		if(parms->cn2.tomo){
+		(*icn2)++;
+		if(parms->cn2.tomo&&!(cn2est->r0m>0)){
+			warning("cn2est: no valid estimate; the tomography is not updated.\n");
+		}else if(parms->cn2.tomo){
 			if(parms->cn2.moveht){
 				cn2est_moveht(recon);
 			}
@@ -449,7 +257,12 @@ void cn2est_isim(dcell* cn2res, recon_t* recon, const parms_t* parms, const dcel
 			recon->r0=cn2est->r0m;
 			recon->L0=cn2est->L0;
 
-			*tomo_update=1;
+			if(!*tomo_update){//2 (NEA update) also updates the cn2 regularization.
+				*tomo_update=1;
+			}
+		}
+		if(parms->cn2.reset&&(nset%parms->cn2.reset)==0){//after r0m is used.
+			cn2est_reset(cn2est);
 		}
 	}
 }

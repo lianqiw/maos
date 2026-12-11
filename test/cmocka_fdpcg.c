@@ -16,19 +16,16 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /*
-  Tests of the Fourier domain preconditioner (FDPCG) in lib/fdpcg.c: aperture
+  Tests of the Fourier domain preconditioner (FDPCG) in aos/fdpcg.c: aperture
   selection, permutation, gradient and propagation operators in the Fourier
   domain, assembly of the preconditioner matrix, and the block inversion and
   application of the preconditioner. Ported from test_fd.c, which read
   saloc.bin and SAA.bin and wrote the results to files.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 
 /*Unitary 2d FFT with zero frequency at the center.*/
 static cmat *fft_centered(const dmat *in){
@@ -335,7 +332,7 @@ static void test_mhat(void **state){
 	//Hermitian
 	{
 		csp *MhatH=csptrans(Mhat);
-		csp *diff=cspadd2(Mhat, 1, MhatH, -1);
+		csp *diff=cspadd_new(Mhat, 1, MhatH, -1);
 		assert_float_equal(csp_maxabs(diff), 0, 1e-12*mmax);
 		cspfree(diff);
 		cspfree(MhatH);
@@ -403,7 +400,7 @@ static void test_mhat(void **state){
 			if(MM->pi[k]!=icol && cabs(MM->px[k])>maxd) maxd=cabs(MM->px[k]);
 		}
 	}
-	assert_float_equal(maxd, 0, 1e-8);
+	assert_float_equal(maxd, 0, 10*TEPS);
 
 	//The preconditioner applied to x gives y with Mhat*U*y=U*x, where U is the unitary FFT with zero frequency at the center.
 	{
@@ -432,15 +429,15 @@ static void test_mhat(void **state){
 			if(cabs(P(r, i)-P(xhat, i))>maxr) maxr=cabs(P(r, i)-P(xhat, i));
 			if(cabs(P(xhat, i))>maxx) maxx=cabs(P(xhat, i));
 		}
-		assert_float_equal(maxr, 0, 1e-6*maxx);
+		assert_float_equal(maxr, 0, 1e5*TEPS*maxx);
 		dcell *y2=NULL;//linear
 		dcellscale(x, 2);
 		fdpcg_apply(&y2, fdpcg, x, 2);
 		dcelladd(&y2, 1, y, -2);
 		real maxd2=0, maxy=0;
 		for(long ips=0; ips<nps; ips++){
-			maxd2=MAX(maxd2, dmaxabs(P(y2, ips)));
-			maxy=MAX(maxy, dmaxabs(P(y, ips)));
+			maxd2=MAX(maxd2, dabsmax(P(y2, ips)));
+			maxy=MAX(maxy, dabsmax(P(y, ips)));
 		}
 		assert_float_equal(maxd2, 0, 1e-10*maxy);
 		dcellfree(y2);

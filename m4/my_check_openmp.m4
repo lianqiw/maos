@@ -10,8 +10,8 @@ AC_DEFUN([MY_CHECK_OPENMP],[
 					MY_DOWNLOAD([LIBOMP], [libomp${libsuffix}.tar.bz2], [${prefix}])
 					unset ac_cv_lib_omp_omp_set_num_threads
 					AC_CHECK_LIB([omp],[omp_set_num_threads],[has_omp=yes],[has_omp=no
-						#ompurl="https://github.com/llvm/llvm-project/releases/download/llvmorg-13.0.0/openmp-13.0.0.src.tar.xz"
-						MY_COMPILE([LIBOMP], ["libomp.tar.xz"], [${prefix} -DOPENMP_LIBDIR_SUFFIX=${libsuffix}])
+						#Newer LLVM releases need the LLVM cmake modules to build openmp alone.
+						MY_COMPILE([LIBOMP], [https://github.com/llvm/llvm-project/releases/download/llvmorg-13.0.0/openmp-13.0.0.src.tar.xz libomp.tar.xz], [-DOPENMP_LIBDIR_SUFFIX=${libsuffix}])
 						unset ac_cv_lib_omp_omp_set_num_threads
 						AC_CHECK_LIB([omp],[omp_set_num_threads],[has_omp=yes],[has_omp=no])
 					])

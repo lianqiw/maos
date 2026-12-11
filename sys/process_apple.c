@@ -66,29 +66,18 @@ int get_job_progname(char* res, int nres, int pid){
 	return ans;
 }
 /**
-   Get the memory usage of current process.
+   Get the memory usage of current process: the physical footprint, which
+   excludes clean pages of memory mapped files (as shown by Activity Monitor).
 
-   @return Resident memory size in KiB, or 0 on failure.
+   @return Memory size in KiB, or 0 on failure.
 */
 size_t get_job_mem(void){/*return in KiB */
-	size_t mem;
-
-	struct task_basic_info t_info;
-	mach_msg_type_number_t t_info_count=TASK_BASIC_INFO_COUNT;
-
-	if(KERN_SUCCESS!=task_info(mach_task_self(),
-		TASK_BASIC_INFO, (task_info_t)&t_info,
-		&t_info_count)){
-		mem=0;
-		/* resident size is in t_info.resident_size; */
-		/* virtual size is in t_info.virtual_size; */
-	} else{
-		mem=t_info.resident_size/1024;
+	task_vm_info_data_t vm_info;
+	mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+	if(KERN_SUCCESS!=task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm_info, &count)){
+		return 0;
 	}
-	/*struct rusage usage; */
-	/*getrusage(0, &usage); */
-	/*dbg("mem2=%d KiB\n",(int)usage.ru_maxrss); */
-	return mem;
+	return (size_t)(vm_info.phys_footprint/1024);
 }
 /**
    Get the launch time of a process.

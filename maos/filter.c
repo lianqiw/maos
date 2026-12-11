@@ -33,33 +33,6 @@
 */
 
 /**
-   Limit the difference between two neighboring actuators to thres. Stuck actuators are not moved.
-
-   @param[in,out] x1 Command of the first actuator.
-   @param[in,out] x2 Command of the second actuator.
-   @param[in] thres Maximum allowed difference.
-   @param[in] stuck1 Whether the first actuator is stuck.
-   @param[in] stuck2 Whether the second actuator is stuck.
-   @return 1 if the commands are modified, 0 otherwise.
-*/
-static inline int limit_diff(real* x1, real* x2, real thres, long stuck1, long stuck2){
-	real diff=*x2-*x1;
-	if(fabs(diff)>thres){
-		real ratio=signbit(diff)?-.49999:.49999;
-		if(stuck1){
-			*x2=*x1+thres*ratio*2;
-		} else if(stuck2){
-			*x1=*x2-thres*ratio*2;
-		} else{
-			real mean=0.5*(*x1+*x2);
-			*x1=mean-thres*ratio;
-			*x2=mean+thres*ratio;
-		}
-		return 1;
-	}
-	return 0;
-}
-/**
    Send LPF TT to TTM. Use DMTT, DMPTT to take into account possible stuck actuators.
 
    @param[in] recon Reconstructor.
@@ -97,8 +70,7 @@ static inline void ttsplit_do(const recon_t* recon, dcell* dmcmd, dmat* ttm, rea
 }
 
 /**
-   Clip DM commands to the actuator stroke limit.
-
+   Clip DM commands to the actuator stroke limit with dmclip_stroke().
    @param[in] simu Simulation data.
    @param[in,out] dmcmd DM commands to clip in place.
 */
@@ -111,45 +83,16 @@ static inline void clipdm(sim_t* simu, dcell* dmcmd){
 	*/
 	if(!parms->sim.dmclip) return;
 	for(int idm=0; idm<parms->ndm; idm++){
-		const long nact=P(dmcmd, idm)->nx;
-		int nclip=0;
-		if(NX(parms->dm[idm].stroke)==1){
-			if(NY(parms->dm[idm].stroke)!=1){
-				error("dm.stroke is in wrong format\n");
-			}
-			if(P(parms->dm[idm].stroke,0)>0){
-				nclip=dclip(P(dmcmd, idm),-P(parms->dm[idm].stroke, 0),P(parms->dm[idm].stroke, 0));
-			}
-		} else if(NX(parms->dm[idm].stroke)==nact){
-			if(NY(parms->dm[idm].stroke)!=2){
-				error("dm.stroke is in wrong format\n");
-			}
-			real *pcmd=P(P(dmcmd, idm));
-			real *plow=P(parms->dm[idm].stroke);
-			real *phigh=plow+nact;
-			for(long iact=0; iact<nact; iact++){
-				if(pcmd[iact]<plow[iact]){
-					pcmd[iact]=plow[iact];
-					nclip++;
-				} else if(pcmd[iact]>phigh[iact]){
-					pcmd[iact]=phigh[iact];
-					nclip++;
-				}
-			}
-		} else{
-			error("Invalid format\n");
-		}
-		static int nclip0=0;
-		if(simu->reconisim<10) nclip0=0;
-		if(nclip>nclip0){
-			nclip0=nclip;
-			info2("Step %5d DM %d: %d actuators clipped\n",simu->reconisim,idm,nclip);
+		long nclip=dmclip_stroke(P(dmcmd, idm), parms->dm[idm].stroke);
+		if(simu->reconisim<10) simu->nclip_max=0;
+		if(nclip>simu->nclip_max){
+			simu->nclip_max=nclip;
+			info2("Step %5d DM %d: %ld actuators clipped\n", simu->reconisim, idm, nclip);
 		}
 	}
 }
 /**
    Set the command of stuck actuators to their stuck position.
-
    @param[in] simu Simulation data.
    @param[in,out] dmcmd DM commands to modify in place.
 */
@@ -169,11 +112,9 @@ static inline void clipdm_dead(const sim_t* simu, dcell* dmcmd){
 		}
 	}
 }
-
 /**
-   Clip the inter-actuator stroke of DM commands.
-
-   @param[in] simu Simulation data. simu->dmrealsq is used as a work array.
+   Clip the inter-actuator stroke of DM commands with dmclip_ia().
+   @param[in] simu Simulation data.
    @param[in,out] dmcmd DM commands to clip.
 */
 static inline void clipdm_ia(const sim_t* simu, dcell* dmcmd){
@@ -181,12 +122,8 @@ static inline void clipdm_ia(const sim_t* simu, dcell* dmcmd){
 	const parms_t* parms=simu->parms;
 	if(!parms->sim.dmclipia) return;
 	recon_t* recon=simu->recon;
-	/*Clip interactuator stroke*/
 	for(int idm=0; idm<parms->ndm; idm++){
-	/* Embed DM commands to a square array (borrow dmrealsq) */
-		real iastroke, iastroked;
-		long nx=P(recon->anx,idm);
-		dmat* dmr;
+		real iastroke;
 		dmat* dm;
 		if(parms->dm[idm].strokescale){ //convert dm to voltage
 			dm=dinterp1(P(parms->dm[idm].strokescale,0), 0, P(dmcmd,idm), NAN);
@@ -195,55 +132,10 @@ static inline void clipdm_ia(const sim_t* simu, dcell* dmcmd){
 			dm=P(dmcmd,idm);
 			iastroke=parms->dm[idm].iastroke*2;//surface to opd
 		}
-		iastroked=iastroke*1.414;//for diagonal separation.
-		if(!parms->fit.square){
-			loc_embed(P(simu->dmrealsq,idm), P(recon->aloc,idm), dm, 1, 0);
-			dmr=DMAT(P(simu->dmrealsq,idm));
-		} else{
-			dmr=dref_reshape(dm, nx, P(recon->any,idm));
-		}
-		lcell* actstuck=recon->actstuck;
-		//offset point by 1 because map is 1 based index.
-		long* stuck=actstuck&&P(actstuck,idm)?(P(P(actstuck,idm))-1):0;
-		int count=0, trials=0;
-		do{
-			count=0;
-			dmat* map=DMAT(P(recon->amap,idm));
-			for(long iy=0; iy<P(recon->any,idm)-1; iy++){
-				for(long ix=0; ix<nx-1; ix++){
-					int iact1=P(map, ix, iy);
-					if(iact1>0){
-						int iact2=P(map, ix, iy+1);
-						real* dmri=&P(dmr, ix, iy);
-						if(iact2>0){
-							count+=limit_diff(dmri, &P(dmr, ix, iy+1), iastroke,
-								stuck?stuck[iact1]:0, stuck?stuck[iact2]:0);
-						}
-						iact2=P(map, ix+1, iy);
-						if(iact2>0){
-							count+=limit_diff(dmri, &P(dmr, ix+1, iy), iastroke,
-								stuck?stuck[iact1]:0, stuck?stuck[iact2]:0);
-						}
-						iact2=P(map, ix+1, iy+1);
-						if(iact2>0){
-							count+=limit_diff(dmri, &P(dmr, ix+1, iy+1), iastroked,
-								stuck?stuck[iact1]:0, stuck?stuck[iact2]:0);
-						}
-					}
-				}
-			}
-			trials++;
-			if(trials==1&&count>0&&simu->reconisim<10){
-				info2("Step %d, DM %d: %d actuators over ia limit (print will be disabled after 10 steps). ", simu->reconisim, idm, count);
-			}
-		} while(count>0&&trials<100);
-		if(trials>1&&simu->reconisim<10){
-			info2("Fix is %s after %d trials\n", count?"failed.":"success.", trials);
-		}
-		if(!parms->fit.square){//copy data back
-			loc_extract(dm, P(recon->aloc,idm), P(simu->dmrealsq,idm));
-		}else{
-			dfree(dmr);
+		long count=dmclip_ia(dm, P(recon->aloc, idm), iastroke, recon->actstuck?P(recon->actstuck, idm):NULL);
+		if(count>0&&simu->reconisim<10){
+			info2("Step %d, DM %d: %ld actuators over ia limit (print will be disabled after 10 steps).\n",
+				simu->reconisim, idm, count);
 		}
 		if(parms->dm[idm].strokescale){//convert back to opd
 			dmat* dm2=dinterp1(P(parms->dm[idm].strokescale,1), 0, dm, NAN);
@@ -293,19 +185,20 @@ static void filter_cl(sim_t* simu){
 	//Record dmpsol for this time step for each powfs before updating it (z^-1).
 	//Do not reference the data, even for dtrat==1
 		if(!parms->powfs[ipowfs].psol||!parms->powfs[ipowfs].dtrat) continue;
-		real alpha=(isim%parms->powfs[ipowfs].dtrat==0)?0:1;
+		//Restart after the accumulation is used by calc_gradol() at reconisim+1==k*dtrat, which runs before this.
+		real alpha=((isim+1)%parms->powfs[ipowfs].dtrat==0)?0:1;
 		dcelladd(&P(simu->wfspsol,ipowfs), alpha, simu->dmpsol, 1./parms->powfs[ipowfs].dtrat);
 	}
 	/*Do the servo filtering. First simulate a drop frame*/
 	int drop=0;
-	if(simu->dmerr&&parms->sim.dtrat_skip){
-		if(parms->sim.dtrat_skip>0){
-			if((isim+1)%parms->sim.dtrat_skip==0){//evenly
+	if(simu->dmerr&&parms->dbg.drop_frame){
+		if(parms->dbg.drop_frame>0){
+			if((isim+1)%parms->dbg.drop_frame==0){//evenly
 				drop=1;
 			}
-		} else if(parms->sim.dtrat_skip<0){//use random draws
+		} else if(parms->dbg.drop_frame<0){//use random draws
 			real tmp=randu(simu->misc_rand);
-			if(tmp*(-parms->sim.dtrat_skip)<1.){
+			if(tmp*(-parms->dbg.drop_frame)<1.){
 				drop=1;
 			}
 		}
@@ -316,7 +209,7 @@ static void filter_cl(sim_t* simu){
 	} else{
 		dmerr=simu->dmerr;
 	}
-	//dmoff and dmint_add are updated by wfsgrad() and segment_cmd_add by reconstruct(), which may run in parallel.
+	//dmoff, dmint_add, and petal_cmd_add are updated by wfsgrad() and segment_cmd_add by reconstruct(), which may run in parallel.
 	pthread_mutex_lock(&simu->dmadd_mutex);
 	if(dmerr && simu->dmoff){
 		dcelladd(&dmerr, 1, simu->dmoff, 1);
@@ -325,6 +218,7 @@ static void filter_cl(sim_t* simu){
 		servo_add(simu->dmint, simu->dmint_add, 1);
 		dcellfree(simu->dmint_add);
 	}
+	petal_cmd_update(simu);//petal_recon() output
 	segment_cmd_update(simu);//segment_recon() output
 	pthread_mutex_unlock(&simu->dmadd_mutex);
 	//always run servo_filter even if dmerr is NULL.
@@ -343,9 +237,18 @@ static void filter_cl(sim_t* simu){
 	/*The following are moved from the beginning to the end because the
 	  gradients are now from last step.*/
 	servo_output(simu->dmint, &simu->dmtmp);
+	/*For MVST, the low order command is added before dmpsol so that the
+	  pseudo open loop gradients of both LGS and NGS WFS contain the full DM
+	  correction, as assumed by the MVST reconstructor (recon_split_lo()
+	  subtracts the low order integrator output from the NGS mode estimate).
+	  For AHST, the LGS do not sense the NGS modes.*/
+	const int lo_in_psol=parms->recon.split==2;
+	if(lo_in_psol&&simu->Mint_lo&&!parms->sim.fuseint){
+		servo_output(simu->Mint_lo, &simu->Mtmp_lo);
+		addlow2dm(&simu->dmtmp, parms, recon, simu->Mtmp_lo, 1);
+	}
 	//dmpsol should not contain DM NCPA vector, which may not be recovered by reconstruction.
 	//for modal reconstruction, it should be before the conversion.
-	//for MVST, it should also be before low order integrator output.
 	if(parms->psol){
 		dcellcp(&simu->dmpsol, simu->dmtmp);//dmpsol should be before extrapolation
 		if(parms->recon.psol&&recon->actstuck&&!parms->recon.modal&&parms->dbg.recon_stuck){
@@ -354,7 +257,7 @@ static void filter_cl(sim_t* simu){
 			act_stuck_cmd(recon->aloc, simu->dmpsol, recon->actstuck);
 		}
 	}
-	if(simu->Mint_lo&&!parms->sim.fuseint){
+	if(!lo_in_psol&&simu->Mint_lo&&!parms->sim.fuseint){
 		servo_output(simu->Mint_lo, &simu->Mtmp_lo);
 		addlow2dm(&simu->dmtmp, parms, recon, simu->Mtmp_lo, 1);
 	}
@@ -453,34 +356,6 @@ static void postproc_dm(sim_t* simu){
 			}
 		}
 	}
-	if(PARALLEL==2){
-		//Wait until all clients has consumed the last dmreal
-		if(simu->dmreal_isim!=-1){
-			unsigned int count=parms->evl.nevl;
-			for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
-				if(simu->reconisim+1>=parms->powfs[ipowfs].step){
-					count+=parms->powfs[ipowfs].nwfs;
-				}
-			}
-			pthread_mutex_lock(&simu->dmreal_mutex);
-			while(simu->dmreal_count<count){
-				struct timespec ts;
-				clock_gettime(CLOCK_REALTIME, &ts);
-				ts.tv_nsec+=1000000;
-				if(ts.tv_nsec>=1000000000){
-					ts.tv_sec++;
-					ts.tv_nsec-=1000000000;
-				}
-				//dbg("waiting: dmreal_count is %d need %d\n", simu->dmreal_count, count);
-				pthread_cond_timedwait(&simu->dmreal_condw, &simu->dmreal_mutex, &ts);
-			}
-			pthread_mutex_unlock(&simu->dmreal_mutex);
-			if(simu->dmreal_count>count){
-				error("error: dmreal_count is %u need %d\n", simu->dmreal_count, count);
-			}
-			//dbg("ready: dmreal_count is %d need %d\n", simu->dmreal_count, count);
-		}
-	}
 	/*hysteresis. */
 	if(simu->hyst){
 		hyst_dcell(simu->hyst, simu->dmreal, simu->dmcmd);
@@ -490,6 +365,14 @@ static void postproc_dm(sim_t* simu){
 }
 /**
    Servo filter for FSM commands.
+
+   Optionally average the FSM error of the WFS of a powfs (commonfsm). For each
+   WFS, output the integrator to fsmcmd before updating it with this step's
+   error for the correct delay. For LGS with a common LLT FSM (llt.fcfsm>0),
+   offload the average FSM command to the LLT FSM (ltpm) by frequency split or
+   an integrator, depending on llt.epfsm. Then inject the tip/tilt dithering
+   signal for the next step and apply the FSM dynamics (sho_step) to get
+   fsmreal. simu->fsmerr is reset to NULL.
 
    @param[in,out] simu Simulation data.
 */
@@ -651,15 +534,6 @@ void filter_dm(sim_t* simu){
 	//mark no output to handle mutiple dtrat case.
 	simu->dmerr=0;
 	simu->Merr_lo=0;
-	if(PARALLEL==2){
-		//Signal perfevl and wfsgrad that dmreal is ready
-		pthread_mutex_lock(&simu->dmreal_mutex);
-		simu->dmreal_isim=simu->reconisim+2;
-		simu->dmreal_count=0;//reset the counter
-		pthread_cond_broadcast(&simu->dmreal_condr);
-		pthread_mutex_unlock(&simu->dmreal_mutex);
-		//dbg("dmreal_isim is set to %d\n", simu->dmreal_isim);
-	}
 	plot_dmreal(simu);
 	petal_screen_plot(simu, simu->reconisim>0?simu->reconisim:0);
 	segment_screen_plot(simu, simu->reconisim>0?simu->reconisim:0);

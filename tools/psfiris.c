@@ -23,7 +23,7 @@
 
 #include <getopt.h>
 #include <unistd.h>
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 
 /**
    Print the usage of psfiris.
@@ -98,7 +98,7 @@ static void* psfiris_do(thread_t* info){
 	ccwdiv(P(otf2,0), P(otf0,0), 0);
 	/*used to up-sample OTF.*/
 	map_t* otf_coarse=mapnew(notf1, notf1, dx1/wvl, dx1/wvl);
-	creal2d((dmat**)&otf_coarse, 0, P(otf2,0), 1);/*otf2 should be real. confirmed.*/
+	creal_to((dmat**)&otf_coarse, 0, P(otf2,0), 1);/*otf2 should be real. confirmed.*/
 	map_t* otf_fine=mapnew(notf2, notf2, dx2/wvl, dx2/wvl);
 	prop(ADDR((propdata_t){.mapin=otf_coarse, .mapout=otf_fine}));
 	mapfree(otf_coarse);
@@ -106,10 +106,10 @@ static void* psfiris_do(thread_t* info){
 	ccellfree(otf2);
 
 	dfftshift(DMAT(otf_fine));/*peak in corner*/
-	ccpd(&otf, P(psf_lgs,iwvl));
+	ccp_real(&otf, P(psf_lgs,iwvl));
 	dfree(P(psf_lgs,iwvl));
 	cfftshift(otf);
-	cfft2(otf, 1);
+	cfft2(otf, -1);//OTF, peak in corner
 	ccwmd(otf, DMAT(otf_fine));
 	mapfree(otf_fine);
 	double sumpsf=creal(P(otf,0));
@@ -122,14 +122,13 @@ static void* psfiris_do(thread_t* info){
 		dtf_t* dtf=mkdtf(wvlmat, dxsa, embfac, notf2, notf2, npix, npix, pixsize, pixsize, pixoffx, pixoffy, blur, NULL);
 		dfree(wvlmat);
 		ccwmd(otf, P(dtf->nominal,0));
-		cfft2(otf, -1);
 		P(output,iwvl)=dnew(npix, npix);
-		dspmulcreal(P(P(output,iwvl)), P(dtf->si,0), P(otf), impst/sumpsf);
+		dtf_otf2ints(P(output,iwvl), dtf, 0, 0, otf, impst/sumpsf);
 		dtf_free(dtf);
 	} else{
-		cfft2(otf, -1);
+		cfft2(otf, 1);
 		cfftshift(otf);
-		creal2d(&P(output,iwvl), 0, otf, impst);
+		creal_to(&P(output,iwvl), 0, otf, impst);
 	}
 	char keywords[500];
 	snprintf(keywords, 500, "%s"
@@ -282,7 +281,7 @@ int main(int argc, char* argv[]){
 		for(int ialoc=0; ialoc<naloc; ialoc++){
 			prop(ADDR((propdata_t){.locin=P(aloc,ialoc), .phiin=P(P(mode_aloc,ialoc))+imod*P(mode_aloc,ialoc)->nx,
 				.locout=ploc, .phiout=PCOL(mode_ploc, imod),
-				.alpha=1, .thetax=thetax[idir]*AS2RAD, .thetay=thetay[idir]*AS2RAD}));
+				.alpha=1, .thetax=(real)(thetax[idir]*AS2RAD), .thetay=(real)(thetay[idir]*AS2RAD)}));
 			
 		}
 		double inp=dvecdot(PCOL(mode_ploc, imod), PCOL(mode_ploc, imod), P(pwt), ploc->nloc);

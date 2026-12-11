@@ -51,26 +51,6 @@ void test_embed(void **state){
 		}
 	}
 }
-void test_denc(void **state){
-	(void)state;
-	dmat *screen=(dmat *)genatm_simple(0.186, 0, -11./3., 1./64., 129, 1);
-	/*dmat *screen=dnew(129,129);
-	rand_t rstat;
-	seed_rand(&rstat, 1);
-	drandn(screen,1,&rstat);*/
-	dmat *xx, *enc;
-	real ss1=0, ss2=0, ss3=0;
-	xx=dlinspace(0, 1, 60); enc=denc(screen, xx, -1, 10); ss1=P(enc, 10); dfree(enc); dfree(xx);
-	xx=dlinspace(0, 1, 70); enc=denc(screen, xx, -1, 10); ss2=P(enc, 10); dfree(enc); dfree(xx);
-	dmat *screen2=dnew(128, 128);
-	dembed(screen2, screen, 0);
-	xx=dlinspace(0, 1, 70); enc=denc(screen2, xx, -1, 10); ss3=P(enc, 10); dfree(enc); dfree(xx);
-	//info("ss=%g,%g,%g\n", ss1, ss2, ss3);
-	assert_float_equal(ss1, ss2, 1e-9);
-	assert_float_equal(ss1, ss3, 1e-9);
-	dfree(screen2);
-	dfree(screen);
-}
 void test_dcircle(void **state){
 	(void)state;
 	//test dcircle, dcog, dshift2center
@@ -107,11 +87,7 @@ void test_dcircle(void **state){
 	dfree(A);
 }
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 static dmat *randmat(long nx, long ny, rand_t *rstat){
 	dmat *A=dnew(nx, ny);
 	drandn(A, 1, rstat);
@@ -133,10 +109,21 @@ static void test_norm_std(void **state){
 	assert_float_equal(dmean(NULL), 0, 0);
 	assert_float_equal(dnorm(NULL), 0, 0);
 	assert_float_equal(dstd(NULL), 0, 0);
-	assert_false(disnan(A));
+	{
+		dmat *A1=dnew(1, 1);
+		P(A1, 0)=3;
+		assert_float_equal(dstd(A1), 0, 0);//a single element has no spread
+		dfree(A1);
+		//large offset: the one pass formula cancels
+		dmat *Ao=dnew(4, 1);
+		for(int i=0; i<4; i++) P(Ao, i)=(sizeof(real)==sizeof(float)?1e3:1e8)+i;
+		assert_float_equal(dstd(Ao), sqrt(5./3.), 1e-6);
+		dfree(Ao);
+	}
+	assert_false(dhasnan(A));
 	P(A, 7)=NAN;
-	assert_true(disnan(A));
-	assert_false(disnan(NULL));
+	assert_true(dhasnan(A));
+	assert_false(dhasnan(NULL));
 	P(A, 7)=1;
 	dnormalize_sum(A, 3);
 	assert_float_equal(dsum(A), 3, TOL);
@@ -154,7 +141,7 @@ static void test_norm_std(void **state){
 	cnormalize_sumabs(C, 1);
 	assert_float_equal(csumabs(C), 1, TOL);
 	P(C, 2)=COMPLEX(NAN, 0.);
-	assert_true(cisnan(C));
+	assert_true(chasnan(C));
 	//single precision
 	smat *S=snew(4, 1);
 	srandn(S, 1, &rstat);
@@ -251,7 +238,7 @@ static void test_dot_mcc(void **state){
 	dmat *imcc=dimcc(A, wt);
 	dmat *Id=NULL;
 	dmm(&Id, 0, imcc, mcc, "nn", 1);
-	for(int i=0; i<3; i++) for(int j=0; j<3; j++) assert_float_equal(P(Id, i, j), i==j, 1e-8);
+	for(int i=0; i<3; i++) for(int j=0; j<3; j++) assert_float_equal(P(Id, i, j), i==j, 1000*TEPS);
 	//complex dot is without conjugation
 	cmat *Ca=cnew(2, 1), *Cb=cnew(2, 1);
 	P(Ca, 0)=COMPLEX(1., 2.); P(Ca, 1)=COMPLEX(0., 1.);
@@ -305,15 +292,15 @@ static void test_geometry(void **state){
 	P(V, 1, 0)=0; P(V, 1, 1)=2;
 	P(V, 2, 0)=1; P(V, 2, 1)=1;
 	drotvec(V, M_PI/2);
-	assert_float_equal(P(V, 0, 0), 0, 1e-15);
-	assert_float_equal(P(V, 0, 1), 1, 1e-15);
-	assert_float_equal(P(V, 1, 0), -2, 1e-15);
-	assert_float_equal(P(V, 2, 0), -1, 1e-15);
-	assert_float_equal(P(V, 2, 1), 1, 1e-15);
+	assert_float_equal(P(V, 0, 0), 0, 10*TEPS);
+	assert_float_equal(P(V, 0, 1), 1, 10*TEPS);
+	assert_float_equal(P(V, 1, 0), -2, 10*TEPS);
+	assert_float_equal(P(V, 2, 0), -1, 10*TEPS);
+	assert_float_equal(P(V, 2, 1), 1, 10*TEPS);
 	dmat *Vt=dtrans(V);
 	drotvect(Vt, -M_PI/2);//back
-	assert_float_equal(P(Vt, 0, 0), 1, 1e-15);
-	assert_float_equal(P(Vt, 1, 1), 2, 1e-15);
+	assert_float_equal(P(Vt, 0, 0), 1, 10*TEPS);
+	assert_float_equal(P(Vt, 1, 1), 2, 10*TEPS);
 	drotvect(V, 1);//wrong shape: no change
 	drotvec(Vt, 1);
 	assert_float_equal(P(V, 1, 0), -2, 1e-15);
@@ -323,7 +310,7 @@ static void test_geometry(void **state){
 	P(M, 0, 0)=3; P(M, 1, 0)=1; P(M, 0, 1)=1; P(M, 1, 1)=2;
 	dmat *Mr=NULL;
 	real th=0.4;
-	drotvecnn(&Mr, M, th);
+	drotcov(&Mr, M, th);
 	dmat *R=dnew(2, 2);
 	P(R, 0, 0)=cos(th); P(R, 0, 1)=-sin(th); P(R, 1, 0)=sin(th); P(R, 1, 1)=cos(th);
 	dmat *RM=NULL, *RMR=NULL;
@@ -331,7 +318,7 @@ static void test_geometry(void **state){
 	dmm(&RMR, 0, RM, R, "nt", 1);
 	assert_dmat_near(Mr, RMR, TOL);
 	dmat *M3=dnew(3, 3);
-	drotvecnn(&Mr, M3, th);//wrong size: no change
+	drotcov(&Mr, M3, th);//wrong size: no change
 	assert_dmat_near(Mr, RMR, TOL);
 	dfree(M3); dfree(M); dfree(Mr); dfree(R); dfree(RM); dfree(RMR);
 
@@ -355,7 +342,7 @@ static void test_geometry(void **state){
 	}
 	assert_float_equal(P(cc, n-1+2, n-1+1), r, TOL);
 	real grad[2];
-	dpara3(grad, cc);
+	dparabolic_peak_3x3(grad, cc);
 	assert_float_equal(grad[0], 2, 0.05);
 	assert_float_equal(grad[1], -1, 0.05);
 	dcorr(&cc, g2, g1);//reuse output
@@ -382,16 +369,37 @@ static void test_cog(void **state){
 	P(mask, 7, 2)=1;
 	dcog(grad, A, 0, 0, 100, 0, 0, mask);
 	assert_float_equal(grad[0], 7-4.5, 1e-14);
-	//flux overrides the denominator
-	dcog(grad, A, 0, 0, 0, 0, 8, NULL);
-	assert_float_equal(grad[0], (6*3+7)/8.-4.5, 1e-14);
+	//flux overrides the denominator: the result is scaled by sum/flux about the center
+	assert_float_equal(dcog(grad, A, 0, 0, 0, 0, 8, NULL), 4, TOL);
+	assert_float_equal(grad[0], ((6-4.5)*3+(7-4.5))/8., TOL);
+	assert_float_equal(grad[1], (2-3.5)*4/8., TOL);
 	//background and threshold
 	dadds(A, 0.5);
-	dcog(grad, A, 0, 0, 0.6, 0.5, 0, NULL);
-	assert_float_equal(grad[0], (6*3+7)/4.-4.5, 1e-12);
+	assert_float_equal(dcog(grad, A, 0, 0, 0.6, 0.5, 0, NULL), 4, TOL);
+	assert_float_equal(grad[0], (6*3+7)/4.-4.5, TOL);
+	//threshold with flux: the excluded pixels do not introduce an offset
+	dcog(grad, A, 0, 0, 0.6, 0.5, 8, NULL);
+	assert_float_equal(grad[0], ((6-4.5)*3+(7-4.5))/8., TOL);
+	assert_float_equal(grad[1], (2-3.5)*4/8., TOL);
 	dcog(grad, A, 0, 0, 10, 0.5, 0, NULL);//all below threshold
 	assert_float_equal(grad[0], 0, 0);
 	assert_float_equal(grad[1], 0, 0);
+	dfree(mask);
+	dfree(A);
+	//a centered spot with a halo below the threshold gives zero with flux set to the total sum
+	A=dnew(10, 8);
+	dset(A, 0.2);
+	P(A, 4, 3)=P(A, 5, 3)=P(A, 4, 4)=P(A, 5, 4)=2;
+	P(A, 5, 4)=3;
+	assert_float_equal(dcog(grad, A, 0, 0, 0.5, 0, dsum(A), NULL), 9, TOL);
+	assert_float_equal(grad[0], 0.5*1/dsum(A), TOL);
+	assert_float_equal(grad[1], 0.5*1/dsum(A), TOL);
+	//and the same with a mask
+	mask=dnew(10, 8);
+	P(mask, 4, 3)=P(mask, 5, 3)=P(mask, 4, 4)=P(mask, 5, 4)=1;
+	assert_float_equal(dcog(grad, A, 0, 0, 0, 0, dsum(A), mask), 9, TOL);
+	assert_float_equal(grad[0], 0.5*1/dsum(A), TOL);
+	assert_float_equal(grad[1], 0.5*1/dsum(A), TOL);
 	dfree(mask);
 	dfree(A);
 	//shift2center on a complex array
@@ -418,7 +426,7 @@ static void test_gramschmidt(void **state){
 	for(int i=0; i<5; i++){
 		for(int j=0; j<5; j++){
 			real d=dvecdot(PCOL(M, i), PCOL(M, j), amp, 20)/wsum;
-			assert_float_equal(d, i==j?1:0, 1e-10);
+			assert_float_equal(d, i==j?1:0, 10*TEPS);
 		}
 	}
 	//first column keeps its direction
@@ -434,7 +442,7 @@ static void test_gramschmidt(void **state){
 	for(int i=0; i<5; i++){
 		if(i==3) continue;
 		real d=dvecdot(PCOL(M, i), PCOL(M, 4), NULL, 20)/20;
-		assert_float_equal(d, i==4?1:0, 1e-10);
+		assert_float_equal(d, i==4?1:0, 10*TEPS);
 	}
 	//complex
 	cmat *C=cnew(10, 3);
@@ -444,7 +452,7 @@ static void test_gramschmidt(void **state){
 		for(int j=0; j<3; j++){
 			comp d=0;
 			for(int k=0; k<10; k++) d+=conj(P(C, k, i))*P(C, k, j);
-			assert_float_equal(cabs(d/10.-(i==j?1.:0.)), 0, 1e-10);
+			assert_float_equal(cabs(d/10.-(i==j?1.:0.)), 0, 10*TEPS);
 		}
 	}
 	cfree(C);
@@ -465,9 +473,7 @@ static void test_elementwise(void **state){
 	dmat *x=dlinspace(-1, 0.5, 5);
 	dmat *p=dnew(1, 3);
 	P(p, 0)=2; P(p, 1)=-1; P(p, 2)=0.5;
-	dmat *y=ddup(x);
-	dpolyval(y, p);
-	assert_int_equal(NX(p), 3);
+	dmat *y=dpolyval(x, p, 0);
 	for(int i=0; i<5; i++){
 		real xi=P(x, i);
 		assert_float_equal(P(y, i), 2*xi*xi-xi+0.5, 1e-14);
@@ -536,6 +542,9 @@ static void test_elementwise(void **state){
 	scwlog(sl);
 	assert_float_equal(P(sl, 1), log(10), 1e-5);
 	sfree(sl);
+	dmat *l1=dlogspace(2, 3, 1);//a single value is 10^emin
+	assert_float_equal(P(l1, 0), 100, 1e-12);
+	dfree(l1);
 	dfree(ls); dfree(ex);
 	dfree(E); dfree(D); dfree(B2); dfree(v); dfree(C); dfree(Bc); dfree(B);
 	dfree(y); dfree(p); dfree(x); dfree(A);
@@ -697,6 +706,82 @@ static void test_blend(void **state){
 	dfree(C); dfree(D);
 	dfree(A); dfree(B);
 }
+/** Interpolation, splines, polynomial fit, blending, and FFT derivative of complex values (with real coordinates). */
+static void test_complex_values(void **state){
+	(void)state;
+	const comp a=COMPLEX(1., 2.);
+	dmat *x=dlinspace(0, 0.25, 5);//0 to 1
+	dmat *xn=dnew(3, 1);
+	P(xn, 0)=0.1; P(xn, 1)=0.5; P(xn, 2)=0.9;
+	cmat *y=cnew(5, 1);
+	for(int i=0; i<5; i++) P(y, i)=a*P(x, i)+COMPLEX(0., 1.);
+	//linear interpolation of a linear function is exact
+	cmat *yn=cinterp1(x, y, xn, COMPLEX(NAN, 0));
+	for(int i=0; i<3; i++){
+		assert_float_equal(creal(P(yn, i)), P(xn, i), TOL);
+		assert_float_equal(cimag(P(yn, i)), 2*P(xn, i)+1, TOL);
+	}
+	cfree(yn);
+	yn=cinterp1(x, y, xn, COMPLEX(NAN, 0));
+	cfree(yn);
+	assert_null(cinterp1(x, NULL, xn, 0));//the values are required for complex
+	//the cubic spline reproduces a linear function
+	yn=cspline(x, y, xn);
+	for(int i=0; i<3; i++){
+		assert_float_equal(creal(P(yn, i)), P(xn, i), TOL);
+		assert_float_equal(cimag(P(yn, i)), 2*P(xn, i)+1, TOL);
+	}
+	cfree(yn);
+	//polynomial fit recovers the complex coefficients
+	cmat *coeff=cpolyfit(x, y, 1);
+	assert_float_equal(creal(P(coeff, 0)), 1, 100*TOL);
+	assert_float_equal(cimag(P(coeff, 0)), 2, 100*TOL);
+	assert_float_equal(creal(P(coeff, 1)), 0, 100*TOL);
+	assert_float_equal(cimag(P(coeff, 1)), 1, 100*TOL);
+	cmat *yv=cpolyval(y, coeff, 0);//complex x also works for polyval
+	cfree(yv);
+	cfree(coeff);
+	{//row vectors
+		dmat *xr=dnew(1, 5), *yr=dnew(1, 5);
+		for(int i=0; i<5; i++){ P(xr, i)=i; P(yr, i)=2*i*i-3*i+1; }
+		dmat *cr=dpolyfit(xr, yr, 2);
+		assert_int_equal(PN(cr), 3);
+		assert_float_equal(P(cr, 0), 2, 1e3*TOL);
+		assert_float_equal(P(cr, 1), -3, 1e3*TOL);
+		assert_float_equal(P(cr, 2), 1, 1e3*TOL);
+		dfree(xr); dfree(yr); dfree(cr);
+	}
+	//blend of complex values agrees with blending the real and imaginary parts
+	cmat *A=cnew(8, 8), *B=cnew(6, 6);
+	dmat *Ar=dnew(8, 8), *Br=dnew(6, 6);
+	for(int i=0; i<36; i++){
+		P(B, i)=COMPLEX(i, -i);
+		P(Br, i)=i;
+	}
+	cblend(A, B, 2);
+	dblend(Ar, Br, 2);
+	for(int i=0; i<64; i++){
+		assert_float_equal(creal(P(A, i)), P(Ar, i), TOL);
+		assert_float_equal(cimag(P(A, i)), -P(Ar, i), TOL);
+	}
+	cfree(A); cfree(B); dfree(Ar); dfree(Br);
+	//FFT derivative (with respect to a shift, as for real values) of exp(i*2*pi*m*ix/n) is -i*2*pi*m/n times the function
+	const int n=16, m=3;
+	cmat *e=cnew(n, n);
+	for(int iy=0; iy<n; iy++){
+		for(int ix=0; ix<n; ix++){
+			P(e, ix, iy)=EXPI(2*M_PI*m*ix/n);
+		}
+	}
+	cmat *de=cfft_derivative(e, 0);
+	for(int i=0; i<n*n; i++){
+		comp expect=COMPLEX(0, -2*M_PI*m/n)*P(e, i);
+		assert_float_equal(creal(P(de, i)), creal(expect), 100*TOL);
+		assert_float_equal(cimag(P(de, i)), cimag(expect), 100*TOL);
+	}
+	cfree(de); cfree(e);
+	cfree(y); dfree(x); dfree(xn);
+}
 /** 1-d and 2-d cubic splines reproduce the data at nodes and linear functions everywhere. */
 static void test_spline(void **state){
 	(void)state;
@@ -835,7 +920,6 @@ static void test_trapz(void **state){
 
 UNITTEST_MAIN(
 	cmocka_unit_test(test_embed),
-	cmocka_unit_test(test_denc),
 	cmocka_unit_test(test_dcircle),
 	cmocka_unit_test(test_norm_std),
 	cmocka_unit_test(test_dot_mcc),
@@ -846,6 +930,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(test_interp1),
 	cmocka_unit_test(test_blend),
 	cmocka_unit_test(test_spline),
+	cmocka_unit_test(test_complex_values),
 	cmocka_unit_test(test_gauss),
 	cmocka_unit_test(test_enc_types),
 	cmocka_unit_test(test_trapz),

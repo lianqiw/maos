@@ -155,7 +155,7 @@ dmat* nafocus_time(real alpha, real beta, real dt, long nstep, rand_t* rstat){
 	}
 	cfft2(psd, -1);
 	dmat* out=NULL;
-	creal2d(&out, 0, psd, 1);
+	creal_to(&out, 0, psd, 1);
 	cfree(psd);
 	return out;
 }

@@ -15,6 +15,7 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 
 typedef struct{
@@ -54,7 +55,7 @@ static void locfft_strehl(void **state){
 	pupil_t pp=pupil_new(1, 1./32);
 	dmat *wvl=dnew(1, 1);
 	P(wvl, 0)=1e-6;
-	locfft_t *locfft=locfft_init(pp.loc, pp.amp, wvl, NULL, 2, 0);
+	locfft_t *locfft=locfft_new(pp.loc, pp.amp, wvl, NULL, 2, 0);
 	long nembed=P(locfft->nembed, 0);
 	assert_true(nembed>=2*32);
 	dmat *opd=dnew(pp.loc->nloc, 1);
@@ -92,7 +93,7 @@ static void locfft_marechal(void **state){
 	pupil_t pp=pupil_new(1, 1./32);
 	dmat *wvl=dnew(1, 1);
 	P(wvl, 0)=1e-6;
-	locfft_t *locfft=locfft_init(pp.loc, pp.amp, wvl, NULL, 2, 0);
+	locfft_t *locfft=locfft_new(pp.loc, pp.amp, wvl, NULL, 2, 0);
 	rand_t rstat;
 	seed_rand(&rstat, 1);
 	dmat *opd=dnew(pp.loc->nloc, 1);
@@ -117,7 +118,7 @@ static void locfft_tilt(void **state){
 	pupil_t pp=pupil_new(1, 1./32);
 	dmat *wvl=dnew(1, 1);
 	P(wvl, 0)=1e-6;
-	locfft_t *locfft=locfft_init(pp.loc, pp.amp, wvl, NULL, 2, 0);
+	locfft_t *locfft=locfft_new(pp.loc, pp.amp, wvl, NULL, 2, 0);
 	long nembed=P(locfft->nembed, 0);
 	real dtheta=P(wvl, 0)/(nembed*pp.loc->dx);//PSF sampling in radian
 	dmat *opd=dnew(pp.loc->nloc, 1);
@@ -148,7 +149,7 @@ static void locfft_crop(void **state){
 	P(wvl, 1)=2e-6;
 	lmat *fftsize=lnew(2, 1);
 	P(fftsize, 0)=P(fftsize, 1)=512;
-	locfft_t *locfft=locfft_init(pp.loc, pp.amp, wvl, fftsize, 2, 0);
+	locfft_t *locfft=locfft_new(pp.loc, pp.amp, wvl, fftsize, 2, 0);
 	assert_int_equal(P(locfft->nembed, 0), 512);
 	assert_ptr_equal(P(P(locfft->embed, 1)), P(P(locfft->embed, 0)));//same size shares the embedding
 	rand_t rstat;
@@ -202,11 +203,11 @@ static void locfft_fieldstop_test(void **state){
 		real x=pp.loc->locx[i], y=pp.loc->locy[i];
 		P(opd, i)=20e-9*(x*x+y*y)*4+5e-9*cos(TWOPI*x/(4*pp.loc->dx));
 	}
-	locfft_t *wide=locfft_init(pp.loc, pp.amp, wvl, NULL, 2, 1);//1 radian: no effect
+	locfft_t *wide=locfft_new(pp.loc, pp.amp, wvl, NULL, 2, 1);//1 radian: no effect
 	dmat *opd1=ddup(opd);
 	locfft_fieldstop(wide, opd1, wvlwts);
 	assert_dmat_near(opd, opd1, 1e-12);
-	locfft_t *narrow=locfft_init(pp.loc, pp.amp, wvl, NULL, 2, 4*P(wvl, 0));//4 lambda/D
+	locfft_t *narrow=locfft_new(pp.loc, pp.amp, wvl, NULL, 2, 4*P(wvl, 0));//4 lambda/D
 	dmat *opd2=ddup(opd);
 	locfft_fieldstop(narrow, opd2, wvlwts);
 	//the ripple is removed: project the OPD onto the ripple pattern.
@@ -246,12 +247,12 @@ static void fresnel_auto(void **state){
 	fresnel_prop(&out, &dxout, in, dx, wvl, z, 1, -1);
 	assert_float_equal(dxout, dx, 0);
 	fresnel_prop(&out2, &dxout2, in, dx, wvl, z, 1, 2);
-	assert_float_equal(creal(cdiff(out, out2)), 0, 0);
+	assert_float_equal(creal(creldiff(out, out2)), 0, 0);
 	z=1e5;//dp>dx: FFT method
 	fresnel_prop(&out, &dxout, in, dx, wvl, z, 1, -1);
 	assert_float_equal(dxout, z*wvl/(dx*nx), 1e-15);
 	fresnel_prop(&out2, &dxout2, in, dx, wvl, z, 1, 1);
-	assert_float_equal(creal(cdiff(out, out2)), 0, 0);
+	assert_float_equal(creal(creldiff(out, out2)), 0, 0);
 	cfree(in);
 	cfree(out);
 	cfree(out2);
@@ -270,7 +271,7 @@ static void fresnel_fft(void **state){
 	//The far field of a symmetric aperture is symmetric and peaks at the center.
 	real vc=cabs(P(out, nx/2, nx/2));
 	for(long i=0; i<PN(out); i++){
-		assert_true(cabs(P(out, i))<=vc*(1+1e-12));
+		assert_true(cabs(P(out, i))<=vc*(1+100*TEPS));
 	}
 	assert_float_equal(cabs(P(out, nx/2+3, nx/2)), cabs(P(out, nx/2-3, nx/2)), 1e-9*vc);
 	assert_float_equal(cabs(P(out, nx/2, nx/2+5)), cabs(P(out, nx/2+5, nx/2)), 1e-9*vc);
@@ -292,7 +293,7 @@ static void fresnel_angular(void **state){
 	assert_float_equal(dxout, dx, 0);
 	assert_float_equal(csumsq(out), csumsq(in)*PN(in), 1e-9*csumsq(in)*PN(in));
 	fresnel_prop(&back, &dxback, out, dxout, wvl, -z, 1./PN(in), 2);
-	assert_float_equal(creal(cdiff(back, in)), 0, 1e-9*sqrt(csumsq(in)));
+	assert_float_equal(creal(creldiff(back, in)), 0, 10*TEPS*sqrt(csumsq(in)));
 	cfree(in);
 	cfree(out);
 	cfree(back);
@@ -315,7 +316,7 @@ static void fresnel_agree(void **state){
 		maxdiff=MAX(maxdiff, fabs(cabs2(P(out1, i))-cabs2(P(out2, i))));
 		maxval=MAX(maxval, cabs2(P(out1, i)));
 	}
-	assert_float_equal(maxdiff/maxval, 0, 1e-9);
+	assert_float_equal(maxdiff/maxval, 0, 100*TEPS);
 	cfree(in);
 	cfree(out1);
 	cfree(out2);

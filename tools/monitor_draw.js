@@ -1,4 +1,6 @@
 "use strict"; //every variable need to be defined
+//Low pass filter an image in place: newData.data=newData.data*lpf+oldData.data*(1-lpf) if both have images of the
+//same size and lpf is not 1. Points are not filtered.
 function lpfDrawdata(newData, oldData, lpf){
   try{
     if('data' in oldData && 'data' in newData && lpf!=1){
@@ -25,7 +27,9 @@ function lpfDrawdata(newData, oldData, lpf){
     console.log(now(), err);
   }
 }
-const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
+const DRAW_RECONNECT_MAX = 5;//attempts to reconnect a drawing tab whose connection dropped, after 0.5, 3, 6, ... seconds
+//(within the 60 seconds that the scheduler keeps the link to maos for it)
+const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo, drawOpenRef, removeDraw}) => {
   //Notice that the state variables do CHANGE at every re-rendering. It just does not change within a rendering
   const { useState, useEffect, useRef } = React;
   const [topActive, setTopActive] = useState({});//active fig
@@ -34,7 +38,7 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
   const [cumStart, setCumStart]=useState(0);//time step to start cumulative plot.
   const [cumInput, setCumInput]=useState(0);//capture input value without changing cumStart instantenously
   const [lpfInput, setLpfInput]=useState(1);//low pass filter to slow down update
-  const [climLpfInput, setClimLpfInput]=useState(0.1)
+  const [climTauInput, setClimTauInput]=useState(3)//time (s) of the recent data range used for the color limits
   const lpf=useRef(1); //use reference avoid closure capture stale data
   const [figName, setFigName]=useState('');
   const [cumPlot, setCumPlot]=useState(false);//plot cumulative plot
@@ -44,6 +48,7 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
   //Use useRef for data that is not directly related to rendering.
   const jobRef = useRef({});//job data. 
   const wssRef = useRef({});//mutable ref object that persists for the entire lifecycle of the component.
+  const reconnectRef = useRef({});//number of reconnection attempts of each job since its last plot
   const chartRef = useRef(null);//for plotly. References a DOM object.
   const layout=useRef({});//remember the current layout
   const [chartLoaded, setChartLoaded]=useState(0)
@@ -52,9 +57,16 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
   const chartSize=useRef({})
   //Do not use state variables in function. Stale value will be captured
   //When update state vars, must use callback style to avoid stale reference
-  function connect(hostname, job) {
-    if (!hostname || hostname.length == 0) return false;
-    const [host, pid] = job.split(':', 2);
+  //Connect the drawing tab job. pidReconnect: the maos pid to ask again when the connection of the tab
+  //dropped, keeping its plots. Otherwise the pid in job is asked and the tab starts empty.
+  function connect(hostname, job, pidReconnect) {
+    if (!hostname || hostname.length == 0) {
+      drawOpenRef.current[job] = false;//no connection for this job
+      return false;
+    }
+    const hostname0 = hostname;
+    const [host, pidJob] = job.split('#')[0].split(':', 2);//job is host:pid, or host:pid#n for another connection with the same pid
+    const pid = pidReconnect || pidJob;
     if (hostname.indexOf(':') == -1) {
       hostname += port;
     }
@@ -65,8 +77,10 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
         ws = new WebSocket(pcol + hostname + "/xxx", "maos-drawdaemon-protocol");	/* + "/xxx" bit is for IE10 workaround */
       } catch (error) {
         console.log(now(), `Unable to create websocket for ${host} error is ${error}`);
+        drawOpenRef.current[job] = false;
         return false;
       }
+      wssRef.current[job] = ws;//register now so that a second request before onopen does not open another connection
     } else {
       console.log(now(),`Drawdaemon is already active for ${host} ${pid}`);
       return true;//already setup
@@ -75,18 +89,40 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
       console.log(now(),`Drawdaemon connecting for ${job}`);
       ws.binaryType = 'arraybuffer';
       setWss((oldVal) => ({ ...oldVal, [job]: true }));
-      wssRef.current[job] = ws;
-      setBotActive((oldVal) => ({ ...oldVal, [job]: {} }))//Initialize botActive to empty object to avoid undefined error
-      setTopActive((oldVal) => ({ ...oldVal, [job]: {} }))//initialize to empty
-      jobRef.current[job] = { 'drawData': {}, 'layout':{}};//empty plots
-      console.log(now(),`Drawdaemon connected for ${job}`);
+      if (!pidReconnect) {
+        setBotActive((oldVal) => ({ ...oldVal, [job]: {} }))//Initialize botActive to empty object to avoid undefined error
+        setTopActive((oldVal) => ({ ...oldVal, [job]: {} }))//initialize to empty
+        jobRef.current[job] = { 'drawData': {}, 'layout':{}};//empty plots
+      }
+      console.log(now(),`Drawdaemon connected for ${job}` + (pidReconnect ? ` (reconnected to ${pid})` : ''));
       ws.send(pid + "&" + "DRAW" + ";");
     };
 
     ws.onclose = (event) => {//we keep plots when connection is closed.
-      setWss((oldVal) => ({ ...oldVal, [job]: false }));
-      delete wssRef.current[job];
-      console.log(now(), `Drawdaemon disconnected from ${job}`);
+      if (wssRef.current[job] === ws) {//not replaced by a newer connection
+        setWss((oldVal) => ({ ...oldVal, [job]: false }));
+        delete wssRef.current[job];
+        drawOpenRef.current[job] = false;//a new drawing request may reuse this job
+        const pidRun = jobRef.current[job] && jobRef.current[job]['pid'];
+        if (pidRun === undefined) {//no plot arrived: the request went elsewhere or failed
+          delete jobRef.current[job];
+          removeDraw(job);
+        } else if (event.code === 1006 && pidRun > 0) {//dropped (e.g., by the network) while maos is running: ask it again
+          const n = (reconnectRef.current[job] || 0) + 1;
+          if (n <= DRAW_RECONNECT_MAX) {
+            reconnectRef.current[job] = n;
+            const delay = n == 1 ? 500 : 3000 * (n - 1);
+            console.log(now(), `Drawdaemon reconnects to ${job} in ${delay / 1000} seconds`);
+            setTimeout(() => {//unless the tab is closed, reconnected, or used by a new request meanwhile
+              if (!wssRef.current[job] && jobRef.current[job] && jobRef.current[job]['pid'] === pidRun) {
+                drawOpenRef.current[job] = true;
+                connect(hostname0, job, pidRun);
+              }
+            }, delay);
+          }
+        }
+      }
+      console.log(now(), `Drawdaemon disconnected from ${job} (code ${event.code}${event.reason ? ' ' + event.reason : ''}, ${event.wasClean ? 'clean' : 'not clean'})`);
     };
     ws.onerror = (err) => {
       console.error(now(), hostname, "Drawdaemon connection error", err);
@@ -98,13 +134,23 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
         console.log(now(),"Got unexpected blob data with bytes ", event.data.size);
       } else if (event.data instanceof ArrayBuffer) {//ArrayBuffer support writing.
         let drawData = procBuffer(event.data); //separate into function for testing
+        reconnectRef.current[job] = 0;
+        //The plotting session of this connection, incremented when a session (maos) ends. Per connection, as one
+        //ending would otherwise remove the plots of another that were updated before.
+        if (jobRef.current[job]['session'] === undefined) jobRef.current[job]['session'] = 1;
+        drawData.session = jobRef.current[job]['session'];
         if ('pid' in drawData) {
-          if(jobRef.current[job]['pid']==-1){//new session
+          const pidOld = jobRef.current[job]['pid'];
+          if (pidOld !== undefined && pidOld !== drawData['pid']) {//a new session (maos) reusing this connection
             jobRef.current[job]['active'] = undefined //reset active page
+            //Plots not yet updated by the new session. Each restarts its layout (axis ranges, zoom, color limits) with its first plot.
+            jobRef.current[job]['fresh'] = {};
           }
           jobRef.current[job]['pid'] = drawData['pid'];
-          if(drawInfo[job]['jobname']!==host+':'+drawData['pid']){
-            updateDrawInfo([job, host+':'+drawData['pid']])
+          const jobname = host + ':' + drawData['pid'];
+          if (jobRef.current[job]['jobname'] !== jobname) {//only when it changes: drawInfo here is captured when connecting
+            jobRef.current[job]['jobname'] = jobname;
+            updateDrawInfo([job, jobname]);
           }
         }
         if ('path' in drawData) {
@@ -124,6 +170,7 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
                   item2 && item2.session==session))
             ]).filter(([key, item])=>Object.keys(item).length>0)
           )
+          jobRef.current[job]['session'] += 1;
           finishGif()
         }
         const fig = drawData['fig'];
@@ -140,7 +187,16 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
               //Initialize botActive to first figure of the group
               setBotActive((oldVal) => ({ ...oldVal, [job]: { ...oldVal[job], [fig]: name } }))
             }
-            if (lpf.current<1 && lpf.current>0 && name in jobRef.current[job]['drawData'][fig]){
+            const fresh = jobRef.current[job]['fresh'];
+            let restart = false;//first plot of fig/name in a new session
+            if (fresh && !(fresh[fig] && fresh[fig][name])) {
+              fresh[fig] = { ...fresh[fig], [name]: true };
+              restart = true;
+              if (jobRef.current[job]['layout'][fig]) {
+                delete jobRef.current[job]['layout'][fig][name];//created again below
+              }
+            }
+            if (!restart && lpf.current<1 && lpf.current>0 && name in jobRef.current[job]['drawData'][fig]){
               lpfDrawdata(drawData, jobRef.current[job]['drawData'][fig][name], lpf.current);
             }
             jobRef.current[job]['drawData'][fig][name] = drawData;
@@ -194,7 +250,7 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
   useEffect(() => {//run ones upon mount and state change
     Object.keys(drawInfo).map((job) => {
       if (drawInfo[job]) {//host:port->hostname
-        if (!wssRef.current[job]) {        
+        if (!wssRef.current[job] && drawOpenRef.current[job]) {//only a new request (requestDraw). A tab whose connection closed keeps its plots.
           connect(drawInfo[job].hostname, job);
         }
       } else { // close plot
@@ -297,7 +353,7 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
               drawData.cumStart=cumStart;
               //Plotly.purge(chartRef.current, 0);
             }
-            drawData.climLpf=climLpfInput
+            drawData.climTau=parseFloat(climTauInput)
             if(drawData.xlabel && drawData.xlabel.includes('Step') && xRange>0){
               const i=drawData.xlabel.indexOf('(')
               if(i>=0) drawData.xlabel=drawData.xlabel.slice(0, i)
@@ -349,7 +405,8 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
 
   useEffect(() => {//switch page
     try {
-      if (wssRef.current[jobActive] && jobRef.current[jobActive] && jobRef.current[jobActive]['pid'] > -1
+      if (wssRef.current[jobActive] && wssRef.current[jobActive].readyState === WebSocket.OPEN
+        && jobRef.current[jobActive] && jobRef.current[jobActive]['pid'] > -1
         && topActive[jobActive] && botActive[jobActive][topActive[jobActive]]) {
         wssRef.current[jobActive].send(`${jobRef.current[jobActive]['pid']}&DRAW_FIGFN&${topActive[jobActive]}&${botActive[jobActive][topActive[jobActive]]}`);//let server know the current jobActive page.
       }
@@ -377,8 +434,8 @@ const DrawDaemon = React.memo(({ drawInfo, jobActive, updateDrawInfo}) => {
             onChange={setCumInput} onApply={(value)=>{setCumStart(value); setCumPlot(true);}}/>
           <FloatInput title="Set frame update low pass filter" name="Set frame update LPF" value={lpfInput} step="0.001" min="0" max="1"
             onChange={setLpfInput} onApply={(value)=>{lpf.current=value}}/>
-          <FloatInput title="Set clim update low pass filter" name="Set clim update LPF" value={climLpfInput} step="0.001" min="0" max="1"
-            onChange={setClimLpfInput}/>
+          <FloatInput title="Time (s) over which the data range must stay smaller before the color limits narrow. They widen at once when the data exceed them." name="Set clim narrowing time (s)" value={climTauInput} step="0.5" min="0"
+            onChange={setClimTauInput}/>
         </ul>}/>
         <Menu label={(<span style={{padding:'0.3em'}}>💾 Save</span>)} child={<ul className="menu-list" >
           {(gifActive.current)&&

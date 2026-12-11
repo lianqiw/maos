@@ -41,6 +41,9 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 	const int ndm=parms->ndm;
 	const int nwfs=parms->nwfsr;
 	cell* GAlsr;
+	/*Free old matrices if any (when the reconstructor is updated). */
+	muv_free(&recon->LR);
+	muv_free(&recon->LL);
 	if(parms->recon.split){ //high order wfs only in split mode. 
 		GAlsr=recon->GAhi;
 	} else{ //all wfs in integrated mode. 
@@ -128,9 +131,9 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 				writebin(NW, "lsrNW");
 			}
 
-			dcellcat2(&recon->LL.U, NW, 2);
+			dcellcat_to(&recon->LL.U, NW, 2);
 			dcellscale(NW, -1);
-			dcellcat2(&recon->LL.V, NW, 2);
+			dcellcat_to(&recon->LL.V, NW, 2);
 			dcellfree(NW);
 		}
 
@@ -173,8 +176,8 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 		}
 
 
-		dcellcat2(&recon->LL.U, ULo, 2);
-		dcellcat2(&recon->LL.V, VLo, 2);
+		dcellcat_to(&recon->LL.U, ULo, 2);
+		dcellcat_to(&recon->LL.V, VLo, 2);
 
 		dcellfree(ULo);
 		dcellfree(VLo);

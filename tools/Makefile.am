@@ -45,7 +45,7 @@ ___bin_drawdaemon_LDADD=../sys/libaosys.la $(CAIRO_LIBS) $(GTK_LIBS) $(MAC_LIBS)
 endif
 endif
 
-LDADD=../lib/libaos.la $(EXEFULL_LIBS)
+LDADD=../aos/libaos.la $(EXEFULL_LIBS)
 PROGS+=../bin/bin2fits ../bin/psfiris ../bin/psfgc ../bin/ethtest ../bin/mvm_cpu ../bin/drawbin ../bin/drawres ../bin/readbin
 ___bin_bin2fits_SOURCES=bin2fits.c
 ___bin_psfiris_SOURCES=psfiris.c
@@ -55,6 +55,12 @@ ___bin_mvm_cpu_SOURCES=mvm_cpu.c
 ___bin_drawbin_SOURCES=drawbin.c
 ___bin_drawres_SOURCES=drawres.c
 ___bin_readbin_SOURCES=readbin.c
+#These use only math and sys
+MATH_LDADD=../math/libaomath.la $(EXEFULL_LIBS)
+___bin_bin2fits_LDADD=$(MATH_LDADD)
+___bin_ethtest_LDADD=$(MATH_LDADD)
+___bin_mvm_cpu_LDADD=$(MATH_LDADD)
+___bin_readbin_LDADD=$(MATH_LDADD)
 bin_PROGRAMS=$(PROGS)
 
 resources.c:$(ICONS) resources.xml

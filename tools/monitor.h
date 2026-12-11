@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_MONITOR_H
-#define AOS_MONITOR_H
+#ifndef AOS_TOOLS_MONITOR_H
+#define AOS_TOOLS_MONITOR_H
 //#include <glib.h>
 //#include <gtk/gtk.h>
 //#include <glib/gprintf.h>

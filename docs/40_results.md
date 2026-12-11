@@ -136,13 +136,10 @@ header of each array is available in its `header` attribute. A FITS file with
 several images is returned as an object array of the images, each with its own
 header.
 
-Alternatively, the C routines in `aolib.so` (built in the `bin` folder of
-the build folder) can be called from Python. Set the environment variable
-`MAOS_AOLIB` to the path of `aolib.so` and import `scripts/libaos.py`. It
-provides `read` and `write` that use the C implementation (with zstd
-support) as well as many routines from `lib`. The header is kept in the
-`header` attribute, and each `key=value` entry of it is also an attribute
-(e.g., `psf.DP`). Headers are passed back to C, e.g., by `write`.
+Alternatively, `read` and `write` of `scripts/libaos.py` use the C
+implementation in `aolib.so` (with zstd support) and keep the header in the
+same way; headers are passed back to C, e.g., by `write`. See
+\ref page41_python for the setup and the other routines.
 
 The PSFs saved by MAOS can be processed with:
 - `scripts/maos_psfmean.py`: `average_psf()` reads the PSFs of one file or
@@ -188,12 +185,9 @@ is running; time steps that have not been simulated yet contain NaN or 0.
       - WFV in tip/tilt modes
       - Piston/tip/tilt removed WFV
 
-    When `evl.rmax>1`, there are `(evl.rmax+1)*(evl.rmax+2)/2` rows. Row `i`
-    is the WFV with the first `i+1` Zernike modes removed:
-      - Piston removed WFV
-      - Piston/tip removed WFV
-      - Piston/tip/tilt removed WFV
-      - ...
+    When `evl.rmax>1`, there are `(evl.rmax+1)*(evl.rmax+2)/2` rows. The
+    first three rows are the same as above. Row `i>=3` is the WFV with the
+    first `i+1` Zernike modes (in Noll's order) removed.
   - `Res[1]` is no longer used and is empty.
   - `Res[2]` contains the closed loop wavefront variance in the same format as
     `Res[0]`.
@@ -211,9 +205,9 @@ is running; time steps that have not been simulated yet contain NaN or 0.
   `evl.thetay` (in arcsec). In MATLAB, use `resp{idir,k}`; in Python use
   `resp[k,idir]`.
   - `k=0`: Open loop wavefront modes. When `evl.rmax=1`, the rows are
-    piston (m), tip (rad), and tilt (rad). When `evl.rmax>1`, the rows are
-    the coefficients (m) of the orthonormalized Zernike modes in Noll's order
-    of piston/tip/tilt/...
+    piston (m), tip (rad), and tilt (rad). When `evl.rmax>1`, the first three
+    rows are the same, and row `i>=3` is the coefficient (m) of the
+    orthonormalized Zernike mode `i` in Noll's order.
   - `k=1`: Closed loop wavefront modes in the same format.
   - `k=2`: Open loop wavefront variance in the same format as `Res[0]`.
   - `k=3`: Closed loop wavefront variance in the same format as `Res[0]`.
@@ -250,6 +244,12 @@ scale, focus, etc. depending on the configuration).
   configuration. When the simulation finishes successfully, it is renamed to
   `maos_done.conf` (an older one is renamed to `maos_done.1.conf`, etc.).
   `maos_recent.conf` links to the file of the most recent run.
+
+- `maos_[HOST]_[PID].yaml`: The parameters (`parms_t`) in YAML format after
+  maos has checked and processed the configuration, including derived values,
+  in internal units (e.g., radian). Values can differ from the `.conf` file when
+  maos adjusts or disables options for the configuration. It is renamed to
+  `maos_done.yaml` with the `.conf` file, and `maos_recent.yaml` links to it.
 
 - `run_[HOST]_[PID].log`: The log file. It is renamed to `run_done.log` when
   the simulation finishes successfully, or to `run_[HOST]_[PID].err` if it
@@ -321,16 +321,20 @@ element per WFS have empty elements for WFS that do not use the feature.
 
 - `Resfsmerr_1.bin` and `Resfsmcmd_1.bin`: For each LGS WFS (or WFS with
   `powfs.dither=1`), the uplink FSM tip/tilt error and command time history in
-  radian.
+  radian. With `plot.run=1`, they are plotted in the `FSM Error` and `FSM
+  Command` pages of the `Res` tab.
 
 - `Resltpm_1.bin`: For each LGS powfs, the common path pointing mirror
   command of the laser launch telescope.
 
 - `Reszoompos_1.bin`: For LGS WFS when `sim.mffocus` is set, the trombone
-  (zoom) position.
+  (zoom) position. It is plotted in the `Trombone` page when the trombone is
+  updated during the simulation (`powfs.zoomdtrat` less than `sim.end` and a
+  nonzero `powfs.zoomgain` or `powfs.zoomgain_drift`).
 
 - `Resfocuserrs_1.bin`: For LGS WFS, the LGS focus error time history (raw
-  and high pass filtered).
+  and, when `sim.mffocus` is set, high pass filtered), as the coefficient of
+  the focus mode \f$x^2+y^2\f$ (1/m). It is plotted in the `LGS Focus` page.
 
 - `Respsdcl_hi_1.bin` and `Respsdol_hi_1.bin`: Closed loop and pseudo open
   loop PSD of the high order control computed from telemetry when
@@ -342,18 +346,23 @@ element per WFS have empty elements for WFS that do not use the feature.
   `Res` tab.
 
 - `ResCG_1.bin`: The conjugate gradient residual time history of the
-  tomography and DM fitting.
+  tomography and DM fitting. It is plotted in the `CG Residual` page when
+  either uses conjugate gradients.
 
 - `Resditheramp_1.bin`: For WFS with `powfs.dither` set, the dithering
   statistics (estimated signal amplitude and gain adjustment) at each update.
   Saved with `save.extra` or `save.dither`, as is `Resdithererr_wfs*_1.bin`,
-  the common path dithering error history.
+  the common path dithering error history. With `plot.run=1`, the ratio of
+  the measured to the applied dithering amplitude and, for CoG or pyramid WFS,
+  the gradient gain of each WFS are plotted in the `Dither N` page (N is the
+  powfs index).
 
 - `Rescn2_1.bin`: The estimated \f$r_0\f$ and \f$C_n^2\f$ profile when the
   \f$C_n^2\f$ estimation (`cn2.pair`) is enabled.
 
 - `Restwfs_1.bin`: The radial mode error measured by the truth WFS at each
-  of its outputs, when there is a truth WFS.
+  of its outputs, when there is a truth WFS. With `plot.run=1`, the RMS of
+  all modes and of spherical aberration are plotted in the `Truth WFS` page.
 
 - `telws_1.bin`: The telescope wind shake tip/tilt time series generated from
   `sim.wspsd`.
@@ -425,7 +434,7 @@ File name | Description
 `powfs0_srsa`         |The distance of each subaperture from the LLT
 `powfs0_sprint`       |Which subapertures to print
 `powfs0_sodium`       |The sodium layer profile
-`powfs0_focus`        |The additional LGS focus error time series due to sodium range variation (powfs0_llt.fnrange)
+`powfs0_focus`        |The additional LGS focus error time series due to sodium range variation (powfs0.llt.fnrange)
 `powfs0_dtf0_nominal` |The nominal of DTF for wavelength 0 (with save.setup>1)
 `powfs0_dtf0_si`      |The si of DTF for wavelength 0 (with save.setup>1)
 `powfs0_etfprep0`     |The elongation transfer function for wavelength 0 (with save.setup>2)

@@ -18,7 +18,7 @@ layers above it (this is also the \c SUBDIRS build order in \c Makefile.am):
    #dsp/#csp, #cell arrays) with BLAS, LAPACK, FFTW, and
    CHOLMOD wrappers. The functions are type generic (see
    \ref sect-type-generic).
-3. \c lib/: physics and AO building blocks reusable outside of \c maos, built
+3. \c aos/: physics and AO building blocks reusable outside of \c maos, built
    into \c libaos together with \c sys and \c math: the point and grid
    types #loc_t, #pts_t, and #map_t derived from #dmat (\c loc.c, \c map.c),
    turbulence generation,
@@ -28,11 +28,14 @@ layers above it (this is also the \c SUBDIRS build order in \c Makefile.am):
    (\c nea.c), dithering (\c dither.c), the Fourier domain preconditioner of
    the tomography (\c fdpcg.c), the configuration file parser
    (\c readcfg.c), and the plotting client (\c draw.c). Functions here take
-   basic types, not \c maos structs. \c lib/aolib.c builds \c bin/aolib.so,
+   basic types, not \c maos structs. \c aos/aolib.c builds \c bin/aolib.so,
    which is used by the Python (\c scripts/libaos.py) and Matlab interfaces.
 4. \c cuda/: GPU versions of the simulation and reconstruction, organized as
-   \c cuda/math, \c cuda/recon, and \c cuda/sim. They mirror the CPU code
-   paths and are compiled only when CUDA is found (\c USE_CUDA).
+   \c cuda/math, \c cuda/aos, \c cuda/sim, and \c cuda/recon. They mirror
+   the CPU code paths and are compiled only when CUDA is found (\c USE_CUDA).
+   \c cuda/aos mirrors \c aos/: generic GPU routines and classes made from the
+   \c aos structs (such as \c cupywfs_t for the pyramid WFS) that own their
+   GPU data and do not depend on \c maos; \c cuda/sim is the \c maos glue.
 5. \c maos/: the simulator.
 6. \c skyc/: sky coverage post processing, a separate executable with its own
    parameters (see \ref skycoverage).
@@ -97,29 +100,20 @@ documentation.
       \c sim.seeds:
         - maos_iseed() calls sim_init() to create the runtime data
           (#sim_t) and generates the frozen flow turbulence with genatm().
-        - In the parallel (\c PARALLEL=1) and serial (\c PARALLEL=0) modes,
-          maos_isim() is called for each time step from \c sim.start to
+        - maos_isim() is called for each time step from \c sim.start to
           \c sim.end. It calls \c prepare_isim() (turbulence for non frozen
           flow, sodium profile update, DM projection), then
-            - with \c PARALLEL=1, queues reconstruct(), perfevl(), and
+            - in closed loop, queues reconstruct(), perfevl(), and
               wfsgrad() to run concurrently, waits for them, then calls
               shift_grad() and filter_dm(). The GPU versions of perfevl and
               wfsgrad are queued first so that they start early.
-            - with \c PARALLEL=0 in closed loop, calls perfevl(), wfsgrad(),
+            - when \c evl.tomo is set, calls perfevl(), wfsgrad(),
               reconstruct(), shift_grad(), and filter_dm() in sequence.
-            - with \c PARALLEL=0 in open loop, calls wfsgrad(), shift_grad(),
-              reconstruct(), filter_dm(), and perfevl() in sequence.
+            - in open loop, calls wfsgrad(), shift_grad(), reconstruct(),
+              filter_dm(), and perfevl() in sequence.
             - \c postproc_isim() updates the reconstructor when requested
               (for example by Cn2 estimation or dithering).
             - print_progress() reports the progress.
-        - In the event driven mode (\c PARALLEL=2), three loops run
-          concurrently for all time steps and synchronize with each other
-          through counters:
-            - perfevl() and print_progress(),
-            - wfsgrad() and shift_grad(),
-            - reconstruct(), filter_dm(), and \c postproc_isim(), which
-              updates the reconstructor when requested (for example by Cn2
-              estimation).
         - sim_free() frees the runtime data of the seed.
     - maos_reset() and free_parms() free the remaining data.
 
@@ -141,10 +135,7 @@ In closed loop, reconstruct() uses the gradients of the previous time step
 (\c simu->reconisim is \c isim-1), which is what allows it to run concurrently
 with wfsgrad() and perfevl().
 
-\c PARALLEL is read from the environment variable \c MAOS_PARALLEL (default 1;
-see read_sim_env()). maos_setup() changes it to 0 in open loop
-(\c sim.closeloop=0) or when \c evl.tomo is set. \c PARALLEL=2 requires OpenMP
-and does not support \c sim.dmproj; otherwise it falls back to 1. The
+The
 environment variables \c MAOS_NO_WFS, \c MAOS_NO_EVL, and \c MAOS_NO_RECON
 skip the corresponding calls, which is useful for timing.
 
@@ -203,7 +194,7 @@ a parameter:
    \c powfs_common.conf.
 5. Free any allocated memory in free_parms().
 
-The configuration parser (\c lib/readcfg.c) checks the keys when it is closed
+The configuration parser (\c aos/readcfg.c) checks the keys when it is closed
 in setup_parms(): a key that is supplied by the user (on the command line or
 in a user \c .conf file) but never read is an error, and so is a key that is
 read more than once. Unused keys in the default configuration files only
@@ -238,8 +229,9 @@ tasks can be scheduled.
 \c sys/mem.h replaces \c malloc, \c calloc, \c realloc, and \c free (in C code)
 with wrappers that record every allocation when memory debugging is enabled.
 It is enabled by default in debug builds (\c --enable-debug) and can be set
-with the environment variable \c MAOS_MEM_DEBUG=1 or 0. At exit, the
-unreleased memory is printed together with the backtrace of its allocation.
+with the environment variable \c MAOS_MEM_DEBUG (0: off, 1: on, 2: on without
+the call location). At exit, the unreleased memory is printed together with
+the backtrace of its allocation (with 1).
 \c MAOS_MEM_VERBOSE=1 prints every allocation and free. Use \c mycalloc(n,
 type) and \c mymalloc(n, type) to allocate typed memory. See
 \ref page95_profiling.
@@ -277,10 +269,11 @@ goes to the terminal (unless detached) and to the log file.
 - The \c monitor (\c tools/monitor*.c, or \c monitor.html in a browser)
   connects to the schedulers on the hosts listed in \c ~/.aos/hosts, shows the
   jobs, and can kill jobs or request plots.
-- Plotting uses \c lib/draw.c. When plotting is requested (\c plot.* options or
+- Plotting uses \c aos/draw.c. When plotting is requested (\c plot.* options or
   from the monitor), \c maos sends the data over a socket to \c drawdaemon
   (\c tools/drawdaemon*.c), which is either launched locally or connected
   through the monitor and the scheduler.
 
-Configure with \c --disable-scheduler (implied by \c --enable-release) to build
-without the scheduler.
+Configure with \c --disable-scheduler (implied by \c --enable-release, and the
+default when a cluster job scheduler such as Slurm is found) to build without
+the scheduler.

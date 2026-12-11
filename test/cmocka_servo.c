@@ -16,17 +16,14 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /*
-  Tests of lib/servo.c (servo gain optimization, transfer functions, time
-  domain filtering, SHO) and the remaining parts of lib/kalman.c (SDE fitting
+  Tests of aos/servo.c (servo gain optimization, transfer functions, time
+  domain filtering, SHO) and the remaining parts of aos/kalman.c (SDE fitting
   variants, multi-rate kalman_test2).
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-9
-#endif
+#define TOL (1000*TEPS)
 
 /*Open loop transfer function of an integrator with gain g used by
   servo_calc_init for dtrat=1: Hol=g*z^-1*exp(-s*dt*(1+al))/(1-z^-1).*/
@@ -100,7 +97,7 @@ static void servo_optim_psd(void **state){
 	assert_true(P(P(gm, 0), 0)<=gmargin*1.01);
 	assert_true(P(P(gm, 0), 0)>gmargin*0.3);
 	//The residual is smaller than the input variance
-	assert_true(P(P(gm, 0), 1)<psd_inte2(psd));
+	assert_true(P(P(gm, 0), 1)<psd_inte_mat(psd));
 	dcellfree(gm);
 
 	//NULL sigma2n gives one result
@@ -144,8 +141,8 @@ static void servo_optim_type2(void **state){
 	/*The lead filter gives exactly the requested phase margin. The loop must
 	  be accepted as stable: no instability penalty in res_n and a reasonable gain.*/
 	assert_true(P(g, 0)>0.01);
-	assert_true(P(g, 4)<psd_inte2(psd));
-	assert_true(P(g, 3)<psd_inte2(psd));
+	assert_true(P(g, 4)<psd_inte_mat(psd));
+	assert_true(P(g, 3)<psd_inte_mat(psd));
 	dfree(gain);
 	dcellfree(gm);
 	dfree(sigma2n);
@@ -418,7 +415,7 @@ static void servo_test_closed_loop(void **state){
 	assert_int_equal(NX(res), 1);
 	assert_int_equal(NY(res), nstep);
 	assert_float_equal(P(res, 0), 1, 0);
-	assert_float_equal(P(res, nstep-1), 0, 1e-10);
+	assert_float_equal(P(res, nstep-1), 0, 10*TEPS);
 	dfree(res);
 	//sinusoid
 	const real f=20;
@@ -537,7 +534,7 @@ static dmat *sde_psd_table(const dmat *coeff, real df, real fmax){
 	for(long i=0; i<nf; i++){
 		P(f, i)=df*(i+1);
 	}
-	dmat *psd=sde_psd2(f, coeff);
+	dmat *psd=sde_psd_mat(f, coeff);
 	dmat *out=dnew(nf, 2);
 	for(long i=0; i<nf; i++){
 		P(out, i, 0)=P(f, i);
@@ -556,7 +553,7 @@ static void kalman_sde_psd(void **state){
 	dmat *coeff=dnew(3, 2);
 	P(coeff, 0, 0)=10; P(coeff, 1, 0)=4000; P(coeff, 2, 0)=1;
 	P(coeff, 0, 1)=20; P(coeff, 1, 1)=9000; P(coeff, 2, 1)=2;
-	dmat *psd=sde_psd2(f, coeff);
+	dmat *psd=sde_psd_mat(f, coeff);
 	dmat *psd2=dnew(100, 2);//separate modes
 	sde_psd(&psd2, f, P(coeff), 3, 2);
 	for(long i=0; i<100; i++){
@@ -568,7 +565,7 @@ static void kalman_sde_psd(void **state){
 	//order 3 path: coeff [c1 c2 c3 sigma] => sigma^2/|s^3+c1 s^2+c2 s+c3|^2
 	dmat *c3=dnew(4, 1);
 	P(c3, 0)=30; P(c3, 1)=500; P(c3, 2)=2000; P(c3, 3)=3;
-	dmat *psd3=sde_psd2(f, c3);
+	dmat *psd3=sde_psd_mat(f, c3);
 	for(long i=0; i<100; i++){
 		dcomplex s=COMPLEX(0, TWOPI*P(f, i));
 		real ref=9./pow(cabs(s*s*s+30.*s*s+500.*s+2000.), 2);
@@ -725,9 +722,9 @@ static void kalman_multirate(void **state){
 		dfree(res);
 	}
 	//kalman_update with a dcell that is not contiguous (meas->m not set)
-	kalman_t *k=sde_kalman(coeff, dthi, dtrat, mdirect, Gwfs, Cnn, NULL);
+	kalman_t *k=kalman_new(coeff, dthi, dtrat, mdirect, Gwfs, Cnn, NULL);
 	assert_non_null(k);
-	kalman_init(k);
+	kalman_reset(k);
 	dcell *meas=dcellnew(2, 1);
 	P(meas, 0)=dnew(2, 1); P(meas, 1)=dnew(2, 1);
 	P(P(meas, 0), 0)=1;
@@ -751,6 +748,14 @@ static void kalman_multirate(void **state){
 	dfree(coeff);
 }
 
+/** lowpass_coeff(): limits and the exponential smoothing coefficient. */
+static void servo_lowpass_coeff(void **state){
+	(void)state;
+	assert_float_equal(lowpass_coeff(0, 1e-3), 0, 0);
+	assert_float_equal(lowpass_coeff(-1, 1e-3), 0, 0);
+	assert_float_equal(lowpass_coeff(1000, 1e-3), 1, 0);
+	assert_float_equal(lowpass_coeff(10, 1e-3), 1-exp(-2*M_PI*0.01), 1e-12);
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(servo_optim_psd),
 	cmocka_unit_test(servo_optim_type2),
@@ -762,5 +767,6 @@ UNITTEST_MAIN(
 	cmocka_unit_test(kalman_sde_psd),
 	cmocka_unit_test(kalman_sde_fit_cov),
 	cmocka_unit_test(kalman_sde_fit_vib),
-	cmocka_unit_test(kalman_multirate)
+	cmocka_unit_test(kalman_multirate),
+	cmocka_unit_test(servo_lowpass_coeff)
 )

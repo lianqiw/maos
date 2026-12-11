@@ -18,16 +18,26 @@
 /**
    \file powfs_utils.h
 
-   Contains routines to generate mean short exposure (tip/tilt
-   removed) pixel intensities. Mostly used for LGS pixel intensity for its
-   matched filter. Structure functions from kolmogorov spectrum is used. Not
-   able to take into account outerscale yet.
-
-   \todo find ways to factor in outerscale effect (use von karman spectrum
-   instead of kolmogorov) 
+   WFS utilities that are used after setup or by other modules: the matched
+   filter and CoG references from i0 (rebuilt after sodium profile fitting),
+   the LGS elongation transfer function update, SHWFS gradients from pixel
+   intensities, the LGS spherical aberration diagnostic, and reading per-WFS
+   input files.
 */
-#ifndef AOS_POWFS_UTILS_H
-#define AOS_POWFS_UTILS_H
+#ifndef AOS_MAOS_POWFS_UTILS_H
+#define AOS_MAOS_POWFS_UTILS_H
 #include "common.h"
-void mtch_wrap(const parms_t* parms, powfs_t* powfs, const int ipowfs);
+void shwfs_model_update(const parms_t* parms, powfs_t* powfs, int ipowfs, int update);
+void setup_shwfs_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int mode, real col, real deltah, real thresh);
+void powfs_runtime_etf(powfs_t *powfs, const parms_t *parms, int ipowfs, int second, real col, real deltah);
+void powfs_runtime_etf_release(powfs_t *p, etf_t **petf);
+const shwfs_model_t *powfs_model(const powfs_t *p);
+const dcell *powfs_sanea(const powfs_t *p);
+etf_t *powfs_etfsim(const powfs_t *p);
+shwfs_model_t *powfs_model_rt(powfs_t *p);
+dcell *powfs_sanea_rt(powfs_t *p);
+int powfs_runtime_reset(const parms_t *parms, powfs_t *powfs, int ipowfs);
+void shwfs_grad_wrap(dmat **pgrad, const dcell *ints, const parms_t *parms, const powfs_t *powfs, int iwfs, int phytype);
+void lgs_wfs_sph_psd(const parms_t *parms, powfs_t *powfs, recon_t *recon, const int iwfs);
+dcell *readwfs(const char *file, const parms_t *parms, int ipowfs);
 #endif

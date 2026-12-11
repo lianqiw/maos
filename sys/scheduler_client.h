@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_SCHEDULER_CLIENT_H
-#define AOS_SCHEDULER_CLIENT_H
+#ifndef AOS_SYS_SCHEDULER_CLIENT_H
+#define AOS_SYS_SCHEDULER_CLIENT_H
 #include <stdint.h>
 #include "thread.h"
 /**
@@ -78,6 +78,15 @@ enum{
     CMD_DUMMY,	/*17. no action. for probing connection with no reply anticipated*/
 	CMD_LAUNCH,	/*18: called from maos from another machine to start a job in this machine*/
 	CMD_AUTH,	/*19: called by a TCP client to authenticate before other commands*/
+	CMD_ACTIVE,	/*20: called by monitor to report the user's activity (ACTIVE_*). Requires scheduler_version>=55*/
+};
+/*The argument of CMD_ACTIVE from monitor, or of the ACTIVE command from the browser. The
+  scheduler sends drawing requests to the monitor that the user is using. Do not modify existing values.*/
+enum{
+	ACTIVE_HIDDEN=0, /*the monitor is hidden (minimized or in a background tab)*/
+	ACTIVE_USED=1,   /*the user is using the monitor (focused, or input)*/
+	ACTIVE_PREFER=2, /*send drawing requests to this monitor for one hour, replacing that of other monitors*/
+	ACTIVE_UNPREFER=3/*cancel ACTIVE_PREFER of this monitor*/
 };
 /*Command handled by maos built-in server. Do not modify existing values.*/
 enum{
@@ -162,7 +171,7 @@ enum {
 	DRAW_ID_BIN,
 	DRAW_ID_TOT
 };
-#define scheduler_version 54
+#define scheduler_version 55
 
 extern int nhost;
 extern char **hosts;

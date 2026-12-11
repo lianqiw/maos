@@ -69,16 +69,6 @@ void tomofit(dcell** dmout, sim_t* simu, dcell* gradin){
 	if(parms->sim.idealtomo){
 		dcellfree(simu->opdr);
 	} else{	/*do tomography. */
-		int maxit=parms->tomo.maxit;
-		if(NX(parms->dbg.tomo_maxit)){
-			if(isim<NX(parms->dbg.tomo_maxit)){
-				maxit=(int)P(parms->dbg.tomo_maxit,isim);
-				recon->RL.maxit=maxit;/*update maxit information */
-				info2("Running tomo.maxit=%d\n", maxit);
-			} else{
-				error("Out of range\n");
-			}
-		}
 		TIC_tm; tic_tm;
 #if USE_CUDA
 		if(parms->gpu.tomo){
@@ -99,6 +89,11 @@ void tomofit(dcell** dmout, sim_t* simu, dcell* gradin){
 			P(P(simu->cgres,1),isim)=muv_solve(dmout, &recon->fit->FL, &recon->fit->FR, simu->opdr);
 		}
 		toc_tm("Fitting");
+	}
+	if(parms->plot.run&&(parms->tomo.alg==ALG_CG||parms->fit.alg==ALG_CG)){
+		const char *const legend[]={"Tomography", "DM Fit"};
+		draw("Res", (plot_data){.dc=simu->cgres, .maxlen=isim+1, .dx=parms->sim.dt},
+			(plot_opts_t){.xylog="nn", .legend=legend, .title="Conjugate Gradient Residual", .xlabel="Time (s)", .ylabel="Relative Residual"}, "%s", "CG Residual");
 	}
 }
 /**
@@ -314,8 +309,10 @@ static void plot_psd(const dmat *psdall, double dt, int dtrat,
 		style[imod+nmod]=default_color(imod)<<8|7; //dashed line
 	}
 	if(doplot){
-		draw("PSD", (plot_opts){.dc=psds, .xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)legs, .always=1}, "", "Frequency (Hz)", "PSD (m<sup>2</sup>/Hz)", "PSD %s", label);
-		draw("PSD", (plot_opts){.dc=cumol,.xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)(legs+nmod), .always=1 }, "", "Frequency (Hz)", "OL PSD Reverse Cumulative Integral (nm)", "Cumu %s", label);
+		draw("PSD", (plot_data){.dc=psds},
+			(plot_opts_t){.xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)legs, .title="", .xlabel="Frequency (Hz)", .ylabel="PSD (m<sup>2</sup>/Hz)", .always=1}, "PSD %s", label);
+		draw("PSD", (plot_data){.dc=cumol},
+			(plot_opts_t){.xylog="yy", .style=(nmod==1)?NULL:style, .legend=(const char *const *)(legs+nmod), .title="", .xlabel="Frequency (Hz)", .ylabel="OL PSD Reverse Cumulative Integral (nm)", .always=1}, "Cumu %s", label);
 	}
 	dcellfree(psds);
 	dcellfree(cumol);
@@ -497,27 +494,6 @@ void* reconstruct(sim_t* simu){
 		//dbg("reconstruct: evlol=%d, isim=%d. return\n",parms->sim.evlol, isim);
 		return NULL;
 	}
-	if(PARALLEL==2){
-		pthread_mutex_lock(&simu->wfsgrad_mutex);
-		while(simu->wfsgrad_isim<simu->reconisim){
-			//dbg("waiting wfsgrad_isim is %d need %d\n", simu->wfsgrad_isim, simu->reconisim);
-			//if(simu->wfsgrad_isim+1==simu->reconisim){
-			//}
-			struct timespec ts;
-			clock_gettime(CLOCK_REALTIME, &ts);
-			ts.tv_nsec+=1000000;
-			if(ts.tv_nsec>=1000000000){
-				ts.tv_sec++;
-				ts.tv_nsec-=1000000000;
-			}
-			pthread_cond_timedwait(&simu->wfsgrad_condr, &simu->wfsgrad_mutex, &ts);
-		}
-		if(simu->wfsgrad_isim>simu->reconisim){
-			error("waiting wfsgrad_isim is %d need %d\n", simu->wfsgrad_isim, simu->reconisim);
-		}
-		//dbg("ready: wfsgrad_isim is %d need %d\n", simu->wfsgrad_isim, simu->reconisim);
-		pthread_mutex_unlock(&simu->wfsgrad_mutex);
-	}
 	const int hi_output=(!parms->sim.closeloop||((isim+1>parms->step_hi)&&(isim+1-parms->step_hi)%parms->sim.dtrat_hi==0));
 	if(hi_output){
 		if(simu->gradlastcl){
@@ -528,7 +504,7 @@ void* reconstruct(sim_t* simu){
 				segment_recon(simu);
 			}
 			if(recon->cn2est){
-				cn2est_isim(simu->cn2res, recon, parms, parms->cn2.psol?simu->gradlastol:simu->gradlastcl, &simu->tomo_update);
+				cn2est_isim(simu->cn2res, &simu->icn2, recon, parms, parms->cn2.psol?simu->gradlastol:simu->gradlastcl, &simu->tomo_update);
 			}//if cn2est
 		}
 
@@ -544,7 +520,7 @@ void* reconstruct(sim_t* simu){
 		//The following takes gradin as input and computs dmrecon in dmout.
 		if(parms->recon.mvm){
 			if(parms->sim.mvmport){
-				mvm_client_recon(parms->sim.mvmsize, dmout, gradin);
+				mvm_client_recon(parms->sim.mvmsize, &simu->mvm_nscan, dmout, gradin);
 			} else
 #if USE_CUDA
 				if((parms->gpu.tomo&&parms->gpu.fit)||parms->gpu.lsr){
@@ -641,17 +617,15 @@ void* reconstruct(sim_t* simu){
 				}
 			}
 		}
-		if(parms->recon.split){
+		if(parms->recon.split==1){
+			//AHST: NGS modes are controlled by the low order loop only. MVST
+			//keeps them as its low order loop corrects the residual of the LGS
+			//tomography (GXL*opdr is subtracted in recon_split_lo()).
 			ngsmod_remove(simu, simu->dmerr);
-		}else if(parms->evl.split>1){//split ngs mode error from dmerr
+		}else if(!parms->recon.split&&parms->evl.split>1){//split ngs mode error from dmerr
 			simu->Merr_lo=simu->Merr_lo_store;
 			ngsmod_split(&simu->Merr_lo, simu, simu->dmerr);
 		}
-	}
-	if(PARALLEL==2){
-		//dbg("ready: wfsgrad_isim is %d need %d\n", simu->wfsgrad_isim, simu->reconisim);
-		atomic_add_fetch(&simu->wfsgrad_count,1);
-		pthread_cond_broadcast(&simu->wfsgrad_condw);
 	}
 	if(parms->recon.split && !parms->tomo.ahst_idealngs){//low order reconstruction
 		recon_split_lo(simu);

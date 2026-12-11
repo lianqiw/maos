@@ -1,0 +1,23 @@
+#!/bin/sh
+#Python tests of the WFS classes and bindings (test/python_wfs.py) with
+#aolib.so of this build. Run by make check (from the build folder test/).
+#PYTHON selects the interpreter (default python3), e.g., that of a virtual
+#environment with numpy and scipy (and CuPy or PyTorch to test GPU arrays).
+#Skipped (exit 77) in C++ builds and without numpy, scipy, or aolib.so.
+src=${srcdir:-$(dirname "$0")}
+py=${PYTHON:-python3}
+if grep -q '^#define USE_CPP 1' ../config.h 2>/dev/null;then
+	echo "Skipped: C++ build (CC=g++ or clang++): aolib.so and the Python bindings are not built"
+	exit 77
+fi
+aolib=$(cd ../bin 2>/dev/null && pwd)/aolib.so
+if [ ! -f "$aolib" ];then
+	echo "Skipped: $aolib is not built"
+	exit 77
+fi
+if ! "$py" -c 'import numpy, scipy' 2>/dev/null;then
+	echo "Skipped: $py with numpy and scipy is required (set PYTHON)"
+	exit 77
+fi
+#A few threads: the WFS are small, and more threads only add synchronization.
+OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} MAOS_AOLIB="$aolib" exec "$py" "$src/python_wfs.py"

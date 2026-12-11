@@ -15,12 +15,13 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_CUDA_DATA_H
-#define AOS_CUDA_DATA_H
+#ifndef AOS_CUDA_CUDATA_H
+#define AOS_CUDA_CUDATA_H
 #include <map>
 #include "../math/cumath.h"
 #include "../recon/recon.h"
 #include "perf.h"
+#include "../aos/atm.h"
 #include "wfs.h"
 #include "gpu_sim.h"
 extern int NGPU;
@@ -49,12 +50,10 @@ public:
     //Field ordering is important in destructor calling.
     Array<int> evlgpu;
     Array<int> wfsgpu;
-    dmat *atmscale; /**<Scaling of atmosphere due to r0 variation*/
     int recongpu;
-    int atm_full;   /**<Indicate whether atm is loaded in full to GPU*/
-	int atm_dtrat;  /**saves parms->atm.dtrat;*/
-	int atm_interp; /**<saves parms->atm.interp */
-	int atm_nps;    /**<saves parms->atm.nps;*/
+	int atm_iseed;  /**<seed of the atmosphere in GPU. -1 before initialization.*/
+	int atm_nx0;    /**<size of the atmosphere hosted in GPU*/
+	int atm_ny0;    /**<size of the atmosphere hosted in GPU*/
     cuperf_g perf;
     Array<cuwfs_t>wfs;
     Array<atm_prep_t>atm_prep_data;
@@ -62,13 +61,7 @@ public:
     /**
        Initialize members to zero.
     */
-    cuglobal_t():atmscale(0), recongpu(0), atm_full(0), atm_dtrat(0), atm_interp(0), atm_nps(0){
-    }
-    /**
-       Free atmscale.
-    */
-    ~cuglobal_t(){
-	    dfree(atmscale);
+    cuglobal_t():recongpu(0), atm_iseed(-1), atm_nx0(0), atm_ny0(0){
     }
 };
 /**
@@ -79,13 +72,14 @@ public:
     int igpu;
     /**<for accphi */
     curmat reserve;   /**<Reserve some memory in GPU*/
-    cumapcell atm;   /**<atmosphere: array of cumap_t */
+    cuatm_t atm;     /**<atmosphere (cuda/aos), complete or windows moved by gpu_atm2gpu()*/
 
     cumapcell dmreal;/**<DM: array of cumap_t */
     cumapcell dmproj;/**<DM: array of cumap_t */
     curmat petal_ts;   /**<Random petal piston time series (npetal*sim.end or npetal*1), see aper_t.hpetal*/
     curmat segment_ts; /**<Random segment piston/tip/tilt time series (nmod*sim.end or nmod*1), see aper_t.hseg*/
     curmat segment_cmd;/**<Segment control command (nmod*1)*/
+    curmat petal_cmd;  /**<Petal actuator command (npetal*1) of recon.petal=2*/
 	cumapcell opdr;  /**<Copied from curecon.opdr_map for evl.tomo */
     //int nps; /**<number of phase screens*/
     /*for perfevl */
@@ -99,11 +93,6 @@ public:
     /*for moao*/
     Array<cumapcell> dm_wfs;
     Array<cumapcell> dm_evl;
-    /*for mvm*/
-    curmat mvm_m;/*the control matrix*/
-    NumArray<AReal, Gpu>mvm_a; /*contains act result from mvm_m*mvm_g*/
-    NumArray<GReal, Gpu>mvm_g;/*the gradients copied from gpu*/
-    stream_t mvm_stream;
     /**
        Initialize members to zero.
     */
@@ -135,7 +124,7 @@ extern cudata_t **cudata_all;
 extern cuglobal_t *cuglobal;
 void gpu_print_mem(const char *msg);
 long gpu_get_free_mem(void);
-void gpu_mode_screen_add(curmat &opd, const cusp &hmode, const curmat &ts, const curmat *cmd, int isim, stream_t &stream);
+void gpu_mode_screen_add(curmat &opd, const cusp &hmode, const curmat &ts, int isim, Real alpha, stream_t &stream);
 /**
    Switch the current thread to the given GPU, update the cudata pointer, and
    release its reserved memory.

@@ -3,7 +3,7 @@
 %   Script that reads a tilted surface map (e.g. M3 print through) and its
 %   parameters from FNIN and writes them to FNOUT with keywords in the
 %   header, for use with ncpa.tsurf=['FNOUT'] in MAOS (see ncpa.tsurf in
-%   config/maos/sim.conf and rmap_parse_keywords in lib/map.c). MAOS projects
+%   config/maos/sim.conf and rmap_parse_keywords in aos/map.c). MAOS projects
 %   it to the pupil with m3proj.
 %
 %   Variables used if they exist in the workspace:

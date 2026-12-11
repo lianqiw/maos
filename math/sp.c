@@ -37,7 +37,7 @@ X(sp)* X(spnew)(long nx, long ny, long nzmax){
 	if(ny<0) ny=0;
 	X(sp)* sp=mycalloc(1, X(sp));
 	sp->id=M_SPT;
-	sp->pp=mymalloc((ny+1), spint);
+	sp->pp=mycalloc((ny+1), spint);//zero so that pp[ny] (number of nonzeros) is valid
 	if(nzmax>0){
 		sp->pi=mymalloc(nzmax, spint);
 		sp->px=mymalloc(nzmax, T);
@@ -102,6 +102,7 @@ X(sp)* X(spref)(const X(sp)* A){
 		atomic_add_fetch(A->nref,1);
 	}
 	memcpy(out, A, sizeof(X(sp)));
+	out->fp=NULL;//only the owner writes to and closes the file
 	return out;
 }
 /**
@@ -151,7 +152,7 @@ X(sp)* X(spdup)(const X(sp)* A){
    @return Newly allocated sparse matrix with the same dimension and capacity as A
    (content uninitialized), or NULL if A is NULL; the caller frees it.
 */
-X(sp)* X(spnew2)(const X(sp)* A){
+X(sp)* X(spnew_like)(const X(sp)* A){
 	if(!A) return NULL;
 	assert_sp(A);
 	return X(spnew)(A->nx, A->ny, A->pp[A->ny]);
@@ -645,7 +646,7 @@ X(sp)* X(2sp)(X(mat)* A, R thres){
    @param[in] b Scaling of B.
    @return Newly allocated sparse matrix; the caller frees it.
 */
-X(sp)* X(spadd2)(const X(sp)* A, T a, const X(sp)* B, T b){
+X(sp)* X(spadd_new)(const X(sp)* A, T a, const X(sp)* B, T b){
 	assert(issp(A)&&issp(B));
 	if(A->nx!=B->nx||A->ny!=B->ny){
 		error("X(sp) matrix mismatch: (%ldx%ld) vs (%ldx%ld\n",
@@ -676,7 +677,7 @@ void X(spadd)(X(sp)** A0, T alpha, const X(sp)* B, T beta){
 				X(spscale)(*A0, beta);
 			}
 		} else{
-			X(sp)* res=X(spadd2)(*A0, alpha, B, beta);
+			X(sp)* res=X(spadd_new)(*A0, alpha, B, beta);
 			X(spmove)(*A0, res);
 			free(res);
 		}
@@ -1105,7 +1106,7 @@ void X(spdroptol)(X(sp)* A, R thres){
 	if(!A) return;
 	assert_sp(A);
 	if(thres<EPS) thres=EPS;
-	R maxv=X(vecmaxabs)(A->px, A->pp[A->ny]);
+	R maxv=X(vecabsmax)(A->px, A->pp[A->ny]);
 	X(ss_droptol)(A, maxv*thres);
 }
 /**
@@ -1368,14 +1369,14 @@ X(sp)* X(spperm)(X(sp)* A, int reverse, long* pcol, long* prow){
    block sizes of bs.
 
    @param[in] A Square block diagonal sparse matrix.
-   @param[in] bs Block size.
+   @param[in] bs Block size. Must divide the size of A.
    @return Newly allocated sparse inverse, or NULL if A is NULL; the caller frees it.
 */
 X(sp)* X(spinvbdiag)(const X(sp)* A, long bs){
 	if(!A) return 0;
 	assert_sp(A);
-	if(A->nx!=A->ny||bs<=0){
-		error("Must be a square matrix and bs must be positive\n");
+	if(A->nx!=A->ny||bs<=0||A->nx%bs){
+		error("Must be a square matrix and bs must be positive and divide the size\n");
 		return NULL;
 	}
 	long nb=A->nx/bs;
@@ -1414,14 +1415,14 @@ X(sp)* X(spinvbdiag)(const X(sp)* A, long bs){
    Extract the diagonal blocks of size bs into cell arrays.
 
    @param[in] A Square block diagonal sparse matrix.
-   @param[in] bs Block size.
+   @param[in] bs Block size. Must divide the size of A.
    @return Newly allocated cell array of nx/bs dense blocks, or NULL if A is NULL; the caller frees it.
 */
 X(cell)* X(spblockextract)(const X(sp)* A, long bs){
 	if(!A) return 0;
 	assert_sp(A);
-	if(A->nx!=A->ny||bs<=0){
-		error("Must be a square matrix and bs must be positive\n");
+	if(A->nx!=A->ny||bs<=0||A->nx%bs){
+		error("Must be a square matrix and bs must be positive and divide the size\n");
 		return NULL;
 	}
 	long nb=A->nx/bs;

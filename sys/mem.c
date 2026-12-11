@@ -84,13 +84,17 @@ static size_t memalloc=0, memfree=0;
 typedef struct{
 	void *p;
 	size_t size;
+}memkey_t;
+/**Call location of an allocation, at the same index as in memkey_all.*/
+typedef struct{
 	int nfunc;
 	union{
 		char funtrace[funtrace_len];//new way of recording initial call location (not yet used)
 		void *func[DT];
 	};
-}memkey_t;
+}memtrace_t;
 memkey_t *memkey_all=NULL;
+memtrace_t *memtrace_all=NULL;//only with MEM_DEBUG=1
 unsigned int memkey_len=0; //should be all 1 at lower bits
 unsigned int memkey_thres =0;
 unsigned int memkey_maxadd=0;
@@ -100,7 +104,10 @@ unsigned int memkey_notfound=0;
    Enable or disable MEM_DEBUG. Prints the outstanding allocations if it was
    already enabled.
 
-   @param[in] enabled Nonzero to allocate the memory key table and enable MEM_DEBUG; zero to free it and disable.
+   @param[in] enabled 1: record the address, size, and call location
+   (backtrace or funtrace) of each allocation; 2: record only the address and
+   size, which is faster and uses less memory; 0: free the tables and
+   disable.
 */
 static void memkey_init(int enabled){
 	if(memkey_len){
@@ -112,10 +119,15 @@ static void memkey_init(int enabled){
 		memfree=0;
 		memkey_maxadd=0;
 		memkey_maxdel=0;
-		memkey_len=0x1FFFFFF;
-		dbg("initializing memkey_all for %u of %lu bytes\n", memkey_len, sizeof(memkey_t));
-		memkey_all=(memkey_t*)calloc_default(memkey_len+1, sizeof(memkey_t));
-		memkey_thres=memkey_len>>1;
+		const unsigned int len=0x1FFFFFF;
+		dbg("initializing memkey_all for %u of %lu bytes\n", len, sizeof(memkey_t));
+		memkey_all=(memkey_t*)calloc_default(len+1, sizeof(memkey_t));
+		if(enabled==1){
+			memtrace_all=(memtrace_t*)calloc_default(len+1, sizeof(memtrace_t));
+		}
+		memkey_thres=len>>1;
+		//publish memkey_len only after the table is ready as it enables memkey_add/del in other threads.
+		__atomic_store_n(&memkey_len, len, __ATOMIC_RELEASE);
 		MEM_DEBUG=enabled;//enable after we setup.
 	}else if(!enabled && memkey_len){
 		MEM_DEBUG=enabled;//disable before we clean up.
@@ -124,13 +136,17 @@ static void memkey_init(int enabled){
 		memkey_thres=0;
 		free(memkey_all);
 		memkey_all=0;
+		free(memtrace_all);
+		memtrace_all=0;
 	}
 	
 }
 /**
-   convert address to index. Make sure last two bits has at least 1 set
+   convert address to index. The address is shifted right until one of the
+   last two bits is set (dropping the alignment zeros) and then masked by
+   memkey_len.
 
-   @param[in] p Memory address.
+   @param[in] p Memory address. Must not be NULL, which would loop forever.
    @return Hash index into memkey_all.
 */
 static unsigned int addr2ind(void*p){
@@ -142,6 +158,14 @@ static unsigned int addr2ind(void*p){
 }
 /**
    add memory pointer to list
+
+   memkey_all is an open addressing hash table with linear probing. Starting
+   from addr2ind(p), the first empty slot is claimed with compare and swap of
+   its p field, so that it is lock free among threads. The size and, with
+   MEM_DEBUG=1, the call location (funtrace if set, otherwise the backtrace)
+   are then recorded.
+   memkey_maxadd tracks the longest probe, which bounds the search in
+   memkey_del().
 
    @param[in] p Allocated memory address.
    @param[in] size Size of the allocation in bytes.
@@ -159,18 +183,30 @@ static void memkey_add(void *p, size_t size){
 			//try to occupy slot using CAS
 			if(atomic_compare_exchange_n(&memkey_all[ind].p, &dummy, p)){//success
 				memkey_all[ind].size=size;
-				if(funtrace[0]){
-					memcpy(memkey_all[ind].funtrace, funtrace, funtrace_len);
-				} else{
+				if(memtrace_all){
+					memtrace_t *trace=&memtrace_all[ind];
+					trace->nfunc=0;//the slot may be reused
+					if(funtrace[0]){
+						memcpy(trace->funtrace, funtrace, funtrace_len);
+					} else{
 #ifndef __CYGWIN__
-					memkey_all[ind].nfunc=backtrace(memkey_all[ind].func, DT);
+						trace->nfunc=backtrace(trace->func, DT);
+#else
+						trace->funtrace[0]=0;
 #endif
-				}
-				if(counter>memkey_maxadd){
-					memkey_maxadd=counter;
-					if(memkey_maxadd>100){
-						dbg("Max try is %u for add\n", memkey_maxadd);
 					}
+				}
+				/*raise memkey_maxadd atomically: a plain update by two threads
+				  can lower it below a probe already used, so that memkey_del
+				  stops early and reports the entry as not found (and leaked).*/
+				unsigned int maxadd=__atomic_load_n(&memkey_maxadd, __ATOMIC_RELAXED);
+				while(counter>maxadd){
+					if(__atomic_compare_exchange_n(&memkey_maxadd, &maxadd, counter, 0, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED)){
+						if(counter>100){
+							dbg("Max try is %u for add\n", counter);
+						}
+						break;
+					}//else: maxadd is updated with the current value.
 				}
 				break;
 			}//else: failed, occupied by another thread. Try next slot
@@ -179,7 +215,9 @@ static void memkey_add(void *p, size_t size){
 }
 /**
    Remove memory pointer from the list. Memory allocated from exterior library
-   will not be found. We limit number of tries to avoid searching too much
+   will not be found. We limit number of tries to avoid searching too much:
+   slots from addr2ind(p) are probed up to memkey_maxadd steps (empty slots do
+   not stop the search as entries may have been removed in between).
 
    @param[in] p Memory address being freed.
    @return Size of the recorded allocation in bytes, or 0 if not found.
@@ -187,12 +225,14 @@ static void memkey_add(void *p, size_t size){
 static size_t memkey_del(void *p){
 	size_t size=0;
 	unsigned int counter=0;
-	for(unsigned int ind=addr2ind(p); counter<=memkey_maxadd ; ind=(ind+1)&memkey_len, counter++){
+	int found=0;
+	for(unsigned int ind=addr2ind(p); counter<=__atomic_load_n(&memkey_maxadd, __ATOMIC_SEQ_CST); ind=(ind+1)&memkey_len, counter++){
 		if(memkey_all[ind].p==p){//found. no race condition can occure
 			__atomic_add_fetch(&memfree, memkey_all[ind].size, MEM_ORDER);
 			atomic_sub_fetch(&memcnt, 1);
-			memkey_all[ind].p=0;
 			size=memkey_all[ind].size;
+			__atomic_store_n(&memkey_all[ind].p, (void*)0, __ATOMIC_RELEASE);//release the slot after reading size
+			found=1;
 			break;
 		}
 	}
@@ -202,8 +242,8 @@ static size_t memkey_del(void *p){
 			dbg("Max try is %u for del\n", memkey_maxdel);
 		}
 	}
-	if(counter>memkey_maxadd){
-		memkey_notfound++;
+	if(!found){
+		__atomic_add_fetch(&memkey_notfound, 1, __ATOMIC_RELAXED);
 		//dbg("%16p: unable to find after %u tries\n", p, memkey_maxadd);
 		//print_backtrace();
 	}
@@ -211,17 +251,17 @@ static size_t memkey_del(void *p){
 }
 /**
    Print memory that has been allocated but not freed (up to 50 records) along
-   with their backtrace. Used when MEM_DEBUG is enabled.
+   with their backtrace (with MEM_DEBUG=1). Used when MEM_DEBUG is enabled.
 */
 static void print_mem_debug(){
 	if(!memkey_len){
 		dbg("MEM_DEBUG was not enabled, canceled.\n");
 		return;
 	}
+	if(memkey_notfound) info3("%u memory is not found to delete.\n", memkey_notfound);
 	if(!memcnt){
 		info3("All allocated memory are freed.\n");
 	} else{
-		if(memkey_notfound) info3("%u memory is not found to delete.\n", memkey_notfound);
 		if(memalloc > memfree){
 			info3("%u (%'lu B) allocated memory not freed. \n", memcnt, (memalloc-memfree));
 		}
@@ -236,13 +276,16 @@ static void print_mem_debug(){
 				if(counter<50){
 					counter++;
 					info3("%p %9zuB", memkey_all[i].p, memkey_all[i].size);
-					if(memkey_all[i].nfunc){
-						int offset=memkey_all[i].nfunc>8?1:0;
-						if(ans||(ans=print_backtrace_symbol(memkey_all[i].func, memkey_all[i].nfunc-offset))){
+					const memtrace_t *trace=memtrace_all?&memtrace_all[i]:NULL;
+					if(trace&&trace->nfunc){
+						int offset=trace->nfunc>8?1:0;
+						if(ans||(ans=print_backtrace_symbol(trace->func, trace->nfunc-offset))){
 							info3(" %p\n", memkey_all[i].p);
 						}
-					}else if(memkey_all[i].funtrace[0]){
-						info3(" %s\n", memkey_all[i].funtrace);
+					}else if(trace&&trace->funtrace[0]){
+						info3(" %s\n", trace->funtrace);
+					}else{
+						info3("\n");
 					}
 				}else{
 					info3("Stop after %u prints\n", counter);
@@ -897,6 +940,7 @@ void *recalloc_maos(void *p0, size_t oldsize, size_t newsize){//zero out newly a
    @param[in] p Memory to free, may be NULL.
 */
 void free_maos(void *p){
+	if(!p) return;
 	size_t size=0;
 	if(memkey_len && p){
 		size=memkey_del(p);//calls free_default when marked success.
@@ -913,7 +957,7 @@ void free_maos(void *p){
    MAOS_MEM_FUNTRACE, and MAOS_LOG_LEVEL.
 */
 void read_sys_env(){
-	READ_ENV_INT(MEM_DEBUG, 0, 1);//enable memory accounting
+	READ_ENV_INT(MEM_DEBUG, 0, 2);//enable memory accounting. 1: with call location; 2: address only
 	READ_ENV_INT(MEM_VERBOSE, 0, 2);//enable verbose memory operation
 	READ_ENV_INT(MEM_FUNTRACE, 0, 1);//enable use funtrace instead of backtrace
 	READ_ENV_INT(LOG_LEVEL, -5, 5);
@@ -930,9 +974,9 @@ static void init_mem(){
 		realloc_default=(void *(*)(void *, size_t))dlsym(RTLD_DEFAULT, "realloc");
 		free_default=(void(*)(void *))dlsym(RTLD_DEFAULT, "free");
 		read_sys_env();
-		void init_process(void);
-		init_process();//call before memkey_init to avoid mem counting
 		memkey_init(MEM_DEBUG);
+		void init_process(void);
+		init_process();//after memkey_init, so that free_process() frees recorded memory
 		init_hosts();
 		//fpconsole=fdopen(dup(fileno(stdout)), "a");
 	}

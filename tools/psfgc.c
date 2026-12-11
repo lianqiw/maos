@@ -22,7 +22,7 @@
 
 #include <getopt.h>
 #include <unistd.h>
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 
 /**
    Print the usage of psfgc.
@@ -95,7 +95,7 @@ static void* psfiris_do(thread_t* info){
 	cembedd(otf, P(psf_lgs,ipsf), 0);
 	dfree(P(psf_lgs,ipsf));
 	cfftshift(otf);
-	cfft2(otf, 1);
+	cfft2(otf, -1);//OTF, peak in corner
 	double impst=exp(-pow(2*M_PI/wvl*imperr*1e-9, 2))/(ncomp*ncomp);
 	if(npix>0){
 		dmat* wvlmat=dnew(1, 1);
@@ -106,14 +106,13 @@ static void* psfiris_do(thread_t* info){
 		dtf_t* dtf=mkdtf(wvlmat, dxsa, embfac, ncomp, ncomp, npix, npix, pixsize, pixsize, pixoffx, pixoffy, blur, NULL);
 		dfree(wvlmat);
 		ccwmd(otf, P(dtf->nominal,0));
-		cfft2(otf, -1);
 		P(output,ipsf)=dnew(npix, npix);
-		dspmulcreal(P(P(output,ipsf)), P(dtf->si,0), P(otf), impst/sumpsf);
+		dtf_otf2ints(P(output,ipsf), dtf, 0, 0, otf, impst/sumpsf);
 		dtf_free(dtf);
 	} else{
-		cfft2(otf, -1);
+		cfft2(otf, 1);
 		cfftshift(otf);
-		creal2d(&P(output,ipsf), 0, otf, impst);
+		creal_to(&P(output,ipsf), 0, otf, impst);
 	}
 	char keywords[500];
 	snprintf(keywords, 500, "%s"

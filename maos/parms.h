@@ -15,9 +15,9 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef __AOS_PARMS_H__
-#define __AOS_PARMS_H__
-#include "../lib/aos.h"
+#ifndef AOS_MAOS_PARMS_H
+#define AOS_MAOS_PARMS_H
+#include "../aos/aos.h"
 /**
    \file maos/parms.h
 
@@ -37,8 +37,8 @@ typedef struct atm_cfg_t{
     real dx;    /**<sampling of turbulence screens*/
     real hmax;  /**<maximum in ht*/
     dmat *L0;     /**<outer scale. One number or one per layer*/
-    dmat *r0logpsds; /**<[alpha beta]: temporal PSD of log(r0) is beta*f^alpha. f is in hz.*/
-    dmat *r0logpsdt; /**<[alpha beta]: spatial  PSD of log(r0) is beta*f^alpha. f is in m.*/
+    dmat *r0logpsds; /**<[alpha beta]: spatial PSD of log(r0) is beta*f^alpha. f is in 1/m.*/
+    dmat *r0logpsdt; /**<[alpha beta]: temporal PSD of log(r0) is beta*f^alpha. f is in hz.*/
     dmat *ht;   /**<height of each layer*/
     dmat *wt;   /**<weight of each layer (relative strength of \f$C_n^2\f$)*/
     dmat *ws;   /**<wind speed of each layer*/
@@ -54,13 +54,10 @@ typedef struct atm_cfg_t{
     long ny;      /**<turbulence screen size along y*/
     lmat *nxn;    /**<minimum turbulence screen size to cover the meta pupil, symmetric about the optical axis*/
     long nxnmax;  /**<max of nxn*/
-    int method;   /**<0: FFT Von Karman. 1: FFT Biharmonic. 2: Fractal method.*/
-    int frozenflow;  /**<frozen flow. automatic if closeloop=1*/
-    int ninit;    /**<Initial size of the screen in fractal method. >=2*/
-    int share;    /**<0: disable sharing of atmosphere using file backend*/
+    int frozenflow;  /**<frozen flow. required if closeloop=1*/
     int r0evolve; /**<Evolve r0 according to r0logpsd*/
 	int dtrat;    /**<Only used if atm are loaded with frames that need to playback in time. */
-	int interp;   /**<Interpolation method when atm.dtrat>0. 0: stepwise(no interpolation), 1:linear, 2:sin^2.*/
+	int interp;   /**<Interpolation method when atm.dtrat>0. 0: stepwise(no interpolation), 1:linear, 2:sin^2, 3: p-chip.*/
 }atm_cfg_t;
 /**
    contains input parameters for the atmospheric reconstruction.  */
@@ -106,7 +103,7 @@ typedef struct llt_cfg_t{
     real focus;  /**<RMS focus error in nm of LLT.*/
     real ttrat;  /**<Ratio of uplink jitter to science jitter due to M2 windshake.*/
     real fcfsm;  /**<corner frequency for offloading FSM to a common path pointing mirror in LLT. 0: disabled*/
-	real dhs;    /**<Spacing of sublayers to simulate for LGS*/
+	real dhs;    /**<Total depth of sublayers to simulate for LGS. Spacing is dhs/nhs*/
     char *ttpsd;   /**<PSD of uplink beam jitter*/
     char *fnrange; /**<File contains range to sodium layer*/
     char *fnprof;  /**<File contains sodium profile*/
@@ -128,7 +125,7 @@ typedef struct llt_cfg_t{
 	int na_fit_maxit;/**<Number of iterations. 0: auto, 1 for CMF, 3 for COG. see wfsgrad.c*/
 	real na_fit_svdthres;/**<threshold for SVD inverse in sodium fitting.*/
 	real na_fit_dh;  /**<sampling in height in sodium fitting*/
-	real na_thres;   /**<altitude error threshold to move trombone, in unit of meter.*/
+	real na_thres;   /**<Not used. Altitude error threshold to move trombone, in unit of meter.*/
 
     //Computed
     lmat *i;        /**<Index into llt for this iwfs.*/
@@ -168,20 +165,20 @@ typedef struct powfs_cfg_t{
 	real misregrmax;  /**<Maximum misregistration for all wfs in this powfs. */
     char *amp;     /**<amplitude override file*/
     char *piinfile;/**<input averaged pixel intensities for matched filter. NULL to disable*/
-    char *sninfile;/**<Speckle noisy input file. NULL to disable. not used*/
+    char *sninfile;/**<Not used. Speckle noisy input file. NULL to disable.*/
     real hs;       /**<height of guide star*/
     real hc;       /**<conjugation height of WFS pupil*/
     real saat;     /**<subaperture area (normalized) threshold to drop subaperture.*/
     real safill2d; /**<subaperture lenslet throughgput. value is used  to alter amplitude map*/
     real saspherical;/**<Subaperture spherical aberration in nm RMS at best focus.*/
     real safocuspv;   /**<Subaperture focus error in nm p/v*/
-    char  *neareconfile;/**<File contains noise equivalent angle in radian^2. Contains cell array of nwfsx1.*/
+    char  *neareconfile;/**<File contains noise equivalent angle in radian. Contains cell array of nwfsx1.*/
     real nearecon; /**<NEA used in reconstruction in milli-arcsecond, sim.dtref integration time. Will be scaled by powfs.dtrat and subaperture area before use.*/
     real neasim;   /**<NEA used in simulation. -1 to use nearecon*/
-    char*  neasimfile;/**<read NEA used in simulation from file. Defined at sim.dt sampling rate, in radian. neasim must be -1*/
+    char*  neasimfile;/**<read NEA used in simulation from file. Defined at sim.dt*dtrat sampling rate, in radian. neasim must be -1*/
     real neaextra; /**<Extra NEA to add in quadrature to the NEA determined by matched filter or CoG*/
     real neamin;   /**<Minimum NEA to limit the NEA determined by matched filter or CoG*/
-    real bkgrnd;   /**<background in electron per pixel per LGS frame*/
+    real bkgrnd;   /**<background in electron per pixel at sim.dtref*/
     real bkgrndc;  /**<How much of the background in bkgrnd can be calibrated out. depends on variability.*/
     char *bkgrndfn;/**<file contains sky background/rayleigh scatter input for each subaperture in each wfs. */
     char *bkgrndfnc;/**<How much of the background in bkgrndfn can be calibrated out. depends on variability.*/
@@ -191,13 +188,13 @@ typedef struct powfs_cfg_t{
     real dsa;      /**<Size of subaperture in 1 dimension*/
     real dx;       /**<sampling of opd points in each subaperture. usually matches atmosphere sampling for LGS. may be coraser for NGS.*/
     real pixtheta; /**<size of pixel pitch along x/y or azimuthal if radial ccd. Converted to radian from user input*/
-    real radpixtheta; /**<size of pixel pitch along radial direction. -1 for square pixel*/
-    real fieldstop;/**<size of field stop in arcsec.*/
+    real radpixtheta; /**<size of pixel pitch along radial direction. 0: same as pixtheta*/
+    real fieldstop;/**<size of field stop (radian; input in arcsec).*/
 	real astscale; /**<Scale wfs.thetax and wfs.thetay.*/
     real pixoffx;  /**<offset of image center from center of detector*/
     real pixoffy;  /**<see pixoffx*/
     real sigscale; /**<scale the signal level for simulation.*/
-    real siglev;   /**<average signal level for all wfs in this powfs at dtrat=1.*/
+    real siglev;   /**<average signal level for all wfs in this powfs at sim.dtref.*/
     dmat* siglevs;  /**<signal level of each wfs in array format. 1x1 or nwfsx1 at actual dtrat. */
     real sigrecon; /**<signal level for NEA computation*/
     struct llt_cfg_t *llt;/**<configuration for LLT*/
@@ -207,7 +204,7 @@ typedef struct powfs_cfg_t{
     int type;      /**<WFS type: 0: SHWFS, 1:Pyramid WFS*/
     int step;      /**<frame to start using WFS*/
     int trs;       /**<tip/tilt removal flag. True for LGS, False for NGS*/
-    int frs;       /**Global focus removal flag. Optional for LGS, False for NGS*/
+    int frs;       /**<Global focus removal flag. Optional for LGS, False for NGS*/
     int lo;        /**<whether this is a low order wfs. False for LGS, True for NGS*/
     int skip;      /**<skip in high order tomography, for split tomo (derived parameter)*/
     int psol;      /**<Compute pseudo open loop gradients (derived parameter)*/
@@ -225,15 +222,14 @@ typedef struct powfs_cfg_t{
     int notf;      /**<PSF is extended to this size before FFT into OTF.  0 for automatic*/
     int embfac;    /**<Embed subaperture atm OPD before fft. set to 2.*/
     int nwvl;      /**<Number of wavelength. 1 for LGS, 2 for NGS J+H sensing.*/
-    int gtype_sim; /**<wfs type if not using physical optics in reconstruction.
+    int gtype_sim; /**<wfs type if not using physical optics in simulation.
 		       - 0: geometric
 		       - 1: ztilt.*/
-    int gtype_recon;/**<wfs type if not using physical optics in simulation.
+    int gtype_recon;/**<wfs type if not using physical optics in reconstruction.
 		       - 0: geometric
 		       - 1: ztilt.*/
-    int phytype_recon;/**<physical optics type for reconstruction. 1: mtch, 2: tcog, 3: MAP*/
-    int phytype_sim;  /**<physical optics type for simulation. -1 to follow phytype_recon*/
-    int phytype_sim1; /**<Save phytype_sim initial value*/
+    int phytype_recon;/**<physical optics type for reconstruction. 1: matched filter, 2: CoG*/
+    int phytype_sim;  /**<physical optics type for simulation (also 3: correlation). -1 to follow phytype_recon*/
     int phytype_sim2; /**<physical optics type after dithering update. -1 to follow phytype_sim*/
     int phystep;    /**<frame to start using physical optics.
 		       -  0: means from frame 0.
@@ -247,13 +243,11 @@ typedef struct powfs_cfg_t{
     int mtchcr;     /**<use constrained matched filter (0: disable, 1: both axis. 2: radial/x only, 3: az/y only)*/
     int mtchcpl;    /**<use coupling between r/a measure error. useful for LGS with x-y ccd.*/
     int mtchstc;    /**<shift peak in the time averaged short exposure PSF to center using fft.*/
-    int sigmatch;   /**<scale subaperture image to have the same intensity as i0. Keep false.*/
-    int mtchadp;    /**<Using adaptive matched filter. When the number of pixels
-		       in the image brighter than half maximum is more than this
-		       value, use constraint. introduced on 2011-02-21.*/
+    int sigmatch;   /**<normalize gradient by flux. 0: no, 1: per subaperture, 2: globally. -1: auto (1 for SHWFS, 2 for PWFS)*/
+    int mtchadp;    /**<Using adaptive matched filter: use constraint when FWHM>4 pixels.*/
     int mtchfft;    /**<Compute gx, gy using i0 with FFT derivative instead of PSF.*/
-    real cogthres; /**<CoG threshold, relative to max(im)*/
-    real cogoff;   /**<CoG offset to remove, relative to max(im). */
+    real cogthres; /**<CoG threshold in electron. -n: n*rne*/
+    real cogoff;   /**<CoG background in electron per pixel to remove. -n: n*rne*/
 	real cogmask;  /**<Using this threshold to setup mask for CoG based on i0*/
 	int cogcalib;   /**<Calibrate CoG gradient offset using i0. */
 	dmat* ncpa;     /**<Description of NCPA; 2xn; first row is rms in meter, second row is zernike mode or negative for power law.*/
@@ -263,7 +257,7 @@ typedef struct powfs_cfg_t{
 		       - 0: do nothing.
 		       - 1: derive gradient offset from OPD
 		       - 2: derive gradient offset(CoG) or matched filter from i0 with bias OPD*/
-    int pistatout;  /**<output time averaged short exposure image. 1: shift to center, 2: do not shift*/
+    int pistatout;  /**<output time averaged short exposure image. see pistatstc for shifting to center*/
     int pistatstart;/**<time step to compute pistatout*/
     int pistatstc;  /**<1: shift to center using fft method. 0: use geometric gradients.*/
     int psfout;     /**<output time history of low order wfs PSF. never do this for LGS.*/
@@ -275,7 +269,6 @@ typedef struct powfs_cfg_t{
     int i0save;     /**<Save time averaged subaperture images.*/
     char *i0load;   /**<load i0,gx,gy from this folder.*/
     real gradscale; /**<Scale CL gradients. For testing*/
-	//char* fndither; /**<Configuration for dither*/
     int dither;     /**<Turn on/off dithering to update centroid gain or matched filter*/
     int dither_mmd;/**<Enable multi-mode dithering. Only effective when recon.modal is set*/
 	real dither_amp; /**<Dither amplitude.*/
@@ -315,7 +308,7 @@ typedef struct wfsr_cfg_t{
 	real misregy; /**<misregistration wrt telescope pupil. shift along y */
 	real misregc; /**<misregistration wrt telescope pupil. clocking error.*/
 	real hc;    /**<conjugation height of WFS pupil is wfs.hc=powfs.hc+wfs.delta_hc (input)*/
-	real hs;      /**height of star is wfs.hs=powfs.hs+wfs.delta_hs (input)*/
+	real hs;      /**<height of star is wfs.hs=powfs.hs+wfs.delta_hs (input)*/
 	int powfs;    /**<powfs type*/
 }wfsr_cfg_t;
 /**
@@ -330,7 +323,7 @@ typedef struct wfs_cfg_t{
 	real misregy; /**<misregistration wrt telescope pupil. shift along y */
 	real misregc; /**<misregistration wrt telescope pupil. clocking error.*/
     real hc;      /**<conjugation height of WFS pupil is wfs.hc=powfs.hc+wfs.delta_hc (input)*/
-    real hs;      /**height of star is wfs.hs=powfs.hs+wfs.delta_hs (input)*/
+    real hs;      /**<height of star is wfs.hs=powfs.hs+wfs.delta_hs (input)*/
     real siglev; /**<Total signal value for all wavelength. if not specified in config, will use powfs.siglev*/
     real sigsim; /**<Signal value used for simulation at each sim.dt. (wfs.siglev*powfs.sigscale)*/
     real fitwt;  /**<Include wfs in fitting directions if corresponding wfs[iwfs].fitwt is greater than 0*/
@@ -343,7 +336,7 @@ typedef struct dm_cfg_t{
     real guard;   /**<extra DM actuator rings outside of aper.d*/
     dmat *stroke; /**<Stroke of DM (surface). OPD goes to \f$\pm\f$ stroke. nactx2 array: min and max per actuator$*/
     real iastroke;/**<Inter actuator stroke (surface)*/
-    dcell *strokescale;   /**< describes polynomials that convert opd to voltage (first cell), and voltage to opd
+    dcell *strokescale;   /**< Nx2 lookup tables that convert opd to voltage (first cell), and voltage to opd
 			    	* (second cell). The two operations has to be strict inverse of each other*/
 	real dratio;  /**<telescope diameter to DM diameter ratio (beam angle magnification factor)*/
 	real aoi;	  /**<Angle of incidence in radian for ray tracing input */
@@ -384,9 +377,9 @@ typedef struct evl_cfg_t{
     lmat *psf;      /**<1: participate in psf evaluation.*/
     lmat *psfr;     /**<1: participate in psf reconstruction telemetry*/
     int npsf;       /**<how many directions we compute psf for*/
-    int rmax;       /**<max radial mode for performance evaluation.
-                    - 0: piston only
-                    - 1: piston/tip/tilt.*/
+    int rmax;       /**<max radial order for performance evaluation (at least 1).
+                    - 1: piston/tip/tilt.
+                    - >1: also higher order Zernike modes.*/
     int nmod;       /**<Number of modes. derived from rmax. (nmax+1)*(nmax+2)/2*/
 
     int psfol;      /**<compute Open loop PSF.
@@ -394,11 +387,14 @@ typedef struct evl_cfg_t{
                     - 2: all directions and average them.*/
     int psfhist;    /**<output history of the psf (a lot of storage)*/
     int psfmean;    /**<output time averaged psf*/
-    int cov;        /**<save covairance of science OPD ,every this time step, for directions where evl.psf is 1*/
+    int cov;        /**<save covairance of science OPD ,every this time step, for directions with evl.psfr. Enables opdmean*/
     int opdmean;    /**<save science OPD time average every `evlopdmean` time steps*/
     lmat *pttr;     /**<remove p/t/t from psf. 1 number for each evl.*/
 
     int psfisim;    /**<time step to start psfmean.*/
+    real isim;      /**<time step to start averaging the performance (the
+			reported mean). <=0: sim.end/2. <1: this fraction of
+			sim.end. Set to the time step in setup_parms().*/
     lmat *psfsize;  /**<save this number of pixels of the center of the psf. 1
 			number for each wvl.*/
     real psfcrop;   /**<crop the saved time averaged PSF to the smallest centered
@@ -430,17 +426,18 @@ typedef struct tomo_cfg_t{
     int cone;        /**<use cone coordinate in xloc: keep true*/
     int cxxalg;      /**<method to compute Cxx^-1. 0: bihormonic approx. 1: inverse psd. 2: fractal*/
     int guard;       /**<guard rings of reconstruction grid ploc and xloc*/
-    int pos;         /**<over sampling factor of ploc over actuator spacing*/
-    int nxbase;      /**<Each layer xloc grid size is tomo.os*tomo.nxbase is not zero. same for ploc.*/
+    int pos;         /**<over sampling factor of ploc over atmr.dx*/
+    int nxbase;      /**<Each layer xloc grid size is atmr.os*tomo.nxbase if not zero.*/
     int piston_cr;   /**<single point piston constraint. */
 
     int ahst_wt;     /**<Weight used to compute low order model removal in AHST
-			1: remove effect on NGS WFS (not good if WFS is outside of science FoV)
-			2: remove effect on Science
-			3: Identity weighting (bad)
+			1: remove effect on NGS WFS (changed to 3 without AHST NGS control)
+			2: retired. same as 3.
+			3: Identity weighting within the aperture.
+			4: Move 2nd order modes from upper DMs to ground DM.
 		     */
-    int ahst_idealngs;/**<ideal correction on NGS modes. For skycoverage preprocessing.*/
-    int ahst_focus;   /**<1: Make magnification mode free of focus in science (only effective when sim.mffocus=1*/
+    int ahst_idealngs;/**<1: ideal correction on NGS modes. For skycoverage preprocessing. 2: close NGS mode loop with ideal measurement.*/
+    int ahst_focus;   /**<1: Make magnification mode free of focus in science. 2: also free of astigmatism.*/
 	int ahst_keepfocus;/**<keep LGS focus in ngs mode removal*/
     int alg;         /**<Tomography algorithm to solve the linear equation.\todo implement BGS, MG
 			0: Cholesky direct solve for the large matrix.  (CBS)
@@ -452,12 +449,12 @@ typedef struct tomo_cfg_t{
 			0: No preconditioner.             (CG)
 			1: Fourier Domain Preconditioner. (FDPCG)
 		     */
-    int maxit;       /**<max iterations. Usually 30 for CG, 3 for FDPCG in
-			closed loop warm restart. x10 in open loop*/
+    int maxit;       /**<max iterations. <=0: auto (see setup_parms_postproc_recon)*/
+    int maxit_auto;  /**<maxit is set automatically (tomo.maxit<=0 in the input)*/
     int cgwarm;      /**<Warm restart in CG. */
     int assemble;    /**<force assemble tomography matrix in CG*/
     int predict;     /**<test predictive control.*/
-    int ninit;       /**<like atm.ninit, the initial screen to generate from covariance directly*/
+    int ninit;       /**<like dbg.fractal_ninit, the initial screen to generate from covariance directly*/
     int splitlrt;    /**<1: low rank terms also in LHS.*/
 }tomo_cfg_t;
 /**
@@ -471,25 +468,25 @@ typedef struct fit_cfg_t{
     real tikcr;    /**<tikhonov regularization*/
     real svdthres; /**<Threshold in SVD inversion*/
     real actthres; /**<Threshold for slaving value of weakly coupled actuators*/
-    real actthres2;/**<Threshold for reducing jump across weakly coupled actuators*/
+    real actthres2;/**<Not used (lsr.actthres2 is). Threshold for reducing jump across weakly coupled actuators*/
     real fovas;      /**<FoV diameter in arcseconds*/
     int actslave;    /**<Enable slaving for non-active actuators. Useful in CBS method*/
     int actextrap;   /**<extrapolate actuator results to non-active actuators.*/
     int nfit;        /**<Number of DM fit directions */
     int lrt_piston;  /**<Piston constraint low rank term in fit coefficient matrix*/
-    int lrt_tt;      /**<differential tip/tilt constraint on two DMs or tt on upper dms.*/
+    int lrt_tt;      /**<tip/tilt constraint on upper dms.*/
     int alg;         /**<Fitting algorithm to solve the linear equation.
 			0: Cholesky direct solve for the large matrix.  (CBS)
 			1: CG or PCG.
 			2: SVD or EVD: Eigen value decompsition
 		     */
     int bgs;         /**<1: use BGS, block Gaussia Seidel then use alg to solve each block.*/
-    int precond;     /**<Preconditioner. Not available.*/
-    int maxit;       /**<max iterations. Usually 4 for CG*/
+    int precond;     /**<Not used: no preconditioner is available for fitting.*/
+    int maxit;       /**<max iterations. 0: auto: 10, x10 without warm restart*/
 	int guard;       /**<guard rings of reconstruction grid ploc*/
-    int square;      /**<using square grid on DM and ploc.*/
+    int square;      /**<using square grid on DM (aloc) and floc.*/
     int assemble;    /**<force assemble fit matrix in CG*/
-    int pos;         /**<over sampling of floc over aloc. for fitting. normally equal to tomo.pos*/
+    int pos;         /**<over sampling of floc over atmr.dx. for fitting. normally equal to tomo.pos*/
     int indoa;       /**<Index of on axis point.*/
     int cachedm;     /**<Cache DM command in intermediate plane*/
     int cachex;      /**<Cache X (xloc) in intermediate plane*/
@@ -502,7 +499,7 @@ typedef struct lsr_cfg_t{
     real tikcr;    /**<tikhonov regularization*/
     real svdthres; /**<Threshold in SVD inversion*/
     real actthres; /**<Threshold for slaving value of weakly coupled actuators*/
-    real actthres2;/**<Threshold for reducing jump across weakly coupled actuators*/
+    real actthres2;/**<lsr.actslave>1: threshold of fully active actuators forming islands (2) or for reducing jump across weakly coupled actuators (3)*/
     char  *fnreg;    /**<File containing a regularization term to add to LL.M*/
     int actextrap;   /**<extrapolate actuator results to non-active actuators .*/
     int actslave;    /**<Enable slaving for non-active actuators. Useful in CBS method*/
@@ -513,7 +510,7 @@ typedef struct lsr_cfg_t{
 			1: CG or PCG.
 			2: SVD or EVD: Eigen value decompsition
 		     */
-    int maxit;       /**<max iterations. Usually 30 for CG*/
+    int maxit;       /**<max iterations. 0: auto: 30, x10 without warm restart*/
     int cgwarm;      /**<Warm restart in CG. */
 
 }lsr_cfg_t;
@@ -530,8 +527,8 @@ typedef struct recon_cfg_t{
 						- 0: integrated tomography
 						- 1: adhoc split tomography
 						- 2: minimum variance split tomography (only valid if recon.alg=0)*/
-    int modal;       /**-2: emulate zonal, -1: zernike, 0: zonal, 1: KL modes*/
-    int psol;        /**<Use pseudo open loop gradients for wavefront reconstruction*/
+    int modal;       /**<-2: emulate zonal, -1: zernike, 0: zonal, 1: KL modes*/
+    int psol;        /**<Use pseudo open loop gradients for wavefront reconstruction. -1: auto*/
     int mvm;         /**<Use the various algorithms recon.alg to assemble a control
 						matrix to multiply to gradients to get DM commands. If
 						the algorithm needs PSOL gradient, we will have an
@@ -548,16 +545,21 @@ typedef struct recon_cfg_t{
     int twfs_radonly;/**<1: radial only, 0: all modes*/
     int twfs_offsetdm;/**<1: Offset DM error signal instead of WFS gradients*/
     real twfs_svdthres;/**<Threshold in SVD inversion of reconstructor*/
-	int petal;  	 /**1: enable petal mode control*/
+	int petal;  	 /**<petal mode control. 1: corrected with the ground DM. 2: with a petal actuator in the pupil*/
 	int petaldtrat;	 /**<how many time steps to average for petaling mode control.*/
+	real petalgain;  /**<integrator gain of petal mode control*/
 	int petalstep; 	 /**<simulation step to enable petal mode control*/
 	int petalnpsf;   /**<number of pixels (each dimension) used for petal reconstruction*/
+	int petalnrep;   /**<number of Gerchberg-Saxton iterations in petal reconstruction*/
 	int petaltt;    /**<whether include t/t modes in the reconstruction*/
+	int petalasync; /**<1: reconstruct in a background thread and apply the result when done. 0: reconstruct and apply at the step it is due (deterministic)*/
 	int segment;     /**<1: enable segment piston control with high order WFS gradients. 2: also segment tip/tilt*/
-	int segmentdtrat;/**<how many time steps to average for segment control*/
+	int segmentdtrat;/**<how many time steps to average for segment control. Converted from seconds if negative in the configuration.*/
 	int segmentstep; /**<simulation step to enable segment control*/
 	real segmentgain;/**<integrator gain of segment control*/
+	real segmentclip;/**<limit of the segment piston command in units of the shortest wavelength of the WFS used. 0: no limit*/
 	dmat *segmentprior;/**<RMS of segment piston (m) and tip/tilt (rad) assumed in the segment mode estimate*/
+	real segmentsaat;/**<subapertures with normalized area below this are not used in the segment mode estimate*/
     char **distortion_dm2wfs; /**<Distortion from DM to each WFS model used in reconstruction. Affects GA*/
     char **distortion_dm2sci; /**<Distortion from DM to each science model used in reconstruction. Affects HA*/
     char **distortion_tel2wfs;/**<Distortion from Telescope to each WFS model used in reconstruction. Affects HXW*/
@@ -572,7 +574,7 @@ typedef struct sim_cfg_t{
     real htel;       /**<Height of telescope. Used to adjust sodium profile range*/
     int start;       /**<time step to start simulation. 0*/
     int end;         /**<time step to stop simulation. exclusive*/
-    int pause;       /**<Pause at the end of every time step*/
+    int pause;       /**<Pause every this many time steps*/
     lmat *seeds;      /**<simulation seeds*/
     int nseed;       /**<How many simulation seed*/
     int closeloop;   /**<closed loop or open loop*/
@@ -596,7 +598,6 @@ typedef struct sim_cfg_t{
     real alhi;     /**<Additional latency (*sim.dt) of the high order loop besides 2 cycle delay.*/
     real allo;        /**<Additional latnecy (*sim.dt) of the low order loop*/
 
-    real aptwfs;   /**<Twfs reference vector servo coefficient.*/
     real eptwfs;   /**<Twfs reference vector servo gain.*/
     real eptsph;   /**<Twfs reference vector servo gain for spherical mode*/
     real fcttm;    /**<cross over frequency of tip/tilt split. 0 to disable ttm.*/
@@ -608,7 +609,7 @@ typedef struct sim_cfg_t{
     int mffocus;     /**<method for focus blending between LGS and LO NGS
 			- 0: no focus blending.
 			- 1: Focus blending using CL gradients, for each LGS independently.
-			- 2: Focus blending using CL gradinets, for common LGS focus only (not preferred).
+			- -1: auto: 1 with LGS, 0 otherwise.
 		     */
     int cachedm;     /**<cache dm shape on fine sampled grid matched WFS or Science grid*/
     int fuseint;     /**<fuse the high and low order integrators in split tomography */
@@ -630,12 +631,11 @@ typedef struct sim_cfg_t{
     int dtrat_lo;    /**<slower loop dtrat or common of the lower order loop.*/
     int dtrat_lofast;/**<faster loop dtrat of the lower order loop.*/
     int dtrat_lottf; /**<faster loop dtrat of the TTF WFS.*/
-    int dtrat_skip;  /**<dtrat (over sim.dt) for frame drop. Be careful when powfs.dtrat is not one.*/
     int noisy_hi;    /**<whether high order WFS is noisy*/
     int noisy_lo;    /**<whether low order WFS is noisy*/
-    real lpfocus;	/**<derived: lpfocus=2*pi*fc*sim.dthi*/
+    real lpfocus;	/**<derived: lpfocus=1-exp(-2*pi*fc*sim.dthi)*/
     real lpbias;	/**<Bias correction LPF. Use on (fast-slow) signal*/
-    real lpttm;    	/**<los path filter for ttm. derived: lpttm=2*pi*fcttm*sim.dt*/
+    real lpttm;    	/**<los path filter for ttm. derived: lpttm=1-exp(-2*pi*fcttm*sim.dt)*/
     int dmclip;      /**<derived: Need to clip actuator stroke*/
     int dmclipia;    /**<derived: Need to clip inter-actuator stroke*/
     int dmproj;      /**<derived: Need to projection atmosphere onto DMspace. */
@@ -644,7 +644,7 @@ typedef struct sim_cfg_t{
     int mvmsize;     /**<number of gradients to send each time. 0 is all.*/
     int mvmngpu;     /**<number of GPUs to use in server*/
 	char *dmadd;     /**<Containing dm vector to simulate turbulence (added to integrator output).
-			 		 	 It should be cell array (time steps) of cell arry (DMs) of vectors. Can be empty*/
+			 		 	 It should be a cell array (DMs) of matrices with one column per time step (wraps around). Can be empty*/
 }sim_cfg_t;
 typedef struct ncpa_cfg_t{
     dmat *thetax; 	/**<Coordinate for NCPA calibration (arcsec)*/
@@ -652,9 +652,9 @@ typedef struct ncpa_cfg_t{
     dmat *wt;   	/**<Weight for each point.*/
     dmat *hs;   	/**<Height of star.*/
 	int calib;  	/**<calibrate NCPA. 1: with all DMs. 2: with only ground DM.*/
-	int ttr;    	/**<Remove average t/t from NCPA for WFS. Equivalent as repositioning WFS. default 1.*/
+	int ttr;    	/**<Remove average t/t from NCPA for WFS. Equivalent as repositioning WFS.*/
 	int rmsci;  	/**<1: do not include calibration residual in science path.*/
-	int preload; 	/**<preload integrator with DM sys flat*/
+	int preload; 	/**<0: reach DM sys flat through WFS gradient bias. 1: add DM sys flat after integrator. 2: preload integrator with it*/
 	int offsetdm;   /**<Offset DM error signal instead of WFS gradients*/
     int ndir;   	/**<Number of points for NCPA calibration*/
 	char **surf;    /**<OPD surfaces*/
@@ -692,7 +692,7 @@ typedef struct plot_cfg_t{
     int opdx;        /**<Plot turbulence projected onto xloc.*/
     int psf;         /**<Plot PSF in log (1) or linear (2) mode*/
     int grad2opd;    /**<Plot gradients as reconstructed opd*/
-    int all;         /**<Enables setup, atm, run*/
+    int all;         /**<Enables setup, run, psf*/
 	real opdmax;     /**<Set zlim for OPD drawing*/
 	real gmax;       /**<Set zlim for gradient drawing*/
     real psfmin;     /**<Set zlim for psf drawing*/
@@ -703,17 +703,13 @@ typedef struct plot_cfg_t{
 typedef struct dbg_cfg_t{
     int mvstlimit;   /**<Limit number of modes controled on MVST*/
     int annular_W;   /**<Define the W0/W1 on annular aperture instead of circular*/
-    lmat *tomo_maxit; /**<if not empty, will study these maxits in open loop*/
     int tomo_hxw;    /**<1: Force use hxw always instead of ray tracing from xloc to ploc.*/
     int ecovxx;      /**<save the xx used to calculate ecov in psfr.*/
     int useopdr;     /**<use opdr in psf reconstruction*/
-    int force;       /**<Force run even if Res_${seed}.done exists*/
-    int cmpgpu;      /**<1: cpu code follows GPU implementation.*/
-    int pupmask;     /**<Testing pupil mask for NGS WFS to be within LGS volume.*/
-    int wfslinearity;/**<Study the linearity of this wfs*/
+    int cmpgpu;      /**<1: cpu code follows GPU implementation (no sim.cachedm, tomo.square=1).*/
     int nocgwarm;    /**<Disable warm restart in CG*/
     int test;        /**<Temporary any testing purpose*/
-    int dmfullfov;   /**<let DM cover full FoV (sim.fov)*/
+    int dmfullfov;   /**<1: let DM cover full FoV (sim.fov). 2: also fit over full FoV*/
     int tomo;        /**<Comparing tomography in GPU and CPU*/
     int fit;         /**<Comparing DM fitting in GPU and CPU*/
 
@@ -724,12 +720,14 @@ typedef struct dbg_cfg_t{
 
     dcell *dmoff;    /**<DM offset for simulating turbulence on the DM. dimension: ndm*nstep*/
     dcell *gradoff;  /**<Introduced additional gradient offset. dimension: nwfs*nstep*/
-    int twfsflag;    /**<use TWFS to control 0: all modes, 1: radial only*/
-	int twfsrmax;    /**<TWFS maximum zernike radial order.*/
 
     real wfs_iac;    /**<Cubic spline coupling factor for turbulence fitting onto wfs grid.*/
     int fullatm;     /**<Always copy full atm to GPU.*/
     int recon_stuck; /**<Whether to handle stuck actuator in reconstruction.*/
+    int atm_method;  /**<Turbulence screen generation. 0: FFT von Karman. 1: fractal. 2: FFT biharmonic (PSD f^-4). Other values: FFT with this PSD slope.*/
+    int fractal_ninit;/**<Initial size of the screen in the fractal method (atm_method=1). >=2*/
+    int atm_noshare; /**<1: do not share the turbulence screens between maos runs with the same seed through memory mapped cache files. Sharing saves memory but uses a different algorithm, so the screens differ.*/
+    int drop_frame;  /**<Simulate RTC dropping frames (no DM update): every this many time steps (sim.dt) if >0, or with probability 1/|drop_frame| if <0. 0: no drop. Be careful when powfs.dtrat is not one.*/
 }dbg_cfg_t;
 /**
    Configure GPU usage for different parts.
@@ -771,7 +769,7 @@ typedef struct load_cfg_t{
     char *xloc;      /**<load xloc for recon from*/
     char *ploc;      /**<load ploc for recon from*/
     char *floc;      /**<load floc for recon from*/
-    char *cxx;       /**<load laplacian from to do Cxx^-1 in tomo.*/
+    char *cxx;       /**<load laplacian (tomo.cxxalg=0) or inverse PSD (tomo.cxxalg=1) for Cxx^-1 in tomo.*/
     //char *HXF;       /**<load HXF from.*/
     char *HXW;       /**<load HXW from.*/
     //char *HA;        /**<load HA from.*/
@@ -792,9 +790,9 @@ typedef struct load_cfg_t{
    contains input parameters for saving variables.
 */
 typedef struct save_cfg_t{
-    int extra;       /**<Save extra results, namely clep, olep, cleNGSmp, etc*/
+    int extra;       /**<Save extra results, such as cleNGSmp, fsm, trombone, etc*/
 
-    int all;         /**<save absolutely everything. mainly for debugging*/
+    int all;         /**<Enables setup and run with this value*/
     int setup;       /**<save preparation matrices*/
     int recon;       /**<save reconstructor information. large*/
     int mvst;        /**<MVST computation intermediate matrices*/
@@ -810,7 +808,7 @@ typedef struct save_cfg_t{
     int dither;      /**<save estimated matched filter from dithering*/
     int gradoff;     /**<save gradient reference vector*/
     /*for WFS. Converted from scalar or vector input.
-      Scalar input: 1: both, 2: high order only, 3: lo only
+      Scalar input: applies to all WFS. Nonzero: save.
       Vector input: Equal to the number of WFS.
     */
     lmat *wfsopd;    /**<save WFS OPD:*/
@@ -819,15 +817,6 @@ typedef struct save_cfg_t{
     lmat *gradnf;    /**<save WFS noise free gradients*/
     lmat *gradpsol;  /**<save WFS PSOL gradients*/
     lmat *gradgeom;  /**<save WFS geometric gradient during physical optics simu*/
-    /*The following are derived from above. */
-    int wfsopdhi;    /**<save high order WFS OPD(derived)*/
-    int wfsopdlo;    /**<save low order WFS OPD(derived)*/
-    int intshi;      /**<save high orrder WFS integration(derived)*/
-    int intslo;      /**<save low orrder WFS integration(derived)*/
-    int gradhi;      /**<save WFS gradients for high order wfs (derived)*/
-    int gradlo;      /**<save WFS gradients for low order wfs (derived)*/
-    int gradgeomhi;  /**<save WFS geometric gradient during physical optics simulations.(derived)*/
-    int gradgeomlo;  /**<save WFS geometric gradient during physical optics simulations.(derived)*/
 
     /*Others*/
     int gcovp;       /**<output cumulative gradient covariance average every gcovp step*/
@@ -927,6 +916,7 @@ typedef struct arg_t{
 }arg_t;
 parms_t* setup_parms(const char *mainconf, const char *extracmd, int override);
 void setup_parms_gpu(parms_t *parms, int *gpus, int ngpu);
+void parms_yaml(const parms_t *parms, const char *format, ...) CHECK_ARG(2);
 void free_parms(parms_t *parms);
 /*The following are here so that we don't have to include type.h or utils.h */
 /**
@@ -948,14 +938,6 @@ enum GTYPE{//geometric WFS gradient algoirthm
     GTYPE_G=0,//G tilt: average gradient over aperture (high order WFS)
     GTYPE_Z=1,//Z tilt: zernike best fit tilt (low order WFS)
     GTYPE_TOT
-};
-enum PTYPE{//physical optics pixel processing algorithm
-    PTYPE_MF=1, //matched filter
-    PTYPE_COG=2,//COG
-    PTYPE_MAP=3,//maximum apriori (deprecated)
-    PTYPE_CORR=4,//Correlation peak first
-    PTYPE_CORRS=5, //Correlation sum first (deprecated)
-    PTYPE_TOT
 };
 
 enum NCPA_METHOD{//method to handle NCPA

@@ -103,9 +103,9 @@ static void gpu_atm2gpu_full(const mapcell* atm){
 		gpu_set(im);
 		//gpu_print_mem("atm in full");
 		if(im==0){
-			cp2gpu(cudata->atm, atm);
+			cudata->atm.set_full(atm);
 		}else{//avoids converting data again
-			Copy(cudata->atm, cudata_all[0]->atm);
+			cudata->atm.set_full(cudata_all[0]->atm);
 		}
 		//gpu_print_mem("atm out");
 	}
@@ -136,7 +136,7 @@ static long atm_nxn_gpu(const parms_t* parms, int ips){
 		const real cx=ht*parms->wfs[iwfs].thetax+scale*P(llt->ox, illt);
 		const real cy=ht*parms->wfs[iwfs].thetay+scale*P(llt->oy, illt);
 		const real r=MAX(fabs(cx), fabs(cy))+scale*llt->d*0.5;
-		const long nxl=2*(long)ceil(r/dx)+6;//6: guard like create_metapupil
+		const long nxl=2*(long)ceil(r/dx)+6;//6: guard like map_metapupil
 		if(nxn<nxl) nxn=nxl;
 	}
 	return nxn;
@@ -157,16 +157,15 @@ void gpu_atm2gpu(const mapcell* atmc, const dmat* atmscale, const parms_t* parms
 	if(!atmc) return;
 	map_t** atm=P(atmc);
 	const int nps=parms->atm.nps;
-	cuglobal->atm_dtrat=parms->atm.dtrat;
-	cuglobal->atm_interp=parms->atm.interp;
-	cuglobal->atm_nps=parms->atm.nps;
-	static int iseed0=-1;
+	int &iseed0=cuglobal->atm_iseed;
 	if(iseed0!=iseed){
-		dfree(cuglobal->atmscale);
-		if(atmscale) cuglobal->atmscale=ddup(atmscale);
+		for(int im=0; im<NGPU; im++){
+			gpu_set(im);
+			cudata->atm.set_time(atmscale, parms->atm.dtrat, parms->atm.interp, nps);
+		}
 	}
 	/*The minimum size to cover the meta-pupil*/
-	static int nx0=0, ny0=0;
+	int &nx0=cuglobal->atm_nx0, &ny0=cuglobal->atm_ny0;
 	int atm_match=1;//whether atm matches parms. mismatch happens when atm is loaded from file 
 	if(PN(atmc)!=parms->atm.nps){
 		atm_match=0;
@@ -233,14 +232,12 @@ void gpu_atm2gpu(const mapcell* atmc, const dmat* atmscale, const parms_t* parms
 	}
 	/*The atm in GPU is the same as in CPU. */
 	if(nx0==parms->atm.nx&&ny0==parms->atm.ny){
-		cuglobal->atm_full=1;
 		if(iseed0!=iseed){
 			gpu_atm2gpu_full(atmc);
 			iseed0=iseed;
 		}
 		return;
 	}
-	cuglobal->atm_full=0;
 	const real dt=parms->sim.dt;
 	const real dx=parms->atm.dx;
 
@@ -251,32 +248,13 @@ void gpu_atm2gpu(const mapcell* atmc, const dmat* atmscale, const parms_t* parms
 			cuglobal->atm_prep_data[ips].nx0=nx0;
 			cuglobal->atm_prep_data[ips].ny0=ny0;
 		}
-		for(int im=0; im<NGPU; im++){/*Loop over all GPUs. */
-			gpu_set(im);
-			cudata->atm=cumapcell(nps, 1);
-			for(int ips=0; ips<nps; ips++){
-				cudata->atm[ips].p=curmat(nx0, ny0);
-				cudata->atm[ips].nx=nx0;
-				cudata->atm[ips].ny=ny0;
-			}
-		}/*for im */
 	}/*if need_init; */
 	Array<atm_prep_t>& prep_data=cuglobal->atm_prep_data;
 	if(iseed0!=iseed){/*A new seed or initialization update vx, vy, ht, etc. */
 		iseed0=iseed;
 		for(int im=0; im<NGPU; im++){
 			gpu_set(im);
-			cumapcell& cuatm=cudata->atm;
-			for(int ips=0; ips<nps; ips++){
-			/*Do not copy over nx, ny from atm as cuatm is smaller*/
-				cuatm[ips].vx=atm[ips]->vx;
-				cuatm[ips].vy=atm[ips]->vy;
-				cuatm[ips].ht=atm[ips]->ht;
-				cuatm[ips].dx=atm[ips]->dx;
-				cuatm[ips].dy=atm[ips]->dx;
-				cuatm[ips].ox=INFINITY;/*place holder */
-				cuatm[ips].oy=INFINITY;
-			}
+			cudata->atm.init_window(atmc, nx0, ny0);
 		}
 		for(int ips=0; ips<nps; ips++){
 			if(prep_data[ips].next_atm){
@@ -332,11 +310,7 @@ void gpu_atm2gpu(const mapcell* atmc, const dmat* atmscale, const parms_t* parms
 			pthread_join(prep_data[ips].threads, NULL);
 			for(int im=0; im<NGPU; im++){
 				gpu_set(im);
-				cumapcell& cuatm=cudata->atm;
-				cuatm[ips].ox=prep_data[ips].ox;
-				cuatm[ips].oy=prep_data[ips].oy;
-				DO(cudaMemcpy(cuatm[ips](), prep_data[ips].next_atm(),
-					nx0*ny0*sizeof(Real), H2D));
+				cudata->atm.set_window(ips, prep_data[ips].next_atm(), prep_data[ips].ox, prep_data[ips].oy);
 			}/*for im */
 			prep_data[ips].next_atm.deinit();
 			/*Update next_isim. */

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_SYS_ZSTD_H
-#define AOS_SYS_ZSTD_H
+#ifndef AOS_SYS_ZSTDIO_H
+#define AOS_SYS_ZSTDIO_H
 #include <stdio.h>
 #include <stddef.h>
 /*

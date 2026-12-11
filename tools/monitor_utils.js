@@ -1,4 +1,6 @@
 "use strict"; //every variable need to be defined
+//Get host:port of the page, and set window.pcol and window.hcol to the websocket and http protocols (secure if the
+//page uses https) and window.port to ":port" if the URL has one.
 function get_hostname() {
   /*
   * We open the websocket encrypted if this page came on an
@@ -23,6 +25,7 @@ function get_hostname() {
   }
   return u;
 }
+//Short name of a host: the IP address, or the host name without the domain, protocol, and port.
 function split_hostname(hostname) {
   let host = hostname.split('://').pop().split(':')[0];
   if (/^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/.test(host)) {
@@ -31,6 +34,8 @@ function split_hostname(hostname) {
     return host.split('.')[0];
   }
 }
+//Split a job command line into arguments at spaces, keeping text within [] together, spaces around '=', and the
+//space after a single letter option (e.g., "-c file"). Spaces around '=' are then removed.
 function splitText(text) {
     const result = [];
     let current = '';

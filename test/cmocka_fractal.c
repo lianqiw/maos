@@ -22,13 +22,10 @@
   test_accuracy, test_cov, test_corner, test_part, test_stfun, test_psd or
   test_cxx and wrote the results to files.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 static const real r0=0.2;
 static const int seed=4;
 /*Structure function of Kolmogorov turbulence (m^2) at separation r.*/
@@ -127,7 +124,7 @@ static void test_accuracy(void **state){
 			dmat *Au=ddup(u);
 			fractal_do(Au, dx, r0, L0, ninit);
 			dadd(&Au, 2, Av, -3);
-			assert_float_equal(ddiff(uv, Au), 0, TOL);
+			assert_float_equal(dreldiff(uv, Au), 0, TOL);
 			//Output is an OPD: rms is of the order of r0 based turbulence
 			assert_true(sqrt(dsumsq(Av)/PN(Av))<1e-5);
 			dfree(uv); dfree(Au);
@@ -297,7 +294,7 @@ static void test_stfun(void **state){
 		for(long iy=-5; iy<=5; iy++){
 			for(long ix=-5; ix<=5; ix++){
 				real expect=pow((0.3*ix-0.4*iy)*dx, 2);
-				assert_float_equal(P(st, N+ix, N+iy), expect, 1e-10);
+				assert_float_equal(P(st, N+ix, N+iy), expect, 0.2*TEPS);
 			}
 		}
 		dfree(st);
@@ -306,16 +303,16 @@ static void test_stfun(void **state){
 	dmat *st[2]={NULL, NULL};
 	{
 		map_t *atm=mapnew(N+1, N+1, dx, dx);
-		stfun_t *data=stfun_init(N, N, NULL);
+		stfun_t *data=stfun_new(N, N, NULL);
 		for(long i=0; i<nframe; i++){
 			fractal_rand(atm->dmat, dx, INFINITY, 2, &rstat);
 			stfun_push(data, atm->dmat);
 		}
-		st[0]=stfun_finalize(data);
+		st[0]=stfun_result(data);
 		mapfree(atm);
 	}
 	{
-		stfun_t *data=stfun_init(N, N, NULL);
+		stfun_t *data=stfun_new(N, N, NULL);
 		dmat *spect=turbpsd(N, N, dx, r0, 100, 0, 0.5);
 		cmat *atm=cnew(N, N);
 		dmat *atmr=dnew(N, N);
@@ -325,7 +322,7 @@ static void test_stfun(void **state){
 			stfun_push(data, atmr);
 			stfun_push(data, atmi);
 		}
-		st[1]=stfun_finalize(data);
+		st[1]=stfun_result(data);
 		dfree(spect); cfree(atm); dfree(atmr); dfree(atmi);
 	}
 	//Exact structure function of the periodic FFT screens: 2*(R(0)-R(r)) with R=Re(FFT(spect^2)).
@@ -342,7 +339,11 @@ static void test_stfun(void **state){
 		const real Fy=P(st[0], N, N+ir)/Dt;
 		assert_true(Fx>0.7 && Fx<1.05);
 		assert_true(Fy>0.7 && Fy<1.05);
-		assert_float_equal(Fx, Fy, 0.05);//isotropy
+		//isotropy. The statistical error with nframe=200 is about 0.03 (up to
+		//0.06 in single precision, which gives a different realization from the
+		//same random numbers as the covariance of the initial grid has
+		//degenerate singular values and LAPACK returns different singular vectors).
+		assert_float_equal(Fx, Fy, 0.08);
 		//FFT screen: agrees with its own spectrum (statistical error of a few percent)
 		const real Dfft=2*creal(P(cov, 0, 0)-P(cov, ir, 0));
 		assert_float_equal(P(st[1], N+ir, N)/Dfft, 1, 0.05);

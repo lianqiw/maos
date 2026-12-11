@@ -76,6 +76,14 @@ jobs:
       name: autogen
       run: |
         cd maos && ./autogen.sh
+    - name: generated code is up to date #maos/parms_yaml_gen.h is generated from maos/parms.h
+      run: |
+        cd maos && python3 scripts/parms2yaml.py
+        git diff --exit-code maos/parms_yaml_gen.h || { echo "Run scripts/parms2yaml.py and commit maos/parms_yaml_gen.h"; exit 1; }
+    - name: config file list is up to date #docs/34_conf.md is generated from the files in config/maos
+      run: |
+        cd maos && sh scripts/conf2doc.sh
+        git diff --exit-code docs/34_conf.md || { echo "Run scripts/conf2doc.sh and commit docs/34_conf.md"; exit 1; }
     - name: configure and make
       run: |
         mkdir build && cd build
@@ -169,3 +177,28 @@ jobs:
         path: |
           */config.*
           ubsan/test/*.log
+
+  single: #single precision (--disable-double), which the other jobs do not build: the CPU math, the unit tests, and the Python bindings with float.
+    if: github.repository == 'lianqiw/maos'
+    runs-on: ubuntu-latest
+    concurrency: #a newer push to the same branch cancels this job
+      group: ${{ github.workflow }}-single-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+    - *setup
+    - *checkout
+    - *autogen
+    - name: single precision build and unit tests
+      run: |
+        mkdir single && cd single
+        ../maos/configure --enable-werror --disable-double --prefix=$(pwd)/../external --without-cuda
+        make -j8
+        make check
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: maos-linux-single
+        retention-days: 30
+        path: |
+          */config.*
+          single/test/*.log

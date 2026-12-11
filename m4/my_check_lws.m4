@@ -6,21 +6,28 @@ AC_DEFUN([MY_CHECK_LWS],[
 		save_CFLAGS="$CFLAGS"
 		LWS_LIBS="-lwebsockets"
 		m4_ifdef([PKG_PROG_PKG_CONFIG], [
-			PKG_CHECK_MODULES([LWS], [libwebsockets], [has_lws="yes" CFLAGS="$CFLAGS $LWS_CFLAGS"],[:])
+			AS_IF([test "$enable_download" != "force"], [PKG_CHECK_MODULES([LWS], [libwebsockets], [has_lws="yes" CFLAGS="$CFLAGS $LWS_CFLAGS"],[:])])
 		])
-		if test "$has_lws" = "no" ;then #then download pre-compiled library and header.
-			AC_CHECK_LIB([websockets], [lws_service], [has_lws="yes"], [has_lws="no"], [])
-			if test "$has_lws" = "no" ;then #then download pre-compiled library and header.
-				if test "$enable_binary" != "no";then
-					MY_DOWNLOAD([LIBWEBSOCKETS], [libwebsockets${libsuffix}.tar.bz2], [${prefix}])
+		if test "$has_lws" = "no" ;then
+			if test "$enable_download" != "force" ;then #skip the system library
+				AC_CHECK_LIB([websockets], [lws_service], [has_lws="yes"], [has_lws="no"], [])
+			fi
+			if test "$has_lws" = "no" ;then #compile from source. Needs cmake
+				#With TLS for https (using the certificate of the built-in server) if OpenSSL is found.
+				#Without TLS if that fails (e.g., cmake does not find the OpenSSL that configure found).
+				#HTTP3 is disabled as it requires GnuTLS instead of OpenSSL.
+				lws_ssl_list="OFF"
+				if test "$has_ssl" = 1 ;then
+					lws_ssl_list="ON OFF"
+				fi
+				for lws_ssl in $lws_ssl_list ;do
+					MY_COMPILE([LIBWEBSOCKETS], [https://github.com/warmcat/libwebsockets/archive/refs/tags/v5.1.0.tar.gz libwebsockets-5.1.0.tar.xz], [-DLWS_WITH_SSL=$lws_ssl -DLWS_WITH_HTTP3=OFF -DLWS_IPV6=OFF -DLWS_WITHOUT_TESTAPPS=ON -DLWS_WITHOUT_DAEMONIZE=ON -DLWS_WITHOUT_CLIENT=ON -DLWS_WITH_SHARED=ON -DLWS_WITH_STATIC=ON -DLWS_WITH_EXTERNAL_POLL=ON])
 					unset ac_cv_lib_websockets_lws_service
 					AC_CHECK_LIB([websockets], [lws_service], [has_lws="yes"], [has_lws="no"], [])
-				fi
-				if test "$has_lws" = "no" ;then #try to compile from source. Needs cmake
-					MY_COMPILE([LIBWEBSOCKETS], [libwebsockets.tar.bz2], [-DLWS_WITH_SSL=OFF -DLWS_IPV6=OFF -DLWS_WITHOUT_TESTAPPS=ON -DLWS_WITHOUT_DAEMONIZE=ON -DLWS_WITHOUT_CLIENT=ON -DLWS_WITH_SHARED=ON -DLWS_WITH_STATIC=ON -DLWS_WITH_EXTERNAL_POLL=ON])
-					unset ac_cv_lib_websockets_lws_service
-					AC_CHECK_LIB([websockets], [lws_service], [has_lws="yes"], [has_lws="no"], [])
-				fi
+					if test "$has_lws" = "yes" ;then
+						break
+					fi
+				done
 			fi
 		fi
 		CFLAGS="$CFLAGS $OPENSSL_INCLUDES" #system libwebsockets needs OPENSSL

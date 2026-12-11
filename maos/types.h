@@ -15,10 +15,10 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef __AOS_TYPES_H__
-#define __AOS_TYPES_H__
+#ifndef AOS_MAOS_TYPES_H
+#define AOS_MAOS_TYPES_H
 #include <pthread.h>
-#include "../lib/aos.h"
+#include "../aos/aos.h"
 /**
    \file maos/types.h
    A few run time structs
@@ -44,46 +44,42 @@ typedef struct aper_t{
     real fcp;            /**<piston correction in focus term.*/
     dcell *opdadd;       /**<All OPD surface for each evaluation direction, used for ray tracing*/
     dcell *opdbias;      /**<NCPA OPD surface for each NCPA direction, used for dm_ncpa calibration.*/
-    dsp *hpetal;         /**<Mapping from petal piston to OPD on locs (aper.petal_rms).*/
+    dsp *hpetal;         /**<Mapping from petal piston to OPD on locs (aper.petal_rms or recon.petal=2).*/
     dsp *hseg;           /**<Mapping from segment piston, then tip, then tilt to OPD on locs (aper.segment_rms or recon.segment).*/
 }aper_t;
 
 /**
-   contains the data associated with a LLT uplink path.
- */
-typedef struct llt_t{
-    loc_t *loc;          /**<The grid that defines the LLT pupil*/
-    pts_t *pts;          /**<The LLT lower left grid point location*/
-    dmat *amp;          /**<The amplitude defined on loc*/
-    dcell *mcc;          /**<modal cross coupling matrix*/
-    dcell *imcc;         /**<inverse of imcc*/
-    dcell *ncpa;         /**<The LLT surface error*/
-}llt_t;
-/**
-   contains the intensity statistics assiciated with a certain powfs for
-physical optics wfs. */
-typedef struct intstat_t{
-    cccell *fotf;       /**<The final optf before fft and multiply with si to get i0. Used for MAP tracking and wfslinearity.*/
-    dccell *sepsf;      /**<short expsoure PSF.*/
-    dcell *i0;          /**<short exposure image. nsa x nllt*/
-    dcell *gx;          /**<gradient of i0 along x*/
-    dcell *gy;          /**<gradient of i0 along y*/
-    dmat *i0sum;        /**<sum of i0 for each subaperture*/
-    dmat *i0sumsum;     /**<sum of i0sum for all subapertures*/
-    dcell *mtche;       /**<mtched filter operator along x/y, even if radpix=1*/
-	dcell *cogmask;     /**<mask for cog calculation*/
-}intstat_t;
-
+   Data of a type of WFS that change during simulation (dither_post(),
+   sim_update_sodium()). The setup data in powfs_t are not modified during
+   simulation: an updated model, NEA, or ETF is kept here and used instead of
+   the setup one when not NULL (powfs_model(), powfs_sanea(), powfs_etfsim()).
+   Reset at the start of each seed by powfs_runtime_reset(), so that nothing
+   carries over to the next seed.
+*/
+typedef struct powfs_runtime_t{
+    shwfs_model_t *model;/**<The model of the images updated from the measured i0 (copy of powfs.model when it is first modified).*/
+    dcell *sanea;       /**<The NEA updated from the measured i0 or scaled by the optical gain.*/
+    etf_t *etfsim;      /**<The ETF of the evolving sodium profile and range. May share an ETF of powfs.lgs or etfsim2.*/
+    etf_t *etfsim2;     /**<The ETF at the end of the interpolation interval. May share etfsim or an ETF of powfs.lgs.*/
+    sodium_fit_cache_t *sodium_cache;/**<Data kept by sodium_fit() for the next fitting.*/
+    int phytype_sim;    /**<Physical optics gradient type in use. Starts as powfs.phytype_sim; set to powfs.phytype_sim2 by dither_post() once i0 is measured.*/
+    int nea_update;     /**<sanea was updated by dither_post(); the reconstructor then uses it regardless of powfs.phyusenea or neareconfile (setup_recon_saneai()).*/
+    int etf_isim0;      /**<Step at which sim_update_sodium() last updated etfsim and etfsim2: start of the ETF interpolation interval.*/
+    int etf_nstep;      /**<Length of the ETF interpolation interval: etfsim2 is for step etf_isim0+etf_nstep. 0: not interpolated (see sim_etf2wt()).*/
+    real etf_col;       /**<Sodium profile column (fractional) of etfsim2.*/
+    real etf_dh;        /**<Sodium range offset (m) of etfsim2.*/
+    int modified;       /**<model or sanea was modified, so the GPU references need an update at the reset.*/
+}powfs_runtime_t;
 /**
    contains the data associated with a certain type of WFS. not
-necessarily physical optics WFS.x */
+necessarily physical optics WFS. The data of a Shack-Hartmann WFS are in the
+aos structs lenslet, det, model, and lgs (see shwfs.h); the pyramid WFS in pywfs.*/
 typedef struct powfs_t{
     /*Parameters about subapertures. */
     loc_t *saloc;       /**<lower left corner of the subaperture*/
-    pts_t *pts;         /**<records lower left-most point of each sa in a regular grid.*/
 	loc_t *loc;         /**<concatenated points for all subapertures.*/
 	loccell *loc_dm;    /**<distorted loc mapped onto DM. size: (nwfs, ndm)*/
-	loccell *loc_tel;   /**<distorted loc mapped onto pupil. size: (nwfs, 1). used for mkamp and ray trace. do not use in mkg*/
+	loccell *loc_tel;   /**<distorted loc mapped onto pupil. size: (nwfs, 1). used for loc_amp and ray trace. do not use in mkg*/
 
 	dcell *amp;     /**<The real (after misregisteration/distortion) amplitude map defined on loc. nx is powfs.nwfs or 1.*/
 	dcell *saa;     /**<The real (after misregisteration/distortion) subaperture area. same dimension as amp*/
@@ -92,51 +88,27 @@ typedef struct powfs_t{
     dmat* saasum;       /**<sum of saa*/
 	dmat* saamax;		/**<Max of subaperture area across all wfs in this powfs. */
 	dmat *saamin;       /**<Min of subaperture area across all wfs in this powfs. */
-    real areascale;   /**<1./max(area noramlized by dsa*dsa)*/
     /*NCPA */
     dcell *opdadd;      /**<Actual OPD along the common and WFS path.*/
     dsp *hpetal;        /**<Mapping from petal piston to OPD on loc. See aper_t.hpetal.*/
     dsp *hseg;          /**<Mapping from segment piston/tip/tilt to OPD on loc. See aper_t.hseg.*/
     dcell *opdbias;     /**<Calibrated OPD to compute WFS gradient bias. Usually includes opdadd and NCPA offset (if ncpa.calib=1).*/
     dcell *gradoff;    /**<Offset to grads due to ncpa, sodium profile, etc. Copied to simu->gradoff for runtime update*/
-    /*Physical optics */
-    dtf_t *dtf;         /**<array of dtf for each wvl*/
-    /*LGS Physical Optics */
-    dcell *sodium;      /**<Loaded and downsampled sodium profile from the file for simulation.*/
-    dcell* sodiumprep;  /**<Loaded and downsampled sodium profile from the file for i0 if not NULL.*/
-    etf_t *etfprep;     /**<ETF for computing short exposure matched filter.*/
-    etf_t *etfsim;      /**<ETF for simulation.*/
-    etf_t *etfsim2;     /**<Second ETF for interpolation during simulation.*/
+    /*Shack-Hartmann WFS*/
+    shwfs_lenslet_t *lenslet;/**<The lenslet array (SHWFS only).*/
+    shwfs_det_t *det;   /**<The detector (SHWFS with physical optics only).*/
+    shwfs_model_t *model;/**<The model of the subaperture images (i0) for pixel processing. NULL if not needed.*/
+    shwfs_lgs_t *lgs;   /**<The laser guide star (SHWFS with LLT only).*/
     dmat *focus;        /**<additional focus error. (llt->fnrange)*/
-    llt_t *llt;         /**<uplink aperture parameters*/
-    dccell *saimcc;     /**<inverse of p/t/t model cross coupling matrix for each subaps to compute ztilt.*/
-    dcell *srot;        /**<subaperture rotation wrt LLT*/
-    dcell *srsa;        /**<subaperture distance wrt LLT*/
-    dmat *srsamax;      /**<max of srsa for each llt.*/
-    dmat *pixoffx;      /**<Actual pixel offset wrt lenslet. Along r/a if radpix is true.*/
-    dmat *pixoffy;      /**<Actual pixel offset wrt lenslet*/
-    /*Geometric gradient */
-    dspcell *GS0;        /**<gtilt (average gradient) on ampm*/
     dcell *neasim;      /**<LL' decomposition of nea covariance matrix, with
 			   unit in radian, at dtrat, to be used in simulation
 			   for geometric wfs model.*/
-    /*Matched filter */
     lcell *sprint;      /**<indices of subapertures to print sanea*/
-    intstat_t *intstat; /**<matched filter i0 and its derivative.*/
-    dmat *dtheta;       /**<sampling of the imaging fft grid. wvl/(embfac*dxsa);*/
-    dcell *bkgrnd;      /**<wfs background image. from parms->powfs[ipowfs].bkgrndfn.*/
-    dcell *bkgrndc;     /**<wfs background image calibration. from parms->powfs[ipowfs].bkgrndfnc.*/
     //subaperture noise equivalent angles.
     dcell *sanea;       /**<computed sanea (nsa*3) for each WFS. (rad^2)*/
-    //int namp;         /**<number of amplitude maps*/
-    int pixpsax;        /**<number of detector pixels along x*/
-    int pixpsay;        /**<number of detector pixels along y*/
-    int notfx;          /**<PSF is extended to this side before computing OTF*/
-    int notfy;          /**<PSF is extended to this side before computing OTF*/
-
-    locfft_t **fieldstop;/**<For computing field stop (aka focal plane mask, spatial filter)*/
     struct pywfs_t *pywfs;/**<For pyramid WFS*/
-    struct fit_t *fit;  /**<Fit turbulence to lenslet grid. For aliasing computation.*/
+    powfs_runtime_t rt; /**<Data that change during simulation, reset at the start of each seed.*/
+    dmfit_t **fit;      /**<Fit turbulence to lenslet grid of each WFS. For aliasing computation.*/
 }powfs_t;
 
 /**
@@ -176,74 +148,11 @@ typedef struct moao_t{
     int used;         /**<Whether this MOAO is used or not*/
     loccell *aloc;      /**<Actuator grid*/
     mapcell *amap;      /**<Points to aloc->map*/
-    dspcell *HA;       /**<Propagator from this aloc to PLOC*/
-    dcell *NW;        /**<null modes and constraints*/
-    dmat *W1;         /**<Weighting matrix on PLOC. same as recon->W1*/
-    dsp *W0;          /**<Weighting matrix on PLOC. same as recon->W0*/
-    dcell *actcpl;    /**<actuator coupling factor. 0 means actuator is outside
-			 of FoV and need to be slaved.*/
-    dspcell *actslave; /**<Slaving operator for actuators not illuminated*/
+    moaofit_t *fit;     /**<The fitting operators (aos/moaofit.h): HA, NW, actslave*/
     dmat *aimcc;      /**<used for tip/tilt removal from DM commands.*/
     lcell *actstuck;  /**<stuck actuators*/
     lcell *actfloat;  /**<floating actuators*/
 }moao_t;
-/**
-   A convenient wrap of the data to embed into muv_t for applying invpsd to opds defined on xloc.
-*/
-typedef struct invpsd_t{
-    dcell *invpsd;    /**<inverse of the turbulence PSF*/
-    ccell *fftxopd;   /**<temporary array to apply inverse PSD in Fourier domain.*/
-    loccell *xloc;     /**<points to recon->xloc*/
-    int     square;    /**<whether opd is on square xloc or not.*/
-}invpsd_t;
-/**
-   A convenient wrap of the data to embed into muv_t for applying fractal
-   regularization to opds defined on xloc.
- */
-typedef struct fractal_t{
-    dcell *xopd;      /**<A square array to embed x on xloc into for fractal */
-    loccell *xloc;      /**<points to recon->xloc*/
-    const real *wt;  /**<weight of each layer*/
-    real  r0;        /**<The Fried parameter*/
-    real  L0;        /**<The outer scale*/
-    real  scale;     /**<An additional scaling factor*/
-    long   ninit;      /**<The initial size to do with covariance matrix. 2 is minimum*/
-}fractal_t;
-/**
-   Holding parameters for DM fitting.
- */
-typedef struct fit_t{
-    //Input data from recon and parms. Do not free.
-    loccell *xloc;     /**<Input grid for DM fitting*/
-    loc_t   *floc;     /**<intermediate pupil plane grid. */
-    loccell *aloc;     /**<Destination grid (DM actuator)*/
-	dcell *amod;	   /**<recon->amod.*/
-    dsp  *W0;          /**<floc weighting for circle of diam aper.d*/
-    dmat *W1;          /**<floc weighting for circle of diam aper.d*/
-    dmat *thetax;      /**<DM fitting directions*/
-    dmat *thetay;      /**<DM fitting directions*/
-    dmat *wt;          /**<DM fitting weights*/
-    dmat *hs;          /**<DM fitting GS height*/
-    lcell *actstuck;
-    lcell *actfloat;
-    //Flags
-    char **misreg;
-    fit_cfg_t flag;
-    int notrecon;      /**<Not for reconstruction*/
-    int isref;         /**<Do not free generated data if isref is set*/
-	int modal;		   /**<Modal reconstruction*/
-    //Generated data
-    dspcell *HXF;      /**<ray tracing propagator from xloc to floc for fitting directions.*/
-    cell *HA;       /**<ray tracing from aloc or amod to floc for fitting directions.*/
-    dcell *actcpl;
-    dspcell* actextrap; /**<actuator interpolation*/
-    dspcell *actslave;  /**<force slave actuators to have similar value to active neighbor ones.*/
-    dcell *NW;         /**<null modes for DM fit.*/
-
-    muv_t FR;          /**<DM fit right hand size matrix, solve FL*x=FR*y*/
-    muv_t FL;          /**<DM fit left hand size matrix*/
-
-}fit_t;
 
 /**
    contains data related to wavefront reconstruction and DM fitting. */
@@ -282,7 +191,7 @@ typedef struct recon_t{
 	dcell *amodpinv;   /**<Pinv of amod */
     lmat *anmod;       /**<Sizeof of amod*/
 
-    fit_t *fit;        /**<Holding data and parameters for DM fitting.*/
+    dmfit_t *fit;      /**<Holding data and parameters for DM fitting.*/
 
     dcell *aimcc;      /**<used for tip/tilt removal from DM commands.*/
     dsp *W0;          /**<floc weighting for circle of diam aper.d*/
@@ -293,6 +202,9 @@ typedef struct recon_t{
     invpsd_t *invpsd;  /**<data to apply inverse of psf to opd on xloc*/
     fractal_t *fractal;/**<data to apply fractal regularization on opd on xloc*/
     fdpcg_t *fdpcg;    /**<fdpcg preconditioner data.*/
+    tomo_op_t tomo;    /**<Inputs of the tomography operators (aos/tomo.h, the Mfun of RL and RR), referencing recon; set by setup_recon_tomo_op()*/
+    dcell *tomo_wfs;   /**<hs, thetax, thetay, misregx, misregy, misregc, delay of each WFS and the wind velocity vx, vy of each layer (prediction), referenced by tomo*/
+    lmat *tomo_skip;   /**<WFS skipped in tomography, referenced by tomo*/
     dspcell *GP;        /**<Gradient operator from HXW. GX=GP*H for each wfs..*/
     dspcell *HXW;       /**<Ray tracing operator from xloc to ploc for all WFS.*/
     dspcell *HXWtomo;   /**<Like GXtomo*/
@@ -330,6 +242,8 @@ typedef struct recon_t{
     dcell *ecnn;       /**<covairance of Hx*(E*Cnn*E^t)*Hx^t: noise propagation to science.*/
     dmat *neam;        /**<subaperture averaged nea for each wfs*/
     real neamhi;     /**<average of neam for high order wfs.*/
+    int nea_update;  /**<saneai and the control matrices were rebuilt in this seed with the NEA updated by dither_post() (sim_t.tomo_update=2); restored at the start of the next seed.*/
+    int cn2_update;  /**<the tomography regularization was updated in this seed with the estimated Cn2 profile (sim_t.tomo_update=1); restored at the start of the next seed.*/
     real sigmanlo;   /**<Wavefront error (m^2) due to noise for lo order.*/
     real sigmanhi;   /**<Wavefront error (m^2) due to noise for high order. Needs to multiply with simu->gradscale^2.*/
 
@@ -358,12 +272,7 @@ typedef struct recon_t{
 
 	//for petal mode mitigation using phase retrieval
 	petal_t **petal;   /**<Petaling mode reconstruction tools.*/
-	dsp *apetal;       /**<Petal mode defined at the ground DM*/
-	//for segment control with pseudo open loop gradients
-	dspcell *GSseg;    /**<Segment p/t/t modes to gradients of each high order reconstruction WFS (NULL for others).*/
-	spchol *RSseg;     /**<Cholesky factor of the segment mode normal matrix.*/
-	dmat *segglb;      /**<Global piston, tip, tilt, and focus in segment mode space (3nseg*4).*/
-	dmat *segglbr;     /**<Projection to the global modes (4*3nseg). segglb*segglbr*m is the global component of m.*/
+	dsp *apetal;       /**<Petal mode defined at the ground DM (recon.petal=1)*/
 
     //For common path dithering
     dcell *dither_m;   /**<The dither mode added to DM command (ndm*1)*/
@@ -452,8 +361,10 @@ typedef struct wfsints_t{
     const dmat *gradref;
     const dmat *opd;
     const dmat *lltopd;
+    shwfs_ints_work_t **work;/**<Work space of shwfs_ints() for each thread partition (thread_t.ithread), kept to avoid allocating the arrays (and creating their FFT plans) at each step.*/
+    int nwork;   /**<Number of work spaces (thread partitions).*/
     int iwfs;
-    int isim;
+    real etf2wt; /**<Weight of etfsim2 in the ETF interpolation (sim_etf2wt()).*/
 }wfsints_t;
 /**
   data for dithering statistics collection
@@ -468,16 +379,7 @@ typedef struct dither_t{
     real a2me;   /**<measured dither amplitude*/
     dmat *a2mv;  /**<input dither amplitude per mode*/
     dmat *a2mev;  /**<measured dither amplitude per mode*/
-    //For matched filter
-    dcell *imb;   /**<accumulated im*/
-    dcell *imx;   /**<accumulated cos()*im */
-    dcell *imy;   /**<accumulated sin()*im */
-    dcell *i0;    /**<accumulated imb for matched filter*/
-    dcell *gx;    /**<accumulated imx for matched filter*/
-    dcell *gy;    /**<accumulated imy for matched filter*/
-    //For CoG
-    dmat *ggm;    /**<Accumulated cos()*tt_x and sin()*tt_y*/
-    dmat *gg0;    /**<Averaged ggm*/
+    dither_acc_t acc;/**<Accumulated images (matched filter i0, gx, gy) and gradients (CoG gain gg0).*/
     //For DM dithering
     dcell *mr;    /**<Mode reconstructed from actuator and gradients*/
 }dither_t;
@@ -497,6 +399,18 @@ typedef struct {
 /**
    contains all the run time data struct.
 */
+/**
+   Copy of a stored time history in the line format of draw() for plotting with
+   plot_ts(). Allocated at the first draw and kept for the simulation so that no
+   memory is allocated at each step.
+*/
+typedef struct plot_ts_t{
+    dcell *lines;        /**<One line (nsim*1) for each plotted row of each WFS.*/
+    char *names;         /**<Storage of the legend strings.*/
+    const char **legend; /**<Legend of each line.*/
+    int nstep;           /**<Number of steps copied to lines.*/
+}plot_ts_t;
+typedef struct segment_t segment_t;/**<Segment control (recon.segment), defined in segment_utils.c.*/
 typedef struct sim_t{
     /*A few data structs generated in beginning of simulation*/
     /*random stream. We maintain separate random streams for each purpose,
@@ -525,12 +439,16 @@ typedef struct sim_t{
     dmat *segment_ts;   /**<Random segment piston/tip/tilt time series (nmod*sim.end or nmod*1), see aper_t.hseg*/
     dmat *segment_cmd;  /**<Segment actuator command (nmod*1) from segment control. The applied OPD is ts-cmd.*/
     dmat *segment_cmd_add; /**<Pending addition to segment_cmd from segment_recon(). Applied by filter_cl(). Protected by dmadd_mutex.*/
-    dcell *segment_gacc; /**<Accumulated pseudo open loop gradients of each reconstruction WFS for segment control.*/
-    lmat *segment_nacc;  /**<Number of accumulated gradients of each reconstruction WFS.*/
-    dcell *segment_hist; /**<Time history of segment control estimate and command RMS for plotting.*/
-    int segment_hist_isim;/**<Last step recorded in segment_hist.*/
+    segment_t *segment; /**<Segment control (recon.segment), see segment_new().*/
     dcell *gain_hist;    /**<Time history of the high and low order loop gains updated by recon.psd, for plotting.*/
     int gain_hist_isim;  /**<Last step recorded in gain_hist.*/
+    dcell *twfs_hist;    /**<Time history of the truth WFS measurement RMS for plotting.*/
+    int twfs_hist_isim;  /**<Last step recorded in twfs_hist.*/
+    plot_ts_t plot_lgsfocus; /**<For plotting LGSfocusts.*/
+    plot_ts_t plot_fsmerr;   /**<For plotting save->fsmerrs.*/
+    plot_ts_t plot_fsmcmd;   /**<For plotting save->fsmcmds.*/
+    dccell *dither_hist; /**<Time history of the dithering amplitude ratio and gain of each powfs for plotting.*/
+    int *dither_hist_isim;/**<Last step recorded in dither_hist of each powfs.*/
 
     /*WFS data for each time step. Each has a cell for each wfs*/
     dcell *wfsopd;     /**<WFS Ray tracing result*/
@@ -545,6 +463,7 @@ typedef struct sim_t{
     dcell *gradlastcl; /**<cl grad from last time step, for reconstructor*/
     dcell *gradlastol; /**<psol grad from last time step, for reconstructor*/
     dcell *cn2res;     /**<Cn2 Estimation Result*/
+    int icn2;          /**<Number of Cn2 estimations saved in cn2res*/
     dcell *gradoff;    /**<Offset to grads to subtract from measurement. */
     dcell *gradoffacc; /**<Accumulates gradoff to determine its average*/
     dcell *gradoffdrift;/**<for drift control*/
@@ -568,13 +487,16 @@ typedef struct sim_t{
 	dcell *petal_hist; /**<Time history of petal estimator output for plotting.*/
 	int petal_hist_isim;/**<Last step recorded in petal_hist.*/
 	dmat *petal_ts;    /**<Random petal piston time series (npetal*sim.end or npetal*1), see aper_t.hpetal*/
-	dmat *petal_cmd;   /**<Accumulated petal control command in petal modes (m), for plotting. Protected by dmadd_mutex.*/
+	dmat *petal_cmd;   /**<Accumulated petal control command in petal modes (m). With recon.petal=2, the petal actuator command: the applied OPD is ts-cmd. Protected by dmadd_mutex.*/
+	dmat *petal_cmd_add; /**<Pending addition to petal_cmd from petal_recon(). Applied by filter_cl(). Protected by dmadd_mutex.*/
 	dcell *petal_dm;  /**<Petal DM offset. Used by petal_recon() only.*/
 	pthread_t petal_thread; /**<Background petal reconstruction thread.*/
 	int petal_running;/**<petal_thread is launched and not yet joined.*/
 	int petal_done;   /**<Set by petal_thread when finished. Accessed atomically.*/
 	int petal_due;    /**<Bit mask of petal_i0 rows that are due for reconstruction.*/
 	int petal_isim;   /**<Step at which petal_thread is launched.*/
+	lmat *petal_nacc; /**<Number of WFS frames accumulated in petal_i0 for each row.*/
+	int petal_istart;  /**<First step whose WFS frames are accumulated: frames before the last petal correction reaches the WFS are discarded.*/
 	dcell *dmint_add; /**<Pending addition to dmint from petal_recon(). Applied by filter_cl(). Protected by dmadd_mutex.*/
     /*Tomography*/
     dcell *opdr;       /**<reconstructed OPD defined on xloc in tomography output.*/
@@ -660,11 +582,13 @@ typedef struct sim_t{
     dmat  *evlopdground;  /**<evaluation opd for ground layer turbulence to save ray tracing.*/
     dcell *evlpsfmean;    /**<science field psf time average*/
     dcell *evlpsfolmean;  /**<science field OL PSF time averging*/
+    dcell *evlopdol;      /**<OL OPD of each direction for evl.psfol=2 in CPU, added in order by perfevl_ol()*/
     dcell *evlopdcov;     /**<science field opd covariance*/
 
     dmat *evlopdcovol;   /**<science field opd covariance (open loop)*/
     dmat *evlopdmeanol;  /**<science field opd mean (open loop)*/
     dcell *evlpsfmean_ngsr;    /**<science field psf time average with NGS mode removed.*/
+    dmat *psfstrehl;      /**<Strehl ratio of the latest saved time averaged PSF (nwvl x 2): closed loop of the first direction with evl.psf, and open loop. NAN if not computed. See evl_psf_strehl().*/
     dcell *evlopdcov_ngsr;     /**<science field opd covariance with NGS mode removed.*/
     dcell *evlopdmean_ngsr;    /**<science field opd mean with NGS mode removed.*/
 
@@ -708,7 +632,7 @@ typedef struct sim_t{
     thread_t **evl_prop_atm;
     thread_t **evl_prop_dm;
 
-    wfsints_t *wfs_intsdata;  /**<wrap of data for wfsints.c*/
+    wfsints_t *wfs_intsdata;  /**<wrap of data for wfsints()*/
     thread_t **wfs_ints;     /**<wrap of wfs_intsdata for threaded processing*/
 
     thread_t *wfsgrad_pre;  /**to call wfsgrad_iwfs or gpu_wfsgrad_queue in threads.*/
@@ -735,6 +659,7 @@ typedef struct sim_t{
     int wfsisim;       /**<record current simulations step for wfs.*/
     int perfisim;      /**<record current simulations step for pefevl.*/
     int reconisim;     /**<The time step for the gradlast data struct. =isim for OL, =isim-1 for CL*/
+    long nclip_max;    /**<Maximum number of DM actuators clipped by stroke so far, for printing.*/
     wfsflags_t *wfsflags;/**<Runtime flags for each wfs*/
     /*maintain pointer of other structs for use in thread functions.*/
     const parms_t *parms; /**<pointer to parms*/
@@ -742,20 +667,12 @@ typedef struct sim_t{
     recon_t *recon;    /**<pointer to recon*/
     powfs_t *powfs;    /**<pointer to powfs*/
     real last_report_time;/**<The time we lasted reported status to the scheduler.*/
+    real last_save_time;/**<The time we last saved the results periodically.*/
+    int report_nstep;  /**<Print progress every this many steps.*/
+    int diverge_count; /**<Number of consecutive steps that the loop is diverging.*/
+    int mvm_nscan;     /**<Number of gradients sent each time by mvm_client_recon() when scanning sizes.*/
     int tomo_update;   /**<Triggering setup_recon_tomo_upate*/
     int pause;         /**<pause simulation every this many steps. Copies from sim.pause*/
-    //For synchronization. perfevl and wfsgrad waist for dmreal to be updated.
-    //reconstruct waist for gradients to be available.
-    int dmreal_isim;//which isim this dmreal is valid for
-    unsigned int dmreal_count;//how many time this dmreal has been consumed (parms->evl.nevl + parms->nwfs)
-    pthread_cond_t dmreal_condr;
-    pthread_cond_t dmreal_condw;
-    pthread_mutex_t dmreal_mutex;
-    int wfsgrad_isim;//which isim this wfsgrad is from
-    unsigned int wfsgrad_count;//how many times this wfsgrad has been consumed.
-    pthread_cond_t wfsgrad_condr;
-    pthread_cond_t wfsgrad_condw;
-    pthread_mutex_t wfsgrad_mutex;
     pthread_mutex_t dmadd_mutex;//protects dmoff and dmint_add, which are updated by wfsgrad (twfs_recon, petal_recon) and used by filter_cl().
 
 }sim_t;

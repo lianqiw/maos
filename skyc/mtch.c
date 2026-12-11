@@ -23,42 +23,21 @@
 */
 /**
    Compute pixel intensity i0, and gradient of pixel intensity gx, gy from the
-   PSF. The results are accumulated into i0, gx, gy.
-   \todo merge this file with maos/mtch.c and put in lib folder.
+   PSF with dtf_otf2i0g(). The results are accumulated into i0, gx, gy.
 
    @param[in,out] i0 Pixel intensity, accumulated.
    @param[in,out] gx Gradient of pixel intensity along x, accumulated. Used only if deriv is set.
    @param[in,out] gy Gradient of pixel intensity along y, accumulated. Used only if deriv is set.
    @param[in] psf PSF with peak in the corner.
-   @param[in] dtf Detector transfer function and sampling matrix.
+   @param[in] dtf Detector transfer function (mkdtf()).
    @param[in] deriv Whether to compute gx and gy.
 */
-void psf2i0gxgy(dmat* i0, dmat* gx, dmat* gy, dmat* psf, dtf_s* dtf, int deriv){
-	cmat* otf=cnew(psf->nx, psf->ny);
-	cmat* otfsave=0;
-	ccpd(&otf, psf);//loaded psf has peak in corner 
+void psf2i0gxgy(dmat* i0, dmat* gx, dmat* gy, const dmat* psf, const dtf_t* dtf, int deriv){
+	cmat* otf=NULL;
+	ccp_real(&otf, psf);//loaded psf has peak in corner
 	cfft2i(otf, -1);//turn to OTF, peak in corner.
-	ccwm(otf, dtf->nominal);//apply pixel transfer function
-	if(deriv){
-		ccp(&otfsave, otf);//save for later
-	}
-	cfft2(otf, 1);//convert otf back to psf space
-	dspmulcreal(P(i0), dtf->si, P(otf), 1);//sample psf to detectors.
-	if(deriv){
-		ccp(&otf, otfsave); //copy back otf
-		//apply derivative.
-		for(int iy=0; iy<otf->ny; iy++){
-			for(int ix=0; ix<otf->nx; ix++){
-				P(otf, ix, iy)*=P(dtf->U,ix);
-				P(otfsave, ix, iy)*=P(dtf->U,iy);
-			}
-		}
-		cfft2(otf, 1);
-		cfft2(otfsave, 1);
-		dspmulcreal(P(gx), dtf->si, P(otf), 1);
-		dspmulcreal(P(gy), dtf->si, P(otfsave), 1);
-		cfree(otfsave);
-	}
+	ccwmd(otf, P(dtf->nominal, 0));//apply pixel transfer function
+	dtf_otf2i0g(i0, deriv?gx:NULL, deriv?gy:NULL, dtf, 0, 0, otf, 0, 1);
 	cfree(otf);
 }
 

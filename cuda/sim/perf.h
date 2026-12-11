@@ -19,20 +19,16 @@
 #define AOS_CUDA_PERF_H
 #include "../math/cumath.h"
 #include "gpu_sim.h"
+#include "../aos/evl.h"
 
 /**
    Data per GPU
  */
 class cuperf_t{
 public:
-	culoc_t locs;
 	Array<Array<culoc_t> > locs_dm;
-	curmat imcc;
-	curmat amp;
 	cusp hpetal;     /**<Mapping from petal piston to OPD on locs (aper_t.hpetal)*/
 	cusp hseg;       /**<Mapping from segment piston/tip/tilt to OPD on locs (aper_t.hseg)*/
-	Array<cuimat> embed;
-
 	curcell psfol;
 	curmat  opdcovol;
 	curmat  opdmeanol;
@@ -45,12 +41,10 @@ public:
 class cuperf_g{
 public:
 	int nevl;
-	Array<int> nembed;
-	Array<int> psfsize;
-	Array<Real> wvls;
-	Array<cufftHandle>    plan;
+	Array<cuevl_t*> evl; /**<Evaluation of each direction (cuda/aos), on its GPU, uses cudata->perf_stream*/
 	curcell surf;
 	curcell opd;
+	curcell opdol; /**<Open loop OPD of each direction for evl.psfol=2, added in order by gpu_perfevl_ol()*/
 	curcell psfcl;
 	curcell psfcl_ngsr;
 	curcell opdcov;
@@ -60,5 +54,11 @@ public:
 	curcell cc_ol, cc_cl, coeff;
 	Array<Array<Real, Pinned> >ccb_ol;
 	Array<Array<Real, Pinned> >ccb_cl;
+	cuperf_g():nevl(0){}
+	~cuperf_g(){
+		for(long ievl=0; ievl<evl.N(); ievl++){
+			delete evl[ievl];
+		}
+	}
 };
 #endif
