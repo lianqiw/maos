@@ -65,6 +65,17 @@ New features:
     is split by rows among threads.
   - CALL(), QUEUE(), and CALL_THREAD() outside of a parallel region use a team of as many
     threads as jobs.
+- Faster vectorized code:
+  - Compiled with -fcx-fortran-rules (gcc and clang): complex multiplication and division
+    without the C99 recovery of infinities, which kept loops over complex numbers from
+    vectorizing (e.g., the Shack-Hartmann images, 8% of a TMT LGS MCAO step). The results
+    are the same except for rounding (1e-14) where vectorization changes the use of fused
+    multiply-add.
+  - Ray tracing of a grid to a grid of another sampling (bilinear) is vectorized.
+  - The simd directives (OMP_SIMD) are independent of OpenMP threading: builds without
+    OpenMP (--disable-openmp, the thread pool) use them with -fopenmp-simd, which was
+    dropped from the flags, and OMP_SIMD was enabled only with _OPENMP. Their results
+    change by rounding where a simd reduction sums in another order.
 - When a browser plotting connection drops without closing (e.g., on a network change), the
   scheduler keeps the link to maos for 60 seconds, queuing the plots, and the browser
   reconnects (after 0.5 s, was 3 s) and takes it over, so that maos keeps drawing and the

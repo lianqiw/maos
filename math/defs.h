@@ -245,7 +245,8 @@ static inline int issp(const void* id){
 
 #endif //if COMP_INTEGER
 #define DO_PRAGMA(A...) _Pragma(#A)
-#if defined(COMP_COMPLEX) || _OPENMP < 201511
+/*HAS_OPENMP_SIMD: compiled with -fopenmp or -fopenmp-simd (without OpenMP, which does not define _OPENMP).*/
+#if defined(COMP_COMPLEX) || !HAS_OPENMP_SIMD
 #define OMP_SIMD(A...) //DO_PRAGMA(omp simd A) //simd is not available for complex numbers
 #define OMP_SIMD_R(A...) //simd is not available for complex numbers for reduction
 #else

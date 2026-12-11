@@ -184,6 +184,17 @@ OPTScommon=
 COMMON_ALL="-Wall -Wshadow -Wextra -Wno-missing-braces -Wno-missing-field-initializers "
 COMMON_ICC="-wd193 -wd1418 -wd2259 -wd1372 -wd981 -wd1292 -wd10237 -wd858 -wd1478 -wd1786 -wd3180 -diag-disable remark -vec-report=3"
 COMMON_CLANG=" -Wno-pass-failed -Wno-sign-compare -Wno-gnu-folding-constant"  #CLANG has false positive in detecting sign comparison.
+#Complex multiplication and division without the C99 recovery of infinities from NaN (a call to __muldc3), with
+#the same results for finite numbers (division keeps the range reduction, which -fcx-limited-range drops). It lets
+#loops over complex numbers vectorize: about twice as fast (e.g., dtf_otf2ints). Checked as older clang does not
+#know it; clang warns that it is unused on the link lines, which also get CFLAGS.
+save_CFLAGS="$CFLAGS"
+CFLAGS="$CFLAGS -fcx-fortran-rules"
+AC_COMPILE_IFELSE([AC_LANG_PROGRAM([],[])], [
+	COMMON_GCC+=" -fcx-fortran-rules"
+	COMMON_CLANG+=" -fcx-fortran-rules -Wno-unused-command-line-argument"
+])
+CFLAGS="$save_CFLAGS"
 #Set optimize flags for different compilers
 OPTIM_ALL="-g -O3 -mtune=native "
 
@@ -372,7 +383,7 @@ if test "x$enable_werror" = "xyes" ;then
 fi
 #put rpath here to avoid using it when compiling 3rd party library
 LDFLAGS+=" $LDOPTS -Wl,-rpath,${libdir}" #to run artifacts from github workflow avoid using rpath
-CFLAGS+=" $FFTW_CFLAGS $OPTS $OPENMP_CFLAGS" #do not replace
+CFLAGS+=" $FFTW_CFLAGS $OPTS $OPENMP_CFLAGS $OPENMP_SIMD_CFLAGS" #do not replace
 EXE_LIBS+=" $OPENMP_LIBS -lz -lm -ldl "
 EXEFULL_LIBS="$FFTW_LIBS $LAPACK $EXE_LIBS" #Make sure FFTW_LIBS is before LAPACK to avoid MKL providing FFTW functions.
 #echo LIBS=$LIBS

@@ -265,18 +265,16 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 			const real dplocx00=oxout+irows*dxout;
 			//allow points falls between [wrapx, wrapx+xover)
 			const real xover=wrap?1:EPS;
-			struct interp_cache_t{
-				real dplocx;
-				int nplocx;
-				int nplocx2;//1 or -wrapx
-			};
 			enum{NCACHE=2000};
 			//On the stack (32 KiB) to avoid allocation in each call, which is frequent.
-			struct interp_cache_t interp_cache_buf[NCACHE];
-			struct interp_cache_t *interp_cache=0;
+			//Separate arrays (not an array of structs) so that the loops over them vectorize.
+			real cache_dplocx[NCACHE];
+			int cache_nplocx[NCACHE];
+			int cache_nplocx2[NCACHE];//1 or -wrapx
+			int interp_cache=0;
 			long irowc=0;//end of the cached points
 			if(nyout>10&&nxout<=NCACHE){//cache SPLIT() results
-				interp_cache=interp_cache_buf;
+				interp_cache=1;
 				real rowdiv=rowdiv0;
 				real dplocx=dplocx00;
 				long irow=irows;
@@ -286,17 +284,17 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 					//First handle points fall within [0, wrapx)
 					for(; irow<rowdiv; irow++, dplocx+=dxout){
 						SPLIT(dplocx, dplocx0, nplocx0);
-						interp_cache[irow].dplocx=dplocx0;
-						interp_cache[irow].nplocx=nplocx0;
-						interp_cache[irow].nplocx2=1;
+						cache_dplocx[irow]=dplocx0;
+						cache_nplocx[irow]=nplocx0;
+						cache_nplocx2[irow]=1;
 					}
 					//Then handle points fall within [wrapx, wrapx+xover)
 					//xover is EPS if wrap==0, 1 if wrap==1.
 					for(; irow<nxout&&dplocx<wrapx+xover; irow++, dplocx+=dxout){//right on edge
 						SPLIT(dplocx, dplocx0, nplocx0);
-						interp_cache[irow].dplocx=dplocx0;
-						interp_cache[irow].nplocx=nplocx0;
-						interp_cache[irow].nplocx2=wrap?(int)-wrapx:0;
+						cache_dplocx[irow]=dplocx0;
+						cache_nplocx[irow]=nplocx0;
+						cache_nplocx2[irow]=wrap?(int)-wrapx:0;
 					}
 					//wrap the points around;
 					dplocx-=nxin;
@@ -345,17 +343,24 @@ FUN_NAME_BLOCK(CONST_IN real* phiin, long nxin, long nyin,
 
 				if(interp_cache){//use cached results
 					//First handle points fall within [0, wrapx)
-					for(long irow=irows; irow<rowdiv; irow++){
-						dplocx0=interp_cache[irow].dplocx;
-						nplocx0=interp_cache[irow].nplocx;
-						GRID_ADD(irow, (interp_cache[irow].nplocx2));//hotspot for NFIRAOS simulation
+#if TRANSPOSE == 0 && HAS_OPENMP_SIMD
+					_Pragma("omp simd")//the points are independent (the transpose adds to shared points)
+#endif
+					for(long irow=irows; irow<rowdiv; irow++){//cache_nplocx2 is 1 here
+						const real dplocx0i=cache_dplocx[irow];
+						const int nplocx0i=cache_nplocx[irow];
+#define dplocx0 dplocx0i
+#define nplocx0 nplocx0i
+						GRID_ADD(irow, 1);//hotspot for NFIRAOS simulation
+#undef dplocx0
+#undef nplocx0
 					}
 					//Then handle points fall within [wrapx, wrapx+xover) and the wrapped points.
 					//xover is EPS if wrap==0, 1 if wrap==1.
 					for(long irow=MAX(rowdiv, irows); irow<irowc; irow++){//right on edge
-						dplocx0=interp_cache[irow].dplocx;
-						nplocx0=interp_cache[irow].nplocx;
-						GRID_ADD(irow, (interp_cache[irow].nplocx2));
+						dplocx0=cache_dplocx[irow];
+						nplocx0=cache_nplocx[irow];
+						GRID_ADD(irow, (cache_nplocx2[irow]));
 					}
 					irow1=MAX(rowdiv, irows);
 					if(irow1<irowc) irow1=irowc;
