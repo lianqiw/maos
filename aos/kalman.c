@@ -85,9 +85,9 @@ void sde_psd(dmat** psd, const dmat* f, const real* coeff, int ncoeff, int nmod)
 		for(int is=0; is<NX(f); is++){
 			comp s=P(f,is)*twopii;
 			for(int im=0; im<nmod; im++){
-				comp denom=cpow(s, order);
+				comp denom=cpow(s, (real)order);//real power: std::pow(complex<float>, int) is complex<double>
 				for(int ic=0; ic<order-1; ic++){
-					denom+=coeff[ic+im*ncoeff]*cpow(s, order-ic-1);
+					denom+=coeff[ic+im*ncoeff]*cpow(s, (real)(order-ic-1));
 				}
 				denom+=coeff[order-1+im*ncoeff];
 				real val=pow(coeff[order+im*ncoeff], 2)/cabs2(denom);
