@@ -123,6 +123,9 @@ public:
 
 curcell new_opdr(const parms_t *parms, const recon_t *recon, Real *p=NULL);
 curcell new_dmr(const parms_t *parms, const recon_t *recon, int zonal=0, Real *p=NULL);
+curecon_t **gpu_mvm_recon_new(const parms_t *parms, recon_t *recon, int *nthread);
+void gpu_mvm_recon_free(curecon_t **curecons, int nthread);
+void gpu_mvm_call(thread_t *thd);
 void gpu_setup_recon_mvm_trans(const parms_t *parms, recon_t *recon);
 void gpu_setup_recon_mvm_direct(const parms_t *parms, recon_t *recon);
 

@@ -193,7 +193,7 @@ public:
 	*/
 	void* operator new[](size_t size){
 		void* p=0;
-		cudaMallocHost(&p, size);
+		DO(cudaMallocHost(&p, size));
 		memset(p, 0, size);
 		return p;
 	}
@@ -224,7 +224,8 @@ public:
 	void* operator new[](size_t size){
 		void* p=0;
 		DO(cudaMalloc(&p, size));
-		DO(cudaMemset(p, 0, size));
+		//in the legacy default stream: the streams (blocking) wait for it, the host does not.
+		DO(cudaMemsetAsync(p, 0, size, 0));
 		return p;
 	}
 	/**
@@ -257,7 +258,7 @@ public:
 	*/
 	static void Copy(T* pout, const T* pin, long size, cudaStream_t stream=0){
 		ASSERT_NUMERIC;
-		DO(cudaMemcpyAsync(pout, pin, size*sizeof(T), D2D, stream));
+		DO(mycudaMemcpyD2D(pout, pin, size*sizeof(T), stream));
 	}
 	/**
 	   Copy device memory with type conversion. See copy_do().
@@ -398,7 +399,7 @@ public:
 	   @param[in] pin Pointer to reference.
 	   @param[in] offset Offset in number of elements.
 	*/
-	RefP(const RefP& pin, long offset=0):p(pin.p+offset), p0(pin.p0), nref(pin.nref){
+	RefP(const RefP& pin, long offset=0):p(pin.p+offset), p0(pin.p0), n0(pin.n0), nref(pin.nref){
 		if(nref) atomic_add_fetch(nref, 1);
 	}
 	/*
@@ -414,12 +415,17 @@ public:
 	*/
 	RefP& operator=(const RefP& in){
 		if(this!=&in){
-			deinit();//20190927: destroy old data (fix)
-			p=in.p;
-			p0=in.p0;
-			nref=in.nref;
-			n0=in.n0;
-			if(nref) atomic_add_fetch(nref, 1);
+			//Reference the new data before releasing the old, which may own in.
+			if(in.nref) atomic_add_fetch(in.nref, 1);
+			T *p1=in.p;
+			Dev<T> *p01=in.p0;
+			unsigned int *nref1=in.nref;
+			long n01=in.n0;
+			deinit();
+			p=p1;
+			p0=p01;
+			nref=nref1;
+			n0=n01;
 		}
 		return *this;
 	}
@@ -463,14 +469,14 @@ public:
 	   @param[in] i Index.
 	   @return Reference to the i-th element.
 	*/
-	T& operator()(int i){
+	T& operator()(long i){
 		return p[i];
 	}
 	/**
 	   @param[in] i Index.
 	   @return Reference to the i-th element.
 	*/
-	const T& operator()(int i)const{
+	const T& operator()(long i)const{
 		return p[i];
 	}
 	/**
@@ -521,7 +527,7 @@ public:
 	   @param[in] iy Column index.
 	   @return Reference to element (ix, iy).
 	*/
-	T& operator ()(int ix, int iy){
+	T& operator ()(long ix, long iy){
 		return p[ix+nx*iy];
 	}
 	/**
@@ -529,7 +535,7 @@ public:
 	   @param[in] iy Column index.
 	   @return Reference to element (ix, iy).
 	*/
-	const T& operator ()(int ix, int iy)const{
+	const T& operator ()(long ix, long iy)const{
 		return p[ix+nx*iy];
 	}
 	/**
@@ -539,21 +545,21 @@ public:
 	   @param[in] iy Column index.
 	   @return Reference to the element.
 	*/
-	T& R(int ix, int iy=0){
+	T& R(long ix, long iy=0){
 		return p[(nx==1?0:ix)+nx*(ny==1?0:iy)];
 	}
 	/**
 	   @param[in] icol Column index.
 	   @return Pointer to the start of column icol.
 	*/
-	T* Col(int icol){
+	T* Col(long icol){
 		return p+nx*icol;
 	}
 	/**
 	   @param[in] icol Column index.
 	   @return Pointer to the start of column icol.
 	*/
-	const T* Col(int icol)const{
+	const T* Col(long icol)const{
 		return p+nx*icol;
 	}
 
@@ -617,7 +623,11 @@ public:
 	   @param[in] pi Array to reference.
 	   @param[in] offset Offset in number of elements.
 	*/
-	Array(long nxi, long nyi, const Array& pi, long offset=0):Parent(pi, offset), nx(nxi), ny(nyi){}
+	Array(long nxi, long nyi, const Array& pi, long offset=0):Parent(pi, offset), nx(nxi), ny(nyi){
+		if(offset<0||offset+nxi*nyi>pi.N()){
+			error("The view of %ldx%ld at offset %ld exceeds the array of %ld elements.\n", nxi, nyi, offset, pi.N());
+		}
+	}
 	//Use default destructor
 
 	/**
@@ -700,7 +710,10 @@ public:
 	   @param[in] pi Existing memory to use. Allocated if NULL.
 	   @param[in] own Whether to free pi when the last reference is released.
 	*/
-	CellArray(long nxi, long nyi=1, T *pi=NULL, int own=1):Parent(nxi, nyi, pi, own){};
+	CellArray(long nxi, long nyi=1, T *pi=NULL, int own=1):Parent(nxi, nyi, pi, pi?0:own){
+		//Supplied memory is never owned: delete[] of objects needs the memory of new[].
+		(void)own;
+	};
 	/**
 	   Create a reference to part of an existing cell array with offset.
 
@@ -806,8 +819,6 @@ public:
 	   @return CUDA data type of the elements. Specialized in types.cu.
 	*/
 	cudaDataType dtype();
-	mutable cusparseDnVecDescr_t vdesc=0;//for cuspmul
-	mutable cusparseDnMatDescr_t mdesc=0;//for cuspmul
 #endif
 	/**
 	   Transpose the array.
@@ -869,36 +880,6 @@ public:
 	   @param[in] A CPU matrix.
 	*/
 	NumArray(const zmat *A);
-#if CUDA_VERSION>10000
-	/**
-	   Create a reference to an existing array. The cusparse descriptors are not
-	   copied.
-
-	   @param[in] in Array to reference.
-	*/
-	NumArray(const NumArray &in):Parent(in){}
-	/**
-	   Reference in. The cusparse descriptors are not copied.
-
-	   @param[in] in Array to reference.
-	   @return Reference to this.
-	*/
-	NumArray &operator=(const NumArray &in){
-		if(this!=&in){
-			Parent::operator=(in);
-			vdesc=NULL;//don't copy vdesc, mdesc
-			mdesc=NULL;
-		}
-		return *this;
-	}
-	/**
-	   Destroy the cusparse descriptors.
-	*/
-	~NumArray(){
-		if(vdesc) {DO(cusparseDestroyDnVec(vdesc)); vdesc=NULL;}
-		if(mdesc) {DO(cusparseDestroyDnMat(mdesc)); mdesc=NULL;}
-	}
-#endif
 	/**
 	   @return A reference to the same data reshaped as a column vector.
 	*/
@@ -943,13 +924,15 @@ public:
 			} else{
 				if(this->N()!=in.N()){
 					if(NRef()>1){
-						dbg("Copying into referenced data that has different size.\n");
+						warning("Copying into shared data of a different size: this array gets new memory, the others keep the old data.\n");
 					}
 					if(this->N()!=0){
 						dbg("Reinitiate data during copying, old size is %ldx%ld, new size is %ldx%ld\n", Nx(), Ny(), in.Nx(), in.Ny());
 					}
-					//edinit()
 					init(in.Nx(), in.Ny());
+				}else if(nx!=in.Nx()){//same size, different shape: take that of in.
+					nx=in.Nx();
+					ny=in.Ny();
 				}
 				Dev<T>::Copy((*this)(), in(), in.N(), stream);
 			}
@@ -990,7 +973,7 @@ private:
 	typedef NumArray<T, Dev> TMat;
 	typedef CellArray<NumArray<T, Dev> > Parent;
 	TMat m; /*contains the continuous data*/
-	Array<T *, Pinned>pm_cpu;/*contains the data pointer in each cell in gpu.*/
+	Array<T *, Cpu>pm_cpu;/*contains the data pointer in each cell in gpu. Pageable: the asynchronous copy from it is staged before cudaMemcpyAsync() returns, so it can be changed at once (pinned memory is copied later).*/
 protected:
 	using Parent::p;
 	using Parent::nx;
@@ -1003,8 +986,28 @@ public:
 	using Parent::Ny;
 	using Parent::NRef;
 	//using Parent::Copy;
-	using Parent::Zero;
 	using Parent::Write;
+	/**
+	   Zero all blocks: with a single memset if they are all within the continuous data (e.g., per
+	   subaperture images: one call instead of one per block).
+
+	   @param[in] stream Stream to run in.
+	*/
+	void Zero(cudaStream_t stream=0){
+		if(m){
+			const T* m0=m();
+			const T* m1=m0+m.N();
+			long i=0;
+			for(; i<N(); i++){//a block may have been replaced by other memory
+				if(p[i]&&(p[i]()<m0||p[i]()+p[i].N()>m1)) break;
+			}
+			if(i==N()){
+				m.Zero(stream);
+				return;
+			}
+		}
+		Parent::Zero(stream);
+	}
 	/**
 	   @return Reference to the continuous data array. Empty if blocks are not continuous.
 	*/
@@ -1184,14 +1187,18 @@ public:
 			} else{
 				if(this->N()!=in.N()){
 					if(NRef()>1){
-						dbg("Copying into referenced data that has different size.\n");
+						warning("Copying into a shared cell array of a different size: this one gets new memory, the others keep the old data.\n");
 					}
 					if(this->N()!=0){
 						dbg("Reinitiate data during copying, old size is %ldx%ld, new size is %ldx%ld\n", Nx(), Ny(), in.Nx(), in.Ny());
 					}
 					*this=in.New();
 				}
-				if(m&&in.m&&m.N()==in.m.N()){
+				int same_layout=m&&in.m&&m.N()==in.m.N();//continuous data with the same blocks
+				for(long i=0; same_layout&&i<N(); i++){
+					same_layout=(p[i].Nx()==in.p[i].Nx()&&p[i].Ny()==in.p[i].Ny());
+				}
+				if(same_layout){
 					m.Copy(in.m, stream);
 				} else{
 					for(long i=0; i<N(); i++){
@@ -1374,7 +1381,7 @@ public:
 	   @param[in] in Sparse matrix to reference.
 	*/
 	cusp(const cusp& in):ref(in.ref){
-		if(ref) ref->count++;
+		if(ref) atomic_add_fetch(&ref->count, 1);
 	}
 	/**
 	   Release the current data and reference in.
@@ -1384,9 +1391,9 @@ public:
 	*/
 	cusp& operator=(const cusp& in){
 		if(this!=&in && this->ref!=in.ref){
+			if(in.ref) atomic_add_fetch(&in.ref->count, 1);
 			deinit();
 			ref=in.ref;
-			if(ref) ref->count++;
 		}
 		return *this;
 	}
@@ -1403,6 +1410,7 @@ public:
 		if(ref && !atomic_sub_fetch(&ref->count, 1)){
 			delete ref;
 		}
+		ref=NULL;
 	}
 
 	/**

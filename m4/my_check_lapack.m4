@@ -16,10 +16,14 @@ AC_DEFUN([MY_CHECK_LAPACK], [
 		*linux*)
 			if grep -qE "GenuineIntel|AuthenticAMD" /proc/cpuinfo; then
 				#"MKL is good for Intel and AMD CPUs"
+				mkl="mkl"
+				if test -z "$OPENMP_CFLAGS" -a "x$enable_threadlib" != "xno" ; then
+					mkl="mkl mkl-sequential" #in case the GNU OpenMP runtime is missing
+				fi
 				if test x$use_mkl = xyes ;then
-					try_lapack="mkl mkl-download $try_lapack"
+					try_lapack="$mkl mkl-download $try_lapack"
 				else
-					try_lapack="mkl $try_lapack mkl-download"
+					try_lapack="$mkl $try_lapack mkl-download"
 				fi
 			fi
 		;;
@@ -58,8 +62,14 @@ AC_DEFUN([MY_CHECK_LAPACK], [
 					LAPACK="-lmkl_intel"
 				fi
 
-				if test -z "$OPENMP_CFLAGS" -o "x$enable_threadlib" = "xno" ; then
+				mkl_libs=
+				if test "x$enable_threadlib" = "xno" -o "$try" = "mkl-sequential" ; then
 					LAPACK="$LAPACK -lmkl_sequential"
+				elif test -z "$OPENMP_CFLAGS" ; then
+					#maos without OpenMP: MKL runs its threads with the GNU OpenMP runtime, which
+					#needs no OpenMP in maos. The thread pool limits them in its threads.
+					LAPACK="$LAPACK -lmkl_gnu_thread"
+					mkl_libs="-lgomp -lpthread -ldl"
 				else
 					if test "$CN" = "ICC" -o "$CN" = "CLANG" ; then
 						LAPACK="$LAPACK -lmkl_intel_thread"
@@ -75,7 +85,9 @@ AC_DEFUN([MY_CHECK_LAPACK], [
 					LAPACK=$(echo "$LAPACK" | tr ' ' ',') #Convert spaces to commas (POSIX-safe)
 				fi
 
-				if test "x$enable_threadlib" != "xno" ; then
+				if test -n "$mkl_libs" ; then
+					LAPACK="$LAPACK $mkl_libs"
+				elif test "x$enable_threadlib" != "xno" ; then
 					LAPACK="$LAPACK $OPENMP_CFLAGS $OPENMP_LIBS -lpthread -ldl"
 				fi
 				;;
@@ -147,7 +159,6 @@ AC_DEFUN([MY_CHECK_LAPACK], [
 	if test "$has_lapack" = "yes" -a "$has_blas" = "yes" ; then
 		$1
 		AC_SUBST(LAPACK)
-		break;
 	else :
 		$2
 	fi

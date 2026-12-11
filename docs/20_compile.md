@@ -346,7 +346,8 @@ Options are passed to `configure`. The most useful ones are:
 | `--disable-double` (or `--enable-single`) | double | Use single precision on both CPU and GPU. See \ref compile-single. |
 | `--disable-openmp` | enabled if found | Do not use OpenMP; only POSIX threads are used. |
 | `--enable-openmp` | | On macOS, download or compile libomp if it is not found. |
-| `--disable-threadlib` | threaded | Use the serial versions of FFTW, MKL and OpenBLAS. |
+| `--disable-threadlib` | threaded | Use the serial versions of FFTW, MKL and OpenBLAS. Without OpenMP, MKL otherwise runs its threads with the GNU OpenMP runtime (one thread in the threads of the thread pool). |
+| `--enable-vector-math` | off | Vectorize the loops that call `sin` and `cos` with the vector math library of glibc (libmvec), e.g., the Shack-Hartmann wavefront and the ETF. Faster, but the results differ by a few ulp. |
 | `--enable-mkl` | off | On x86-64 Linux, prefer Intel MKL for BLAS/LAPACK and download it if not installed. |
 | `--disable-dlong` | long if available | Do not use the long integer (`cholmod_l_*`) CHOLMOD interface. |
 | `--disable-binary` | enabled | On macOS, compile libomp from source instead of downloading it pre-compiled. The other libraries are always compiled from source. |

@@ -407,6 +407,8 @@ static void *mketf_dft_do(thread_t *info){
 	const mketf_dft_t *data=(const mketf_dft_t *)info->data;
 	const real *px=data->px;
 	const real hs=data->hs, htel=data->htel, cosza=data->cosza;
+	real *coef=mymalloc(data->nhp, real);
+	comp *phase=mymalloc(data->nhp, comp);
 	for(long i=info->start; i<info->end; i++){
 		const int illt=(int)(i/data->nsa);
 		const long isa=i-illt*data->nsa;
@@ -418,20 +420,31 @@ static void *mketf_dft_do(thread_t *info){
 		cmat* etf2d=P(data->petf, isa, illt);
 		const long notfx=NX(etf2d), notfy=NY(etf2d);
 		const long notfx2=notfx>>1, notfy2=notfy>>1;
+		const long nhp=data->nhp;
+		for(long ih=0; ih<nhp; ih++){//the radial offset of each height (per unit of kr)
+			coef[ih]=rsa*cosza/(px[ih]-htel)-rsa/hs;
+		}
 		for(int icompy=0; icompy<notfy; icompy++){
 			const real ky=data->duy*(icompy>=notfy2?(icompy-notfy):icompy);
 			for(int icompx=0; icompx<notfx; icompx++){
 				const real kx=data->dux*(icompx>=notfx2?(icompx-notfx):icompx);
 				const real kr=(ct*kx+st*ky);/*along radial*/
-				for(long ih=0; ih<data->nhp; ih++){
+#if HAS_OPENMP_SIMD
+				_Pragma("omp simd")//vectorized with configure --enable-vector-math
+#endif
+				for(long ih=0; ih<nhp; ih++){
+					phase[ih]=EXPI(-TWOPI*(kr*coef[ih]));
+				}
+				for(long ih=0; ih<nhp; ih++){//added in order
 					if(pnai[ih]>0){
-						const real tmp=(-TWOPI*(kr*(rsa*cosza/(px[ih]-htel)-rsa/hs)));
-						P(etf2d, icompx, icompy)+=pnai[ih]*EXPI(tmp);
+						P(etf2d, icompx, icompy)+=pnai[ih]*phase[ih];
 					}
 				}
 			}
 		}
 	}
+	free(coef);
+	free(phase);
 	return NULL;
 }
 /**

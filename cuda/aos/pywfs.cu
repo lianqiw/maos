@@ -329,7 +329,7 @@ void cupywfs_t::ints(curmat& ints, const curmat& phiout, Real siglev){
 		ctoc("embed");
 		CUFFT(plan_wvf[iwvl], wvfi, CUFFT_FORWARD);
 		ctoc("fft");
-		fftshift_do<<<DIM2(wvf.Nx(), wvf.Ny(), 16), 0, stream>>>
+		fftshift_do<<<DIM2(wvfi.Nx(), wvfi.Ny(), 16), 0, stream>>>
 			(wvfi, wvfi.Nx(), wvfi.Ny());
 		ctoc("shift");
 		const Real otfnorm=1./(sqrt(locfft->ampnorm)*locfft->nembed->p[iwvl]);

@@ -40,6 +40,7 @@ void gpu_perfevl_init(const parms_t* parms, aper_t* aper){
 		gpu_set(im);
 		if(aper->hpetal) cudata->perf.hpetal=cusp(aper->hpetal);
 		if(aper->hseg) cudata->perf.hseg=cusp(aper->hseg);
+		if(aper->mod) cp2gpu(cudata->perf.mod, aper->mod);
 	}/*for igpu */
 	cuglobal->perf.evl.init(nevl, 1);
 	for(int ievl=0; ievl<nevl; ievl++){
@@ -47,6 +48,9 @@ void gpu_perfevl_init(const parms_t* parms, aper_t* aper){
 		//Use the stream per GPU in order to share resource within GPU between different evl dir.
 		cuglobal->perf.evl[ievl]=new cuevl_t(aper->locs, aper->amp, dopsf?aper->locfft:NULL,
 			parms->evl.psfsize, &cudata->perf_stream);
+		if(aper->mod){//evl.rmax>1
+			cuglobal->perf.evl[ievl]->set_mod(cudata->perf.mod);
+		}
 	}
 	for(int ievl=0; ievl<nevl; ievl++){
 		gpu_set(cuglobal->evlgpu[ievl]);
@@ -74,12 +78,14 @@ void gpu_perfevl_init(const parms_t* parms, aper_t* aper){
 	cuglobal->perf.coeff.init(nevl, 1);
 	cuglobal->perf.ccb_ol.init(nevl, 1);
 	cuglobal->perf.ccb_cl.init(nevl, 1);
+	//7 inner products of ngsmod_inn() (4 of ptt_inn()), followed by the 1+nmod of mod_inn() if evl.rmax>1.
+	const int ncc=7+(aper->mod?1+(int)NY(aper->mod):0);
 	for(int ievl=0; ievl<nevl; ievl++){
 		gpu_set(cuglobal->evlgpu[ievl]);
-		cuglobal->perf.ccb_ol[ievl].init(7, 1);
-		cuglobal->perf.ccb_cl[ievl].init(7, 1);
-		cuglobal->perf.cc_cl[ievl].init(7, 1);
-		cuglobal->perf.cc_ol[ievl].init(7, 1);
+		cuglobal->perf.ccb_ol[ievl].init(ncc, 1);
+		cuglobal->perf.ccb_cl[ievl].init(ncc, 1);
+		cuglobal->perf.cc_cl[ievl].init(ncc, 1);
+		cuglobal->perf.cc_ol[ievl].init(ncc, 1);
 		cuglobal->perf.coeff[ievl].init(7, 1);
 		cuglobal->perf.opd[ievl].init(aper->locs->nloc, 1);
 	}

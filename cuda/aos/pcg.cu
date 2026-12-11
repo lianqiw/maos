@@ -18,6 +18,7 @@
 #define TIMING 0
 
 #include <float.h>
+#include <string.h>
 #include "solve.h"
 
 
@@ -116,31 +117,12 @@ static inline void pcg_residual(Real* r0r0, Real* rkzk, Real* rr0, curcell& r0, 
 #define PRINT_RES 0
 
 /**
-   The PCG algorithm. Copy of aos/pcg.c, but replacing dcell with curcell. To
-   avoid synchronization, once r'z drops below the machine precision times its
-   initial value (converged to round off; iterating further diverges), ak is
-   set to 0 so that x and r no longer change, instead of exiting the loop.
-   Timing:
-   curcellinn implemented with blas takes 0.457 ms each call.
-   curcellinn implemented with kernel takes 0.193 ms each call with 256x32 split. 0.158 with 128x16 split. 0.137 with 64x64 split.
-   curcelladd takes 0.048 ms per call.
-
-   TODO: With Compute Capability of 4.0, all operations can be done in one big kernel, which launches other kernels.
-
-   @param[in,out] x0 Solution. Allocated if empty. Used as initial guess if warm
-   is set, otherwise zeroed first.
-   @param[in] Amul Left hand side operator A.
-   @param[in] Mmul Preconditioner. NULL to disable.
-   @param[in] b Right hand side.
-   @param[in,out] cg_data Work space, allocated as needed.
-   @param[in] warm Whether to use x0 as initial guess.
-   @param[in] maxiter Maximum number of iterations.
-   @param[in] stream CUDA stream.
-   @param[in] cgthres If positive, continue iterating beyond maxiter (up to
-   three times) until the residual is below it.
-   @return Normalized residual after the last iteration.
+   The asynchronous part of pcg(): only stream operations without
+   synchronization (when cgthres<=0), so that it can be captured in a CUDA
+   graph. x0 and the work arrays of cg_data (store, diff) must be allocated and
+   diff zeroed. Returns the index of diff that holds the final residual.
 */
-Real pcg(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
+static int pcg_do(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 	const curcell& b, cgtmp_t& cg_data, int warm, int maxiter,
 	stream_t& stream, Real cgthres){
 	curcell& r0=cg_data.r0;
@@ -148,9 +130,6 @@ Real pcg(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 	curcell& p0=cg_data.p0;
 	curcell& Ap=cg_data.Ap;
 	int ntot=maxiter*2+4;
-	if(!cg_data.store || cg_data.store.N()<ntot){//pcg may be temporarily called with more iterations
-		cg_data.store.init(ntot, 1);
-	}
 	cg_data.store.Zero(stream);
 	Real* store=cg_data.store;
 	Real* rzmin=store; store++;
@@ -159,18 +138,11 @@ Real pcg(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 	Real* rkzk=store; store+=maxiter+1;
 	Real* ak=store; store+=maxiter;
 	curcellinn_add(rr0, b, b, stream);//rr0=b*b; initial residual norm
-	if(!cg_data.diff || cg_data.diff.N()<maxiter+1){ //Only this enables async transfer
-		cg_data.diff.init(maxiter+1, 1);
-	}
-	cg_data.diff.Zero();
 	Real* diff=cg_data.diff;
 #if PRINT_RES == 2
 	info("GPU %sCG %d:", Mmul?"P":"", maxiter);
 #endif
-	/*computes r0=b-A*x0 */
-	if(!x0){
-		x0=b.New();
-	} else if(!warm){
+	if(!warm){
 		x0.Zero(stream);
 	}
 
@@ -251,15 +223,169 @@ Real pcg(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 		ctoc("add");
 		ctoc_final("CG %d/%d", k, maxiter);
 	}
+	return kres;
+}
+
+
+
+
+#if CUDART_VERSION >= 11040
+/**
+   CUDA graph of a pcg() call and the arguments it was captured with. It is
+   captured and replayed in its own stream, which does not synchronize with
+   the legacy stream 0, so that other threads using the legacy stream (e.g.,
+   cudaMemcpy()) do not invalidate the capture. Events order it after the
+   preceding work in the caller's stream and the following work after it.
+*/
+class pcg_graph_t{
+public:
+	const void* key[4];//pointers of x0, b, Amul, and Mmul.
+	int warm;
+	int maxiter;
+	int ncall;//number of calls with this key
+	int kres;//index of the final residual
+	stream_t stream;
+	cudaEvent_t fork;
+	cudaEvent_t join;
+	cudaGraphExec_t exec;
+	pcg_graph_t():key{0,0,0,0}, warm(0), maxiter(0), ncall(0), kres(0), stream(1), exec(0){
+		DO(cudaEventCreateWithFlags(&fork, cudaEventDisableTiming));
+		DO(cudaEventCreateWithFlags(&join, cudaEventDisableTiming));
+	}
+	void reset(){
+		if(exec){
+			DO(cudaGraphExecDestroy(exec));
+			exec=0;
+		}
+	}
+	~pcg_graph_t(){
+		reset();
+		cudaEventDestroy(fork);
+		cudaEventDestroy(join);
+	}
+};
+#endif
+/**
+   Free the CUDA graph of pcg(). Called by the destructor of cgtmp_t.
+*/
+void pcg_graph_free(void* graph){
+#if CUDART_VERSION >= 11040
+	delete (pcg_graph_t*)graph;
+#else
+	(void)graph;
+#endif
+}
+#if CUDART_VERSION >= 11040
+/**
+   First pointer of a curcell, to identify it.
+*/
+static const void* curcell_ptr(const curcell& A){
+	if(A.M()) return A.M()();
+	return A.N()?(const void*)A[0]():(const void*)0;
+}
+/**
+   Run pcg_do() through a CUDA graph: directly at the first call with a set of
+   arguments, captured at the second, and replayed afterwards. Returns the
+   index of the final residual, or -1 if the caller should run pcg_do() (first
+   call).
+*/
+static int pcg_graph_run(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
+	const curcell& b, cgtmp_t& cg_data, int warm, int maxiter, stream_t& stream){
+	const void* key[4]={curcell_ptr(x0), curcell_ptr(b), (void*)Amul, (void*)Mmul};
+	pcg_graph_t* g=(pcg_graph_t*)cg_data.graph;
+	if(!g){
+		g=new pcg_graph_t;
+		cg_data.graph=g;
+	}
+	if(memcmp(key, g->key, sizeof(key))||warm!=g->warm||maxiter!=g->maxiter){
+		g->reset();
+		memcpy(g->key, key, sizeof(key));
+		g->warm=warm;
+		g->maxiter=maxiter;
+		g->ncall=0;
+	}
+	g->ncall++;
+	if(!g->exec&&g->ncall==1) return -1;//run directly to allocate the work arrays
+	DO(cudaEventRecord(g->fork, stream));
+	DO(cudaStreamWaitEvent(g->stream, g->fork, 0));
+	if(!g->exec){
+		cudaGraph_t graph;
+		DO(cudaStreamBeginCapture(g->stream, cudaStreamCaptureModeThreadLocal));
+		g->kres=pcg_do(x0, Amul, Mmul, b, cg_data, warm, maxiter, g->stream, -1);
+		DO(cudaStreamEndCapture(g->stream, &graph));
+		DO(cudaGraphInstantiateWithFlags(&g->exec, graph, 0));
+		DO(cudaGraphDestroy(graph));
+	}
+	DO(cudaGraphLaunch(g->exec, g->stream));
+	DO(cudaEventRecord(g->join, g->stream));
+	DO(cudaStreamWaitEvent(stream, g->join, 0));
+	return g->kres;
+}
+#endif
+/**
+   The PCG algorithm. Copy of aos/pcg.c, but replacing dcell with curcell. To
+   avoid synchronization, once r'z drops below the machine precision times its
+   initial value (converged to round off; iterating further diverges), ak is
+   set to 0 so that x and r no longer change, instead of exiting the loop.
+   Timing:
+   curcellinn implemented with blas takes 0.457 ms each call.
+   curcellinn implemented with kernel takes 0.193 ms each call with 256x32 split. 0.158 with 128x16 split. 0.137 with 64x64 split.
+   curcelladd takes 0.048 ms per call.
+
+   TODO: With Compute Capability of 4.0, all operations can be done in one big kernel, which launches other kernels.
+
+   @param[in,out] x0 Solution. Allocated if empty. Used as initial guess if warm
+   is set, otherwise zeroed first.
+   @param[in] Amul Left hand side operator A.
+   @param[in] Mmul Preconditioner. NULL to disable.
+   @param[in] b Right hand side.
+   @param[in,out] cg_data Work space, allocated as needed.
+   @param[in] warm Whether to use x0 as initial guess.
+   @param[in] maxiter Maximum number of iterations.
+   @param[in] stream CUDA stream.
+   @param[in] cgthres If positive, continue iterating beyond maxiter (up to
+   three times) until the residual is below it.
+
+   When cg_data.use_graph is set and cgthres<=0, the first call with a set of
+   arguments runs directly (allocating the work arrays of the operators), the
+   second captures the call in a CUDA graph, and later calls with the same
+   arguments (pointers of x0 and b, operators, stream, warm, maxiter) replay
+   it, which removes the launch overhead of the many small kernels (e.g., in
+   MVM assembly). The operators must then keep their work arrays and only
+   use stream operations. The result is the same as without the graph.
+   @return Normalized residual after the last iteration.
+*/
+Real pcg(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
+	const curcell& b, cgtmp_t& cg_data, int warm, int maxiter,
+	stream_t& stream, Real cgthres){
+	int ntot=maxiter*2+4;
+	if(!cg_data.store || cg_data.store.N()<ntot){//pcg may be temporarily called with more iterations
+		cg_data.store.init(ntot, 1);
+	}
+	if(!cg_data.diff || cg_data.diff.N()<maxiter+1){ //Only this enables async transfer
+		cg_data.diff.init(maxiter+1, 1);
+	}
+	cg_data.diff.Zero();
+	if(!x0){
+		x0=b.New();
+	}
+	int kres=-1;
+#if CUDART_VERSION >= 11040
+	//The reductions allocate in the stream order (memory nodes in graphs since CUDA 11.4).
+	if(cg_data.use_graph&&cgthres<=0&&!NULL_STREAM&&stream_ordered_alloc()){
+		kres=pcg_graph_run(x0, Amul, Mmul, b, cg_data, warm, maxiter, stream);
+	}
+#endif
+	if(kres<0){
+		kres=pcg_do(x0, Amul, Mmul, b, cg_data, warm, maxiter, stream, cgthres);
+	}
 	/* Instead of check in the middle, we only copy the last result. Improves performance by 20 nm !!!*/
 	CUDA_SYNC_STREAM;
+	Real* diff=cg_data.diff;
 #if PRINT_RES == 1
 	info("GPU %sCG %2d: %.5f ==> %.5f\n", Mmul?"P":"", maxiter, diff[0], diff[kres]);
 #elif PRINT_RES==2
 	info("\n");
 #endif
-	Real residual=-1;/*Only useful if PRINT_RES is set*/
-	residual=diff[kres];
-	return residual;
+	return diff[kres];
 }
-

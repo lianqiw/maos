@@ -628,6 +628,7 @@ static void yaml_gpu_cfg_t(FILE *fp, int indent, const parms_t *parms, const gpu
 	yaml_key(fp, indent, "fit");yaml_int(fp, p->fit);
 	yaml_key(fp, indent, "lsr");yaml_int(fp, p->lsr);
 	yaml_key(fp, indent, "moao");yaml_int(fp, p->moao);
+	yaml_key(fp, indent, "mvmstream");yaml_int(fp, p->mvmstream);
 	yaml_key(fp, indent, "psf");yaml_int(fp, p->psf);
 	yaml_key(fp, indent, "recon");yaml_int(fp, p->recon);
 	yaml_key(fp, indent, "tomo");yaml_int(fp, p->tomo);

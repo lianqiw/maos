@@ -99,6 +99,7 @@ thread_t *thread_prep(long start, long end, long nthread, thread_wrapfun fun, vo
 pthread_t thread_new(thread_fun fun, void *arg);
 void thread_block_signal();
 void blas_set_nthread(int nthread);
+void blas_set_nthread_local(int nthread);
 //Becareful about memory order. It determines the optimization constraints of other operations around the atomic operation
 //For example, if the store before atomic store must be visible after atomic load, memory acquire/release or sequential has to be used
 #define MEM_ORDER __ATOMIC_SEQ_CST

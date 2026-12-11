@@ -63,6 +63,10 @@ public:
 	    L(xout, beta, xin, alpha, stream);
     }
     virtual Real solve(curcell &xout, const curcell &xin, stream_t &stream);
+    /*Replay repeated solves with the same arguments in a CUDA graph (see pcg()).*/
+    void set_graph(int flag){
+        cgtmp.use_graph=flag;
+    }
     void Pre(curcell &xout, const curcell &xin, stream_t &stream){
 	    if(precond){
 	        (*precond)(xout, xin, stream);

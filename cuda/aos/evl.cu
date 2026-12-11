@@ -75,9 +75,9 @@ static void calc_ptt(Real* cc, const Real(*restrict loc)[2], const int nloc, con
 	const Real* restrict amp, stream_t& stream){
 	DO(cudaMemsetAsync(cc, 0, 4*sizeof(Real), stream));
 	//deterministic: the partial sums of the blocks are added in a fixed order
-	const int nblock=MIN((nloc+TT_NBX-1)/TT_NBX, NG1D);
+	const int nblock=MIN((nloc+TT_NBX-1)/TT_NBX, NREDUCE);
 	double* part=reduce_part_new(4*nblock, stream);
-	calc_ptt_do<<<nblock, MIN(nloc, TT_NBX), 0, stream>>>
+	calc_ptt_do<<<nblock, TT_NBX, 0, stream>>>//the reduction needs a power of 2 threads
 		(part, loc, nloc, phi, amp);
 	reduce_part_add(cc, part, nblock, 4, stream);
 }
@@ -142,9 +142,9 @@ static void calc_ngsmod(Real* cc, const Real(*restrict loc)[2], const int nloc, 
 	const Real* restrict amp, stream_t& stream){
 	DO(cudaMemsetAsync(cc, 0, 7*sizeof(Real), stream));
 	//deterministic: the partial sums of the blocks are added in a fixed order
-	const int nblock=MIN((nloc+TT_NBX-1)/TT_NBX, NG1D);
+	const int nblock=MIN((nloc+TT_NBX-1)/TT_NBX, NREDUCE);
 	double* part=reduce_part_new(7*nblock, stream);
-	calc_ngsmod_do<<<nblock, MIN(nloc, TT_NBX), 0, stream>>>
+	calc_ngsmod_do<<<nblock, TT_NBX, 0, stream>>>//the reduction needs a power of 2 threads
 		(part, loc, nloc, phi, amp);
 	reduce_part_add(cc, part, nblock, 7, stream);
 }
@@ -282,6 +282,72 @@ void cuevl_t::ptt_inn(Real* cc, const Real* opd){
 */
 void cuevl_t::ngsmod_inn(Real* cc, const Real* opd){
 	calc_ngsmod(cc, loc(), loc.Nloc(), opd, amp(), *pstream);
+}
+/**
+   Set the modes of mod_inn(), orthonormal with the amplitude weighting
+   (e.g., aper_t.mod of maos, Zernike modes after Gram-Schmidt with amp). The
+   data is shared with mod_, not copied.
+
+   @param[in] mod_ The modes on the aperture loc, nloc*nmod, in the GPU of this object.
+*/
+void cuevl_t::set_mod(const curmat &mod_){
+	if(mod_&&mod_.Nx()!=loc.Nloc()){
+		error("mod has %ld rows, but the aperture has %ld points.\n", mod_.Nx(), loc.Nloc());
+		return;
+	}
+	mod=mod_;
+}
+/**
+   Elementwise product out=a.*b.
+*/
+__global__ static void mul_do(Real* restrict out, const Real* restrict a, const Real* restrict b, int n){
+	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
+		out[i]=a[i]*b[i];
+	}
+}
+/**
+   Inner products with the modes of set_mod(), as loc_calc_mod():
+   cc={sum(amp*opd*opd), sum(amp*opd*mod(:,0)), ..., sum(amp*opd*mod(:,nmod-1))}.
+   Deterministic and asynchronous.
+
+   @param[out] cc Device array of 1+Nmod() elements.
+   @param[in] opd OPD on the aperture in device memory.
+*/
+void cuevl_t::mod_inn(Real* cc, const Real* opd){
+	const int nmod=Nmod();
+	const int nloc=(int)loc.Nloc();
+	if(!nmod){
+		error("set_mod() is not called.\n");
+		return;
+	}
+	if(!wopd) wopd=curmat(nloc, 1);
+	DO(cudaMemsetAsync(cc, 0, (1+nmod)*sizeof(Real), *pstream));
+	mul_do<<<DIM(nloc, 256), 0, *pstream>>>(wopd(), opd, amp(), nloc);
+	inn_wrap(cc, opd, wopd(), nloc, *pstream);
+	inn_multi_wrap(cc+1, mod(), nmod, wopd(), nloc, *pstream);
+}
+/**
+   Wavefront error and mode coefficients from the inner products of mod_inn()
+   copied to CPU, as loc_calc_mod(): rmsout[imod] is the variance after
+   removing the first imod+1 modes and coeffout[imod] the coefficient of mode
+   imod. Only the entries imod>=3 are set (those below are from ptt_post(), as
+   in perfevl_calc_mod() of maos).
+
+   @param[out] rmsout Wavefront variance, entries 3 to nmod-1.
+   @param[out] coeffout Mode coefficients, entries 3 to nmod-1. May be NULL.
+   @param[in] ccb Host array of the inner products from mod_inn().
+   @param[in] nmod Number of modes.
+*/
+void cuevl_t::mod_post(real* rmsout, real* coeffout, const Real* ccb, int nmod){
+	double tot=ccb[0];
+	for(int imod=0; imod<nmod; imod++){
+		const double val=ccb[1+imod];
+		tot-=val*val;
+		if(imod>=3){
+			rmsout[imod]=tot;
+			if(coeffout) coeffout[imod]=val;
+		}
+	}
 }
 /**
    Piston/tip/tilt coefficients from the inner products of ptt_inn() in GPU.

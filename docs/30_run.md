@@ -226,6 +226,10 @@ When maos starts, it skips every seed that already has a `.done` file and every
 seed that another maos process is running in the same folder (detected with a
 lock file). Therefore:
 
+- To stop a run, press Ctrl-C (SIGINT) or send SIGTERM: during the simulation,
+  maos stops after the current step, saves the results so far as usual, and
+  exits (the seed is not marked finished); a second signal, or one during the
+  setup, quits at once.
 - To resume after an interruption, rerun the same command. Finished seeds are
   skipped; an unfinished seed is restarted from the beginning.
 - Several maos processes can share an output folder and a seed list; each seed
@@ -508,7 +512,9 @@ in \ref sim, all enabled (`1`) by default: `gpu.wfs` (wavefront sensors),
 fitting), `gpu.lsr` (least squares reconstruction), `gpu.psf` (PSF
 accumulation), and `gpu.moao`. maos turns off some of them automatically when
 the configuration is not supported on GPU, for example `gpu.evl` when
-`evl.rmax>1`, or `gpu.tomo` when `tomo.cxxalg` is not 0.
+`evl.rmax>1`, or `gpu.tomo` when `tomo.cxxalg` is not 0. `gpu.mvmstream` (8)
+is the number of columns that the MVM assembly (`recon.mvm`) solves
+concurrently in each GPU, reduced to fit the GPU memory.
 
 \subsection sect-config-path Search path
 
@@ -551,7 +557,7 @@ describes it.
 | `recon`, `tomo`, `lsr` | \ref recon | `recon.alg` (0: MVR, 1: LSR), `recon.split` (1), `recon.glao`, `recon.mvm`, `recon.modal`, `recon.psd`, `tomo.alg`, `tomo.precond`, `tomo.maxit`, `lsr.alg`, `lsr.actslave` |
 | `ncpa` | \ref sim | `ncpa.surf`, `ncpa.calib` (1), `ncpa.thetax`, `ncpa.thetay` |
 | `moao` | \ref sim | `moao.dx`, `moao.gdm`, `evl.moao`, `powfs.moao` |
-| `gpu` | \ref sim | `gpu.wfs`, `gpu.evl`, `gpu.tomo`, `gpu.fit`, `gpu.lsr`, `gpu.psf`, `gpu.moao` (see \ref sect-run-gpu) |
+| `gpu` | \ref sim | `gpu.wfs`, `gpu.evl`, `gpu.tomo`, `gpu.fit`, `gpu.lsr`, `gpu.psf`, `gpu.moao`, `gpu.mvmstream` (see \ref sect-run-gpu) |
 | `save`, `plot`, `load`, `dbg` | \ref dbg | `save.setup`, `save.run`, `save.all`, `save.extra`, `plot.all`, `plot.setup`, `plot.run`, `load.*` |
 
 Values that have physical units use SI units unless noted otherwise. Angles

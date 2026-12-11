@@ -96,12 +96,14 @@ int aolib_real_size(void){
 }
 #ifdef AOLIB_SO
 /**
-   Library constructor of aolib.so: print a message and register the signal
-   handler. Not in aolib.mex, which registers its own (mex/interface.h).
+   Library constructor of aolib.so: print a message and handle error()
+   (SIGUSR2) so that it does not quit Python. The other signals are left to
+   Python (KeyboardInterrupt, faulthandler). Not in aolib.mex, which registers
+   its own (mex/interface.h).
 */
 static __attribute__((constructor)) void aolib_init(){
 	fprintf(stdout, "aolib loaded\n");
-	register_signal_handler(dummy_signal_handler);
+	register_error_handler(dummy_signal_handler);
 }
 /**
    Library destructor of aolib.so: print a message when it is unloaded.

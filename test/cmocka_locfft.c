@@ -158,7 +158,7 @@ static void locfft_crop(void **state){
 	drandn(opd, 30e-9, &rstat);
 	ccell *full=NULL;
 	locfft_psf(&full, locfft, opd, NULL, 0);
-	const long ncrop[2]={32, 400};//32: partial FFT is used. 400: full FFT then crop.
+	const long ncrop[2]={32, 400};//the FFT along y only for the rows that are kept
 	for(int ic=0; ic<2; ic++){
 		lmat *psfsize=lnew(2, 1);
 		P(psfsize, 0)=P(psfsize, 1)=ncrop[ic];
@@ -177,9 +177,31 @@ static void locfft_crop(void **state){
 			}
 			assert_float_equal(maxdiff, 0, 1e-10);
 		}
+		//The work array is zeroed after use: the same result after another OPD.
+		dmat *opd2=dnew(pp.loc->nloc, 1);
+		drandn(opd2, 100e-9, &rstat);
+		ccell *crop2=NULL;
+		locfft_psf(&crop2, locfft, opd2, psfsize, 0);
+		locfft_psf(&crop2, locfft, opd, psfsize, 0);
+		for(int iwvl=0; iwvl<2; iwvl++){
+			assert_memory_equal(P(P(crop2, iwvl)), P(P(crop, iwvl)), sizeof(comp)*PN(P(crop, iwvl)));
+		}
+		ccellfree(crop2);
+		dfree(opd2);
 		ccellfree(crop);
 		lfree(psfsize);
 	}
+	//The full PSF overwrites the existing array.
+	ccell *full2=NULL;
+	locfft_psf(&full2, locfft, opd, NULL, 0);
+	dscale(opd, 2);
+	locfft_psf(&full2, locfft, opd, NULL, 0);
+	dscale(opd, 0.5);
+	locfft_psf(&full2, locfft, opd, NULL, 0);
+	for(int iwvl=0; iwvl<2; iwvl++){
+		assert_memory_equal(P(P(full2, iwvl)), P(P(full, iwvl)), sizeof(comp)*PN(P(full, iwvl)));
+	}
+	ccellfree(full2);
 	//Longer wavelength has higher Strehl
 	long n2=512/2;
 	assert_true(cabs(P(P(full, 1), n2, n2))>cabs(P(P(full, 0), n2, n2)));

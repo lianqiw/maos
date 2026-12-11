@@ -254,11 +254,28 @@ __global__ void reduce_add_do(Real* res, const double* part, int npart);
    Number of blocks of a reduction over n elements (the grid size of REDUCE(n)).
 */
 static inline int reduce_nblock(long n){
-	return (int)MIN((n+DIM_REDUCE-1)/DIM_REDUCE, NG1D);
+	return (int)MIN((n+DIM_REDUCE-1)/DIM_REDUCE, NREDUCE);
+}
+/**
+   Whether the stream ordered allocator (cudaMallocAsync(), CUDA 11.2) is
+   available in the toolkit and supported by the current device.
+
+   @return 1 if available.
+*/
+static inline int stream_ordered_alloc(){
+#if CUDART_VERSION >= 11020
+	int dev=0, supported=0;
+	if(cudaGetDevice(&dev)==cudaSuccess
+		&&cudaDeviceGetAttribute(&supported, cudaDevAttrMemoryPoolsSupported, dev)==cudaSuccess){
+		return supported;
+	}
+#endif
+	return 0;
 }
 /**
    Device memory for the partial sums of the deterministic reductions,
-   allocated in the stream order (freed by reduce_part_free()).
+   allocated in the stream order if available, otherwise with cudaMalloc()
+   (freed by reduce_part_free()).
 
    @param[in] n Number of partial sums.
    @param[in] stream Stream to run in.
@@ -266,17 +283,33 @@ static inline int reduce_nblock(long n){
 */
 static inline double* reduce_part_new(long n, cudaStream_t stream){
 	double* part=NULL;
-	DO(cudaMallocAsync((void**)&part, n*sizeof(double), stream));
+#if CUDART_VERSION >= 11020
+	if(stream_ordered_alloc()){
+		DO(cudaMallocAsync((void**)&part, n*sizeof(double), stream));
+		return part;
+	}
+#else
+	(void)stream;
+#endif
+	DO(cudaMalloc((void**)&part, n*sizeof(double)));
 	return part;
 }
 /**
-   Free the memory of reduce_part_new() in the stream order.
+   Free the memory of reduce_part_new() in the stream order, or after the work
+   queued in the stream is done if the stream ordered allocator is not available.
 
    @param[in] part The device memory.
    @param[in] stream Stream to run in.
 */
 static inline void reduce_part_free(double* part, cudaStream_t stream){
-	DO(cudaFreeAsync(part, stream));
+#if CUDART_VERSION >= 11020
+	if(stream_ordered_alloc()){
+		DO(cudaFreeAsync(part, stream));
+		return;
+	}
+#endif
+	DO(cudaStreamSynchronize(stream));//the kernels queued in stream may still use part
+	DO(cudaFree(part));
 }
 /**
    Add the nv sets of npart partial sums in part to res[0..nv-1] in a fixed

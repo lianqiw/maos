@@ -741,6 +741,7 @@ int mex_signal_handler(int sig){
 static __attribute__((constructor)) void init(){
     fprintf(stderr, "mex loaded\n");
     register_signal_handler(mex_signal_handler);
+    register_error_handler(mex_signal_handler);//error() returns to MATLAB (mexErrMsgTxt) instead of quitting
 #if _OPENMP 
     NTHREAD=1;//MAOS with openmp does not play well with matlab. 
 #endif

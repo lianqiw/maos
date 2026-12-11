@@ -241,6 +241,7 @@ int single_instance_daemonize(const char* lockfolder,
 	if(setsid()==-1) warning("Error setsid\n");
 	if(chdir(TEMP)) warning("Error chdir\n");
 	umask(0077);
+	signal_quit_unblock();//the daemon (e.g., the scheduler launched by maos) must not inherit the blocked termination signals
 	/*We fork again. after this fork, the process is not the
 	  session leader (the leader has exited) and no
 	  controlling tty can every happen.*/
@@ -327,6 +328,7 @@ void daemonize(void){ /* Fork off the parent process */
 	}
 	/* Create a new SID for the child process */
 	if(setsid()==-1) error("Error setsid\n");
+	signal_quit_unblock();//do not keep the termination signals blocked by signal_quit_block()
 	PID=getpid();
 	umask(0077);
 	detached=1;/*we are in detached mode, disable certain print outs.*/
@@ -403,12 +405,15 @@ pid_t launch_exe(const char* exepath, const char* cmd){
 }
 /**
    Find an executable from predetermined locations and return the absolute path.
+   A name without / is searched for, as by execvp(), not in the current
+   directory, so that the app bundle is found first in macOS (e.g., drawdaemon
+   launched from the bin folder).
 
    @param[in] name Name (or path) of the executable.
    @return Newly allocated path; the caller frees it. NULL if not found.
  */
 char* find_exe(const char* name){
-	if(exist(name)){
+	if(strchr(name, '/')&&exist(name)){
 		return strdup(name);
 	}
 	const char* dirs[]={BUILDDIR, "/usr", "/usr/local", "/opt", "/opt/homebrew"};
@@ -477,6 +482,7 @@ int spawn_process(const char *exename, const char *const *args, const char *path
 		} else{//child
 			close(pipfd[1]);
 			if(setsid()==-1) warning("Error setsid\n");
+			signal_quit_unblock();//exec() keeps the signal mask: do not pass on the blocked termination signals
 			if(path&&chdir(path)) warning("Error chdir to %s\n", path);
 			//Do not use putenv as it does not copy the string
 			char* fn=find_exe(exename);

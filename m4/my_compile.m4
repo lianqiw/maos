@@ -4,14 +4,15 @@ AC_DEFUN([MY_COMPILE],[
 	name="$1"
 	file="$2" #may be a list of candidates
 	opts='$3' #may contain quotes (e.g., a cmake list)
-	rm -rf ${TMP_DIR}/$name
+	rm -rf "${TMP_DIR:?}/$name"
 	MY_DOWNLOAD([$name], [$file], [${TMP_DIR}/$name], [1])
 	fnlog=${TMP_DIR}/compile.log
 	fnlog2=${TMP_DIR}/compile_${name}.log
 	njobs=`getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4` #make -j without a number is unlimited
 	(
 		echo Compiling $name with $3
-		if cd ${TMP_DIR}/$name/* ;then
+		srcdir_pkg=`ls -d "${TMP_DIR}/$name"/*/ 2>/dev/null | head -n 1` #the folder extracted from the archive
+		if test -n "$srcdir_pkg" && cd "$srcdir_pkg" ;then
 			export CFLAGS="${CFLAGS/-std=c11/} -O3 -Wno-error" #-std=c11 causes error in compiling libwebsockets 4.4.1 on macos
 			export CPPFLAGS="$CPPFLAGS"
 			export LDFLAGS="$LDFLAGS" #e.g., -L${libdir} for libraries installed in prefix

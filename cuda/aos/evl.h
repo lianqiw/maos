@@ -48,6 +48,8 @@ private:
 	Array<Real> wvl;      /**<Wavelength (m)*/
 	NumCell<int, Gpu> embed;/**<Embedding of the OPD into the FFT grid, for each wavelength*/
 	Array<cufftHandle> plan;/**<FFT plan of each wavelength*/
+	curmat mod;           /**<Orthonormal modes on loc (nloc*nmod) for mod_inn(), shared (e.g., between directions)*/
+	curmat wopd;          /**<Work array of mod_inn(): amp.*opd*/
 	cuevl_t(const cuevl_t&)=delete;
 	cuevl_t& operator=(const cuevl_t&)=delete;
 public:
@@ -65,6 +67,10 @@ public:
 	void ngsmod_inn(Real *cc, const Real *opd);
 	void ptt_coeff(Real *coeff, const Real *cc);
 	int ptt_post(real *rmsout, real *coeffout, const Real *ccb) const;
+	void set_mod(const curmat &mod_);
+	int Nmod() const{ return (int)mod.Ny(); }
+	void mod_inn(Real *cc, const Real *opd);
+	static void mod_post(real *rmsout, real *coeffout, const Real *ccb, int nmod);
 	void psf(cuccell &psfs, const curmat &opd);
 	void psf_add(curmat *psf, const curmat &opd, int iwvl=-1);
 };

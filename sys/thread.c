@@ -119,6 +119,17 @@ void blas_set_nthread(int nthread){
 	}
 }
 /**
+   Set the number of threads used by the BLAS library in calls from the calling
+   thread only (MKL), e.g., 1 in the threads of the thread pool, whose jobs run
+   in parallel. No effect with other BLAS libraries.
+
+   @param[in] nthread Number of threads.
+*/
+void blas_set_nthread_local(int nthread){
+	int (*fun)(int)=(int (*)(int))dlsym(RTLD_DEFAULT, "MKL_Set_Num_Threads_Local");
+	if(fun) fun(nthread);
+}
+/**
    After calling this routine, this thread will nolonger receive signals
  */
 void thread_block_signal(){

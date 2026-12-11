@@ -280,7 +280,7 @@ static void add2cpu(T* restrict* dest, R alpha, const S* src, R beta, long n,
 	//will return only once the copy has completed.
 	DO(cudaMemcpyAsync(tmp, src, n*sizeof(S), D2H, stream));
 	if(!*dest){
-		*dest=(T*)malloc(sizeof(T)*n);
+		*dest=(T*)calloc(n, sizeof(T));//zeroed as it is read unless alpha is 0
 	}
 	T* restrict p=*dest;
 	CUDA_SYNC_STREAM;//just in case.
@@ -543,21 +543,61 @@ int mycudaFree(void* pp){
 	int tofree=1;
 	{
 		lock_t tmp(cumemcache.mutex_hash);
-		std::map<void*, uint32_t[2]>::iterator it=cumemcache.memcount.find(pp);
+		std::map<void*, cumemref_t>::iterator it=cumemcache.memcount.find(pp);
 		if(it!=cumemcache.memcount.end()){
-			it->second[0]--;
-			if((tofree=!(it->second[0]))){
-				//dbg("memhash.erase %x\n", it->second[1]);
-				cumemcache.memhash.erase(it->second[1]);
+			it->second.count--;
+			if((tofree=!(it->second.count))){
+				std::map<uint64_t, void*>::iterator ih=cumemcache.memhash.find(it->second.key);
+				if(ih!=cumemcache.memhash.end()&&ih->second==pp){//the key may be of another copy
+					cumemcache.memhash.erase(ih);
+				}
 				cumemcache.memcount.erase(it);
 			}
 		}
 	}
-	if(tofree){
-		return cudaFree(pp);
-	} else{
-		return 0;
+	if(!tofree) return 0;
+#if CUDART_VERSION >= 11020
+	if(stream_ordered_alloc()){//from mycudaMalloc()
+		cudaPointerAttributes attr;
+		int dev=-1;
+		if(cudaPointerGetAttributes(&attr, pp)==cudaSuccess&&attr.type==cudaMemoryTypeDevice){
+			cudaGetDevice(&dev);
+			if(dev==attr.device) dev=-1;//already current
+			else cudaSetDevice(attr.device);
+		}else{
+			cudaGetLastError();//clear the error
+		}
+		//In the legacy default stream: after the work queued in the (blocking) streams, without waiting.
+		int ans=cudaFreeAsync(pp, 0);
+		if(dev!=-1) cudaSetDevice(dev);
+		return ans;
 	}
+#endif
+	return cudaFree(pp);//waits for the device
+}
+/**
+   Copy device memory asynchronously, also between devices: memory allocated in
+   the stream order (mycudaMalloc()) is not accessible from another device
+   without peer access, so the copy between devices that cudaMemcpyAsync()
+   rejects is done with cudaMemcpyPeerAsync().
+
+   @param[out] dst Destination.
+   @param[in] src Source.
+   @param[in] size Number of bytes.
+   @param[in] stream Stream to run in.
+   @return CUDA error code.
+*/
+int mycudaMemcpyD2D(void* dst, const void* src, size_t size, cudaStream_t stream){
+	cudaError_t ans=cudaMemcpyAsync(dst, src, size, cudaMemcpyDefault, stream);
+	if(ans==cudaErrorInvalidValue){
+		cudaPointerAttributes adst, asrc;
+		if(cudaPointerGetAttributes(&adst, dst)==cudaSuccess&&cudaPointerGetAttributes(&asrc, src)==cudaSuccess
+			&&adst.type==cudaMemoryTypeDevice&&asrc.type==cudaMemoryTypeDevice&&adst.device!=asrc.device){
+			cudaGetLastError();//clear the error
+			ans=cudaMemcpyPeerAsync(dst, adst.device, src, asrc.device, size, stream);
+		}
+	}
+	return ans;
 }
 #undef cudaMalloc
 /**
@@ -568,6 +608,12 @@ int mycudaFree(void* pp){
    @return CUDA error code.
 */
 int mycudaMalloc(void** p, size_t size){
-	int ans=cudaMalloc(p, size);
-	return ans;
+#if CUDART_VERSION >= 11020
+	if(stream_ordered_alloc()){
+		//In the legacy default stream: the work queued later in the (blocking) streams waits for it,
+		//and the host does not. Freed by mycudaFree() in the same way.
+		return cudaMallocAsync(p, size, 0);
+	}
+#endif
+	return cudaMalloc(p, size);
 }

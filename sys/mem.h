@@ -72,5 +72,12 @@ void read_sys_env();
 ///Check whether signal is crash
 #define iscrash(sig) (sig==SIGABRT||sig==SIGSEGV||sig==SIGILL||sig==SIGFPE)
 void register_signal_handler(int(*)(int));
+void register_error_handler(int(*)(int));
 int dummy_signal_handler(int sig);
+void signal_quit_block(void);
+void signal_quit_unblock(void);
+int signal_quit_fd(void);
+int signal_quit_read(int *pid);
+void signal_quit_wake(void);
+void signal_quit(int sig, int pid);
 #endif

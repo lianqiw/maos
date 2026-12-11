@@ -27,6 +27,10 @@ Fixes that change results:
   Nyquist frequency with pixels as large as the PSF sampling (e.g., the TT/TTF
   OIWFS with pixtheta=-0.5). Radial pixels (powfs.radpix) still use bilinear
   interpolation.
+- GPU direct assembly of the MVM control matrix (recon.mvm=2) gave NaN: the tomography
+  right hand side replaces its input gradients by the weighted ones, and the unit gradient of
+  each column was reused with only two of its entries reset, so the leftovers grew about 1000
+  times per column until they overflowed. The unit gradient is now made again for each column.
 New features:
 - An ncpa.surf file name may be followed by ;key=value entries that add to or
   override the keywords of the file header, e.g., "surf.fits;SURFNAME=M1".
@@ -65,6 +69,19 @@ New features:
     is split by rows among threads.
   - CALL(), QUEUE(), and CALL_THREAD() outside of a parallel region use a team of as many
     threads as jobs.
+  - The science PSF in CPU (locfft_psf(), evl.psfmean, evl.psfhist, evl.psfol) does the
+    FFT along x only for the columns of the FFT grid that have points (half for the
+    oversampling of 2) and, for a PSF cropped by evl.psfsize, that along y only for the
+    rows that are kept (cfft2sub(), whose 1-d plans are shared like those of cfft2; also
+    used by cfft2partial(), which made its plans for each array), with the same transforms
+    as the 2-d plan of FFTW, so the results are identical. The full PSF is shifted and
+    scaled in one pass in threads, and the zeroing is threaded; a cropped PSF uses a work
+    array of locfft_t (locked; concurrent callers use temporary ones). At 3840x3840 (TMT,
+    2.2 um, 16 threads), a full PSF takes 45 ms instead of 60 ms, one cropped to 256
+    pixels 12 ms instead of 36 ms, and three full PSFs in parallel 146 ms instead of 168 ms.
+  - The product of a sparse matrix with a dense matrix of many columns (X(spmm), "nn") goes
+    by the columns of the result in threads (was one thread jumping by a column), with the
+    sums in the same order: 2.2 times faster in one thread, 8 times with 8.
 - Faster vectorized code:
   - Compiled with -fcx-fortran-rules (gcc and clang): complex multiplication and division
     without the C99 recovery of infinities, which kept loops over complex numbers from
@@ -72,10 +89,89 @@ New features:
     are the same except for rounding (1e-14) where vectorization changes the use of fused
     multiply-add.
   - Ray tracing of a grid to a grid of another sampling (bilinear) is vectorized.
+  - Cubic ray tracing (prop_grid_*_cubic) adds the 4x4 stencil of the points within the grid
+    without the edge checks, in the same order: 22% faster, with the same results.
+  - The ETF (mketf()) computes the radial offset of each sodium height once per subaperture
+    (was a division at each frequency), with the same results.
+  - configure --enable-vector-math (off by default) vectorizes the loops that call sin and
+    cos with the vector math library of glibc (libmvec), e.g., the wavefront of the
+    Shack-Hartmann images (cembed_wvf(), 4.5 times faster) and the ETF (mketf(), 2.7 times
+    faster). The results differ by a few ulp.
   - The simd directives (OMP_SIMD) are independent of OpenMP threading: builds without
     OpenMP (--disable-openmp, the thread pool) use them with -fopenmp-simd, which was
     dropped from the flags, and OMP_SIMD was enabled only with _OPENMP. Their results
     change by rounding where a simd reduction sums in another order.
+- The thread pool (builds without OpenMP) wakes idle threads with a futex (Linux) instead of
+  a mutex and a condition variable, waking as many as there are jobs; idle threads first look
+  for jobs for 50 us; a thread waiting for a group of jobs helps with them only while some
+  are not yet taken, so that it does not take a long job of another group. A step of TMT
+  LGS MCAO is 9% faster.
+- The thread pool uses work stealing: each thread queues its jobs to its own deque (the
+  threads outside of the pool share one), takes its newest jobs, and when idle steals the
+  oldest jobs of the others, urgent ones first. A thread waiting for a group of jobs runs
+  only the queued jobs of that group, so that it no longer takes a long job of another
+  group while its own jobs are queued. A step of TMT LGS MCAO (24 threads) is 6% faster,
+  within 2% of OpenMP (was 9% slower).
+- Builds without OpenMP link the threaded MKL (with the GNU OpenMP runtime, which maos does not
+  need to use) instead of the sequential one, limited to one thread in the threads of the
+  pool: the BLAS heavy setups are twice as fast (e.g., TMT MCAO with recon.alg=1, 57 s instead
+  of 109 s). The sequential MKL is used if the runtime is missing.
+- Termination signals (SIGINT, e.g., Ctrl-C, SIGTERM, SIGQUIT) are handled by the thread of maos
+  that listens to the scheduler (now always started), instead of in the thread they
+  interrupt, where the cleanup was not async-signal-safe and could deadlock on a lock held by
+  the interrupted code. During the simulation, the first one stops it after the current step,
+  with the results so far saved as usual; the second one quits at once.
+- The FFTW wisdom file name was truncated to 63 characters with a long home folder.
+- configure: runs with bash (it uses bash features, which fail silently in dash, /bin/sh
+  in Debian and Ubuntu); an unknown --enable/--with option is an error at once (was a
+  warning at the end); command -v instead of which; no variables from the environment in
+  the compiler flags; arm64 macOS. The macOS application bundles are made by
+  scripts/mkappbundle.sh with a rule per application (automake portability warnings).
+- aolib.so (Python) handles only SIGUSR2 (error()), leaving the crash and interrupt
+  signals to Python: Ctrl-C raises KeyboardInterrupt and a crash is reported by
+  faulthandler (before, maos's handler quit Python).
+- Signal handling: an error() canceled in MATLAB (mex) or Python no longer makes the next
+  error() or signal quit at once (in MATLAB, mexErrMsgTxt() does not return), and several
+  threads may raise one at once; no sync() of all file systems after each canceled error();
+  the 10 s alarm that ends a cleanup that hangs covers all signals that quit (was only
+  crashes); a backtrace on macOS (backtrace_symbols_fd()).
+- GPU pyramid WFS: the FFT shift of the focal plane ran in a single GPU thread (its grid was
+  sized by the number of wavelengths), 97% of the GPU time: 18 times faster, same results.
+- GPU MVM assembly (recon.mvm) was bound by the launch latency of the many small kernels of
+  the CG solve of each column: up to gpu.mvmstream (8) columns are solved concurrently in
+  each GPU, each in a thread with its own stream and reconstructor (fewer if the GPU memory
+  is short), and repeated CG solves are replayed as a CUDA graph (pcg() with use_graph,
+  CUDA 11.4). The tomography CG of the MVM is 5 times faster for Keck (31 to 6.2 s) and 2.6
+  times for TMT (163 to 62 s), with the same, bit-identical, results.
+- GPU: the deterministic reductions use the stream ordered allocator (cudaMallocAsync) only
+  if the CUDA toolkit (11.2) and the device support it, cudaMalloc otherwise.
+- GPU memory is allocated and freed in the stream order (cudaMallocAsync() and
+  cudaFreeAsync() in the legacy default stream, after the work queued in the other streams)
+  when the device supports it, and zeroed asynchronously: the host no longer waits for the
+  device to allocate, zero, or free an array.
+- GPU deterministic reductions (e.g., the wavefront error of science evaluation, the inner
+  products of CG) use up to 1024 blocks (was 128, fewer than the multiprocessors of current
+  GPUs), a fixed number so that the results do not depend on the GPU; a cell array in
+  continuous memory (e.g., the images of the subapertures) is zeroed with one memset (was
+  one per block, 16000 per step for TMT LGS MCAO). A step of TMT LGS MCAO is 5% faster.
+- GPU science evaluation supports evl.rmax>1 (Zernike modes beyond piston/tip/tilt,
+  cuevl_t::mod_inn()); gpu.evl was disabled with it, which made, e.g., the open loop test of
+  maos_check for TMT run in CPU: 3.2 s instead of 49 s.
+- CPU science evaluation: the open loop PSFs of the directions (evl.psfol=2) are computed in
+  parallel (were one after another), the exp() of the pupil function of locfft_psf() is in
+  threads, and the ray tracing of each direction uses its share of the threads (was 2):
+  1.7 times faster for the open loop test of TMT, with the same results.
+- GPU data classes: the cuSPARSE descriptors of the dense arrays are made for each sparse
+  multiplication (those cached in the array kept pointing to the old memory after it was
+  reallocated or resized, and leaked on assignment); the deduplication of the data copied to GPU (cuda_dedup) uses a 64 bit key
+  checked with the size (a collision of the 32 bit hash would have used wrong data); the
+  reference counts of cusp are atomic; NumCell::Copy() copies the continuous data only with
+  the same blocks; NumArray::Copy() from an array of the same size and another shape takes
+  its shape, and both warn when they reallocate an array shared with others; a view beyond
+  its array is an error; indices are long; a cell array never owns the memory it is given;
+  the CPU array of the GPU pointers of a cell array is in pageable memory (the asynchronous
+  copy from pinned memory could read it after it was changed), and a copy to GPU from
+  pinned memory the caller gave waits for it to finish before return.
 - When a browser plotting connection drops without closing (e.g., on a network change), the
   scheduler keeps the link to maos for 60 seconds, queuing the plots, and the browser
   reconnects (after 0.5 s, was 3 s) and takes it over, so that maos keeps drawing and the
@@ -91,6 +187,9 @@ Interface changes:
   reconstruction in GPU (aos/recon_gpu.h: gpu_tomo_*, gpu_dmfit_*, gpu_moaofit_*,
   gpu_fdpcg_*, gpu_muv_*), also from Python. gpu_pywfs_mkg() takes locfft as
   pywfs_mkg() does, and pywfs_t.gpu makes pywfs_mkg() compute in GPU.
+- GPU: copies between GPUs of memory allocated in the stream order failed without peer
+  access (e.g., the turbulence of GPU 0 copied to GPU 1, the MVM assembled with several
+  GPUs); they use cudaMemcpyPeerAsync() (mycudaMemcpyD2D()).
 
 2011-01-01:
 Happy New Year!

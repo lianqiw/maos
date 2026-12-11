@@ -796,8 +796,9 @@ static void init_simu_evl(sim_t* simu){
 	simu->evl_propdata_atm=mycalloc(nevl*parms->atm.nps, propdata_t);
 	simu->evl_prop_dm=mycalloc(nevl*parms->ndm, thread_t*);
 	simu->evl_propdata_dm=mycalloc(nevl*parms->ndm, propdata_t);
+	//The directions run in parallel: each ray tracing has its share of the threads (at least 2).
+	const int nthread=MAX(2, NTHREAD/nevl);
 	for(int ievl=0; ievl<nevl; ievl++){
-		int nthread=2;
 		long tot;
 		for(int ips=0; ips<parms->atm.nps; ips++){
 			const int ind=ievl+nevl*ips;

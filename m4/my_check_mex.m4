@@ -5,8 +5,8 @@ AC_DEFUN([MY_CHECK_MEX], [AS_IF([test "$USE_CPP" = 1], [
 	with_matlab=no],[
 	#Compile mex routines if MATLAB (or else octave) is detected and single is not enabled
 	MEXDIR_AUTO=
-	if which matlab >/dev/null 2>&1;then
-		MEX="$(which matlab)"
+	if command -v matlab >/dev/null 2>&1;then
+		MEX="$(command -v matlab)"
 		if test -L "$MEX" ;then
 			MEX="$(readlink "$MEX")"
 		fi
@@ -28,7 +28,7 @@ AC_DEFUN([MY_CHECK_MEX], [AS_IF([test "$USE_CPP" = 1], [
 		if test -z "$MKOCTFILE" ;then
 			MKOCTFILE=mkoctfile
 		fi
-		if which "$MKOCTFILE" >/dev/null 2>&1 ;then
+		if command -v "$MKOCTFILE" >/dev/null 2>&1 ;then
 			MEXDIR=octave
 		elif test "$MEXDIR" = "octave" ;then
 			AC_MSG_ERROR([mkoctfile not found. Set MKOCTFILE or reconfigure with --without-matlab])

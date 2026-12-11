@@ -681,6 +681,88 @@ void gpu_setup_recon(const parms_t* parms, recon_t* recon){
 	cudata->recon=new curecon_t(parms, recon);
 }
 /**
+   Reconstructors of the threads of the MVM assembly. The columns are
+   independent CG solves whose many small kernels use a fraction of the GPU,
+   so up to gpu.mvmstream of them run concurrently in each GPU, each in a
+   thread with its own stream and reconstructor (work arrays). Thread i uses
+   GPU i%NGPU and, for i<NGPU, the reconstructor of that GPU, otherwise a new
+   one (freed by gpu_mvm_recon_free()). New ones are made while the free memory
+   of the GPU stays above a quarter of that before the first one.
+
+   @param[in] parms Simulation parameters.
+   @param[in] recon Reconstruction data.
+   @param[out] nthread Number of threads (at least NGPU).
+   @return Array of nthread reconstructors.
+*/
+curecon_t** gpu_mvm_recon_new(const parms_t* parms, recon_t* recon, int* nthread){
+	const int nmax=NGPU*MAX(1, parms->gpu.mvmstream);
+	curecon_t** curecons=new curecon_t*[nmax];
+	long* mem0=new long[NGPU];//free memory before the new reconstructors
+	long* mem1=new long[NGPU];//memory used by one
+	int n=0;
+	for(; n<nmax; n++){
+		const int igpu=n%NGPU;
+		gpu_set(igpu);
+		if(n<NGPU){
+			curecons[n]=cudata->recon;
+			mem0[igpu]=gpu_get_free_mem();
+			mem1[igpu]=0;
+		}else{
+			const long mem=gpu_get_free_mem();
+			if(mem-mem1[igpu]<mem0[igpu]/4) break;
+			cumapcell opdr=cudata->opdr;//the constructor replaces it
+			curecons[n]=new curecon_t(parms, recon);
+			cudata->opdr=opdr;
+			mem1[igpu]=MAX(mem1[igpu], mem-gpu_get_free_mem());
+		}
+	}
+	delete[] mem0;
+	delete[] mem1;
+	*nthread=n;
+	info("MVM assembly uses %d concurrent solves in %d GPU(s).\n", n, NGPU);
+	return curecons;
+}
+/**
+   Thread entry of gpu_mvm_call().
+*/
+static void* gpu_mvm_thread(void* arg){
+	thread_t* thd=(thread_t*)arg;
+	return thd->fun?thd->fun(thd):NULL;
+}
+/**
+   Run the jobs of thread_prep() of the MVM assembly, each in its own thread,
+   as they mostly wait for their GPU (the thread pool and OpenMP limit the
+   number of concurrent threads to that of the CPU threads).
+
+   @param[in] thd Jobs from thread_prep().
+*/
+void gpu_mvm_call(thread_t* thd){
+	const int nthread=thd[0].nthread;
+	pthread_t* tid=new pthread_t[nthread];
+	for(int i=0; i<nthread; i++){
+		if(pthread_create(&tid[i], NULL, gpu_mvm_thread, thd+i)){
+			error("pthread_create failed\n");
+		}
+	}
+	for(int i=0; i<nthread; i++){
+		pthread_join(tid[i], NULL);
+	}
+	delete[] tid;
+}
+/**
+   Free the reconstructors created by gpu_mvm_recon_new().
+
+   @param[in] curecons Array of reconstructors.
+   @param[in] nthread Number of threads.
+*/
+void gpu_mvm_recon_free(curecon_t** curecons, int nthread){
+	for(int i=NGPU; i<nthread; i++){
+		gpu_set(i%NGPU);
+		delete curecons[i];
+	}
+	delete[] curecons;
+}
+/**
    Assembles MVM in gpu and put in recon->MVM if it does not exist yet. A
    temporary GPU reconstructor is created in each GPU and deleted afterwards.
 

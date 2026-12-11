@@ -1,11 +1,32 @@
-When multiply sparse with many columns of vectors, it is good to transpose the vector before multiply to have better memory performance. Same applies to CBS solve.
+A list of TODOs (reviewed 2026-12-11)
 
-A list of TODOs
-*) Do a zernike decomposition of atmosphere, corrected atmosphere, DM commands, etc Test the generated atmosphere
-*) Look into sub harmornic method to create enough tip/tilt. (Generate tip/tilt and low order screens with coarse sampling but large scale. Then add the correction to the generated atmosphere.)
-*) Write a Fresnel propagator to study near field effects.
-*) Instead of using independent routine drawdaemon, consider using plugin like library like matlab. dynamically load the library if need to draw plots.
-*) Implement split tomography for single conjugate mode?
+Features
+*) Save plots to files (e.g., PNG, PDF, SVG) without a monitor or drawdaemon connected: render with
+   the cairo drawing code of drawdaemon as a library, loaded (dlopen) only when plots are requested,
+   instead of only sending them to a drawdaemon (aos/draw.c). Also save the plots of a figure over
+   the simulation steps as an animation (e.g., GIF, or MP4 with ffmpeg), e.g., of the residual OPD
+   or the PSF.
+*) Subharmonics for the FFT turbulence screens: add tip/tilt and low order modes from a coarse,
+   large screen, as a periodic screen smaller than the outer scale lacks low order power
+   (test/cmocka_fractal.c notes it).
+*) Test the Zernike variance of the generated turbulence (test/cmocka_atm.c tests the per-pixel
+   variance and the PSD; evaluation already decomposes into Zernike modes with evl.rmax).
+*) Segment control: the response of the constrained matched filter to a segment step at the gaps
+   is nonlinear (sign flipping at the operating point), which recon.segmentclip only bounds. A
+   physical optics interaction matrix of the segment modes would fix it. The rotated segment case
+   of maos_check differs by 7% between GPU and CPU, as it is sensitive to rounding.
 
-Not do do:
-*) Migrate to openmp instead of using hand tuned pthreads in a branch. Test performance. Not good to do pooling.
+Performance
+*) FFTW_ESTIMATE plans of power of two sizes from 256x256 are 8-15 times slower than measured
+   plans (FFTW_MEASURE), but measured plans make the results depend on the timing of the
+   planning. Maybe measure once into a wisdom file shipped or kept per machine. The wisdom file
+   already kept (~/.aos/cache/fftw_wisdom*) changes the plans chosen with FFTW_ESTIMATE: with an
+   old one, the cropped PSF FFT was 3 times slower than with an empty one.
+*) The cubic ray tracing (prop_grid_*_cubic in aos/accphi.c) does not vectorize across points: the
+   gathers of the 4x4 stencil made it slower than the scalar loop.
+
+Robustness
+*) The signal handler (sys/mem.c) is not async-signal-safe: it runs the cleanup of maos in the
+   thread that receives the signal while the others keep running (an alarm quits after 10 s if
+   it hangs). Block the asynchronous signals (SIGINT, SIGTERM) in the worker threads and let the
+   main loop handle a flag.

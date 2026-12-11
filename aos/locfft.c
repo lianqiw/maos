@@ -27,6 +27,10 @@
 /**
    For routines that embed OPDs defined on loc to square(rectangular) array and do fft on it.
 */
+struct locfft_work_t{
+	pthread_mutex_t lock;
+	cmat *wvf;/**<The FFT grid of a wavelength, zero when not in use.*/
+};
 
 
 /**
@@ -53,6 +57,28 @@ locfft_t* locfft_new(loc_t* loc, const dmat* amp, const dmat* wvl, const lmat* f
 			P(locfft->embed, iwvl)=lref(P(locfft->embed, 0));
 			P(locfft->nembed, iwvl)=P(locfft->nembed, 0);
 		}
+	}
+	locfft->embedy=lnew(2, nwvl);
+	for(int iwvl=0; iwvl<nwvl; iwvl++){
+		if(iwvl>0&&P(P(locfft->embed, iwvl))==P(P(locfft->embed, 0))){
+			P(locfft->embedy, 0, iwvl)=P(locfft->embedy, 0, 0);
+			P(locfft->embedy, 1, iwvl)=P(locfft->embedy, 1, 0);
+			continue;
+		}
+		const long nembed=P(locfft->nembed, iwvl);
+		const lmat *embed=P(locfft->embed, iwvl);
+		long iymin=nembed, iymax=-1;
+		for(long iloc=0; iloc<PN(embed); iloc++){
+			const long iy=P(embed, iloc)/nembed;
+			if(iy<iymin) iymin=iy;
+			if(iy>iymax) iymax=iy;
+		}
+		P(locfft->embedy, 0, iwvl)=iymin;
+		P(locfft->embedy, 1, iwvl)=iymax-iymin+1;
+	}
+	locfft->work=mycalloc(nwvl, locfft_work_t);
+	for(int iwvl=0; iwvl<nwvl; iwvl++){
+		pthread_mutex_init(&locfft->work[iwvl].lock, NULL);
 	}
 	locfft->wvl=dref_reshape(wvl, nwvl, 1);
 	locfft->amp=amp;
@@ -81,6 +107,14 @@ locfft_t* locfft_new(loc_t* loc, const dmat* amp, const dmat* wvl, const lmat* f
 */
 void locfft_free(locfft_t* locfft){
 	if(!locfft) return;
+	if(locfft->work){
+		for(long iwvl=0; iwvl<NX(locfft->wvl); iwvl++){
+			pthread_mutex_destroy(&locfft->work[iwvl].lock);
+			cfree(locfft->work[iwvl].wvf);
+		}
+		free(locfft->work);
+	}
+	cellfree(locfft->embedy);
 	cellfree(locfft->embed);
 	cellfree(locfft->nembed);
 	cellfree(locfft->fieldmask);
@@ -110,6 +144,85 @@ static comp strehlcomp(const dmat* iopdevl, const dmat* amp, const real wvl){
 	return COMPLEX((real)sr, (real)si);
 }
 /**
+   Data of the thread partitions of locfft_psf().
+*/
+typedef struct{
+	comp *psf;        /**<The FFT grid.*/
+	const long *embed;/**<Index in the FFT grid of each point.*/
+	const real *amp;  /**<Amplitude of each point.*/
+	const real *opd;  /**<OPD of each point (m).*/
+	real wvk;         /**<2*pi/wavelength.*/
+	long nx;          /**<Size of the FFT grid along x.*/
+	long ny;          /**<Size of the FFT grid along y.*/
+	real scale;       /**<Scaling of locfft_shift_do().*/
+}locfft_embed_t;
+/**
+   The complex pupil function amp*exp(i*wvk*opd) of the points of a thread
+   partition, at their place in the FFT grid (locfft_psf()).
+   @param[in] info The thread partition of the points.
+   @return NULL.
+*/
+static void *locfft_embed_do(thread_t *info){
+	const locfft_embed_t *data=(const locfft_embed_t *)info->data;
+	for(long iloc=info->start; iloc<info->end; iloc++){
+		data->psf[data->embed[iloc]]=data->amp[iloc]*EXPI(data->wvk*data->opd[iloc]);
+	}
+	return NULL;
+}
+/**
+   Zero the elements of a thread partition of the FFT grid.
+   @param[in] info The thread partition of the elements.
+   @return NULL.
+*/
+static void *locfft_zero_do(thread_t *info){
+	const locfft_embed_t *data=(const locfft_embed_t *)info->data;
+	memset(data->psf+info->start, 0, sizeof(comp)*(info->end-info->start));
+	return NULL;
+}
+/**
+   X(fftshift) of the FFT grid scaled by data->scale (the same products as
+   cfftshift() followed by cscale()) for the columns of a thread partition of
+   the first half.
+   @param[in] info The thread partition of the columns.
+   @return NULL.
+*/
+static void *locfft_shift_do(thread_t *info){
+	const locfft_embed_t *data=(const locfft_embed_t *)info->data;
+	const long nx=data->nx;
+	const long nx2=nx/2;
+	const long ny2=data->ny/2;
+	const real scale=data->scale;
+	for(long iy=info->start; iy<info->end; iy++){
+		comp *p1=data->psf+iy*nx;
+		comp *p2=data->psf+(iy+ny2)*nx;
+		for(long ix=0; ix<nx2; ix++){
+			const comp tmp=p1[ix];
+			p1[ix]=p2[ix+nx2]*scale;
+			p2[ix+nx2]=tmp*scale;
+		}
+		for(long ix=0; ix<nx2; ix++){
+			const comp tmp=p1[ix+nx2];
+			p1[ix+nx2]=p2[ix]*scale;
+			p2[ix]=tmp*scale;
+		}
+	}
+	return NULL;
+}
+/**
+   Run a function on the thread partitions of [0, n), one per nper elements.
+
+   @param[in] fun The function.
+   @param[in] data Its data.
+   @param[in] n Number of elements.
+   @param[in] nper Number of elements per thread.
+*/
+static void locfft_threads(thread_wrapfun fun, locfft_embed_t *data, long n, long nper){
+	const long nthread=MAX(1, MIN((long)NTHREAD, n/nper));
+	thread_t *tdata=thread_prep(0, n, nthread, fun, data);
+	CALL_THREAD(tdata, 1);
+	free(tdata);
+}
+/**
    Computes PSF from OPD by FFT. The PSF is computed as
 
    \f$\textrm{PSF}=\mathcal{F}[A\times exp[\frac{2\pi i}{\lambda}*\textrm{OPD}]]\f$
@@ -120,6 +233,11 @@ static comp strehlcomp(const dmat* iopdevl, const dmat* amp, const real wvl){
    energy.
 
    Extract center part of psfsize.
+
+   The FFT along x is done only for the columns that have points and, for a
+   cropped PSF, that along y only for the rows that are kept (cfft2sub()). A
+   cropped PSF is computed in a work array of locfft, which is not
+   reallocated; concurrent callers use temporary ones.
 
    @param[in,out] psf2sp The complex PSF for each wavelength. Allocated if NULL, otherwise overwritten.
    @param[in] locfft The locfft struct.
@@ -139,71 +257,103 @@ void locfft_psf(ccell** psf2sp, const locfft_t* locfft, const dmat* opd, const l
 	}
 OMP_TASK_FOR(4)	
 	for(long iwvl=0; iwvl<nwvl; iwvl++){
-		if(psfsize&&P(psfsize, iwvl)==1){
-			if(!P(psf2s, iwvl)){
-				P(psf2s, iwvl)=cnew(1, 1);
-			}
-			P(P(psf2s, iwvl), 0)=strehlcomp(opd, locfft->amp, P(locfft->wvl, iwvl));
-		} else{
-			TIM(0);
-			long nembed=P(locfft->nembed, iwvl);
-			long* embed=P(P(locfft->embed, iwvl));
-			const real* amp=P(locfft->amp);
-			const int ref=!psfsize||P(psfsize, iwvl)==nembed;
-			cmat* psf2=0;
-			if(ref){//Full PSF is returned
-				if(!P(psf2s, iwvl)){
-					P(psf2s, iwvl)=cnew(nembed, nembed);
-				}else{
-					czero(P(psf2s, iwvl));//only the embed points are written below
-				}
-				psf2=P(psf2s, iwvl);
-			} else{//Crop of PSF is returned.
-				psf2=cnew(nembed, nembed);
-			}
-
-			int use1d=0;
-#define USE1D_ENABLED 1
-#if     USE1D_ENABLED
-			if(psfsize&&P(psfsize, iwvl)+200<nembed){/*Want smaller PSF. */
-				use1d=1;
-			}
-#endif
-
-			real wvk=TWOPI/P(locfft->wvl, iwvl);
-			for(int iloc=0; iloc<NX(opd); iloc++){
-				P(psf2, embed[iloc])=amp[iloc]*EXPI(wvk*P(opd, iloc));
-			}
-			TIM(1);
-			if(use1d==1){
-				cfft2partial(psf2, P(psfsize, iwvl), -1);
-			} else{
-				cfft2(psf2, -1);
-			}
-			TIM(2);
-			if(ref){/*just reference */
-				cfftshift(psf2);
-			} else{/*create a new array, smaller. */
-				if(!P(psf2s, iwvl)){
-					P(psf2s, iwvl)=cnew(P(psfsize, iwvl), P(psfsize, iwvl));
-				}
-				ccpcorner2center(P(psf2s, iwvl), psf2);
-				cfree(psf2);
-			}
-			TIM(3);
-#if TIMING
-			info2("locfft_psf(%ld:%ldx%ld): exp %.4f, fft %.4f (%.2f GFLOPS), abs2 %.2f.\n", iwvl, nembed, nembed,
-				tk1-tk0, tk2-tk1, 8L*(use1d?P(psfsize, iwvl):nembed)*nembed*log2(nembed)/(tk2-tk1)*1e-9, tk3-tk2);
-#endif		
-		}
 		real psfnorm;
 		if(sum2one){/**PSF sum to 1*/
 			psfnorm=1./(sqrt(locfft->ampnorm)*P(locfft->nembed, iwvl));
 		} else{/**PSF max is strehl*/
 			psfnorm=1./locfft->ampsum;
 		}
-		if(fabs(psfnorm-1)>1.e-15){
-			cscale(P(psf2s, iwvl), psfnorm);
+		if(!(fabs(psfnorm-1)>1.e-15)){
+			psfnorm=1;//not scaled
+		}
+		if(psfsize&&P(psfsize, iwvl)==1){
+			if(!P(psf2s, iwvl)){
+				P(psf2s, iwvl)=cnew(1, 1);
+			}
+			P(P(psf2s, iwvl), 0)=strehlcomp(opd, locfft->amp, P(locfft->wvl, iwvl));
+			if(psfnorm!=1) cscale(P(psf2s, iwvl), psfnorm);
+		} else{
+			TIM(0);
+			const long nembed=P(locfft->nembed, iwvl);
+			const long ncrop=(psfsize&&P(psfsize, iwvl)>0)?P(psfsize, iwvl):nembed;
+			const int ref=ncrop==nembed;
+			long iy0=0, ny1=nembed;//columns that have points
+			if(locfft->embedy){
+				iy0=P(locfft->embedy, 0, iwvl);
+				ny1=P(locfft->embedy, 1, iwvl);
+			}
+			locfft_work_t *work=NULL;
+			cmat* psf2=0;
+			int zero=0;
+			if(ref){//Full PSF is returned
+				cmat **pout=&P(psf2s, iwvl);
+				if(*pout&&(NX(*pout)!=nembed||NY(*pout)!=nembed)){
+					cfree(*pout);
+				}
+				if(!*pout){
+					*pout=cnew(nembed, nembed);
+				}else{
+					zero=1;//only the embed points are written below
+				}
+				psf2=*pout;
+			} else{//Crop of PSF is returned. The work array is zero when not in use.
+				work=locfft->work?&locfft->work[iwvl]:NULL;
+				if(work&&pthread_mutex_trylock(&work->lock)){
+					work=NULL;//in use by another thread
+				}
+				if(work){
+					if(!work->wvf) work->wvf=cnew(nembed, nembed);
+					psf2=work->wvf;
+				}else{
+					psf2=cnew(nembed, nembed);
+				}
+			}
+			locfft_embed_t edata={P(psf2), P(P(locfft->embed, iwvl)), P(locfft->amp), P(opd), 
+				(real)(TWOPI/P(locfft->wvl, iwvl)), nembed, nembed, psfnorm};
+			if(zero){
+				locfft_threads(locfft_zero_do, &edata, PN(psf2), 65536);
+			}
+			//The points in threads (exp is costly), one per 32768 points.
+			locfft_threads(locfft_embed_do, &edata, NX(opd), 32768);
+			TIM(1);
+			const int full=cfft2sub(psf2, iy0, ny1, ref?0:ncrop, -1);
+			TIM(2);
+			if(ref){/*just reference */
+				assert((nembed&1)==0);
+				locfft_threads(locfft_shift_do, &edata, nembed/2, 65536/nembed+1);//cfftshift() and cscale()
+			} else{/*create a new array, smaller. */
+				if(!P(psf2s, iwvl)){
+					P(psf2s, iwvl)=cnew(ncrop, ncrop);
+				}
+				ccpcorner2center(P(psf2s, iwvl), psf2);
+				if(psfnorm!=1) cscale(P(psf2s, iwvl), psfnorm);
+				if(work){//zero the elements that are written
+					if(full){
+						locfft_threads(locfft_zero_do, &edata, PN(psf2), 65536);
+					}else{
+						locfft_embed_t zdata=edata;
+						zdata.psf=P(psf2)+iy0*nembed;
+						locfft_threads(locfft_zero_do, &zdata, ny1*nembed, 65536);
+						const long nc2=MIN(ncrop/2, nembed/2);
+						for(long iy=0; iy<nembed; iy++){
+							if(iy==iy0){
+								iy=iy0+ny1-1;
+							}else{
+								memset(&P(psf2, 0, iy), 0, sizeof(comp)*nc2);
+								memset(&P(psf2, nembed-nc2, iy), 0, sizeof(comp)*nc2);
+							}
+						}
+					}
+					pthread_mutex_unlock(&work->lock);
+				}else{
+					cfree(psf2);
+				}
+			}
+			TIM(3);
+#if TIMING
+			info2("locfft_psf(%ld:%ldx%ld): exp %.4f, fft %.4f, shift %.4f.\n", iwvl, nembed, nembed,
+				tk1-tk0, tk2-tk1, tk3-tk2);
+#endif		
 		}
 	}
 }
@@ -232,7 +382,11 @@ void locfft_fieldstop(const locfft_t* locfft, dmat* opd, const dmat* wvlwts){
 		for(int iloc=0; iloc<NX(opd); iloc++){
 			P(wvf, P(embed, iloc))=amp[iloc]*EXPI(wvk*P(opd, iloc));
 		}
-		cfft2(wvf, -1);
+		if(locfft->embedy){//along x only for the columns that have points
+			cfft2sub(wvf, P(locfft->embedy, 0, iwvl), P(locfft->embedy, 1, iwvl), 0, -1);
+		}else{
+			cfft2(wvf, -1);
+		}
 		ccwmd(wvf, P(locfft->fieldmask, iwvl));
 		cfft2(wvf, 1);
 	}

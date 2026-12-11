@@ -42,10 +42,18 @@ public:
 		if(enable) UNLOCK(mutex);
 	}
 };
+/**
+   A deduplicated GPU memory of cp2gpu_dedup().
+*/
+struct cumemref_t{
+	unsigned int count=0;/**<Number of users*/
+	uint64_t key=0;      /**<Key in cumemcache_t::memhash*/
+	size_t size=0;       /**<Size in bytes, checked with the key*/
+};
 class cumemcache_t{
 	public:
 	std::map<uint64_t, void *> memhash;/*hash is mapped to memory address*/
-	std::map<void *, uint32_t[2]> memcount; /*Store usage count of memory*/
+	std::map<void *, cumemref_t> memcount; /*Store usage count of memory*/
 	pthread_mutex_t mutex_hash;
 	long nsave=0;
 	void *memcache=NULL;/*For reuse temp array for type conversion.*/
@@ -78,15 +86,15 @@ extern int cuda_dedup;
 */
 template<typename M, typename N>
 void type_convert(M *out, const N *in, long nx){
-	for(int i=0; i<nx; i++){
+	for(long i=0; i<nx; i++){
 		type_convert(out[i], in[i]);
 	}
 }
 
 /**
-   Convert and copy CPU array to preallocated GPU memory. A cached host buffer
-   is used for type conversion when the types differ in size. Errors out if
-   dest is a deduplicated pointer shared by more than one user.
+   Convert and copy CPU array to preallocated GPU memory, without the check of
+   cp2gpu(). A cached host buffer is used for type conversion when the types
+   differ in size.
 
    @param[out] dest GPU memory of nx*ny elements.
    @param[in] src CPU array of nx*ny elements.
@@ -95,13 +103,9 @@ void type_convert(M *out, const N *in, long nx){
    @param[in] stream Stream to copy in.
 */
 template<typename M, typename N>
-void cp2gpu(M* dest, const N* src, long nx, long ny, cudaStream_t stream=0){
+void cp2gpu_copy(M* dest, const N* src, long nx, long ny, cudaStream_t stream=0){
 	M* from=0;
 	int free_from=0;
-	if(cumemcache.memcount.count(dest)&&cumemcache.memcount[dest][0]>1){
-		error("Should not copy to deduped pointer %p. Count=%d\n", dest,
-			cumemcache.memcount[dest][0]);
-	}
 	if(sizeof(M)!=sizeof(N)){//use cache memory for type conversion
 		long memsize=nx*ny*sizeof(M);
 		if(memsize>20000000){//Too large. Don't cache.
@@ -124,8 +128,18 @@ void cp2gpu(M* dest, const N* src, long nx, long ny, cudaStream_t stream=0){
 	} else{
 		from=(M*)(src);
 	}
-	//since we are not using pinned memory, memcpyAsync is sync to host code.
+	//From pageable memory, cudaMemcpyAsync() returns after staging the data, so the source may be changed at once.
 	DO(cudaMemcpyAsync(dest, from, sizeof(M)*nx*ny, cudaMemcpyHostToDevice, stream));
+#if CUDART_VERSION >= 10000
+	if((const void*)from==(const void*)src){//from pinned memory, the copy is done later: wait for it, as the caller may change src.
+		cudaPointerAttributes attr;
+		if(cudaPointerGetAttributes(&attr, src)==cudaSuccess){
+			if(attr.type==cudaMemoryTypeHost) CUDA_SYNC_STREAM;
+		}else{
+			(void)cudaGetLastError();//unregistered memory in older CUDA
+		}
+	}
+#endif
 	if(sizeof(M)!=sizeof(N)){
 		if(free_from){
 			if(stream!=0){
@@ -136,6 +150,28 @@ void cp2gpu(M* dest, const N* src, long nx, long ny, cudaStream_t stream=0){
 			UNLOCK(cumemcache.mutex_cache);
 		}
 	}
+}
+/**
+   Convert and copy CPU array to preallocated GPU memory. A cached host buffer
+   is used for type conversion when the types differ in size. Errors out if
+   dest is a deduplicated pointer shared by more than one user.
+
+   @param[out] dest GPU memory of nx*ny elements.
+   @param[in] src CPU array of nx*ny elements.
+   @param[in] nx Number of rows.
+   @param[in] ny Number of columns.
+   @param[in] stream Stream to copy in.
+*/
+template<typename M, typename N>
+void cp2gpu(M* dest, const N* src, long nx, long ny, cudaStream_t stream=0){
+	if(cuda_dedup){//the table is only filled with deduplication
+		lock_t tmp(cumemcache.mutex_hash);
+		std::map<void*, cumemref_t>::iterator it=cumemcache.memcount.find((void*)dest);
+		if(it!=cumemcache.memcount.end()&&it->second.count>1){
+			error("Should not copy to deduped pointer %p. Count=%u\n", (void*)dest, it->second.count);
+		}
+	}
+	cp2gpu_copy(dest, src, nx, ny, stream);
 }
 /**
    Convert and copy CPU data to GPU with deduplication if cuda_dedup is set.
@@ -156,57 +192,60 @@ void cp2gpu_dedup(M** dest, const N* src, long nx, long ny, cudaStream_t stream=
 		error("src=null\n");
 	}
 	//dbg("cp2gpu_dedup: copy %p to GPU.\n", src);
-	uint32_t key=0;
+	uint64_t key=0;
+	const size_t size=nx*ny*sizeof(M);//size of the GPU memory, checked with the key
 	int skip_copy=0;
 	lock_t tmp(cumemcache.mutex_hash, ((cuda_dedup&&!*dest) || (!cuda_dedup&&*dest)));
 	if(cuda_dedup&&!*dest){
 		int igpu;
 		cudaGetDevice(&igpu);
-		key=hashlittle(src, nx*ny*sizeof(N), nx*ny);
-		key=hashlittle(&igpu, sizeof(int), key);//put GPU index as part of fingerprint.	
-		if(cumemcache.memhash.count(key)){//memory is already in the correct gpu
-			*dest=(M*)cumemcache.memhash[key];//memory address
-			if(cumemcache.memcount.count(*dest) && cumemcache.memcount[*dest][0]>0){//sanity check
-				cumemcache.memcount[*dest][0]++;
+		//64 bit fingerprint of the data, the GPU, and the GPU type size (two 32 bit hashes with different seeds),
+		//as a collision would silently use the wrong data.
+		const size_t nbyte=nx*ny*sizeof(N);
+		const uint32_t seed=(uint32_t)(nx*ny)^((uint32_t)igpu<<24)^((uint32_t)sizeof(M)<<16);
+		key=((uint64_t)hashlittle(src, nbyte, seed)<<32)|hashlittle(src, nbyte, ~seed);
+		std::map<uint64_t, void *>::iterator ih=cumemcache.memhash.find(key);
+		if(ih!=cumemcache.memhash.end()){//memory is already in the correct gpu
+			std::map<void*, cumemref_t>::iterator it=cumemcache.memcount.find(ih->second);
+			if(it!=cumemcache.memcount.end()&&it->second.count>0&&it->second.size==size){//sanity check
+				*dest=(M*)ih->second;//memory address
+				it->second.count++;
 				skip_copy=1;//no need to copy again
-				cumemcache.nsave+=nx*ny*sizeof(N);
-				//dbg("cp2gpu_dedup: increase reference to data: %p, memory saved is %ld MB.\n", *dest, cumemcache.nsave>>20);
+				cumemcache.nsave+=nbyte;
 			} else{
-				warning("cp2gpu_dedup: erase invalid deduplicated data: %p (key=%x, exist=%d, count=%d, size is %ld)\n", 
-					*dest, key, (int)cumemcache.memcount.count(*dest), cumemcache.memcount[*dest][0], nx*ny*sizeof(N));
-				cumemcache.memhash.erase(key);
-				cumemcache.memcount.erase(*dest);
-				*dest=0;
+				warning("cp2gpu_dedup: invalid deduplicated data %p (key=%lx, size %zu, want %zu). Not reused.\n",
+					ih->second, (unsigned long)key, it!=cumemcache.memcount.end()?it->second.size:0, size);
+				key=0;//do not register the new copy under this key
 			}
 		}//else: first time
 	} else if(!cuda_dedup&&*dest){
 		//Avoid overriding previously deduplicate memory
-		if(cumemcache.memcount.count(*dest)){
-			if(cumemcache.memcount[*dest][0]>1){
-				warning("cp2gpu_dedup: allocate new memory for deduplicated data: %p (count=%d)\n", *dest, cumemcache.memcount[*dest][0]);
-				cumemcache.memcount[*dest][0]--;
+		std::map<void*, cumemref_t>::iterator it=cumemcache.memcount.find((void*)*dest);
+		if(it!=cumemcache.memcount.end()){
+			if(it->second.count>1){
+				warning("cp2gpu_dedup: allocate new memory for deduplicated data: %p (count=%u)\n", (void*)*dest, it->second.count);
+				it->second.count--;
 				*dest=0;
 			}else{
-				warning("cp2gpu_dedup: reuse memory for singular deduplicated data: %p\n", *dest);
-				cumemcache.memcount.erase(*dest);
+				warning("cp2gpu_dedup: reuse memory for singular deduplicated data: %p\n", (void*)*dest);
+				cumemcache.memhash.erase(it->second.key);
+				cumemcache.memcount.erase(it);
 			}
 		}
 	}//else: regular copy to existing target
 
 	if(!*dest){
 		*dest=(M*)new Gpu<M>[nx*ny];
-		if(cuda_dedup){
+		if(cuda_dedup&&key){
 			cumemcache.memhash[key]=*dest;
-			/*if(nx*ny*sizeof(N)==149448){
-				info("key=%x, malloc %p\n", key, *dest);
-				print_backtrace();
-			}*/
-			cumemcache.memcount[*dest][0]=1;
-			cumemcache.memcount[*dest][1]=key;
+			cumemref_t &ref=cumemcache.memcount[(void*)*dest];
+			ref.count=1;
+			ref.key=key;
+			ref.size=size;
 		}
 	}
 	if(!skip_copy){
-		cp2gpu(*dest, src, nx, ny, stream);
+		cp2gpu_copy(*dest, src, nx, ny, stream);//mutex_hash may be held: not cp2gpu()
 	}
 }
 

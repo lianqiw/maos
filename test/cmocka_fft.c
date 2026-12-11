@@ -237,6 +237,41 @@ static void fft_partial(void **state){
 	}
 }
 
+/** cfft2sub on an array with zero columns matches cfft2 (in the transformed rows for ncomp>0), in both directions. */
+static void fft_sub(void **state){
+	(void)state;
+	rand_t rstat;
+	seed_rand(&rstat, 3);
+	const long ns[]={64, 2*3*17, 120};
+	for(int is=0; is<3; is++){
+		const long n=ns[is];
+		const long iy0=n/4, ny1=n/2+1;
+		for(int dir=-1; dir<=1; dir+=2){
+			for(long ncomp=0; ncomp<=n; ncomp+=n/4){
+				cmat *A=cnew(n, n);
+				for(long iy=iy0; iy<iy0+ny1; iy++){
+					for(long ix=0; ix<n; ix++){
+						P(A, ix, iy)=COMPLEX(randn(&rstat), randn(&rstat));
+					}
+				}
+				cmat *B=cdup(A);
+				cfft2(A, dir);
+				assert_int_equal(cfft2sub(B, iy0, ny1, ncomp, dir), 0);
+				real maxdiff=0;
+				for(long iy=0; iy<n; iy++){
+					for(long ix=0; ix<n; ix++){
+						if(ncomp==0||ncomp>=n||ix<ncomp/2||ix>=n-ncomp/2){
+							maxdiff=MAX(maxdiff, cabs(P(A, ix, iy)-P(B, ix, iy)));
+						}
+					}
+				}
+				assert_float_equal(maxdiff, 0, TOL*n);
+				cfree(A);
+				cfree(B);
+			}
+		}
+	}
+}
 /** dcell_fft2 on a real/imaginary pair matches cfft2 in both directions. */
 static void fft_cell_split(void **state){
 	(void)state;
@@ -336,6 +371,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(fft_known),
 	cmocka_unit_test(fft_parseval),
 	cmocka_unit_test(fft_partial),
+	cmocka_unit_test(fft_sub),
 	cmocka_unit_test(fft_cell_split),
 	cmocka_unit_test(fft_r2hc),
 	cmocka_unit_test(fft_shift_treat)

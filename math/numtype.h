@@ -39,6 +39,20 @@
 
 #define add_valid(dest, A, B) if(!isnan(B)) dest+=(A)*(B)
 
+#if USE_VECTOR_MATH && HAS_OPENMP_SIMD && !defined(__cplusplus) && !defined(__clang__)
+/*configure --enable-vector-math (with -fno-math-errno): the vector versions of sin and cos
+  of libmvec (glibc) let the loops that call them vectorize, e.g., EXPI() in cembed_wvf()
+  and mketf(); the results differ by a few ulp. clang uses -fveclib=libmvec instead.*/
+#pragma omp declare simd notinbranch
+extern double sin(double);
+#pragma omp declare simd notinbranch
+extern double cos(double);
+#pragma omp declare simd notinbranch
+extern float sinf(float);
+#pragma omp declare simd notinbranch
+extern float cosf(float);
+#endif
+
 /**
    Include headers and finish definition for various complex number operations.
  */

@@ -29,6 +29,7 @@ public:
 	Array<Array<culoc_t> > locs_dm;
 	cusp hpetal;     /**<Mapping from petal piston to OPD on locs (aper_t.hpetal)*/
 	cusp hseg;       /**<Mapping from segment piston/tip/tilt to OPD on locs (aper_t.hseg)*/
+	curmat mod;      /**<Orthonormal modes of evaluation (aper_t.mod, evl.rmax>1), shared by the cuevl_t of the directions*/
 	curcell psfol;
 	curmat  opdcovol;
 	curmat  opdmeanol;

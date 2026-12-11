@@ -49,6 +49,9 @@ typedef float2 fcomplex;
 #define WRAP_SIZE 32
 #define REDUCE_WRAP 8
 #define DIM_REDUCE (WRAP_SIZE*REDUCE_WRAP)
+/*The maximum number of blocks of the deterministic reductions, whose partial sums are added in a
+  fixed order: a constant, not from the device, so that the results do not depend on the GPU.*/
+#define NREDUCE 1024
 /*The transposed ray tracing (map2map_do) and the gradient operator transpose
   (gpu_gpt_do in cuda/aos/tomo.cu) accumulate with atomicAdd when 1. When 0
   (default), each output point is summed by one thread in a fixed order, so the
@@ -109,6 +112,7 @@ typedef int Spint;
 typedef Real Real2[2];
 int mycudaFree(void* p);
 int mycudaMalloc(void** p, size_t size);
+int mycudaMemcpyD2D(void* dst, const void* src, size_t size, cudaStream_t stream);
 /*static int tot_mem=0; */
 #undef cudaMalloc
 #undef cudaFree
@@ -406,19 +410,28 @@ class stream_t{
 	cublasHandle_t handle;
 	cusparseHandle_t sphandle;
 	cusolverDnHandle_t dnhandle; 
+	int nonblocking;//the stream does not synchronize with the legacy stream 0.
 
 public:
 	/**
 	   Create the stream and its cublas, cusparse and cusolver handles.
+
+	   @param[in] _nonblocking Create the stream with cudaStreamNonBlocking, so
+	   that it does not synchronize with the legacy stream 0 (e.g., to capture a
+	   CUDA graph while other threads use the legacy stream).
 	*/
-	stream_t(){
+	explicit stream_t(int _nonblocking=0):nonblocking(_nonblocking){
 		init();
 	}
 	/**
 	   Create the stream and the handles associated with it.
 	*/
 	void init(){
-		STREAM_NEW(stream);//this takes a few seconds for each gpu for the first time.
+		if(nonblocking&&!NULL_STREAM){
+			DO(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
+		}else{
+			STREAM_NEW(stream);//this takes a few seconds for each gpu for the first time.
+		}
 		HANDLE_NEW(handle, stream);
 		SPHANDLE_NEW(sphandle, stream);
 		DO(cusolverDnCreate(&dnhandle)); DO(cusolverDnSetStream(dnhandle, stream));

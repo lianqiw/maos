@@ -111,7 +111,7 @@ static void perfevl_psfcl(const parms_t* parms, const aper_t* aper, const char* 
    @param[in] ievl The evaluation direction.
    @param[in] opd The open loop OPD.
 */
-static void perfevl_ol_add(sim_t* simu, int ievl, const dmat* opd){
+static void perfevl_ol_add(sim_t* simu, int ievl, const dmat* opd, ccell* psf2s){
 	const parms_t* parms=simu->parms;
 	if(parms->evl.cov){
 		dmm(&simu->evlopdcovol, 1, opd, opd, "nt", 1);
@@ -119,17 +119,29 @@ static void perfevl_ol_add(sim_t* simu, int ievl, const dmat* opd){
 	if(parms->evl.cov || parms->evl.opdmean){
 		dadd(&simu->evlopdmeanol, 1, opd, 1);
 	}
-	if(parms->evl.psfmean){
-		ccell* psf2s=0;
-		locfft_psf(&psf2s, simu->aper->locfft, opd, parms->evl.psfsize, 0);
+	if(psf2s){
 		for(int iwvl=0; iwvl<parms->evl.nwvl; iwvl++){
 			cabs2_to(&P(simu->evlpsfolmean,iwvl), 1, P(psf2s,iwvl), 1);
 		}
 		if(parms->plot.run){
 			plot_psf(psf2s, "OL", 0, ievl, parms->evl.wvl, parms->plot.psf!=2, parms->plot.psfmin);
 		}
-		ccellfree(psf2s);
 	}
+}
+/**
+   The open loop PSF of the directions of a thread partition (perfevl_ol()).
+   @param[in,out] info The thread partition of the directions; data is the sim_t and thread_data the ccell* of each direction.
+   @return NULL.
+*/
+static void* perfevl_ol_psf(thread_t* info){
+	sim_t* simu=(sim_t*)info->data;
+	ccell** psfs=(ccell**)info->thread_data;
+	for(long ievl=info->start; ievl<info->end; ievl++){
+		if(P(simu->evlopdol, ievl)){
+			locfft_psf(&psfs[ievl], simu->aper->locfft, P(simu->evlopdol, ievl), simu->parms->evl.psfsize, 0);
+		}
+	}
+	return NULL;
 }
 /**
    With evl.psfol=2, add the open loop OPD of each direction, saved by
@@ -142,12 +154,23 @@ static void perfevl_ol_add(sim_t* simu, int ievl, const dmat* opd){
 static void perfevl_ol(sim_t* simu){
 	const parms_t* parms=simu->parms;
 	if(!simu->evlopdol||simu->perfisim<parms->evl.psfisim) return;
-	for(int ievl=0; ievl<parms->evl.nevl; ievl++){
+	const int nevl=parms->evl.nevl;
+	ccell** psfs=NULL;
+	if(parms->evl.psfmean){//the PSF of the directions in parallel, added in order below
+		psfs=mycalloc(nevl, ccell*);
+		thread_t* tdata=thread_prep(0, nevl, nevl, perfevl_ol_psf, simu);
+		for(int it=0; it<nevl; it++) tdata[it].thread_data=psfs;
+		CALL_THREAD(tdata, 1);
+		free(tdata);
+	}
+	for(int ievl=0; ievl<nevl; ievl++){
 		if(P(simu->evlopdol, ievl)){
-			perfevl_ol_add(simu, ievl, P(simu->evlopdol, ievl));
+			perfevl_ol_add(simu, ievl, P(simu->evlopdol, ievl), psfs?psfs[ievl]:NULL);
 			dfree(P(simu->evlopdol, ievl));
 		}
+		if(psfs) ccellfree(psfs[ievl]);
 	}
+	free(psfs);
 }
 /**
    Compute the wavefront error and mode coefficients of opd when evl.rmax>1.
@@ -316,7 +339,12 @@ void* perfevl_ievl(thread_t* info){
 			if(parms->evl.psfol==2){//added in the order of the directions by perfevl_ol()
 				dcp(&P(simu->evlopdol, ievl), opdevlcopy);
 			} else{
-				perfevl_ol_add(simu, ievl, opdevlcopy);
+				ccell* psf2s=NULL;
+				if(parms->evl.psfmean){
+					locfft_psf(&psf2s, aper->locfft, opdevlcopy, parms->evl.psfsize, 0);
+				}
+				perfevl_ol_add(simu, ievl, opdevlcopy, psf2s);
+				ccellfree(psf2s);
 			}
 			dfree(opdevlcopy);
 		}

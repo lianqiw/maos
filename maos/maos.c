@@ -16,6 +16,8 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include <unistd.h>
+#include <poll.h>
+#include <errno.h>
 #include "common.h"
 #include "sim_utils.h"
 #include "maos.h"
@@ -283,60 +285,110 @@ static void* maos_var(void* psock){
 }
 
 /**
-   Listen to commands coming from scheduler
+   Data shared with maos_listener().
+*/
+typedef struct{
+	int sock;  /**<Socket to the scheduler, given to maos_listener() (which sets it to -1 when it takes it).*/
+	int defer; /**<1 during the simulation, whose loops check signal_caught: a termination signal stops it after the step.*/
+}maos_listen_t;
+/**
+   Handle a command from the scheduler.
 
-   @param[in] psock Socket (cast to pointer) connected to the scheduler.
+   @param[in] sock Socket connected to the scheduler.
+   @return 0 to keep listening, -1 if the connection is closed.
+*/
+static int maos_command(int sock){
+	int cmd[2];
+	if(streadintarr(sock, cmd, 2)){
+		return -1;
+	}
+	switch(cmd[0]){
+	case -1://requested to close connection.
+	{
+		dbg_time("Received scheduler close request\n");
+		close(sock);
+		return -1;
+	}
+	break;
+	case MAOS_DRAW://Starting draw to received fd.
+	{
+		int fd;
+		if(streadfd(sock, &fd)){
+			warning("unable to read fd from %d\n", sock);
+			break;
+		} else{
+			info("got fd=%d for plotting.\n", fd);
+		}
+		draw_add(fd);
+		if(global){
+			parms_t* parms=(parms_t*)global->parms;//cast away constness
+			if(!parms->plot.setup) parms->plot.setup=1;
+			if(!parms->plot.run) parms->plot.run=1;
+			if(global->setupdone){//setup is already finished. request plot setup.
+				plot_setup(global->parms, global->powfs, global->aper, global->recon);
+			}
+		}
+	}break;
+	case MAOS_VAR:
+	{
+		int fd;
+		if(streadfd(sock, &fd)){
+			warning_time("unable to read fd from %d\n", sock);
+			break;
+		} else{
+			dbg("got fd=%d\n", fd);
+		}
+		thread_new(maos_var, (void*)(long)fd);
+
+	}break;
+
+	default:
+		warning_time("Unknown cmd %d. \n", cmd[0]);
+		break;
+	}
+	return 0;
+}
+/**
+   Handle the termination signals (SIGINT, SIGTERM, SIGQUIT), which the other
+   threads block, and the commands from the scheduler once connected. During
+   the simulation, the first signal stops it after the current step (the loops
+   check signal_caught) and the second quits at once; otherwise it quits at
+   once. In this thread, the cleanup does not run inside a signal handler.
+
+   @param[in] data maos_listen_t.
    @return NULL.
 */
-static void* maos_listener(void* psock){
-	int sock=(int)(long)psock;
+static void* maos_listener(void* data){
+	maos_listen_t* ls=(maos_listen_t*)data;
 	thread_block_signal();
-	socket_recv_timeout(sock, 0);//make sure it blocks when no data is readable
-	int cmd[2];
-	while(sock!=-1 && !streadintarr(sock, cmd, 2)){
-		switch(cmd[0]){
-		case -1://requested to close connection.
-		{
-			dbg_time("Received scheduler close request\n");
-			close(sock);
-			sock=-1;
+	const int sigfd=signal_quit_fd();//unblocks the termination signals in this thread
+	int sock=-1;
+	while(1){
+		if(sock==-1&&(sock=__atomic_exchange_n(&ls->sock, -1, __ATOMIC_ACQ_REL))!=-1){
+			socket_recv_timeout(sock, 0);//make sure it blocks when no data is readable
 		}
-		break;
-		case MAOS_DRAW://Starting draw to received fd.
-		{
-			int fd;
-			if(streadfd(sock, &fd)){
-				warning("unable to read fd from %d\n", sock);
-				continue;
-			} else{
-				info("got fd=%d for plotting.\n", fd);
-			}
-			draw_add(fd);
-			if(global){
-				parms_t* parms=(parms_t*)global->parms;//cast away constness
-				if(!parms->plot.setup) parms->plot.setup=1;
-				if(!parms->plot.run) parms->plot.run=1;
-				if(global->setupdone){//setup is already finished. request plot setup.
-					plot_setup(global->parms, global->powfs, global->aper, global->recon);
+		struct pollfd fds[2]={{sigfd, POLLIN, 0}, {sock, POLLIN, 0}};
+		if(poll(fds, sock!=-1?2:1, -1)<0){
+			if(errno==EINTR) continue;
+			warning("poll failed: %s\n", strerror(errno));
+			break;
+		}
+		if(fds[0].revents&POLLIN){
+			int pid=0;
+			const int sig=signal_quit_read(&pid);
+			if(sig>0){//0: woken up by signal_quit_wake() for the socket
+				if(__atomic_load_n(&ls->defer, __ATOMIC_ACQUIRE)&&!signal_caught){
+					info2("\n%s (%d) received: the simulation stops after this step. Again to quit at once.\n", strsignal(sig), sig);
+					__atomic_store_n(&signal_caught, sig, __ATOMIC_RELEASE);
+				}else{
+					signal_quit(sig, pid);//cleans up and quits
 				}
 			}
-		}break;
-		case MAOS_VAR:
-		{
-			int fd;
-			if(streadfd(sock, &fd)){
-				warning_time("unable to read fd from %d\n", sock);
-				continue;
-			} else{
-				dbg("got fd=%d\n", fd);
+		}
+		if(sock!=-1&&fds[1].revents){
+			if(maos_command(sock)){
+				sock=-1;//stop listening to the scheduler
 			}
-			thread_new(maos_var, (void*)(long)fd);
-
-		}break;
-
-		default:
-			warning_time("Unknown cmd %d. \n", cmd[0]);
-			break;
 		}
 	}
 	return NULL;
@@ -420,6 +472,7 @@ int maos_signal_handler(int sig){
    @return signal_caught: 0 for normal exit, otherwise the signal number caught.
 */
 int main(int argc, const char* argv[]){
+	signal_quit_block();//before any thread is created: the termination signals are handled by maos_listener()
 	arg_t* arg=parse_args(argc, argv);/*does chdir */
 	if(arg->detach){
 		daemonize();
@@ -427,6 +480,8 @@ int main(int argc, const char* argv[]){
 		redirect();
 	}
 	register_signal_handler(maos_signal_handler);
+	maos_listen_t listener={-1, 0};
+	pthread_t plistener=thread_new(maos_listener, &listener);
 	/*Launch the scheduler if it is not running and report about our process */
 	int ngpu;
 #if USE_CUDA
@@ -463,11 +518,9 @@ int main(int argc, const char* argv[]){
 	if(parms->sim.nseed>0){
 		
 		scheduler_start(NTHREAD, ngpu, !arg->force);
-		//Launches a thread to wait for scheduler commands.
-		pthread_t plistener;
-		if(!(plistener=scheduler_listen(maos_listener))){
-			info2("Failed to start maos_listener\n");
-		}
+		//maos_listener() also waits for the scheduler commands.
+		__atomic_store_n(&listener.sock, scheduler_listen(), __ATOMIC_RELEASE);
+		signal_quit_wake();
 		setup_parms_gpu(parms, arg->gpus, arg->ngpu);//only do this after start running
 		if(use_cuda!=ngpu){//the GPUs actually used: frees the rest in the scheduler
 			scheduler_update_resource(NTHREAD, use_cuda);
@@ -497,15 +550,17 @@ int main(int argc, const char* argv[]){
 				mylink(BUILDDIR "/bin/maos", "maos");//save maos for futher reproduciability.
 			}*/
 			info2("\n*** Simulation started at %s in %s. ***\n\n", myasctime(0), HOST);
+			__atomic_store_n(&listener.defer, 1, __ATOMIC_RELEASE);
 OMPTASK_SINGLE
 			maos_sim();
+			__atomic_store_n(&listener.defer, 0, __ATOMIC_RELEASE);
 		}
-		if(plistener) pthread_cancel(plistener);
 	}
 	maos_reset();
 	free_parms(parms);
 	info2("\n*** Simulation %s at %s in %s. ***\n\n", signal_caught?"Terminated":"Finished",myasctime(0), HOST);
 	free_arg(&arg);
+	if(plistener) pthread_cancel(plistener);
 	maos_final(signal_caught);
 	return signal_caught;
 }

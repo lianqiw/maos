@@ -209,6 +209,19 @@ static void X(spmm_do)(X(mat)** yout, const X(sp)* A, const X(mat)* x, const cha
 	    }								\
 	}
 
+//y not transposed: by columns of y, which are independent; the same order of the sums.
+#define LOOP_NORMA_YCOL(ppy, yny,  conjA, ppx, conjx)				\
+	{								\
+		OMP_FOR(4)\
+		for(long jcol=0; jcol<yny; jcol++){			\
+			for(long icol=0; icol<A->ny; icol++){				\
+				for(long ix=A->pp[icol]; ix<A->pp[icol+1]; ix++){		\
+					ppy(y, A->pi[ix], jcol)+=alpha*conjA(A->px[ix])*conjx(ppx(x, icol, jcol)); \
+				}							\
+			}								\
+		}								\
+	}
+
 #define LOOP_TRANSA(ppy, yny, conjA, ppx, conjx)				\
 	{								\
 		OMP_FOR(4)\
@@ -272,24 +285,24 @@ static void X(spmm_do)(X(mat)** yout, const X(sp)* A, const X(mat)* x, const cha
 			if(trans[0]=='n'){
 				switch(trans[1]){
 				case 'n':
-					LOOP_NORMA(no_trans, y->ny, no_conj, no_trans, no_conj);break;
+					LOOP_NORMA_YCOL(no_trans, y->ny, no_conj, no_trans, no_conj);break;
 				case 'N'://conjuate, but not transpose
-					LOOP_NORMA(no_trans, y->ny, no_conj, no_trans, do_conj);break;
+					LOOP_NORMA_YCOL(no_trans, y->ny, no_conj, no_trans, do_conj);break;
 				case 't':
-					LOOP_NORMA(no_trans, y->ny, no_conj, do_trans, no_conj);break;
+					LOOP_NORMA_YCOL(no_trans, y->ny, no_conj, do_trans, no_conj);break;
 				case 'c':
-					LOOP_NORMA(no_trans, y->ny, no_conj, do_trans, do_conj);break;
+					LOOP_NORMA_YCOL(no_trans, y->ny, no_conj, do_trans, do_conj);break;
 				}
 			} else if(trans[0]=='N'){//conjuate, but not transpose
 				switch(trans[1]){
 				case 'n':
-					LOOP_NORMA(no_trans, y->ny, do_conj, no_trans, no_conj);break;
+					LOOP_NORMA_YCOL(no_trans, y->ny, do_conj, no_trans, no_conj);break;
 				case 'N'://conjuate, but not transpose
-					LOOP_NORMA(no_trans, y->ny, do_conj, no_trans, do_conj);break;
+					LOOP_NORMA_YCOL(no_trans, y->ny, do_conj, no_trans, do_conj);break;
 				case 't':
-					LOOP_NORMA(no_trans, y->ny, do_conj, do_trans, no_conj);break;
+					LOOP_NORMA_YCOL(no_trans, y->ny, do_conj, do_trans, no_conj);break;
 				case 'c':
-					LOOP_NORMA(no_trans, y->ny, do_conj, do_trans, do_conj);break;
+					LOOP_NORMA_YCOL(no_trans, y->ny, do_conj, do_trans, do_conj);break;
 				}
 			} else if(trans[0]=='t'){
 				switch(trans[1]){

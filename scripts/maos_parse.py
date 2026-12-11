@@ -302,7 +302,7 @@ MATH_SKIP=set('''
     linspace logspace trapz polyval polyfit interp1 interp1linear histfill
     spline_prep spline_eval spline bspline_prep bspline_eval bessik
     fftshift shift cpcorner2center corr rotvec rotvect rotcov
-    fft2 fft2i fft2s fft2partial ffttreat cell_fft2 fft1 fft1plan_r2hc
+    fft2 fft2i fft2s fft2partial fft2sub ffttreat cell_fft2 fft1 fft1plan_r2hc
     cellnorm celldot cellcwm cellcwpow celldropzero cellreldiff cellclip cellscale cell2m
     spnew spref spdup spnew_like spnewrandu spsetnzmax sp_cast spfree_do spdisp spcheck
     spscale spscalex spscaley spcellref spcell_cast spcellscale spnewdiag spdiag spmuldiag

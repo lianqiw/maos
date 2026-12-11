@@ -741,6 +741,7 @@ typedef struct gpu_cfg_t{
     int recon;       /**<Use GPU for reconstructor any of(tomo, fit, lsr)*/
     int psf;         /**<Use GPU for accumulating PSF. */
     int moao;        /**<Use GPU for moao.*/
+    int mvmstream;   /**<Maximum number of concurrent CG solves per GPU in MVM assembly (recon.mvm)*/
 }gpu_cfg_t;
 /**
    contains input parameters for each MOAO type.

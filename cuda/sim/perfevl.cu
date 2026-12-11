@@ -40,20 +40,22 @@ extern "C"{
 #else
 #define ctoc(A) toc2(A)
 #endif
+/*Inner products: those of ptt_inn() (or ngsmod_inn() for split tomography with
+  more NGS modes) in cc[0-6], followed by those of mod_inn() for evl.rmax>1 in cc[7-].*/
 #define PERFEVL_WFE_GPU(cc,ccb)						\
-    if((parms->evl.split && recon->ngsmod->nmod==2)			\
-       || (!parms->evl.split && parms->evl.nmod==3)){			\
+    if(!parms->evl.split || recon->ngsmod->nmod==2){			\
 	evl->ptt_inn(cc, iopdevl()); \
 	DO(cudaMemcpyAsync(ccb, cc, 4*sizeof(Real), D2H, stream)); \
-    }else if(parms->evl.split){					\
+    }else{					\
 	evl->ngsmod_inn(cc, iopdevl()); \
 	DO(cudaMemcpyAsync(ccb, cc, 7*sizeof(Real), D2H, stream)); \
+    }\
+    if(parms->evl.nmod!=3){\
+	evl->mod_inn((cc)+7, iopdevl());\
+	DO(cudaMemcpyAsync((ccb)+7, (cc)+7, (1+parms->evl.nmod)*sizeof(Real), D2H, stream)); \
     }
 
 #define PERFEVL_WFE_CPU(ans, pclep, pclmp, cleNGSmp, ccb)		\
-    if(nmod!=3){									\
-	TO_IMPLEMENT;/*mode decomposition. */			\
-    }												\
     int ans=0;										\
     if(parms->evl.split){							\
 	real *pcleNGSmp=PCOL(cleNGSmp->p[ievl], isim);	\
@@ -63,9 +65,14 @@ extern "C"{
 	coeff[4]=ccb[5]; coeff[5]=ccb[6];				\
 	ans=ngsmod_dot_post(nmod==3?pclep:0, nmod==3?pclmp:0,		\
 			 pcleNGSmp,ccb[0],coeff,recon->ngsmod, aper,thetax,thetay); \
-    }else{								\
+    }else if(nmod==3){								\
 	ans=cuglobal->perf.evl[ievl]->ptt_post(pclep, pclmp, ccb);	\
 	if(ans) warning("PTT variance is negative\n");	\
+    }\
+    if(nmod!=3){/*as perfevl_calc_mod(): the first three from ptt_post(), the others from the modes*/\
+	ans|=cuglobal->perf.evl[ievl]->ptt_post(pclep, pclmp, ccb);	\
+	if(ans) warning("PTT variance is negative\n");	\
+	cuevl_t::mod_post(pclep, pclmp, (ccb)+7, nmod);\
     }
 /**
    Accumulate the OPD covariance and OPD mean, in GPU or in CPU.

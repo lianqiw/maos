@@ -219,8 +219,10 @@ interface:
 
 When compiled with OpenMP 4.5 or newer, these macros use OpenMP tasks.
 Otherwise they use the thread pool in \c sys/thread_pool.c, which keeps a
-fixed number of threads that take jobs from a queue; a thread that waits for
-its jobs runs other pending jobs in the meantime. main() runs maos_sim()
+fixed number of threads with a queue (deque) of jobs each: a thread queues its
+jobs to its own deque, and idle threads steal the oldest jobs of the others; a
+thread that waits for its jobs runs those of them that are still queued in the
+meantime, but not the jobs of other groups. main() runs maos_sim()
 inside an OpenMP \c parallel/\c single region (\c OMPTASK_SINGLE) so that the
 tasks can be scheduled.
 

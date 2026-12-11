@@ -123,21 +123,26 @@ void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncolvec, char trans
 	const cusparseOperation_t opr=CUSPARSE_OPERATION_NON_TRANSPOSE;
 	size_t bsize;
 	if(ncolvec==1){
-		if(!x.vdesc) DO(cusparseCreateDnVec(&x.vdesc, nx, (void*)x(), CUDA_R));
-		if(!y.vdesc) DO(cusparseCreateDnVec(&y.vdesc, ny, (void*)y(), CUDA_R));
+		//Descriptors of the vectors are made for each product: cheap, and not shared between threads.
+		cusparseDnVecDescr_t xdesc=NULL, ydesc=NULL;
+		DO(cusparseCreateDnVec(&xdesc, nx, (void*)x(), CUDA_R));
+		DO(cusparseCreateDnVec(&ydesc, ny, (void*)y(), CUDA_R));
 #if CUDA_VERSION > 11010 
 		cusparseSpMVAlg_t alg=CUSPARSE_SPMV_CSR_ALG2;//deterministic
 #else
 		cusparseSpMVAlg_t alg=CUSPARSE_CSRMV_ALG2;
 #endif
 		if(!ref->bspmv[ia]){
-			DO(status=cusparseSpMV_bufferSize(stream.sparse(), opr, &alpha, ref->desc[ia], x.vdesc, &one, y.vdesc, CUDA_R, alg, &bsize));
+			DO(status=cusparseSpMV_bufferSize(stream.sparse(), opr, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, &bsize));
 			DO(cudaMalloc(&ref->bspmv[ia], bsize));
 		}
-		DO(status=cusparseSpMV(stream.sparse(), opr, &alpha, ref->desc[ia], x.vdesc, &one, y.vdesc, CUDA_R, alg, ref->bspmv[ia]));
+		DO(status=cusparseSpMV(stream.sparse(), opr, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, ref->bspmv[ia]));
+		DO(cusparseDestroyDnVec(xdesc));
+		DO(cusparseDestroyDnVec(ydesc));
 	} else{
-		if(!x.mdesc) DO(cusparseCreateDnMat(&x.mdesc, nx, ncolvec, nx,(void *)x(), CUDA_R, CUSPARSE_ORDER_COL));
-		if(!y.mdesc) DO(cusparseCreateDnMat(&y.mdesc, ny, ncolvec, ny,(void *)y(), CUDA_R, CUSPARSE_ORDER_COL));
+		cusparseDnMatDescr_t xdesc=NULL, ydesc=NULL;
+		DO(cusparseCreateDnMat(&xdesc, nx, ncolvec, nx, (void*)x(), CUDA_R, CUSPARSE_ORDER_COL));
+		DO(cusparseCreateDnMat(&ydesc, ny, ncolvec, ny, (void*)y(), CUDA_R, CUSPARSE_ORDER_COL));
 		cusparseOperation_t opB=CUSPARSE_OPERATION_NON_TRANSPOSE;
 #if CUDA_VERSION > 11010
 		cusparseSpMMAlg_t alg=CUSPARSE_SPMM_CSR_ALG3;//deterministic
@@ -145,12 +150,14 @@ void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncolvec, char trans
 		cusparseSpMMAlg_t alg=CUSPARSE_MM_ALG_DEFAULT;
 #endif
 		if(x.Ny()>ref->nbspmm[ia]){
-			DO(status=cusparseSpMM_bufferSize(stream.sparse(), opr, opB, &alpha,  ref->desc[ia], x.mdesc, &one, y.mdesc, CUDA_R, alg, &bsize));
+			DO(status=cusparseSpMM_bufferSize(stream.sparse(), opr, opB, &alpha,  ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, &bsize));
 			if(ref->nbspmm[ia]) DO(cudaFree(ref->bspmm[ia]));
 			DO(cudaMalloc(&ref->bspmm[ia], bsize));
 			ref->nbspmm[ia]=x.Ny();
 		}
-		DO(status=cusparseSpMM(stream.sparse(), opr, opB, &alpha, ref->desc[ia], x.mdesc, &one, y.mdesc, CUDA_R, alg, ref->bspmm[ia]));
+		DO(status=cusparseSpMM(stream.sparse(), opr, opB, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, ref->bspmm[ia]));
+		DO(cusparseDestroyDnMat(xdesc));
+		DO(cusparseDestroyDnMat(ydesc));
 	}
 #else
 	//CSR of op(A) without transpose

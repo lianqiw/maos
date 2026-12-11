@@ -83,42 +83,15 @@ drawdaemon_BUNDLE_ID = io.github.lianqiw.drawdaemon
 drawdaemon_EXEC_NAME = drawdaemon
 drawdaemon_ICON_NAME = icon-drawdaemon
 
-# build all bundles
+# build all bundles with scripts/mkappbundle.sh (Info.plist, executable, and icon); a rule per app, as POSIX make has no loops
 all-local: $(APPS:%=$(bindir_app)/%.app)
-
-define MAKE_APP_BUNDLE
-$(bindir_app)/$1.app: $$($1_EXE) $$($1_ICNS)
-	$$(MKDIR_P) $$@/Contents/MacOS
-	$$(MKDIR_P) $$@/Contents/Resources
-
-	printf '%s\n' \
-'<?xml version="1.0" encoding="UTF-8"?>' \
-'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"' \
-' "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
-'<plist version="1.0">' \
-'<dict>' \
-'    <key>CFBundleName</key>' \
-'    <string>$1</string>' \
-'    <key>CFBundleExecutable</key>' \
-'    <string>$$($1_EXEC_NAME)</string>' \
-'    <key>CFBundleIdentifier</key>' \
-'    <string>$$($1_BUNDLE_ID)</string>' \
-'    <key>CFBundlePackageType</key>' \
-'    <string>APPL</string>' \
-'    <key>CFBundleVersion</key>' \
-'    <string>1.0</string>' \
-'    <key>CFBundleShortVersionString</key>' \
-'    <string>1.0</string>' \
-'    <key>CFBundleIconFile</key>' \
-'    <string>$$($1_ICON_NAME)</string>' \
-'</dict>' \
-'</plist>' \
-> $$@/Contents/Info.plist
-	cp $(srcdir)/$$($1_ICNS) $$@/Contents/Resources/$$($1_ICON_NAME).icns
-	cp $$($1_EXE) $$@/Contents/MacOS/$$($1_EXEC_NAME)
-	touch $$@
-endef
-$(foreach app,$(APPS),$(eval $(call MAKE_APP_BUNDLE,$(app))))
+MKAPPBUNDLE = $(SHELL) $(top_srcdir)/scripts/mkappbundle.sh
+$(bindir_app)/drawdaemon.app: $(drawdaemon_EXE) $(drawdaemon_ICNS)
+	$(MKAPPBUNDLE) $@ drawdaemon $(drawdaemon_EXE) $(srcdir)/$(drawdaemon_ICNS) $(drawdaemon_BUNDLE_ID) $(drawdaemon_EXEC_NAME) $(drawdaemon_ICON_NAME)
+if USE_SCHEDULER
+$(bindir_app)/monitor.app: $(monitor_EXE) $(monitor_ICNS)
+	$(MKAPPBUNDLE) $@ monitor $(monitor_EXE) $(srcdir)/$(monitor_ICNS) $(monitor_BUNDLE_ID) $(monitor_EXEC_NAME) $(monitor_ICON_NAME)
+endif
 
 clean-local:
 	rm -rf $(APPS:%=$(bindir_app)/%.app)

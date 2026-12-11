@@ -25,7 +25,8 @@
 ///define to 1 to enable report of timing for each thread launch. Reduce number of threads when timing is small.
 #define ENABLE_TP_TIMING 0 
 typedef struct tp_counter_t{
-  unsigned int group;
+  unsigned int group; /**<Number of jobs not finished.*/
+  unsigned int queued;/**<Number of jobs not yet taken by a thread.*/
 #if ENABLE_TP_TIMING
   unsigned int tmin;//in milli-seconds
   unsigned int tmax;

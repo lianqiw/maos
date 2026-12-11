@@ -551,6 +551,23 @@ void* prop_thread(thread_t* data){
 
 /*The stencil is cut at the edge of the grid and the weights renormalized, as
   mkh_cubic(). The weights are negative near the edge of the stencil with iac<0.25.*/
+/*The stencil within the grid (0<nplocx<nx-2): the same sums in the same order without branches.*/
+#define CUBIC_ADD_INTERIOR					\
+    real sum=0, sumwt=0;				\
+    const real *restrict phiin2=phiin+(nplocx-1)+nx*(nplocy-1);\
+    for(long ky=0; ky<4; ky++){				\
+		for(long kx=0; kx<4; kx++){			\
+			const real wt=fx[kx]*fy[ky];			\
+			const real tmp=phiin2[kx+nx*ky];		\
+			const int valid=fabs(wt)>EPS;			\
+			sum+=valid?wt*tmp:0;sumwt+=valid?wt:0;	\
+		}							\
+    }								\
+    if(fabs(sumwt)>EPS && sum==sum){					\
+		if(fabs(sumwt-1)>EPS) sum/=sumwt;				\
+		phiout[iloc]+=alpha*sum;				\
+    }
+
 #define CUBIC_ADD_GRID						\
     real sum=0, sumwt=0;				\
     for(long ky=MAX(-1, -nplocy); ky<MIN(3, ny-nplocy); ky++){	\
@@ -566,6 +583,9 @@ void* prop_thread(thread_t* data){
 		if(fabs(sumwt-1)>EPS) sum/=sumwt;				\
 		phiout[iloc]+=alpha*sum;				\
     }
+
+#define CUBIC_ADD_ANY						\
+    if(nplocx>0&&nplocx+2<nx&&nplocy>0&&nplocy+2<ny){CUBIC_ADD_INTERIOR}else{CUBIC_ADD_GRID}
 
 #define CUBIC_ADD_NONGRID					\
     real sum=0,sumwt=0;				\
@@ -845,7 +865,7 @@ void prop_grid_cubic(ARGIN_GRID, ARGOUT_LOC, ARG_PROP_CUBIC){
 			MAKE_CUBIC_COEFF_Y;
 			dplocx0=1.-dplocx;
 			MAKE_CUBIC_COEFF_X;
-			CUBIC_ADD_GRID;
+			CUBIC_ADD_ANY;
 		} else{
 			missing++;
 		}
@@ -888,7 +908,7 @@ void prop_grid_pts_cubic(ARGIN_GRID,
 						SPLIT(dplocx, dplocx, nplocx);
 						dplocx0=1.-dplocx;
 						MAKE_CUBIC_COEFF_X;
-						CUBIC_ADD_GRID;
+						CUBIC_ADD_ANY;
 					} else{
 						missing++;
 					}
@@ -923,7 +943,7 @@ void prop_grid_map_cubic(ARGIN_GRID, ARGOUT_MAP, ARG_PROP_CUBIC){
 					SPLIT(dplocx, dplocx, nplocx);
 					dplocx0=1.-dplocx;
 					MAKE_CUBIC_COEFF_X;
-					CUBIC_ADD_GRID;
+					CUBIC_ADD_ANY;
 				} else{
 					missing++;
 				}
@@ -961,7 +981,7 @@ void prop_grid_stat_cubic(ARGIN_GRID,
 					SPLIT(dplocx, dplocx, nplocx);
 					dplocx0=1.-dplocx;
 					MAKE_CUBIC_COEFF_X;
-					CUBIC_ADD_GRID;
+					CUBIC_ADD_ANY;
 				} else{
 					missing++;
 				}

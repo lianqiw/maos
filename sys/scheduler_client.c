@@ -580,19 +580,15 @@ void scheduler_report(status_t* status){
 }
 
 /**
-   Started by maos to listen to the sock which connects to the
-   scheduler for commands. It reuses existing connection.
+   Used by maos to listen to the scheduler for commands (in the thread that also
+   handles the termination signals). It reuses the existing connection, which
+   then carries the commands from the scheduler.
 
-   @param[in] fun Thread function that is called with the socket as its argument.
-   @return The thread, or 0 on failure.
+   @return The socket to read the commands from, or -1 on failure.
 */
-pthread_t scheduler_listen(thread_fun fun){
-	pthread_t ans=0;
-#if MAOS_DISABLE_SCHEDULER
-	(void) fun;
-#else
-	if(!fun) return 0;
-	//int	sock=scheduler_connect_self(0);//enable if do not want to reuse connection
+int scheduler_listen(void){
+	int ans=-1;
+#if !MAOS_DISABLE_SCHEDULER
 	LOCK(mutex_psock);
 	if(psock<0){
 		psock=scheduler_connect_self(0);
@@ -601,8 +597,9 @@ pthread_t scheduler_listen(thread_fun fun){
 		int cmd[2];
 		cmd[0]=CMD_MAOSSER;
 		cmd[1]=getpid();
-		stwriteintarr(psock, cmd, 2);
-		ans=thread_new(fun, (void *)(long)psock);
+		if(!stwriteintarr(psock, cmd, 2)){
+			ans=psock;
+		}
 	} else{
 		warning_time("Failed to connect to scheduler\n");
 	}
@@ -849,7 +846,9 @@ void print_backtrace(){
 	size0=1024;
 	void* buffer[size0];
 	size1=backtrace(buffer, size0);
-	print_backtrace_symbol(buffer, size1);
+	if(print_backtrace_symbol(buffer, size1)){//not available (e.g., macOS without addr2line): the symbols of the dynamic symbol table
+		backtrace_symbols_fd(buffer, size1, STDERR_FILENO);
+	}
 	//sync();
 }
 #else

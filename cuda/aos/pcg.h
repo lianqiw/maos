@@ -20,6 +20,7 @@
 #include "../math/cumath.h"
 #include "cpu.h"
 
+void pcg_graph_free(void *graph);
 /**
    hold data struct for temporary data used for CG to avoid alloc/free at every call to CG.
 */
@@ -32,9 +33,13 @@ public:
 	curmat store;
 	NumArray<Real, Pinned> diff;
 	int count_fail, count;
-  Real residual;//average residual
-	cgtmp_t():count_fail(0), count(0), residual(1){}
-	~cgtmp_t(){}
+	Real residual;//average residual
+	/*CUDA graph of one complete pcg() call, replayed when pcg() is called again
+	  with the same arguments (see pcg_graph_t in pcg.cu).*/
+	int use_graph;//set to 1 to enable graph replay
+	void *graph;  //opaque pcg_graph_t, managed by pcg.cu
+	cgtmp_t():count_fail(0), count(0), residual(1), use_graph(0), graph(0){}
+	~cgtmp_t(){ pcg_graph_free(graph); }
 };
 //typedef void (*G_cgfun_t)(curcell**, Real, const curcell*, Real, stream_t &stream);
 //typedef void (*G_prefun_t)(curcell**, const curcell*, stream_t &stream);

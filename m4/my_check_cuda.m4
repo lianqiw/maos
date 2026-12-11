@@ -8,7 +8,7 @@ AC_DEFUN([MY_CHECK_CUDA],[
 	#AUTO detect libraries in the system
 	#Try to discover CUDA install in the system
 
-	NVCC="$(which nvcc 2>/dev/null)"
+	NVCC="$(command -v nvcc 2>/dev/null)"
 	if test -z "$NVCC" ;then
 		NVCC="/usr/local/cuda/bin/nvcc"
 	fi
@@ -109,7 +109,11 @@ AC_DEFUN([MY_CHECK_CUDA],[
 			else #CUDA 12.9 and 13.x support up to 12.1 (DGX Spark)
 				cuarchmax=121
 			fi
-			devarch=`nvidia-smi  --query-gpu=compute_cap --format=csv,noheader,nounits`
+			if command -v nvidia-smi >/dev/null 2>&1 ;then
+				devarch=`nvidia-smi  --query-gpu=compute_cap --format=csv,noheader,nounits 2>/dev/null`
+			else
+				false
+			fi
 			if test "$?" -ne 0 ;then
 				AC_MSG_NOTICE([Unable to detect GPU architecture. Assume $cuarchmin])
 				devarch=$cuarchmin
@@ -154,6 +158,7 @@ AC_DEFUN([MY_CHECK_CUDA],[
 			AC_CHECK_LIB([cudart], [cudaSetDevice], [], [AC_MSG_NOTICE([libcudart not found]); with_cuda="no"], [$CUDA_LDFLAGS])
 		])
 		CUDA_CFLAGS=
+		CUDA_LIBS=
 		AC_CHECK_HEADERS([cuda.h], [] ,[
 			#Check for cuda header
 			if test -f "${CUDADIR}/include/cuda.h" ;then

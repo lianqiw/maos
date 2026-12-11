@@ -1,5 +1,12 @@
 AC_INIT(maos, 3.5)
-AC_PREREQ(2.57)
+#configure uses bash (+=, ${!var}, arrays, ${var:0:1}, ${var/a/b}). Require it, so that configure runs itself
+#with bash if /bin/sh is another shell (e.g., dash in Debian and Ubuntu), in which these lines fail silently.
+m4_ifdef([_AS_DETECT_REQUIRED], [_AS_DETECT_REQUIRED([test -n "${BASH_VERSION+set}"])])
+#An --enable-*, --disable-*, --with-*, or --without-* option that is not declared (e.g., a typo) is an error at
+#once, instead of a warning at the end. --disable-option-checking turns it off.
+AS_IF([test -n "$ac_unrecognized_opts" && test "x$enable_option_checking" != "xno"],
+	[AC_MSG_ERROR([unrecognized options: $ac_unrecognized_opts. Run configure --help for the options.])])
+AC_PREREQ(2.69)
 AC_CONFIG_AUX_DIR([m4]) #for autoconf
 AC_CONFIG_MACRO_DIR([m4]) #for aclocal
 AC_PREFIX_DEFAULT(${HOME}/.aos) #do not use variable set in this file.
@@ -17,14 +24,11 @@ BUILD_DIR=$(pwd)
 TMP_DIR="${BUILD_DIR}/external" #temporary directory for compiling
 DOWNLOAD_DIR="${TMP_DIR}/downloads"
 
-if ! which which >/dev/null 2>&1;then
-	AC_MSG_ERROR([Please install 'which'])
-fi
-#Discover default download method
-if which curl >/dev/null 2>&1;then
+#Discover default download method. command -v (POSIX) instead of which, which may not be installed.
+if command -v curl >/dev/null 2>&1;then
 	wget="curl --retry 1 -L -s -f " #-f: fail on HTTP errors instead of saving the error page
 	wgetoutput="--output"
-elif which wget >/dev/null 2>&1;then
+elif command -v wget >/dev/null 2>&1;then
 	wget="wget -t1 --no-check-certificate"
 	wgetoutput="-O"
 else
@@ -41,7 +45,7 @@ CFLAGS="$CFLAGS -fPIC"
 if test -z "$LIBS" ;then
 	LIBS=" "
 fi
-if test -z "$CC" -a -n "$MAOS_CC" && which "$MAOS_CC" >/dev/null 2>&1;then
+if test -z "$CC" && test -n "$MAOS_CC" && command -v "$MAOS_CC" >/dev/null 2>&1;then
 	CC="$MAOS_CC"
 fi
 AC_CONFIG_HEADERS([config.h]) #contains package name.
@@ -69,16 +73,24 @@ AC_PROG_INSTALL
 AC_CHECK_HEADERS([unistd.h])
 m4_ifdef([AM_PROG_AR], [AM_PROG_AR])
 LT_INIT([disable-shared, static]) #prefer static internal linking.
-AC_C_BIGENDIAN([BIGENDIAN=1], [BIGENDIAN=0], AC_MSG_ERROR([Unknown Endianness]))
+AC_C_BIGENDIAN([BIGENDIAN=1], [BIGENDIAN=0], [AC_MSG_ERROR([Unknown Endianness])])
 AC_DEFINE_UNQUOTED(BIGENDIAN, [$BIGENDIAN], [Endianness])
 AC_DEFINE_UNQUOTED(SRCDIR,  ["$SRC_DIR"], [SOURCE folder])
 AC_DEFINE_UNQUOTED(BUILDDIR,["$BUILD_DIR"],[BUILD folder])
 
 #CFLAGS are for C compiler
 #CXXFLAGS are for C++ compiler
+#Variables that are appended to below, so that the environment does not leak into them.
 LDOPTS=
 EXE_LIBS=
 OPTS=
+OPTSprof=
+COMMON_GCC=
+OPTIM_GCC=
+OPTIM_CLANG=
+OPTIM_ICC=
+DEBUG_CLANG=
+DEBUG_ICC=
 
 case "x$CC $CFLAGS" in
 	x*++*)
@@ -128,6 +140,7 @@ AC_ARG_ENABLE(doxygen, AS_HELP_STRING([--enable-doxygen], [Force enable doxygen.
 AC_ARG_ENABLE(binary, AS_HELP_STRING([--disable-binary], [Compile libomp (macOS) from source instead of downloading the pre-compiled library. Other libraries are always compiled from source]))
 AC_ARG_ENABLE(download, AS_HELP_STRING([--disable-download], [Disable downloading library. --enable-download=force compiles the libraries from source (or downloads MKL) instead of using the system ones, e.g., to test them]))
 AC_ARG_ENABLE(threadlib, AS_HELP_STRING([--disable-threadlib], [Do not use the threaded BLAS and FFTW libraries]))
+AC_ARG_ENABLE(vector-math, AS_HELP_STRING([--enable-vector-math], [Vectorize the loops with sin and cos using the vector math library of glibc (libmvec). Faster, but the results differ by a few ulp]))
 AC_ARG_ENABLE(werror, AS_HELP_STRING([--enable-werror], [Treat compiler warnings as errors (used by CI)]))
 
 #Check for inconsistent options
@@ -135,7 +148,7 @@ case "$enable_download" in
 	""|yes|no|force) ;;
 	*) AC_MSG_ERROR([--enable-download=$enable_download is invalid. Use yes, no, or force.]);;
 esac
-if test "$enable_double" = "yes" -a "$enable_single" = "yes" -o "$enable_double" = "no" -a "$enable_single" = "no" ;then
+if { test "$enable_double" = "yes" && test "$enable_single" = "yes"; } || { test "$enable_double" = "no" && test "$enable_single" = "no"; } ;then
 	AC_MSG_ERROR([--enable-double/--disable-double conflicts with --enable-single/--disable-single])
 fi
 if test "$enable_double" = "no" -o "$enable_single" = "yes" ;then
@@ -195,6 +208,31 @@ AC_COMPILE_IFELSE([AC_LANG_PROGRAM([],[])], [
 	COMMON_CLANG+=" -fcx-fortran-rules -Wno-unused-command-line-argument"
 ])
 CFLAGS="$save_CFLAGS"
+if test "$enable_vector_math" = "yes" ;then
+	#The vector sin and cos of libmvec (glibc, in -lm on x86_64), declared with omp declare simd in
+	#math/numtype.h for gcc. The calls vectorize only if they need not set errno.
+	save_CFLAGS="$CFLAGS"
+	if test "$CN" = "CLANG" ;then
+		vecmath_flags="-fno-math-errno -fveclib=libmvec"
+	else
+		vecmath_flags="-fno-math-errno"
+	fi
+	CFLAGS="$CFLAGS $vecmath_flags -fopenmp-simd -O3" #the loop calls the vector cos
+	save_LIBS="$LIBS"
+	LIBS="$LIBS -lm"
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <math.h>
+#pragma omp declare simd notinbranch
+extern double cos(double);
+double x[64], y[64];]], [[
+#pragma omp simd
+for(int i=0; i<64; i++) y[i]=cos(x[i]);]])], [
+		COMMON_GCC+=" $vecmath_flags"
+		COMMON_CLANG+=" $vecmath_flags"
+		AC_DEFINE([USE_VECTOR_MATH], [1], [Use the vector math library (libmvec) for sin and cos])
+	], [AC_MSG_ERROR([--enable-vector-math needs a vector math library (libmvec of glibc)])])
+	LIBS="$save_LIBS"
+	CFLAGS="$save_CFLAGS"
+fi
 #Set optimize flags for different compilers
 OPTIM_ALL="-g -O3 -mtune=native "
 
@@ -280,7 +318,7 @@ case "$host_os" in
 		if test "$enable_release" = "yes" ;then
 			CFLAGS+=" -mmacosx-version-min=11.0" #_open_memstream is only available on macos 10.13 and later
 		fi
-		if test "$host_cpu" = "aarch64" ;then
+		if test "$host_cpu" = "aarch64" || test "$host_cpu" = "arm64" ;then
 			libsuffix=a64 #arm mac
 		else
 			libsuffix=fat #intel mac
@@ -347,7 +385,7 @@ MY_CHECK_ZSTD()
 AC_LANG_POP([C])
 #Doxygen Features
 if test "$enable_doxygen" = "yes" ;then
-	if ! which doxygen ;then
+	if ! command -v doxygen >/dev/null 2>&1 ;then
 		MY_DOWNLOAD([DOXYGEN], [doxygen${libsuffix}.tar.bz2], [${prefix}], [1])
 	fi
 	#LaTeX is not needed: PDF output is disabled and formulas use MathJax (doxygen.cfg).
@@ -425,9 +463,9 @@ echo "Scheduler:       ${enable_scheduler:-yes}${cluster:+ ($cluster is found)} 
 echo "CMOCKA:          ${has_cmocka}"
 echo "Coverage:        ${enable_gcov:-no}"
 echo "OpenMP:          ${has_omp}"
-echo "FFTW Threads:    ${yesno[[$fftw_threads]]}"
-echo "Precision:       ${FP[[$enable_single]]}"
-echo "CUDA:            ${cudaver:-no} ${cudaver:+ (${FP[[1-$cuda_double]]}, arch: $cuarch)}"
+echo "FFTW Threads:    ${yesno[[${fftw_threads:-0}]]}"
+echo "Precision:       ${FP[[${enable_single:-0}]]}"
+echo "CUDA:            ${cudaver:-no} ${cudaver:+ (${FP[[1-${cuda_double:-0}]]}, arch: $cuarch)}"
 echo "GTK:             ${gtk_ver}"
 echo "MATLAB MEX:      ${with_matlab}"
 echo "Doxygen:         ${DX_DOXYGEN:-no}${DX_DOXYGEN:+ (make doc)}"

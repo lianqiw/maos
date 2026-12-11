@@ -2036,6 +2036,7 @@ static void readcfg_gpu(parms_t *parms){
 	READ_INT(gpu.lsr);
 	READ_INT(gpu.psf);
 	READ_INT(gpu.moao);
+	READ_INT(gpu.mvmstream);
 }
 /**
    Specify which variables to save
@@ -4362,10 +4363,6 @@ void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
 			parms->gpu.wfs=0;
 			parms->gpu.tomo=0;/*no need tomo.*/
 			parms->fit.cachex=0;
-		}
-		if(parms->evl.rmax>1&&parms->gpu.evl){
-			warning("evl.rmax>1 is not implemented in gpu. disable gpu.evl\n");
-			parms->gpu.evl=0;
 		}
 		if(parms->recon.alg==RECON_MVR){/*MV*/
 			parms->gpu.lsr=0;

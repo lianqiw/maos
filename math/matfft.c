@@ -23,7 +23,7 @@
 #if defined(COMP_COMPLEX) && (!defined(COMP_SINGLE) || HAS_FFTWF==1)
 
 /**File name to save FFT wisdom.*/
-static char fnwisdom[64];
+static char fnwisdom[PATH_MAX];
 /**
    load FFT wisdom from file.
 */
@@ -195,17 +195,8 @@ static void FFTW(fft_threads)(long nx, long ny){
 #else
 #define COMP(A) A
 #endif
-/**
-   An arrays of 1-d plans that are used to do 2-d FFTs only over specified region.
-*/
-typedef struct PLAN1D_T{
-	long ncomp;        /**< For a NxN array, only convert center ncomp*ncomp to Fourier space. */
-	FFTW(plan) plan[3]; /**< Array of plans for 1-d FFT */
-}PLAN1D_T;
-
 struct fft_t{
 	FFTW(plan) plan[3];
-	PLAN1D_T *plan1d[3];
 };
 /**
    Free FFTW plans in fft and fft itself.
@@ -216,13 +207,6 @@ void X(fft_free_plan)(fft_t *fft){
 	if(!fft) return;
 	for(int idir=-1; idir<2; idir+=2){
 		LOCK_FFT;
-		if(fft->plan1d[idir+1]){
-			FFTW(destroy_plan)(fft->plan1d[idir+1]->plan[0]);
-			FFTW(destroy_plan)(fft->plan1d[idir+1]->plan[1]);
-			FFTW(destroy_plan)(fft->plan1d[idir+1]->plan[2]);
-			dbg3("Plan %p destroyed\n", fft->plan1d[idir+1]);
-			free(fft->plan1d[idir+1]);
-		}
 		if(fft->plan[idir+1]){
 			FFTW(destroy_plan)(fft->plan[idir+1]);
 			dbg3("Plan %p destroyed\n", fft->plan[idir+1]);
@@ -311,50 +295,87 @@ static FFTW(plan) X(fft2plan)(X(mat)* A, int dir){
 }
 
 /**
-   make plans for cfft2partial.
+   A plan of in place 1-d FFTs of howmany vectors of length n, with their
+   elements stride apart and the vectors dist apart, shared by the arrays of the
+   same layout, direction, and alignment as those of X(fft2).
+*/
+typedef struct fft_many_t{
+	long n;
+	long howmany;
+	long stride;
+	long dist;
+	int dir;
+	int align;/**<FFTW(alignment_of) of the first element*/
+	FFTW(plan) plan;
+	struct fft_many_t *next;
+}fft_many_t;
+/*The plans. Added to under LOCK_FFT and published atomically, freed at exit, so they are looked up without the lock.*/
+static fft_many_t *fft_many_plans=NULL;
+/**
+   Free the plans of X(fft_many) at exit (register_deinit()).
+*/
+static void X(fft_many_plans_free)(void){
+	for(fft_many_t *p=fft_many_plans, *next; p; p=next){
+		next=p->next;
+		FFTW(destroy_plan)(p->plan);
+		myfree(p);
+	}
+	fft_many_plans=NULL;
+}
+/**
+   In place 1-d FFTs of howmany vectors of length n that start at p, with their
+   elements stride apart and the vectors dist apart. The plan is created with
+   FFTW_ESTIMATE on first use and shared like those of X(fft2).
 
-   @param[in,out] A The array; the plans are stored in A->fft.
-   @param[in] ncomp Size of the region to transform along rows. 0 to only do FFT along the columns.
+   @param[in,out] p The first element of the first vector.
+   @param[in] n Length of the vectors.
+   @param[in] howmany Number of vectors.
+   @param[in] stride Distance between the elements of a vector.
+   @param[in] dist Distance between the first elements of the vectors.
    @param[in] dir FFT direction: -1 for forward and 1 for inverse.
 */
-static void X(fft2partialplan)(X(mat)* A, long ncomp, int dir){
-	assert(abs(dir)==1);
-	if(!A->fft){
-		A->fft=mycalloc(1, fft_t);
-	} else if(A->fft->plan1d[dir+1]) return;
-	const int nx=(int)A->nx;//FFTW uses int
-	const int ny=(int)A->ny;
-	int FFTW_FLAGS;
-	FFTW_FLAGS=FFTW_ESTIMATE;
-	PLAN1D_T* plan1d=A->fft->plan1d[dir+1]=mycalloc(3, PLAN1D_T);
-	LOCK_FFT;
-	FFTW(fft_threads)(A->nx, A->ny);
-	/*along columns for all columns. */
-	if(!(plan1d->plan[0]=FFTW(plan_many_dft)(1, &nx, ny,
-		COMP(P(A)), NULL, 1, nx,
-		COMP(P(A)), NULL, 1, nx,
-		dir, FFTW_FLAGS))){
-		error("Plan is empty\n");
+static void X(fft_many)(T *p, long n, long howmany, long stride, long dist, int dir){
+	if(n<=0||howmany<=0) return;
+	const int align=FFTW(alignment_of)((R*)p);
+#define FFT_PLAN_MATCH(q) ((q)->n==n&&(q)->howmany==howmany&&(q)->stride==stride&&(q)->dist==dist&&(q)->dir==dir&&(q)->align==align)
+	fft_many_t *q;
+	for(q=__atomic_load_n(&fft_many_plans, __ATOMIC_ACQUIRE); q; q=q->next){
+		if(FFT_PLAN_MATCH(q)) break;
 	}
-	if(ncomp>0){
-		/*selected along rows, beginning */
-		plan1d->plan[1]=FFTW(plan_many_dft)(1, &ny, (int)(ncomp/2),
-			COMP(P(A)), NULL, nx, 1,
-			COMP(P(A)), NULL, nx, 1,
-			dir, FFTW_FLAGS);
-		/*selected along rows, end */
-		plan1d->plan[2]=FFTW(plan_many_dft)(1, &ny, (int)(ncomp/2),
-			COMP(P(A))+nx-ncomp/2, NULL, nx, 1,
-			COMP(P(A))+nx-ncomp/2, NULL, nx, 1,
-			dir, FFTW_FLAGS);
-	
-		if(!plan1d->plan[1]||!plan1d->plan[2]){
-			error("Plan is empty\n");
+	if(!q){
+		LOCK_FFT;
+		for(q=fft_many_plans; q; q=q->next){//another thread may have created it
+			if(FFT_PLAN_MATCH(q)) break;
 		}
+		if(!q){
+			FFTW(fft_threads)(n, howmany);
+			const int nn=(int)n;//FFTW uses int
+			FFTW(plan) plan=FFTW(plan_many_dft)(1, &nn, (int)howmany,
+				COMP(p), NULL, (int)stride, (int)dist,
+				COMP(p), NULL, (int)stride, (int)dist,
+				dir, FFTW_ESTIMATE);
+			if(!plan){
+				error("Plan is empty\n");
+			}
+			q=mycalloc(1, fft_many_t);
+			q->n=n;
+			q->howmany=howmany;
+			q->stride=stride;
+			q->dist=dist;
+			q->dir=dir;
+			q->align=align;
+			q->plan=plan;
+			q->next=fft_many_plans;
+			if(!fft_many_plans){
+				register_deinit(X(fft_many_plans_free), NULL);
+			}
+			__atomic_store_n(&fft_many_plans, q, __ATOMIC_RELEASE);
+			dbg3("Plan %p created for %ld FFTs of %ld\n", plan, howmany, n);
+		}
+		UNLOCK_FFT;
 	}
-	UNLOCK_FFT;
-	plan1d->ncomp=ncomp;
-	dbg3("Plan %p created\n", A->fft->plan1d[dir+1]);
+#undef FFT_PLAN_MATCH
+	FFTW(execute_dft)(q->plan, COMP(p), COMP(p));
 }
 /**
    Do 2d FFT transforms in place. No scaling is applied.
@@ -408,25 +429,66 @@ void X(fft2s)(X(mat)* A, int dir){/*symmetrical cfft2. */
    The 1d FFT is first done along x for all columns, then along y only for the first ncomp/2 and last ncomp/2
    rows, which hold the low frequencies along x in FFT layout. The result is correct only in the four corners
    that form the central ncomp*ncomp region after X(fftshift); the other rows are transformed along x only.
+   The plans are shared by the arrays of the same size (X(fft_many)).
 
    @param[in,out] A The array.
-   @param[in] ncomp Size of the region to transform along rows. Must match existing plan.
+   @param[in] ncomp Size of the region to transform along rows.
    @param[in] dir FFT direction: -1 for forward and 1 for inverse.
 */
 void X(fft2partial)(X(mat)* A, long ncomp, int dir){
 	assert(abs(dir)==1);
 	assert(A&&P(A));
-	if(!A->fft||!A->fft->plan1d[dir+1]){
-		X(fft2partialplan)(A, ncomp, dir);
+	const long nx=A->nx;
+	const long ny=A->ny;
+	X(fft_many)(P(A), nx, ny, 1, nx, dir);//along x for all columns
+	if(ncomp>0){
+		const long nc2=ncomp/2;
+		X(fft_many)(P(A), ny, nc2, nx, 1, dir);//along y, rows of the beginning
+		X(fft_many)(P(A)+nx-nc2, ny, nc2, nx, 1, dir);//along y, rows of the end
 	}
-	PLAN1D_T* plan1d=A->fft->plan1d[dir+1];
-	if(ncomp!=plan1d->ncomp){
-		error("Plan and fft mismatch\n");
-		return;
+}
+/**
+   2d FFT in place of A whose columns other than iy0 to iy0+ny1-1 are zero, as
+   X(fft2) but faster: the 1d FFT along x is done only for these columns, then
+   that along y for all rows, or, if 0<ncomp<nx, only for the first and last
+   ncomp/2 rows, which form the central ncomp*ncomp region after X(fftshift) as
+   in X(fft2partial). The transforms are those of the 2d plan of FFTW, which
+   transforms along x first (a FFT of zeros gives exact zeros), so the result
+   equals that of X(fft2) (bitwise with FFTW 3.3; verified in cmocka_fft).
+   Large arrays are transformed in full by the GPU if enabled (gpu_ext.h), as
+   by X(fft2).
+
+   @param[in,out] A The array.
+   @param[in] iy0 The first column that is not zero.
+   @param[in] ny1 Number of columns that are not zero. All are transformed if <=0.
+   @param[in] ncomp Size of the region to transform along y. All rows are transformed if <=0 or >=nx.
+   @param[in] dir FFT direction: -1 for forward and 1 for inverse.
+   @return 1 if the whole array is transformed (by the GPU), 0 otherwise.
+*/
+int X(fft2sub)(X(mat)* A, long iy0, long ny1, long ncomp, int dir){
+	assert(abs(dir)==1); assert(A&&P(A));
+	const long nx=A->nx;
+	const long ny=A->ny;
+	if(nx>1024&&!XG(fft2)(A, dir)){//GPU if enabled
+		return 1;
 	}
-	for(int i=0; i<3; i++){
-		if(plan1d->plan[i]) FFTW(execute)(plan1d->plan[i]);
+	if(nx==1||ny==1){//1-d
+		X(fft2)(A, dir);
+		return 1;
 	}
+	if(ny1<=0||iy0<0||iy0+ny1>ny){
+		iy0=0;
+		ny1=ny;
+	}
+	X(fft_many)(P(A)+iy0*nx, nx, ny1, 1, nx, dir);//along x, columns that are not zero
+	const long nc2=ncomp/2;
+	if(ncomp<=0||nc2*2>=nx){
+		X(fft_many)(P(A), ny, nx, nx, 1, dir);//along y, all rows
+	} else{
+		X(fft_many)(P(A), ny, nc2, nx, 1, dir);//along y, rows of the beginning
+		X(fft_many)(P(A)+nx-nc2, ny, nc2, nx, 1, dir);//along y, rows of the end
+	}
+	return 0;
 }
 
 /**

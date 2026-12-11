@@ -16,7 +16,7 @@ AC_DEFUN([MY_CHECK_FFT],[
 		;;
 		3) #compile from source
 			FLAGS="--enable-threads --disable-fortran "
-			if test "$host_cpu" = "aarch64" ;then
+			if test "$host_cpu" = "aarch64" || test "$host_cpu" = "arm64" ;then
 				FLAGS="$FLAGS --enable-neon"
 				if test "$system" = "apple" ;then
 					FLAGS="$FLAGS --build=aarch64-apple-darwin"

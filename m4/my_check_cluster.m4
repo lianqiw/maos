@@ -43,12 +43,12 @@ AC_DEFUN([MY_CHECK_CLUSTER],[
 		fi
 	fi
 	#3) a working job scheduler (e.g., Slurm in configless mode). Only with timeout so that configure cannot hang.
-	if test -z "$cluster" && which timeout >/dev/null 2>&1 ;then
-		if which sinfo >/dev/null 2>&1 && timeout 10 sinfo -h >/dev/null 2>&1 ;then
+	if test -z "$cluster" && command -v timeout >/dev/null 2>&1 ;then
+		if command -v sinfo >/dev/null 2>&1 && timeout 10 sinfo -h >/dev/null 2>&1 ;then
 			cluster="Slurm"
-		elif which lsid >/dev/null 2>&1 && timeout 10 lsid >/dev/null 2>&1 ;then
+		elif command -v lsid >/dev/null 2>&1 && timeout 10 lsid >/dev/null 2>&1 ;then
 			cluster="LSF"
-		elif which qstat >/dev/null 2>&1 && timeout 10 qstat -B >/dev/null 2>&1 ;then #PBS server status
+		elif command -v qstat >/dev/null 2>&1 && timeout 10 qstat -B >/dev/null 2>&1 ;then #PBS server status
 			cluster="PBS"
 		fi
 	fi

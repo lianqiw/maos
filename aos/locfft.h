@@ -25,6 +25,11 @@
    factor and compute PSF using FFT.
 */
 
+/**
+   Work arrays of locfft_psf() for cropped PSFs, one per wavelength (locked);
+   concurrent callers use temporary arrays.
+*/
+typedef struct locfft_work_t locfft_work_t;
 typedef struct{
     loc_t *loc; /*reference to the grid*/
     const dmat *amp;  /*reference to the amplitude map*/
@@ -35,6 +40,8 @@ typedef struct{
     real ampnorm;/**<sum(amp.*amp)*/
     dcell *fieldmask;/**<Masking the PSF in fourier domain*/
     real fieldstop;
+    lmat *embedy;/**<First column and number of columns of the FFT grid that have points (2 x nwvl). NULL for all.*/
+    locfft_work_t *work;/**<Work arrays of locfft_psf(). May be NULL.*/
 }locfft_t;
 
 locfft_t *locfft_new(loc_t *loc, const dmat *amp, const dmat *wvl, const lmat *fftsize, real oversize, real fieldstop); 
