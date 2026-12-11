@@ -1526,7 +1526,7 @@ int readcfg_int(const char* format, ...){
 	format2key;
 	char* val;
 	char* endstr;
-	real ans=0;
+	double ans=0;//double, not real, so that the range check is exact in single precision
 	if(!(val=getrecord_data(key, 1))){
 		warning("%s not found, assume 0.\n", key);
 		ans=0;

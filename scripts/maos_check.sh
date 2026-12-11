@@ -120,24 +120,25 @@ echo $(date) > $fnerr
 ans=0 #result code
 ii=0
 s_start0=`date +%s`
-#Columns: total WFE (Res) and its references (Ref for this ARCH, Ref2 for the
-#other), difference in %, tip/tilt WFE (TT) and its references (RefTT and
-#RefTT2), difference in %, Strehl ratio of the time averaged PSF at the first
+#Columns: total WFE (Res) and its difference in % from the reference of this
+#ARCH and of the other (CPU or GPU, to see whether they diverge), tip/tilt WFE
+#(TT) and its differences, Strehl ratio of the time averaged PSF at the first
 #wavelength (SR, closed loop of the first direction with evl.psf, or open loop
-#with sim.evlol; printed by maos as "PSF Strehl:") and its references, difference
-#in %, number of warnings, time, and flags: F: failed (difference >10% or maos
-#failed), ?: difference >3% (check), L: memory leak >64 kB (fails),
+#with sim.evlol; printed by maos as "PSF Strehl:"; - without a reference) and its
+#differences, number of warnings, time, and flags: F: failed (difference >10%
+#or maos failed), ?: difference >3% (check), L: memory leak >64 kB (fails),
 #l: smaller memory leak (reported only; a few kB from worker threads is common).
-#Only Ref, RefTT, and RefSR set the flags. The tip/tilt and Strehl ratio are not
-#compared when there is no reference for them.
-printf "%-20s     Res     Ref    Ref2     %%     %%      TT   RefTT  RefTT2     %%     %%       SR    RefSR   RefSR2     %%     %%  Warn  time  total\n" "D=${D}m" | tee $fnres
+#Only the reference of this ARCH sets the flags. The tip/tilt and Strehl ratio
+#are not compared when there is no reference for them.
+if [ "$ARCH" = GPU ];then ARCH2=CPU; else ARCH2=GPU; fi
+printf "%-20s     Res     %%  %%$ARCH2      TT     %%  %%$ARCH2        SR     %%  %%$ARCH2  Warn  time  total\n" "D=${D}m" | tee $fnres
 #Relative difference in % (integer) between $1 and $2.
 function reldiff(){
 	echo "200*($1-$2)/($1+$2+10)" | bc
 }
 #Relative difference in % (integer) between Strehl ratios $1 and $2. 0 if either is 0.
 function srdiff(){
-	awk -v a="$1" -v b="$2" 'BEGIN{if(a>0&&b>0) printf "%.0f", 200*(a-b)/(a+b); else print 0}'
+	awk -v a="$1" -v b="$2" 'BEGIN{if(a>0&&b>0) print sprintf("%.0f", 200*(a-b)/(a+b))+0; else print 0}'
 }
 function run_maos(){
 	aotype=$1
@@ -221,7 +222,12 @@ function run_maos(){
 	rm $fnlog
 	rm $fnerr
 	rm -rf $fnout
-	printf "%-20s %7.2f %7.2f %7.2f %5.1f %5.1f %7.2f %7.2f %7.2f %5.1f %5.1f %8.4g %8.4g %8.4g %5.1f %5.1f %5d %5d %6d %s\n" "$aotype" "$a" "$b" "$b2" "$diff" "$diff2" "$t" "$bt" "$bt2" "$difft" "$difft2" "$sr" "$bs" "$bs2" "$diffs_sr" "$diffs_sr2" "$nwarn" "$s_diff" "$s_diff2" "$flag"| tee -a $fnres
+	if [ "$bs" != 0 -o "$bs2" != 0 ];then
+		srcol=$(printf "%9.4g %5.0f %5.0f" "$sr" "$diffs_sr" "$diffs_sr2")
+	else
+		srcol=$(printf "%9s %5s %5s" - - -)
+	fi
+	printf "%-20s %7.2f %5.0f %5.0f %7.2f %5.0f %5.0f %s %5d %5d %6d %s\n" "$aotype" "$a" "$diff" "$diff2" "$t" "$difft" "$difft2" "$srcol" "$nwarn" "$s_diff" "$s_diff2" "$flag"| tee -a $fnres
 	ii=$((ii+1))
 }
 function run_maos_gpu(){
