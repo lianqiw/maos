@@ -21,8 +21,40 @@
 #include "gpu_ext.h"
 #include "blas.h" //defines blas headers
 /**
+   Data of X(mulvec_do).
+*/
+typedef struct{
+	T *y;
+	const X(mat) *A;
+	const T *x;
+	T alpha;
+}X(mulvec_t);
+/**
+   y+=A*x*alpha for the rows of a thread partition. Each element of y is
+   summed in the same order for any partition.
+   @param[in,out] info The thread partition of the rows.
+   @return NULL.
+*/
+static void *X(mulvec_do)(thread_t *info){
+	const X(mulvec_t) *data=(const X(mulvec_t) *)info->data;
+	T *restrict y=data->y;
+	const X(mat) *restrict A=data->A;
+	const T *restrict x=data->x;
+	for(long iy=0; iy<A->ny; iy++){
+		const T xi=x[iy]*data->alpha;
+		OMP_SIMD()
+		for(long ix=info->start; ix<info->end; ix++){
+			y[ix]+=xi*P(A, ix, iy);
+		}
+	}
+	return NULL;
+}
+/**
    multiply a X(mat) matrix with a vector and accumulate to y:
    y+=A*x*alpha
+
+   A matrix of 2^20 elements or more (e.g., the MVM control matrix) is split by
+   rows among threads, with the same result.
 
    @param[in,out] y The output vector of length A->nx, accumulated into.
    @param[in] A The matrix.
@@ -34,11 +66,17 @@ void X(mulvec)(T* restrict y, const X(mat)* restrict A, const T* restrict x, con
 		warning("input is not valid\n");
 		return;
 	}
-	for(long iy=0; iy<A->ny; iy++){
-		OMP_SIMD()
-		for(long ix=0; ix<A->nx; ix++){
-			y[ix]+=(x[iy]*alpha)*P(A, ix, iy);
-		}
+	X(mulvec_t) data={y, A, x, alpha};
+	//memory bound: one thread per 2^20 elements, with 64 rows at least
+	long nthread=MIN(A->nx/64, PN(A)>>20)+1;
+	nthread=MIN(nthread, (long)NTHREAD);
+	if(nthread>1){
+		thread_t *tdata=thread_prep(0, A->nx, nthread, X(mulvec_do), &data);
+		CALL_THREAD(tdata, 1);
+		free(tdata);
+	}else{
+		thread_t info={.start=0, .end=A->nx, .data=&data};
+		X(mulvec_do)(&info);
 	}
 }
 /**

@@ -122,6 +122,43 @@ static dmat *sodium_fit_lsq(const dmat *A, const dmat *b, real thres1, real thre
 	return x;
 }
 /**
+   Data of sodium_fit_layer_do().
+*/
+typedef struct{
+	const sodium_fit_cfg_t *cfg;
+	sodium_fit_cache_t *c;
+	const dmat *nai;  /**<The altitude of each sublayer in the first column.*/
+	dcell *na2s;      /**<The profile of each sublayer (nh*1, 1x2 each).*/
+	int radgx;
+}sodium_fit_layer_t;
+/**
+   Make the subaperture images of each sublayer of a thread partition at the
+   gradients of the model (c->grad). In threads, as it is also called during
+   the simulation, where the loops of mketf() and gensei() run in one thread.
+   @param[in,out] info The thread partition of the sublayers.
+   @return NULL.
+*/
+static void *sodium_fit_layer_do(thread_t *info){
+	const sodium_fit_layer_t *data=(const sodium_fit_layer_t *)info->data;
+	const sodium_fit_cfg_t *cfg=data->cfg;
+	sodium_fit_cache_t *c=data->c;
+	for(long ix=info->start; ix<info->end; ix++){
+		dmat *na2i=P(data->na2s, ix);
+		P(na2i, 0, 0)=P(data->nai, ix, 0);
+		P(na2i, 0, 1)=1;
+		//ETF takes a lot of storage but is inexpensive to build. So we choose to build it on the fly
+		etf_t *etf_i=mketf(cfg->dtf, na2i, 0, cfg->srot, cfg->srsa, cfg->hs, cfg->htel, cfg->za, 1);
+		gensei(&P(c->i0m, ix), NULL, NULL, NULL, cfg->sepsf, cfg->dtf, etf_i, cfg->saa, data->radgx?cfg->srot:NULL,
+			cfg->siglev, cfg->wvlwts, c->grad, 0, 0);
+		etf_free(etf_i);
+		if(!P(c->i0mv, 0, ix)||P(P(c->i0mv, 0, ix))!=P(P(c->i0m, ix)->m)){
+			dfree(P(c->i0mv, 0, ix));
+			P(c->i0mv, 0, ix)=dref(P(c->i0m, ix)->m);
+		}
+	}
+	return NULL;
+}
+/**
    Fit the sodium profile and the gradients of the subapertures to the average
    subaperture images of an LGS WFS. The steps are
    1. Make the model image of each altitude bin of the profile at the current gradients.
@@ -227,21 +264,10 @@ void sodium_fit(dmat **sodium, dcell **grad, dcell **i0, dcell **gx, dcell **gy,
 			if(irep>0){
 				dcellcp(&c->grad, *pgrad);
 			}
-			OMP_FOR(NTHREAD)
-			for(long ix=0; ix<nh; ix++){
-				dmat *na2i=P(na2s, ix);
-				P(na2i, 0, 0)=P(nai, ix, 0);
-				P(na2i, 0, 1)=1;
-				//ETF takes a lot of storage but is inexpensive to build. So we choose to build it on the fly
-				etf_t *etf_i=mketf(dtf, na2i, 0, cfg->srot, cfg->srsa, cfg->hs, cfg->htel, cfg->za, 1);
-				gensei(&P(c->i0m, ix), NULL, NULL, NULL, cfg->sepsf, dtf, etf_i, cfg->saa, radgx?cfg->srot:NULL,
-					cfg->siglev, cfg->wvlwts, c->grad, 0, 0);
-				etf_free(etf_i);
-				if(!P(c->i0mv, 0, ix)||P(P(c->i0mv, 0, ix))!=P(P(c->i0m, ix)->m)){
-					dfree(P(c->i0mv, 0, ix));
-					P(c->i0mv, 0, ix)=dref(P(c->i0m, ix)->m);
-				}
-			}
+			sodium_fit_layer_t ldata={.cfg=cfg, .c=c, .nai=nai, .na2s=na2s, .radgx=radgx};
+			thread_t *tdata=thread_prep(0, nh, MIN(nh, (long)NTHREAD), sodium_fit_layer_do, &ldata);
+			CALL_THREAD(tdata, 1);
+			free(tdata);
 			toc2("gensei each");tic;
 		}
 		if(cfg->fnsave){

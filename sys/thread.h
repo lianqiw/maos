@@ -162,7 +162,7 @@ static inline unsigned int atomic_fetch_sub(unsigned int *ptr, unsigned int val)
   one thread (-n 1), which is not active, the loop would otherwise create a team of
   nthread threads at every call.*/
 extern int NTHREAD;
-#define OMP_NTHREAD(nthread) ((NTHREAD>0&&NTHREAD<(nthread))?NTHREAD:(nthread))
+#define OMP_NTHREAD(nthread) ((NTHREAD>0&&NTHREAD<(nthread))?NTHREAD:((nthread)>0?(nthread):1))
 #define OMP_FOR(nthread)    expect_level(0);DO_PRAGMA(omp parallel for default(shared) num_threads(OMP_NTHREAD(nthread)))
 #define OMP_FOR_COLLAPSE(n, nthread) expect_level(0);DO_PRAGMA(omp parallel for default(shared) collapse(n) num_threads(OMP_NTHREAD(nthread)))
 #define OMP(A) DO_PRAGMA(omp A)
@@ -182,6 +182,8 @@ extern int NTHREAD;
 
 /*
   For all the following calls, if urgent is 1, the job is queued in the front, otherwise in the end.
+  Outside of a parallel region, the team has as many threads as jobs (up to NTHREAD): with a full
+  team, the idle threads made jobs that are fewer than the threads many times slower (e.g., FFTW).
 
   CALL(fun,arg,nthread,urgent) executes "nthread" instances of fun with argument arg.
   QUEUE is like CALL, but need an explicit WAIT
@@ -213,7 +215,7 @@ if(omp_in_parallel()){\
         fun(arg);\
     }\
 }else{\
-    DO_PRAGMA(omp parallel for default(shared))\
+    DO_PRAGMA(omp parallel for default(shared) num_threads(OMP_NTHREAD(nthread)))\
     for(long it=0; it<(nthread); it++){\
         fun(arg);\
     }\
@@ -229,7 +231,7 @@ if(omp_in_parallel()){\
         fun(arg);\
     }\
 }else{\
-    DO_PRAGMA(omp parallel for default(shared))\
+    DO_PRAGMA(omp parallel for default(shared) num_threads(OMP_NTHREAD(nthread)))\
     for(long it=0; it<(nthread); it++){\
         fun(arg);\
     }\
@@ -248,7 +250,7 @@ if(omp_in_parallel()){\
         if((A)[it].fun) (A)[it].fun((&(A)[it]));\
     }\
 }else{\
-	DO_PRAGMA(omp parallel for default(shared))\
+	DO_PRAGMA(omp parallel for default(shared) num_threads(OMP_NTHREAD((A)->nthread)))\
 	for(long it=0; it<(A)->nthread; it++){\
 		if((A)[it].fun) (A)[it].fun((&(A)[it]));\
 	}\
@@ -263,7 +265,7 @@ if(omp_in_parallel()){\
         if((A)[it].fun) (A)[it].fun((A)+it);\
     }\
 }else{\
-	DO_PRAGMA(omp parallel for default(shared))\
+	DO_PRAGMA(omp parallel for default(shared) num_threads(OMP_NTHREAD((A)->nthread)))\
     for(long it=0; it<(A)->nthread; it++){\
         if((A)[it].fun) (A)[it].fun((A)+it);\
     }\
@@ -279,7 +281,7 @@ if(omp_in_parallel()){\
     	}\
 	}\
 }else{\
-	DO_PRAGMA(omp parallel for collapse(2) default(shared))\
+	DO_PRAGMA(omp parallel for collapse(2) default(shared) num_threads(OMP_NTHREAD((nA)*(A)[0]->nthread)))\
     for(long iA=0; iA<(nA); iA++){\
     	for(long it=0; it<(A)[0]->nthread; it++){\
         	if((A)[iA][it].fun) ((A)[iA])[it].fun((A)[iA]+it);\

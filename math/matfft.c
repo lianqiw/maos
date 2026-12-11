@@ -233,32 +233,81 @@ void X(fft_free_plan)(fft_t *fft){
 	free(fft);
 }
 /**
-   Create FFTW plans for 2d FFT transforms. This operation destroyes the data in
-   the array if FFTW_FLAGS is not FFTW_ESTIMATE. So do it before filling in data.
-
-   @param[in,out] A The array; the plan is stored in A->fft.
-   @param[in] dir FFT direction: -1 for forward and 1 for inverse.
+   A plan of X(fft2) shared by the arrays of the same size, direction, and
+   alignment, which FFTW(execute_dft) (the new-array execute) runs on any of
+   them. Arrays, e.g., temporary ones, thus do not create and destroy plans
+   under LOCK_FFT, which serialized the threads that use them.
 */
-static void X(fft2plan)(X(mat)* A, int dir){
-	assert(abs(dir)==1&&A&&P(A));
-	if(!A->fft){
-		A->fft=mycalloc(1, fft_t);
-	} else if(A->fft->plan[dir+1]) return;
-	int FFTW_FLAGS;
-	FFTW_FLAGS=FFTW_ESTIMATE;//Always use ESTIMATE To avoid override data.
-	LOCK_FFT;
-	FFTW(fft_threads)(A->nx, A->ny);
-	/*!!fft uses row major mode. so need to reverse order */
-	if(A->nx==1||A->ny==1){
-		A->fft->plan[dir+1]=FFTW(plan_dft_1d)((int)(A->ny*A->nx), COMP(P(A)), COMP(P(A)), dir, FFTW_FLAGS);
-	} else{
-		A->fft->plan[dir+1]=FFTW(plan_dft_2d)((int)A->ny, (int)A->nx, COMP(P(A)), COMP(P(A)), dir, FFTW_FLAGS);
+typedef struct fft_plan_t{
+	long nx;
+	long ny;
+	int dir;
+	int align;/**<FFTW(alignment_of) of the arrays*/
+	FFTW(plan) plan;
+	struct fft_plan_t *next;
+}fft_plan_t;
+/*The plans. Added to under LOCK_FFT and published atomically, freed at exit, so they are looked up without the lock.*/
+static fft_plan_t *fft_plans=NULL;
+/**
+   Free the plans of X(fft2) at exit (register_deinit()).
+*/
+static void X(fft_plans_free)(void){
+	for(fft_plan_t *p=fft_plans, *next; p; p=next){
+		next=p->next;
+		FFTW(destroy_plan)(p->plan);
+		myfree(p);
 	}
-	if(!A->fft->plan[dir+1]){
-		error("Plan is empty\n");
+	fft_plans=NULL;
+}
+/**
+   Find the plan for 2d FFT of A among those of the same size, direction, and
+   alignment, or create it with FFTW_ESTIMATE, which does not change the data
+   of A.
+
+   @param[in] A The array.
+   @param[in] dir FFT direction: -1 for forward and 1 for inverse.
+   @return The plan, to be run on A with FFTW(execute_dft).
+*/
+static FFTW(plan) X(fft2plan)(X(mat)* A, int dir){
+	assert(abs(dir)==1&&A&&P(A));
+	const int align=FFTW(alignment_of)((R*)P(A));
+#define FFT_PLAN_MATCH(p) ((p)->nx==A->nx&&(p)->ny==A->ny&&(p)->dir==dir&&(p)->align==align)
+	for(fft_plan_t *p=__atomic_load_n(&fft_plans, __ATOMIC_ACQUIRE); p; p=p->next){
+		if(FFT_PLAN_MATCH(p)) return p->plan;
+	}
+	LOCK_FFT;
+	fft_plan_t *p;
+	for(p=fft_plans; p; p=p->next){//another thread may have created it
+		if(FFT_PLAN_MATCH(p)) break;
+	}
+#undef FFT_PLAN_MATCH
+	if(!p){
+		FFTW(fft_threads)(A->nx, A->ny);
+		FFTW(plan) plan;
+		/*!!fft uses row major mode. so need to reverse order */
+		if(A->nx==1||A->ny==1){
+			plan=FFTW(plan_dft_1d)((int)(A->ny*A->nx), COMP(P(A)), COMP(P(A)), dir, FFTW_ESTIMATE);
+		} else{
+			plan=FFTW(plan_dft_2d)((int)A->ny, (int)A->nx, COMP(P(A)), COMP(P(A)), dir, FFTW_ESTIMATE);
+		}
+		if(!plan){
+			error("Plan is empty\n");
+		}
+		p=mycalloc(1, fft_plan_t);
+		p->nx=A->nx;
+		p->ny=A->ny;
+		p->dir=dir;
+		p->align=align;
+		p->plan=plan;
+		p->next=fft_plans;
+		if(!fft_plans){
+			register_deinit(X(fft_plans_free), NULL);
+		}
+		__atomic_store_n(&fft_plans, p, __ATOMIC_RELEASE);
+		dbg3("Plan %p created for %ldx%ld\n", plan, A->nx, A->ny);
 	}
 	UNLOCK_FFT;
-	dbg3("Plan %p created\n", A->fft->plan[dir+1]);
+	return p->plan;
 }
 
 /**
@@ -313,7 +362,7 @@ static void X(fft2partialplan)(X(mat)* A, long ncomp, int dir){
    A vector is transformed as 1d. The data is column major (x fastest), so the dimensions are passed to FFTW
    (row major) in reverse order. dir=-1 is FFTW_FORWARD, sum_x A(x)*exp(-2*pi*i*k*x/n), and dir=1 the backward
    transform with exp(+2*pi*i*k*x/n). The zero frequency is at index 0 (use X(fftshift) to center it). The plan
-   is created on first use with FFTW_ESTIMATE, stored in A->fft and tied to the memory of A.
+   is created on first use with FFTW_ESTIMATE and shared by the arrays of the same size and alignment.
 
    @param[in,out] A The array.
    @param[in] dir FFT direction: -1 for forward and 1 for inverse.
@@ -324,10 +373,7 @@ void X(fft2)(X(mat)* A, int dir){
 		return;
 	}
 	/*do 2d FFT on A. */
-	if(!A->fft||!A->fft->plan[dir+1]){
-		X(fft2plan)(A, dir);//Uses FFTW_ESTIMATE to avoid override data.
-	}
-	if(A->fft->plan[dir+1]) FFTW(execute)(A->fft->plan[dir+1]);
+	FFTW(execute_dft)(X(fft2plan)(A, dir), COMP(P(A)), COMP(P(A)));
 }
 
 /**
@@ -392,8 +438,6 @@ void X(fft2partial)(X(mat)* A, long ncomp, int dir){
 X(mat)* X(ffttreat)(X(mat)* A){
 	if(!A) return NULL;
 	X(mat)* B=X(new)(A->nx, A->ny);
-	X(fft2plan)(B, 1);
-	X(fft2plan)(B, -1);
 	X(cp)(&B, A);
 	X(fft2)(B, -1);
 	X(fftshift)(B);

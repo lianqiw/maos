@@ -384,6 +384,57 @@ dtf_t* mkdtf(const dmat* wvls, real dxsa, real embfac, long notfx, long notfy, l
 }
 
 /**
+   Data of mketf_dft_do().
+*/
+typedef struct{
+	ccell *petf;         /**<The ETF of each subaperture and LLT (nsa*nllt), accumulated into.*/
+	real *const *pna;    /**<The profile strength of each LLT.*/
+	const real *px;      /**<The profile altitude (m).*/
+	long nhp;            /**<Number of profile points.*/
+	const dcell *srot;   /**<Rotation angle of each subaperture.*/
+	const dcell *srsa;   /**<Subaperture to LLT distance.*/
+	real hs, htel, cosza;
+	real dux, duy;       /**<Frequency spacing.*/
+	long nsa;
+}mketf_dft_t;
+/**
+   The ETF of the subapertures of a thread partition as a direct sum (no_interp
+   of mketf()). In threads, as it is also called during the simulation.
+   @param[in,out] info The thread partition of the subapertures of all LLTs (isa+illt*nsa).
+   @return NULL.
+*/
+static void *mketf_dft_do(thread_t *info){
+	const mketf_dft_t *data=(const mketf_dft_t *)info->data;
+	const real *px=data->px;
+	const real hs=data->hs, htel=data->htel, cosza=data->cosza;
+	for(long i=info->start; i<info->end; i++){
+		const int illt=(int)(i/data->nsa);
+		const long isa=i-illt*data->nsa;
+		const real *pnai=data->pna[illt];
+		const real rsa=P(P(data->srsa,illt),isa);
+		const real theta=P(PR(data->srot, illt, 0), isa);
+		const real ct=cos(theta);
+		const real st=sin(theta);
+		cmat* etf2d=P(data->petf, isa, illt);
+		const long notfx=NX(etf2d), notfy=NY(etf2d);
+		const long notfx2=notfx>>1, notfy2=notfy>>1;
+		for(int icompy=0; icompy<notfy; icompy++){
+			const real ky=data->duy*(icompy>=notfy2?(icompy-notfy):icompy);
+			for(int icompx=0; icompx<notfx; icompx++){
+				const real kx=data->dux*(icompx>=notfx2?(icompx-notfx):icompx);
+				const real kr=(ct*kx+st*ky);/*along radial*/
+				for(long ih=0; ih<data->nhp; ih++){
+					if(pnai[ih]>0){
+						const real tmp=(-TWOPI*(kr*(rsa*cosza/(px[ih]-htel)-rsa/hs)));
+						P(etf2d, icompx, icompy)+=pnai[ih]*EXPI(tmp);
+					}
+				}
+			}
+		}
+	}
+	return NULL;
+}
+/**
    Compute the elongation transfer function (ETF) for LGS WFS subapertures from
    the sodium profile. The DTF nominal is fused into the ETF.
 
@@ -472,29 +523,11 @@ etf_t* mketf(const dtf_t* dtfs, const_anyarray sodium_, int icol, const dcell* s
 
 		etfs[iwvl].icol=icol;
 		if(no_interp){ /* No interpolation, no fft. intensity scaling is automatically taken care of */
-			OMP_FOR_COLLAPSE(2, NTHREAD)
-			for(int illt=0; illt<nllt; illt++){
-				for(long isa=0; isa<nsa; isa++){
-					const real rsa=P(P(srsa,illt),isa);
-					const real theta=P(PR(srot, illt, 0), isa);
-					const real ct=cos(theta);
-					const real st=sin(theta);
-					cmat* etf2d=P(petf, isa, illt);
-					for(int icompy=0; icompy<notfy; icompy++){
-						const real ky=duy*(icompy>=notfy2?(icompy-notfy):icompy);
-						for(int icompx=0; icompx<notfx; icompx++){
-							const real kx=dux*(icompx>=notfx2?(icompx-notfx):icompx);
-							const real kr=(ct*kx+st*ky);/*along radial*/
-							for(long ih=0; ih<nhp; ih++){
-								if(pna[illt][ih]>0){
-									const real tmp=(-TWOPI*(kr*(rsa*cosza/(px[ih]-htel)-rsa/hs)));
-									P(etf2d, icompx, icompy)+=pna[illt][ih]*EXPI(tmp);
-								}
-							}
-						}
-					}
-				}//isa
-			}//illt
+			mketf_dft_t data={.petf=petf, .pna=pna, .px=px, .nhp=nhp, .srot=srot, .srsa=srsa,
+				.hs=hs, .htel=htel, .cosza=cosza, .dux=dux, .duy=duy, .nsa=nsa};
+			thread_t *tdata=thread_prep(0, nllt*nsa, MIN(nllt*nsa, (long)NTHREAD), mketf_dft_do, &data);
+			CALL_THREAD(tdata, 1);
+			free(tdata);
 		} else{
 			/*
 			  The ETF is computed as DFT

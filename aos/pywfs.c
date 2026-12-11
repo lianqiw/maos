@@ -524,6 +524,61 @@ pywfs_t *pywfs_new(pywfs_cfg_t *pycfg, loc_t *loc, const dmat *amp, const dmat *
 	return pywfs;
 }
 /**
+   Data of pywfs_ints_mask_do() and pywfs_ints_abs2_do() for one modulation
+   position and wavelength.
+*/
+typedef struct{
+	cmat *otf;          /**<The pyramid plane, notf*notf.*/
+	dmat *pupraw;       /**<The pupil image, accumulated.*/
+	const comp *psf;    /**<The complex PSF, npsf*npsf.*/
+	const comp *pyramid;/**<The pyramid phase mask, notf*notf.*/
+	long npsf;          /**<Size of the PSF.*/
+	long offx2, offy2;  /**<Offset of the pyramid plane in the PSF.*/
+	long ix0, nx2;      /**<First column and number of columns of the PSF in the pyramid plane.*/
+	long iy0, ny2;      /**<First row and number of rows of the PSF in the pyramid plane.*/
+	real scale;         /**<Weight of |otf|^2 in the pupil image.*/
+}pywfs_ints_t;
+/**
+   Fill columns of the pyramid plane: the PSF shifted by the modulation and
+   multiplied by the pyramid phase mask, zero outside of the PSF.
+   @param[in,out] info The thread partition of the columns.
+   @return NULL.
+*/
+static void *pywfs_ints_mask_do(thread_t *info){
+	pywfs_ints_t *data=(pywfs_ints_t *)info->data;
+	cmat *otf=data->otf;
+	const long notf=NX(otf);
+	for(long iy=info->start; iy<info->end; iy++){
+		comp *pout=PCOL(otf, iy);
+		if(iy<data->iy0||iy>=data->iy0+data->ny2){
+			memset(pout, 0, sizeof(comp)*notf);
+			continue;
+		}
+		const comp *pin=data->psf+data->offx2+(iy+data->offy2)*data->npsf;
+		const comp *pyr=data->pyramid+iy*notf;
+		for(long ix=0; ix<data->ix0; ix++) pout[ix]=0;
+		for(long ix=data->ix0; ix<data->ix0+data->nx2; ix++){//nx2 is the count, not the end
+			pout[ix]=pin[ix]*pyr[ix];
+		}
+		for(long ix=data->ix0+data->nx2; ix<notf; ix++) pout[ix]=0;
+	}
+	return NULL;
+}
+/**
+   Accumulate |otf|^2 into columns of the pupil image, as cabs2_to().
+   @param[in,out] info The thread partition of the columns.
+   @return NULL.
+*/
+static void *pywfs_ints_abs2_do(thread_t *info){
+	pywfs_ints_t *data=(pywfs_ints_t *)info->data;
+	const long notf=NX(data->otf);
+	for(long i=info->start*notf; i<info->end*notf; i++){
+		const real re=(real)creal(P(data->otf, i)), im=(real)cimag(P(data->otf, i));
+		P(data->pupraw, i)=P(data->pupraw, i)*1.+(re*re+im*im)*data->scale;//as cabs2_to(), so the result is the same
+	}
+	return NULL;
+}
+/**
    Perform FFT over the complex PSF with additional phases caused by the
    pyramid. FFT on each quadrant of the PSF creates diffraction effects.
 
@@ -569,6 +624,11 @@ void pywfs_ints(dmat **ints, const pywfs_t *pywfs, const dmat *opd, real siglev)
 	const long notf2=notf/2;
 	cmat *otf=cnew(notf, notf);
 	dmat *pupraw=dnew(notf, notf);
+	//The columns of the pyramid plane are filled and accumulated in threads (the FFT is threaded by FFTW), one per 32768 points as the FFT.
+	pywfs_ints_t data={.otf=otf, .pupraw=pupraw, .npsf=npsf};
+	const long nthread=MAX(1, MIN((long)NTHREAD, notf*notf/32768+1));
+	thread_t *tmask=thread_prep(0, notf, nthread, pywfs_ints_mask_do, &data);
+	thread_t *tabs2=thread_prep(0, notf, nthread, pywfs_ints_abs2_do, &data);
 	for(int ir=0; ir<pos_nr; ir++){//Radius of the current ring
 		const real pos_ri=pos_r*(ir+1)/pos_nr;
 		//Scale number of points by ring size to have even surface brightness
@@ -583,29 +643,26 @@ void pywfs_ints(dmat **ints, const pywfs_t *pywfs, const dmat *opd, real siglev)
 			for(int iwvl=0; iwvl<nwvl; iwvl++){
 				real dtheta=P(locfft->wvl, iwvl)/(dx*npsf);
 				const long offy=(long)round(posy/dtheta);
-				const long offy2=npsf2+offy-notf2;
-				const long iy0=MAX(-offy2, 0);
-				const long ny2=MIN(notf, npsf-offy2)-iy0;
+				data.offy2=npsf2+offy-notf2;
+				data.iy0=MAX(-data.offy2, 0);
+				data.ny2=MIN(notf, npsf-data.offy2)-data.iy0;
 
 				const long offx=(long)round(posx/dtheta);
-				const long offx2=npsf/2+offx-notf2;
-				const long ix0=MAX(-offx2, 0);
-				const long nx2=MIN(notf, npsf-offx2)-ix0;
+				data.offx2=npsf/2+offx-notf2;
+				data.ix0=MAX(-data.offx2, 0);
+				data.nx2=MIN(notf, npsf-data.offx2)-data.ix0;
 
-				czero(otf);
-				const comp *pyramid=P(P(pywfs->pyramid, iwvl));
-				for(long iy=iy0; iy<iy0+ny2; iy++){//ny2 is the count, not the end
-					for(long ix=ix0; ix<ix0+nx2; ix++){
-						const long indin=ix+offx2+(iy+offy2)*npsf;
-						const long indout=ix+iy*notf;
-						P(otf, indout)=P(P(psfs, iwvl), indin)*pyramid[indout];
-					}
-				}
+				data.psf=P(P(psfs, iwvl));
+				data.pyramid=P(P(pywfs->pyramid, iwvl));
+				CALL_THREAD(tmask, 1);
 				cfft2(otf, 1);
-				cabs2_to(&pupraw, 1., otf, P(wvlwts, iwvl)/(notf*notf*pos_ntot));
+				data.scale=P(wvlwts, iwvl)/(notf*notf*pos_ntot);
+				CALL_THREAD(tabs2, 1);
 			}//for iwvl
 		}//for ipos
 	}//for ir
+	free(tmask);
+	free(tabs2);
 	/*if(global&&global->setupdone&&global->parms->plot.run){
 		draw("Ints", (plot_data){.image=pupraw},
 			(plot_opts_t){.zlog=1, .title="PWFS Pupil", .xlabel="x", .ylabel="y"}, "wfs %d pupil", pywfs->iwfs0);

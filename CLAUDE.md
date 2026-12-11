@@ -53,6 +53,7 @@ Every runtime option is a `key=value` in `config/maos/*.conf`, mapped 1:1 onto `
 - `aos/` utilities take basic types; `maos/` functions may take `sim_t`/`parms_t`.
 - No non-const static variables; no hard-coded tunable values (make them parameters); no function-pointer casting.
 - Mark temporary debugging changes with a `warning(...)` so they are not left in silently.
+- Threading (`sys/thread.h`): `maos_sim()` runs inside an OpenMP parallel region (`OMPTASK_SINGLE`), where `OMP_FOR` runs in one thread (nested regions are inactive) and `OMP_TASK_FOR` makes tasks; at setup or from Python it is the reverse. Code that runs in both, e.g., in `aos/` (`pywfs_ints()`, `mketf()`, `sodium_fit()`, `dmulvec()`), splits its work with `thread_prep()` + `CALL_THREAD()`, which makes tasks inside a region and a team of as many threads as jobs outside. Keep the result independent of the number of threads (partition by output elements, or reduce in a fixed order). FFTW plans of `cfft2()` are shared by arrays of the same size and alignment, so temporary arrays are cheap; per-thread buffers indexed by `omp_get_thread_num()` are unsafe in tasks that reach a scheduling point.
 - Logging uses `dbg`, `info`, `warning`, `error` macros (from `sys/`), filtered by `MAOS_LOG_LEVEL`.
 - Each source file carries the GPL copyright header (`scripts/addcopy.sh`).
 

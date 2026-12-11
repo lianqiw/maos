@@ -51,6 +51,20 @@ New features:
   2048x2048) 4 times slower. FFTW uses one thread per 32768 points of an array (up to
   the number of threads; measured from 256x256 to 4096x4096) instead of all threads
   above 256x256.
+- Faster CPU threading, with the same results:
+  - FFTW plans are shared by the arrays of the same size and alignment (new-array
+    execute), so temporary arrays no longer create and destroy plans under the global
+    FFT lock, which serialized the threads: MVM assembly (recon.mvm=1) is 5 times faster.
+  - The Shack-Hartmann WFS images keep the uplink OTF arrays (and their plans) between
+    steps.
+  - Pyramid WFS images: the pyramid plane is filled and accumulated in threads at each
+    modulation position, 2.7 times faster.
+  - Sodium profile fitting during the simulation makes the model images of the sublayers
+    and the ETF in threads (they ran in one thread there), 15 times faster.
+  - The matrix vector multiply of large matrices (dmulvec, e.g., the MVM control matrix)
+    is split by rows among threads.
+  - CALL(), QUEUE(), and CALL_THREAD() outside of a parallel region use a team of as many
+    threads as jobs.
 - When a browser plotting connection drops without closing (e.g., on a network change), the
   scheduler keeps the link to maos for 60 seconds, queuing the plots, and the browser
   reconnects (after 0.5 s, was 3 s) and takes it over, so that maos keeps drawing and the

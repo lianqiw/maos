@@ -26,6 +26,8 @@ enum{
 	SHWFS_INTS_PISTAT,  /*PSF for pistat*/
 	SHWFS_INTS_PSFOUT,  /*complex PSF for psfout*/
 	SHWFS_INTS_LWVF,    /*uplink wavefront*/
+	SHWFS_INTS_LOTF2,   /*uplink OTF cropped or padded to the size of the downlink wavefront*/
+	SHWFS_INTS_LOTF,    /*uplink OTF of the size of the PSF*/
 	SHWFS_INTS_NWORK
 };
 /**
@@ -250,7 +252,8 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 				the same PSF/OTF sampling.*/
 				islotf=1;//note that lotfc contains OTF instead of PSF
 				cfft2(lwvf, -1);//turn to OTF
-				lotfc2=cnew(nwvf, nwvf);//make uplink PSF(OTF) same size and sampling as downlink
+				lotfc2=work_get(wk, SHWFS_INTS_LOTF2, nwvf, nwvf);//make uplink PSF(OTF) same size and sampling as downlink
+				czero(lotfc2);
 				ccpcorner(lotfc2, lwvf, C_FULL);//crop OTF
 			}else{
 				lotfc2=lwvf;
@@ -261,16 +264,11 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 					cscale(lotfc2, 1./((real)nwvf*nwvf));//undo scaling due to fft
 					islotf=0;
 				}
-				if(!lotfc){
-					lotfc=cnew(notfx, notfy);
-				}else{
-					czero(lotfc);
-				}
+				lotfc=work_get(wk, SHWFS_INTS_LOTF, notfx, notfy);
+				czero(lotfc);
 				ccpcorner(lotfc, lotfc2, C_FULL);//clip or expand PSF.
-				if(lotfc2!=lwvf) cfree(lotfc2);
 			}else{
-				if(lotfc&&lotfc!=lwvf) cfree(lotfc);//from the previous wavelength
-				lotfc=lotfc2; lotfc2=NULL;
+				lotfc=lotfc2;
 			}
 			if(!islotf) cfft2(lotfc, -1);/*turn to otf. */
 			/*lotfc has peak in lower left corner. */
@@ -348,9 +346,6 @@ void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_
 			}
 		}/*isa */
 	}/*iwvl */
-	if(lotfc!=lwvf){//lwvf is a work array
-		cfree(lotfc);
-	}
 	if(!work) shwfs_ints_work_free(wk);
 }
 /**
