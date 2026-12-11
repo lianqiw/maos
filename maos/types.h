@@ -273,11 +273,6 @@ typedef struct recon_t{
 	//for petal mode mitigation using phase retrieval
 	petal_t **petal;   /**<Petaling mode reconstruction tools.*/
 	dsp *apetal;       /**<Petal mode defined at the ground DM (recon.petal=1)*/
-	//for segment control with pseudo open loop gradients
-	dspcell *GSseg;    /**<Segment p/t/t modes to gradients of each high order reconstruction WFS (NULL for others).*/
-	spchol_t *RSseg;     /**<Cholesky factor of the segment mode normal matrix.*/
-	dmat *segglb;      /**<Global piston, tip, tilt, and focus in segment mode space (3nseg*4).*/
-	dmat *segglbr;     /**<Projection to the global modes (4*3nseg). segglb*segglbr*m is the global component of m.*/
 
     //For common path dithering
     dcell *dither_m;   /**<The dither mode added to DM command (ndm*1)*/
@@ -415,6 +410,7 @@ typedef struct plot_ts_t{
     const char **legend; /**<Legend of each line.*/
     int nstep;           /**<Number of steps copied to lines.*/
 }plot_ts_t;
+typedef struct segment_t segment_t;/**<Segment control (recon.segment), defined in segment_utils.c.*/
 typedef struct sim_t{
     /*A few data structs generated in beginning of simulation*/
     /*random stream. We maintain separate random streams for each purpose,
@@ -443,10 +439,7 @@ typedef struct sim_t{
     dmat *segment_ts;   /**<Random segment piston/tip/tilt time series (nmod*sim.end or nmod*1), see aper_t.hseg*/
     dmat *segment_cmd;  /**<Segment actuator command (nmod*1) from segment control. The applied OPD is ts-cmd.*/
     dmat *segment_cmd_add; /**<Pending addition to segment_cmd from segment_recon(). Applied by filter_cl(). Protected by dmadd_mutex.*/
-    dcell *segment_gacc; /**<Accumulated pseudo open loop gradients of each reconstruction WFS for segment control.*/
-    lmat *segment_nacc;  /**<Number of accumulated gradients of each reconstruction WFS.*/
-    dcell *segment_hist; /**<Time history of segment control estimate and command RMS for plotting.*/
-    int segment_hist_isim;/**<Last step recorded in segment_hist.*/
+    segment_t *segment; /**<Segment control (recon.segment), see segment_new().*/
     dcell *gain_hist;    /**<Time history of the high and low order loop gains updated by recon.psd, for plotting.*/
     int gain_hist_isim;  /**<Last step recorded in gain_hist.*/
     dcell *twfs_hist;    /**<Time history of the truth WFS measurement RMS for plotting.*/

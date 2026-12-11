@@ -33,6 +33,12 @@ New features:
 - recon.petal=2 corrects the petal modes with a petal actuator in the pupil (the
   petal modes themselves, as recon.segment does for the segments) instead of the
   ground DM (recon.petal=1).
+- recon.segmentsaat (0.5 by default) leaves the partially illuminated subapertures at the
+  pupil edge out of the segment control estimate. Their physical optics response to a
+  segment step differs from the geometric model.
+- recon.segmentclip (0.25 by default) clips the segment piston command to this fraction
+  of the shortest wavelength of the WFS, which kept segments from drifting to a wrong
+  solution (one wave off) in long simulations without turbulence.
 - recon.petalgain sets the integrator gain of petal mode control, 1 by default (was
   fixed at 1, or 0.5 with recon.petaldtrat=1).
 - When a browser plotting connection drops without closing (e.g., on a network change), the

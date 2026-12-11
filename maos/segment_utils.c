@@ -80,8 +80,6 @@ void segment_screen_seed(sim_t *simu){
 	dfree(simu->segment_ts);
 	dfree(simu->segment_cmd);
 	dfree(simu->segment_cmd_add);
-	dcellfree(simu->segment_gacc);
-	lfree(simu->segment_nacc);
 	if(!aper->hseg) return;
 	const long nmod=NY(aper->hseg);
 	if(parms->recon.segment){
@@ -136,38 +134,98 @@ int segment_use_powfs(const parms_t *parms, int ipowfs){
 	return powfsi->nwfs&&!powfsi->lo&&!powfsi->skip&&powfsi->type==WFS_SH;
 }
 /**
-   Setup segment control (recon.segment). The pseudo open loop gradients of each
+   Segment control (recon.segment): the estimator and its state. Made by
+   segment_new() for each seed.
+*/
+struct segment_t{
+	dspcell *GS;          /**<Segment p/t/t modes to gradients of each reconstruction WFS used (NULL for others).*/
+	dspcell *saneai;      /**<Noise weight of the gradients of each WFS in GS, without the subapertures below
+	                         recon.segmentsaat.*/
+	spchol_t *RS;         /**<Cholesky factor of the normal matrix of the estimate.*/
+	dmat *glb;            /**<Global piston, tip, tilt, and focus in segment mode space (3nseg*4).*/
+	dmat *glbr;           /**<Projection to the global modes (4*3nseg). glb*glbr*m is the global component of m.*/
+	real clip;            /**<Limit of the segment piston command (m, recon.segmentclip times the wavelength). 0: none.*/
+	dcell *gacc;          /**<Accumulated pseudo open loop gradients of each reconstruction WFS.*/
+	lmat *nacc;           /**<Number of accumulated gradients of each reconstruction WFS.*/
+	dcell *hist;          /**<Time history of the RMS of the estimate and the command for plotting.*/
+	int hist_isim;        /**<Last step recorded in hist.*/
+};
+/**
+   The noise weight of the gradients of a reconstruction WFS for segment
+   control: saneai of the reconstructor without the subapertures whose
+   normalized area is below recon.segmentsaat: at the pupil edge, the physical
+   optics response of a partially illuminated subaperture to a segment step
+   differs from the geometric model enough to make some segment modes unstable
+   in closed loop.
+
+   @param[in] parms The parameter struct.
+   @param[in] powfs The powfs struct, for the subaperture areas.
+   @param[in] recon The reconstructor, for saneai.
+   @param[in] iwfsr The reconstruction WFS index.
+   @return The weight (2nsa*2nsa).
+*/
+static dsp *segment_saneai(const parms_t *parms, const powfs_t *powfs, const recon_t *recon, int iwfsr){
+	const int ipowfs=parms->wfsr[iwfsr].powfs;
+	const long nsa=powfs[ipowfs].saloc->nloc;
+	int jwfs=0;//index of the WFS in the powfs
+	while(jwfs<parms->powfs[ipowfs].nwfsr&&P(parms->powfs[ipowfs].wfsr, jwfs)!=iwfsr) jwfs++;
+	const dmat *saa=PR(powfs[ipowfs].saa, jwfs);
+	dsp *W=dspdup(P(recon->saneai, iwfsr, iwfsr));
+	const real saat=parms->recon.segmentsaat;
+	if(!(saat>0)||!saa||NX(W)!=2*nsa||PN(saa)!=nsa){
+		return W;
+	}
+	dmat *keep=dnew(2*nsa, 1);
+	long nrm=0;
+	for(long isa=0; isa<nsa; isa++){
+		const real v=P(saa, isa)>=saat?1:0;
+		P(keep, isa)=P(keep, isa+nsa)=v;
+		if(!v) nrm++;
+	}
+	dsp *D=dspnewdiag(2*nsa, P(keep), 1);
+	dsp *DW=dspmulsp(D, W, "nn");
+	dsp *out=dspmulsp(DW, D, "nn");
+	dspfree(DW);
+	dspfree(D);
+	dspfree(W);
+	dfree(keep);
+	dbg("recon.segment: %ld of %ld subapertures of wfs %d have normalized area below recon.segmentsaat=%g and are not used.\n",
+		nrm, nsa, iwfsr, saat);
+	return out;
+}
+/**
+   Make the segment control estimator. The pseudo open loop gradients of each
    high order Shack-Hartmann reconstruction WFS i are modeled as
    g_i=GP_i*(hseg*m+x_i)+n_i, where m are the segment piston/tip/tilt modes
    shared by all WFS, x_i is the turbulence phase along WFS i on the pupil grid
    ploc with the Laplacian (von Karman) prior used in tomography, and n_i is
-   the noise with inverse covariance saneai. A Shack-Hartmann WFS alone cannot
-   tell a segment step from a smooth wavefront; the turbulence prior assigns
-   the smooth part to x_i and the step like part to m. The maximum a posteriori
-   estimate of [m; x_1; x_2; ...], with the prior recon.segmentprior on m,
-   solves a sparse linear system, which is factorized here. Without the prior,
-   segment modes that the WFS cannot separate from turbulence random walk in
-   closed loop. The projection to global piston, tip, tilt, and focus,
-   which are controlled by other loops, is also computed.
+   the noise with inverse covariance saneai (segment_saneai()). A
+   Shack-Hartmann WFS alone cannot tell a segment step from a smooth wavefront;
+   the turbulence prior assigns the smooth part to x_i and the step like part
+   to m. The maximum a posteriori estimate of [m; x_1; x_2; ...], with the prior
+   recon.segmentprior on m, solves a sparse linear system, which is factorized
+   here. Without the prior, segment modes that the WFS cannot separate from
+   turbulence random walk in closed loop. The projection to global piston, tip,
+   tilt, and focus, which are controlled by other loops, is also computed.
 
-   It depends on saneai and is rebuilt when the reconstructor NEA is updated
-   (sim_update_recon_nea()); existing data is freed first.
-
-   @param[in,out] recon The reconstruction struct. GSseg, RSseg, segglb and segglbr are set.
+   @param[in,out] seg The segment control struct. GS, saneai, RS, glb, and glbr are replaced.
    @param[in] parms The parameter struct.
+   @param[in] powfs The powfs struct array.
+   @param[in] recon The reconstructor.
 */
-void segment_setup_wrap(recon_t *recon, const parms_t *parms){
-	if(!parms->recon.segment) return;
+static void segment_estimator(segment_t *seg, const parms_t *parms, const powfs_t *powfs, const recon_t *recon){
 	TIC;tic;
-	cellfree(recon->GSseg);
-	chol_free(recon->RSseg);
-	dfree(recon->segglb);
-	dfree(recon->segglbr);
+	cellfree(seg->GS);
+	cellfree(seg->saneai);
+	chol_free(seg->RS);
+	dfree(seg->glb);
+	dfree(seg->glbr);
 	loc_t *ploc=recon->ploc;
 	dsp *hseg=segment_mkh(parms, ploc);
 	const long nmod=NY(hseg);
 	const long nploc=ploc->nloc;
-	recon->GSseg=dspcellnew(parms->nwfsr, 1);
+	seg->GS=dspcellnew(parms->nwfsr, 1);
+	seg->saneai=dspcellnew(parms->nwfsr, 1);
 	int nuse=0;
 	for(int iwfsr=0; iwfsr<parms->nwfsr; iwfsr++){
 		if(segment_use_powfs(parms, parms->wfsr[iwfsr].powfs)) nuse++;
@@ -187,9 +245,10 @@ void segment_setup_wrap(recon_t *recon, const parms_t *parms){
 		if(!segment_use_powfs(parms, parms->wfsr[iwfsr].powfs)) continue;
 		iuse++;
 		const dsp *GP=P(recon->GP, iwfsr);
-		const dsp *W=P(recon->saneai, iwfsr, iwfsr);
-		P(recon->GSseg, iwfsr)=dspmulsp(GP, hseg, "nn");
-		const dsp *GS=P(recon->GSseg, iwfsr);
+		P(seg->saneai, iwfsr)=segment_saneai(parms, powfs, recon, iwfsr);
+		const dsp *W=P(seg->saneai, iwfsr);
+		P(seg->GS, iwfsr)=dspmulsp(GP, hseg, "nn");
+		const dsp *GS=P(seg->GS, iwfsr);
 		dsp *WGS=dspmulsp(W, GS, "nn");
 		dsp *WGP=dspmulsp(W, GP, "nn");
 		dspmulsp_add(&P(NN, 0, 0), GS, WGS, "tn", 1);
@@ -223,7 +282,7 @@ void segment_setup_wrap(recon_t *recon, const parms_t *parms){
 		const real eps=1e-6*dsum(dg)/PN(dg);
 		dfree(dg);
 		dsp *NN2=dspaddI(NNs, eps);
-		recon->RSseg=chol_factorize(NN2);
+		seg->RS=chol_factorize(NN2);
 		dspfree(NN2);
 	}
 	dspfree(NNs);
@@ -237,7 +296,7 @@ void segment_setup_wrap(recon_t *recon, const parms_t *parms){
 		P(zg, iloc, 2)=y;
 		P(zg, iloc, 3)=x*x+y*y;
 	}
-	dspmm(&recon->segglb, hseg, zg, "tn", 1);
+	dspmm(&seg->glb, hseg, zg, "tn", 1);
 	dmat *wt=dnew(nmod, 1);//diagonal of hseg'*hseg. The p/t/t modes of a segment are orthogonal.
 	for(long icol=0; icol<nmod; icol++){
 		for(spint ip=hseg->pp[icol]; ip<hseg->pp[icol+1]; ip++){
@@ -247,50 +306,100 @@ void segment_setup_wrap(recon_t *recon, const parms_t *parms){
 	for(long icol=0; icol<nmod; icol++){
 		const real scale=P(wt, icol)>0?1./P(wt, icol):0;
 		for(long iz=0; iz<4; iz++){
-			P(recon->segglb, icol, iz)*=scale;
+			P(seg->glb, icol, iz)*=scale;
 		}
 	}
-	recon->segglbr=dpinv(recon->segglb, wt);
+	seg->glbr=dpinv(seg->glb, wt);
 	if(parms->save.setup){
 		writebin(hseg, "segment_hseg");
-		writebin(recon->segglb, "segment_glb");
+		writebin(seg->glb, "segment_glb");
 	}
 	dfree(wt);
 	dfree(zg);
 	dspfree(hseg);
-	toc2("segment_setup_wrap");
+	toc2("segment_estimator");
+}
+/**
+   Make segment control for a seed (recon.segment): the estimator
+   (segment_estimator()) and its state.
+
+   @param[in] simu The simulation struct.
+   @return The segment control struct, to be freed by segment_free(), or NULL without recon.segment.
+*/
+segment_t *segment_new(const sim_t *simu){
+	const parms_t *parms=simu->parms;
+	if(!parms->recon.segment||!simu->recon) return NULL;
+	const powfs_t *powfs=simu->powfs;
+	segment_t *seg=mycalloc(1, segment_t);
+	if(parms->recon.segmentclip>0){
+		real wvl=INFINITY;
+		for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+			if(segment_use_powfs(parms, ipowfs)){
+				wvl=MIN(wvl, dmin(parms->powfs[ipowfs].wvl));
+			}
+		}
+		seg->clip=parms->recon.segmentclip*wvl;
+		info("Segment piston command is limited to +/-%g nm.\n", seg->clip*1e9);
+	}
+	seg->gacc=dcellnew(parms->nwfsr, 1);
+	seg->nacc=lnew(parms->nwfsr, 1);
+	segment_estimator(seg, parms, powfs, simu->recon);
+	return seg;
+}
+/**
+   Free the segment control struct.
+
+   @param[in] seg The segment control struct. May be NULL.
+*/
+void segment_free(segment_t *seg){
+	if(!seg) return;
+	dspcellfree(seg->GS);
+	dspcellfree(seg->saneai);
+	chol_free(seg->RS);
+	dfree(seg->glb);
+	dfree(seg->glbr);
+	dcellfree(seg->gacc);
+	lfree(seg->nacc);
+	dcellfree(seg->hist);
+	free(seg);
+}
+/**
+   Rebuild the segment control estimator when the reconstructor NEA is updated
+   (sim_update_recon_nea()), which it uses for the WFS whose gradients are used.
+
+   @param[in,out] simu The simulation struct.
+*/
+void segment_update(sim_t *simu){
+	if(!simu->segment) return;
+	segment_estimator(simu->segment, simu->parms, simu->powfs, simu->recon);
 }
 /**
    Segment control with pseudo open loop gradients of the high order WFS
    (recon.segment). Called by reconstruct() after the pseudo open loop
-   gradients are computed. The gradients are accumulated at every WFS output
-   step. Every recon.segmentdtrat steps, the segment piston (and tip/tilt if
-   recon.segment==2) is estimated from the averaged gradients (see
-   segment_setup_wrap()), global piston/tip/tilt/focus are removed, and the
-   result times recon.segmentgain is handed to filter_cl() through
-   simu->segment_cmd_add to update the segment actuator command
-   simu->segment_cmd, as perfevl may run in parallel. setup_parms() enables
-   pseudo open loop gradients (powfs[].psol) for all WFS used here.
+   gradients are computed. The gradients are accumulated at every WFS output step. Every recon.segmentdtrat steps, the
+   segment piston (and tip/tilt if recon.segment==2) is estimated from the
+   averaged gradients (see segment_estimator()), global piston/tip/tilt/focus
+   are removed, and the result times recon.segmentgain is handed to
+   filter_cl() through simu->segment_cmd_add to update the segment actuator
+   command simu->segment_cmd, as perfevl may run in parallel. setup_parms()
+   enables pseudo open loop gradients (powfs[].psol) for all WFS used here.
 
    @param[in,out] simu The simulation struct.
 */
 void segment_recon(sim_t *simu){
 	const parms_t *parms=simu->parms;
 	const recon_t *recon=simu->recon;
+	segment_t *seg=simu->segment;
 	const int isim=simu->reconisim;
-	if(!recon->RSseg||isim<parms->recon.segmentstep) return;
-	if(!simu->segment_gacc){
-		simu->segment_gacc=dcellnew(parms->nwfsr, 1);
-		simu->segment_nacc=lnew(parms->nwfsr, 1);
-	}
+	if(!seg||isim<parms->recon.segmentstep) return;
 	for(int iwfsr=0; iwfsr<parms->nwfsr; iwfsr++){
-		if(!P(recon->GSseg, iwfsr)) continue;
+		if(!P(seg->GS, iwfsr)) continue;
 		const int ipowfs=parms->wfsr[iwfsr].powfs;
 		if((isim+1)%parms->powfs[ipowfs].dtrat!=0) continue;
 		const dmat *grad=P(simu->gradlastol, iwfsr);
 		if(grad){
-			dadd(&P(simu->segment_gacc, iwfsr), 1, grad, 1);
-			P(simu->segment_nacc, iwfsr)++;
+			dadd(&P(seg->gacc, iwfsr), 1, grad, 1);
+			P(seg->nacc, iwfsr)++;
 		}
 	}
 	if((isim+1-parms->recon.segmentstep)%parms->recon.segmentdtrat!=0) return;
@@ -298,8 +407,8 @@ void segment_recon(sim_t *simu){
 	long nmod=0;
 	long nrhs=0;
 	for(int iwfsr=0; iwfsr<parms->nwfsr; iwfsr++){
-		if(P(recon->GSseg, iwfsr)){
-			nmod=NY(P(recon->GSseg, iwfsr));
+		if(P(seg->GS, iwfsr)){
+			nmod=NY(P(seg->GS, iwfsr));
 			nrhs+=NY(P(recon->GP, iwfsr));
 		}
 	}
@@ -308,18 +417,18 @@ void segment_recon(sim_t *simu){
 	long offset=nmod;
 	int ngrad=0;
 	for(int iwfsr=0; iwfsr<parms->nwfsr; iwfsr++){
-		if(!P(recon->GSseg, iwfsr)) continue;
+		if(!P(seg->GS, iwfsr)) continue;
 		const long nploc=NY(P(recon->GP, iwfsr));
-		if(P(simu->segment_nacc, iwfsr)){
+		if(P(seg->nacc, iwfsr)){
 			dmat *wg=NULL;
-			dspmm(&wg, P(recon->saneai, iwfsr, iwfsr), P(simu->segment_gacc, iwfsr), "nn", 1./P(simu->segment_nacc, iwfsr));
-			dspmm(&rhs0, P(recon->GSseg, iwfsr), wg, "tn", 1);
+			dspmm(&wg, P(seg->saneai, iwfsr), P(seg->gacc, iwfsr), "nn", 1./P(seg->nacc, iwfsr));
+			dspmm(&rhs0, P(seg->GS, iwfsr), wg, "tn", 1);
 			dmat *rhsi=dnew_do(nploc, 1, P(rhs)+offset, NULL);//view
 			dspmm(&rhsi, P(recon->GP, iwfsr), wg, "tn", 1);
 			dfree(rhsi);
 			dfree(wg);
-			dzero(P(simu->segment_gacc, iwfsr));
-			P(simu->segment_nacc, iwfsr)=0;
+			dzero(P(seg->gacc, iwfsr));
+			P(seg->nacc, iwfsr)=0;
 			ngrad++;
 		}
 		offset+=nploc;
@@ -330,13 +439,13 @@ void segment_recon(sim_t *simu){
 		return;
 	}
 	dmat *sol=NULL;
-	chol_solve(&sol, recon->RSseg, rhs);
+	chol_solve(&sol, seg->RS, rhs);
 	dfree(rhs);
 	dmat *mseg=dsub(sol, 0, nmod, 0, 1);
 	dfree(sol);
 	dmat *mglb=NULL;
-	dmm(&mglb, 0, recon->segglbr, mseg, "nn", 1);
-	dmm(&mseg, 1, recon->segglb, mglb, "nn", -1);
+	dmm(&mglb, 0, seg->glbr, mseg, "nn", 1);
+	dmm(&mseg, 1, seg->glb, mglb, "nn", -1);
 	dfree(mglb);
 	const long nseg=nmod/3;
 	if(parms->recon.segment==1){//piston only
@@ -373,14 +482,15 @@ void segment_recon(sim_t *simu){
 	pthread_mutex_unlock(&simu->dmadd_mutex);
 	if(rms){
 		const char *const legend[]={"Piston Estimate", "Piston Command", "Piston Input", "Tip/Tilt Estimate", "Tip/Tilt Command", "Tip/Tilt Input"};
-		plot_history(&simu->segment_hist, &simu->segment_hist_isim, rms, isim, parms, legend,
+		plot_history(&seg->hist, &seg->hist_isim, rms, isim, parms, legend,
 			"Segment Control", "RMS (nm or nrad)", "Segment");
 		dfree(rms);
 	}
 	dfree(mseg);
 }
 /**
-   Apply the pending segment control update to the command. Called by
+   Apply the pending segment control update to the command, and clip the
+   segment piston command to +/- recon.segmentclip times the wavelength. Called by
    filter_cl() with dmadd_mutex locked, when perfevl and wfsgrad are done.
 
    @param[in,out] simu The simulation struct.
@@ -388,6 +498,18 @@ void segment_recon(sim_t *simu){
 void segment_cmd_update(sim_t *simu){
 	if(!simu->segment_cmd_add) return;
 	dadd(&simu->segment_cmd, 1, simu->segment_cmd_add, 1);
+	const real clip=simu->segment?simu->segment->clip:0;
+	if(clip>0){//piston only
+		const long nseg=PN(simu->segment_cmd)/3;
+		for(long iseg=0; iseg<nseg; iseg++){
+			real *cmd=&P(simu->segment_cmd, iseg);
+			if(*cmd>clip){
+				*cmd=clip;
+			}else if(*cmd<-clip){
+				*cmd=-clip;
+			}
+		}
+	}
 	dfree(simu->segment_cmd_add);
 #if USE_CUDA
 	if(simu->parms->gpu.wfs||simu->parms->gpu.evl){

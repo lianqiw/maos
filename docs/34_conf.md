@@ -131,6 +131,7 @@ are found by name, as those in `config/maos` (see \ref page30_run).
 - \subpage strata_zspec
 - \subpage test_petal
 - \subpage test_segment
+- \subpage test_segment_keck
 - \subpage tmt
 - \subpage tmt_glao
 
@@ -504,6 +505,9 @@ are found by name, as those in `config/maos` (see \ref page30_run).
 
 \page test_segment systems/test_segment.conf
 \include systems/test_segment.conf
+
+\page test_segment_keck systems/test_segment_keck.conf
+\include systems/test_segment_keck.conf
 
 \page tmt systems/tmt.conf
 \include systems/tmt.conf
