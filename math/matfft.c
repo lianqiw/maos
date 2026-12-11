@@ -78,16 +78,27 @@ static void FFTW(parallel_callback)(void *(*work)(char *), char *jobdata, size_t
 	(void)data;
 	//dbg("fft_task_callback: %d threads\n", njobs);
 #if _OPENMP
-	//Adaptively handling in or outside of parallel region.
-	if(NTHREAD>1&&!omp_in_parallel()){
-		#pragma omp parallel for default(shared) 
+	//1 in a thread running a job of FFTW, whose nested parallel loops run inline (as tasks they are many times slower).
+	static __thread int in_fft_job=0;
+	if(in_fft_job||njobs==1){
 		for(int i=0; i<njobs; ++i){
 			work(jobdata+elsize*i);
+		}
+	}else if(NTHREAD>1&&!omp_in_parallel()){//Adaptively handling in or outside of parallel region.
+		//A team of njobs threads: a full team for fewer jobs costs ~10 ms per call.
+		#pragma omp parallel for default(shared) num_threads(njobs)
+		for(int i=0; i<njobs; ++i){
+			in_fft_job=1;
+			work(jobdata+elsize*i);
+			in_fft_job=0;
 		}
 	}else{
 		#pragma omp taskloop default(shared) num_tasks(njobs) priority(1)
 		for(long i=0; i<njobs; ++i){
+			const int in_fft_job0=in_fft_job;
+			in_fft_job=1;
 			work(jobdata+elsize*i);
+			in_fft_job=in_fft_job0;
 		}
 	}
 #else
@@ -144,7 +155,8 @@ static void (*init_threads())(int){
 	return p_fftw_plan_with_nthreads;
 }
 /**
-   Set number of threads for FFTW based on array size.
+   Set number of threads for FFTW based on array size: one for each 32768
+   points (measured), up to NTHREAD.
 
    @param[in] nx Number of rows of the array.
    @param[in] ny Number of columns of the array.
@@ -163,7 +175,9 @@ static void FFTW(fft_threads)(long nx, long ny){
 	}
 	
 	if(fft_has_threads==1){
-		int nth=(nx*ny>256*256)?NTHREAD:1;
+		//One thread per 32768 points: the fastest in the benchmark from 256x256 to 4096x4096.
+		const long nth0=nx*ny/32768+1;
+		int nth=(int)MIN(nth0, (long)NTHREAD);
 		if(nth!=last_nthread){
 			dbg3("FFTW %ldx%ld using %d threads \n", nx, ny, nth);
 			p_fftw_plan_with_nthreads(nth);

@@ -72,6 +72,7 @@
 #include "mvm.h"
 #include "wfs_gpu.h"
 #include "evl_gpu.h"
+#include "phase_gpu.h"
 #include "atm_gpu.h"
 #include "recon_gpu.h"
 #include "aolib.h"

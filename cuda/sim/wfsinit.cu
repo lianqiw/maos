@@ -202,6 +202,16 @@ void gpu_wfsgrad_update_ref(const parms_t* parms, const powfs_t* powfs, int ipow
 	}
 }
 /**
+   The CUDA device of a WFS, which gpu_wfsgrad_init() assigned, e.g., to make
+   GPU data that works with its images on the same device.
+
+   @param[in] iwfs WFS index.
+   @return The CUDA device index.
+*/
+int gpu_wfs_igpu(int iwfs){
+	return GPUS[cuglobal->wfsgpu[iwfs]];
+}
+/**
    Initialize WFS data in GPU: per-GPU powfs geometry (loc, pts, LLT,
    embedding, field stop, etc.) and per-WFS data in the GPU assigned to
    each WFS, then update ETF and reference images.

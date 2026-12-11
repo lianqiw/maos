@@ -3,7 +3,7 @@ AM_CFLAGS=-I$(top_srcdir) $(CHOL_CFLAGS)
 
 nobase_include_HEADERS=accphi.h aos.h loc.h map.h cn2est.h cure.h draw.h fractal.h genotf.h gensei.h hyst.h kalman.h laplacian.h locfft.h \
 		       libmisc.h mkdtf.h mkg.h mkh.h mkw.h mkz.h mtch.h chol.h muv.h pcg.h proj.h psd.h readcfg.h servo.h actuator.h stfun.h \
-			   turbulence.h zernike.h petal.h phase.h pywfs.h shwfs.h shwfs_utils.h beam.h nea.h dither.h fdpcg.h comb.h bessel_mode.h rayleigh.h segment.h sodium_fit.h dmfit.h dmclip.h turbreg.h wfs_gpu.h evl_gpu.h atm_gpu.h recon_gpu.h tomo.h moaofit.h mvm.h aolib.h
+			   turbulence.h zernike.h petal.h phase.h pywfs.h shwfs.h shwfs_utils.h beam.h nea.h dither.h fdpcg.h comb.h bessel_mode.h rayleigh.h segment.h sodium_fit.h dmfit.h dmclip.h turbreg.h wfs_gpu.h evl_gpu.h atm_gpu.h recon_gpu.h phase_gpu.h tomo.h moaofit.h mvm.h aolib.h
 
 EXTRA_DIST=fractal_do.c accphi_grid_do.c 
 #Templates included by the sources
@@ -13,10 +13,10 @@ accphi.lo: accphi_grid_do.c
 AOS_SRC=loc.c map.c readcfg.c turbulence.c mkg.c mkh.c mkz.c mkw.c accphi.c proj.c		\
 laplacian.c chol.c pcg.c muv.c draw.c genotf.c gensei.c fractal.c stfun.c servo.c hyst.c	\
 actuator.c mkdtf.c psd.c kalman.c cn2est.c libmisc.c locfft.c zernike.c cure.c mtch.c petal.c phase.c  pywfs.c shwfs.c beam.c nea.c dither.c fdpcg.c comb.c bessel_mode.c rayleigh.c segment.c sodium_fit.c shwfs_ints.c shwfs_utils.c dmfit.c dmclip.c turbreg.c tomo.c moaofit.c mvm.c gpu_ext.c
-#The GPU routines of wfs_gpu.h, evl_gpu.h, atm_gpu.h, and recon_gpu.h are in
+#The GPU routines of wfs_gpu.h, evl_gpu.h, atm_gpu.h, recon_gpu.h, and phase_gpu.h are in
 #cuda/aos with CUDA; otherwise these placeholders print an error.
 if !USE_CUDA
-AOS_SRC+=wfs_gpu.c evl_gpu.c atm_gpu.c recon_gpu.c
+AOS_SRC+=wfs_gpu.c evl_gpu.c atm_gpu.c recon_gpu.c phase_gpu.c
 endif
 
 lib_LTLIBRARIES=libaos.la

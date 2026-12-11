@@ -37,6 +37,7 @@ extern "C"{
 	void gpu_dmproj2gpu(mapcell* dmproj);
 
 	void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs);
+	int gpu_wfs_igpu(int iwfs);
 	void gpu_wfs_init_sim(const parms_t* parms, powfs_t* powfs);
 	//void gpu_wfs_update_amp(const parms_t* parms, powfs_t* powfs);
 	void gpu_wfsgrad_update_etf(const parms_t* parms, const powfs_t* powfs, int ipowfs);
