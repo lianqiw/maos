@@ -20,7 +20,8 @@
 
    Compare the GPU reconstruction of aos/recon_gpu.h (cuda/aos) with the CPU
    versions: tomography, the Fourier domain preconditioner, DM fitting, MOAO
-   fitting, and the solvers of assembled matrices. Built with CUDA; the tests
+   fitting, and the solvers of assembled matrices; and the phase retrieval of
+   aos/phase_gpu.h, which petal mode reconstruction uses. Built with CUDA; the tests
    are skipped if no GPU is available.
 */
 #include "../aos/aos.h"
@@ -698,6 +699,83 @@ static int test_muv(void){
 	cellfree(b); cellfree(c); cellfree(d);
 	return nfail;
 }
+/**
+   Gerchberg-Saxton phase retrieval of petal modes: petal_solve() with the
+   phase retrieval in GPU (petal_set_gpu()) agrees with the CPU, from no initial
+   phase and from a zonal one, and gpu_gs_solve() without modes (the pupil
+   amplitude fixed) with gerchberg_saxton().
+*/
+static int test_gs(void){
+	int nfail=0;
+	const long n=16, npetal=6, npsf=2*n;
+	dmat *amp=dnew(n, n);
+	for(long iy=0; iy<n; iy++){
+		for(long ix=0; ix<n; ix++){
+			P(amp, ix, iy)=(pow(ix-7.3, 2)+pow(iy-7.6, 2))<=56?1:0;
+		}
+	}
+	dmat *m=dnew(npetal, 1);
+	const real mv[3]={0.4, -0.25, 0.15};
+	for(int i=0; i<3; i++){
+		P(m, i)=mv[i];
+		P(m, i+3)=-mv[i];
+	}
+	dmat *phi=petal_mkopd(n, n, n/2-0.5, n/2-0.5, npetal, 0, m);
+	dcell *ints=dcellnew(1, 1);
+	{//PSF with peak at (npsf/2, npsf/2)
+		cmat *wvf=cnew(2*n, 2*n);
+		cembed_wvf(wvf, P(phi), P(amp), n, n, TWOPI, 0);
+		cfft2(wvf, -1);
+		cfftshift(wvf);
+		dmat *psf0=NULL;
+		cabs2_to(&psf0, 0, wvf, 1);
+		P(ints, 0)=dnew(npsf, npsf);
+		dembed(P(ints, 0), psf0, 0);
+		dfree(psf0);
+		cfree(wvf);
+	}
+	petal_t *petal=petal_new(NULL, 1, amp, 0, 0, npetal, 0, npsf, 1);
+	dmat *phib=dnew(n, n);//a zonal initial phase
+	for(long i=0; i<PN(phib); i++) P(phib, i)=0.1*sin(0.3*i);
+	dcell *phic=NULL, *phig=NULL;
+	dmat *mc=NULL, *mg=NULL, *mc2=NULL, *mg2=NULL;
+	petal_solve(&phic, &mc, petal, ints, NULL, 50);
+	petal_solve(NULL, &mc2, petal, ints, phib, 20);
+	const dmat *amp1, *mode, *rmod;
+	real fembed;
+	petal_gs_input(&amp1, &mode, &rmod, &fembed, petal, 0);
+	petal_set_gpu(petal, 0, gpu_gs_new(amp1, mode, rmod, fembed, 0));
+	petal_solve(&phig, &mg, petal, ints, NULL, 50);
+	petal_solve(NULL, &mg2, petal, ints, phib, 20);
+	dcell *a=dcellnew(3, 1), *b=dcellnew(3, 1);
+	P(a, 0)=dref(mc); P(b, 0)=dref(mg);
+	P(a, 1)=dref(P(phic, 0)); P(b, 1)=dref(P(phig, 0));
+	P(a, 2)=dref(mc2); P(b, 2)=dref(mg2);
+	nfail+=compare("petal phase retrieval", a, b, 1e-6);
+	cellfree(a); cellfree(b);
+	a=dcellnew(1, 1); b=dcellnew(1, 1);
+	{//no modes: the pupil amplitude is fixed
+		dmat *amp2=dnew(npsf, npsf);
+		for(long i=0; i<PN(amp2); i++) P(amp2, i)=sqrt(MAX(P(P(ints, 0), i), 0)/dmax(P(ints, 0)));
+		gerchberg_saxton(&P(a, 0), NULL, amp, amp2, NULL, NULL, NULL, 2, 20);
+		gpu_gs_t *gs=gpu_gs_new(amp, NULL, NULL, 2, 0);
+		nfail+=gpu_gs_solve(&P(b, 0), NULL, gs, amp2, NULL, 20)?1:0;
+		gpu_gs_free(gs);
+		dfree(amp2);
+		for(long i=0; i<n*n; i++){//the phase is arbitrary where the amplitude is 0
+			if(!P(amp, i)) P(P(a, 0), i)=P(P(b, 0), i)=0;
+		}
+	}
+	nfail+=compare("phase retrieval", a, b, 1e-5);//no modal projection damps the round off of the FFTs
+	cellfree(a); cellfree(b);
+	cellfree(phic); cellfree(phig);
+	dfree(mc); dfree(mg); dfree(mc2); dfree(mg2);
+	dfree(phib);
+	petal_free(petal);
+	cellfree(ints);
+	dfree(phi); dfree(m); dfree(amp);
+	return nfail;
+}
 /** Tomography and FDPCG in GPU agree with the CPU. */
 static void gpu_tomo_test(void **state){
 	(void)state;
@@ -716,8 +794,15 @@ static void gpu_muv_test(void **state){
 	if(!gpu_count()) skip();
 	assert_int_equal(test_muv(), 0);
 }
+/** Phase retrieval in GPU agrees with the CPU. */
+static void gpu_gs_test(void **state){
+	(void)state;
+	if(!gpu_count()) skip();
+	assert_int_equal(test_gs(), 0);
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(gpu_tomo_test),
 	cmocka_unit_test(gpu_fit_test),
 	cmocka_unit_test(gpu_muv_test),
+	cmocka_unit_test(gpu_gs_test),
 )

@@ -108,7 +108,8 @@ void petal_screen_plot(sim_t *simu, int isim){
 }
 /**
    Setup petaling mode control when recon.petal is set: petal modes on the ground
-   DM (recon->apetal, for recon.petal=1) and petal reconstructors for the TTF and TT OIWFS.
+   DM (recon->apetal, for recon.petal=1) and petal reconstructors for the TTF and TT OIWFS,
+   whose phase retrieval runs in the GPU of the OIWFS when the WFS run in GPU.
 
    @param[in,out] recon The reconstruction struct. apetal and petal are allocated and set.
    @param[in] parms The parameter struct.
@@ -149,6 +150,17 @@ void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs
 		if(parms->save.setup){
 			petal_save(recon->petal[ir], "petal_%d", ir);
 		}
+#if USE_CUDA
+		if(parms->gpu.wfs){//phase retrieval in the GPU of the WFS
+			const int igpu=gpu_wfs_igpu((int)P(parms->powfs[ipowfs].wfs, 0));
+			for(long isa=0; isa<petal_nsa(recon->petal[ir]); isa++){
+				const dmat *amp, *mode, *rmod;
+				real fembed;
+				petal_gs_input(&amp, &mode, &rmod, &fembed, recon->petal[ir], isa);
+				petal_set_gpu(recon->petal[ir], isa, gpu_gs_new(amp, mode, rmod, fembed, igpu));
+			}
+		}
+#endif
 	}
 }
 /**

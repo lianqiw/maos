@@ -18,6 +18,7 @@
 #include "loc.h"
 #include "petal.h"
 #include "phase.h"
+#include "phase_gpu.h"
 #include "mkdtf.h"
 /**
    Create petal piston mode to OPD interaction matrix and/or Convert petal modes to petal OPD.
@@ -198,6 +199,7 @@ typedef struct petal_t{
 	int npsf;  /**<Number of pixels to use*/
 	long nsa;  /**<Number of subapertures in this group.*/
 	int withtt;/**<Whether mod include tip/tilt*/
+	gpu_gs_t *gpu;/**<Phase retrieval of this subaperture in GPU (petal_set_gpu(), owned). NULL: in CPU.*/
 }petal_t;
 /**
    Free the petal_t array
@@ -215,6 +217,7 @@ void petal_free(petal_t *p){
 		dfree(p[isa].rmod);
 		lfree(p[isa].ind);
 		dfree(p[isa].otf);
+		gpu_gs_free(p[isa].gpu);
 	}
 	free(p);
 }
@@ -397,6 +400,53 @@ petal_t *petal_new(const loc_t *saloc, real dx, const dmat *amp, real pdtheta, r
 	return petal;
 }
 /**
+   The number of subapertures of a petal reconstruction.
+
+   @param[in] petal The petal reconstruction parameters from petal_new().
+   @return The number of subapertures (elements of petal).
+*/
+long petal_nsa(const petal_t *petal){
+	return petal?MAX(petal->nsa, 1):0;
+}
+/**
+   The inputs of the phase retrieval (gerchberg_saxton()) of a subaperture, to
+   make its GPU handle with gpu_gs_new().
+
+   @param[out] amp The pupil amplitude.
+   @param[out] mode The modes.
+   @param[out] rmod The modal reconstructor.
+   @param[out] fembed The embedding factor for the FFT.
+   @param[in] petal The petal reconstruction parameters from petal_new().
+   @param[in] isa The subaperture.
+*/
+void petal_gs_input(const dmat **amp, const dmat **mode, const dmat **rmod, real *fembed, const petal_t *petal, long isa){
+	if(!petal||isa<0||isa>=petal_nsa(petal)){
+		error("isa=%ld is invalid.\n", isa);
+		return;
+	}
+	*amp=petal[isa].amp;
+	*mode=petal[isa].mod;
+	*rmod=petal[isa].rmod;
+	*fembed=petal[isa].fembed;
+}
+/**
+   Set the GPU handle of the phase retrieval of a subaperture (from
+   gpu_gs_new() with petal_gs_input()), which petal_solve() then uses. The
+   petal reconstruction owns it and frees it with gpu_gs_free().
+
+   @param[in,out] petal The petal reconstruction parameters from petal_new().
+   @param[in] isa The subaperture.
+   @param[in] gs The handle. NULL to use CPU.
+*/
+void petal_set_gpu(petal_t *petal, long isa, gpu_gs_t *gs){
+	if(!petal||isa<0||isa>=petal_nsa(petal)){
+		error("isa=%ld is invalid.\n", isa);
+		return;
+	}
+	gpu_gs_free(petal[isa].gpu);
+	petal[isa].gpu=gs;
+}
+/**
    Remove blurry caused by otf.
 
    @param[in,out] psf PSF with peak in center. Deblurred in place.
@@ -478,7 +528,9 @@ void petal_solve_sa(dmat **phi1, dmat **mphi1, const petal_t *petal, const dmat 
 	}
 	//dshow(phi1b, "phi1b");
 	//dshow(phi1b2, "phi1b2");
-	gerchberg_saxton(phi1, &mphi1t, petal->amp, amp2, phi1b2, petal->mod, petal->rmod, petal->fembed, nrep);
+	if(!petal->gpu||gpu_gs_solve(phi1, &mphi1t, petal->gpu, amp2, phi1b2, nrep)){
+		gerchberg_saxton(phi1, &mphi1t, petal->amp, amp2, phi1b2, petal->mod, petal->rmod, petal->fembed, nrep);
+	}
 	if(mphi1){
 		dinit(mphi1, petal->npetal, 1);
 		if(petal->nsa>1){

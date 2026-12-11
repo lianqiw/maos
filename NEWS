@@ -41,6 +41,16 @@ New features:
   solution (one wave off) in long simulations without turbulence.
 - recon.petalgain sets the integrator gain of petal mode control, 1 by default (was
   fixed at 1, or 0.5 with recon.petaldtrat=1).
+- Petal mode reconstruction (recon.petal) runs its phase retrieval in the GPU of the
+  OIWFS when the WFS run in GPU (gpu_gs_new() of aos/phase_gpu.h, also from Python).
+- Threaded FFTW runs its jobs in an OpenMP team of as many threads as jobs, and the
+  nested parallel loops of a job inline. The full team took about 10 ms per call
+  regardless of the array size, which made medium arrays (e.g., 352x352) many times
+  slower than with one thread (the CPU phase retrieval of petal mode control took 5 s
+  per update), and the nested loops, as OpenMP tasks, made large arrays (e.g.,
+  2048x2048) 4 times slower. FFTW uses one thread per 32768 points of an array (up to
+  the number of threads; measured from 256x256 to 4096x4096) instead of all threads
+  above 256x256.
 - When a browser plotting connection drops without closing (e.g., on a network change), the
   scheduler keeps the link to maos for 60 seconds, queuing the plots, and the browser
   reconnects (after 0.5 s, was 3 s) and takes it over, so that maos keeps drawing and the
