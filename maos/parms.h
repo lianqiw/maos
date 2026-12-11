@@ -557,7 +557,9 @@ typedef struct recon_cfg_t{
 	int segmentdtrat;/**<how many time steps to average for segment control. Converted from seconds if negative in the configuration.*/
 	int segmentstep; /**<simulation step to enable segment control*/
 	real segmentgain;/**<integrator gain of segment control*/
+	real segmentclip;/**<limit of the segment piston command in units of the shortest wavelength of the WFS used. 0: no limit*/
 	dmat *segmentprior;/**<RMS of segment piston (m) and tip/tilt (rad) assumed in the segment mode estimate*/
+	real segmentsaat;/**<subapertures with normalized area below this are not used in the segment mode estimate*/
     char **distortion_dm2wfs; /**<Distortion from DM to each WFS model used in reconstruction. Affects GA*/
     char **distortion_dm2sci; /**<Distortion from DM to each science model used in reconstruction. Affects HA*/
     char **distortion_tel2wfs;/**<Distortion from Telescope to each WFS model used in reconstruction. Affects HXW*/

@@ -182,7 +182,7 @@ void sim_update_recon_nea(sim_t *simu, int runtime){
 	setup_recon_mvm_update(parms, recon, simu->powfs);
 	setup_recon_sigmanhi(recon, parms, 0);//needs the MVM
 	if(parms->recon.segment){
-		segment_setup_wrap(recon, parms);//uses saneai
+		segment_update(simu);//uses saneai
 	}
 }
 /**

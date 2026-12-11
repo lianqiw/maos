@@ -28,7 +28,9 @@ void segment_screen_setup(const parms_t *parms, aper_t *aper, powfs_t *powfs);
 void segment_screen_seed(sim_t *simu);
 void segment_screen_plot(const sim_t *simu, int isim);
 int segment_use_powfs(const parms_t *parms, int ipowfs);
-void segment_setup_wrap(recon_t *recon, const parms_t *parms);
+segment_t *segment_new(const sim_t *simu);
+void segment_free(segment_t *seg);
+void segment_update(sim_t *simu);
 void segment_recon(sim_t *simu);
 void segment_cmd_update(sim_t *simu);
 #endif

@@ -1673,6 +1673,7 @@ sim_t* sim_init(const parms_t* parms, powfs_t* powfs, aper_t* aper, recon_t* rec
 			init_simu_wfs(simu);
 		}
 		sim_restore_setup(simu);
+		simu->segment=segment_new(simu);//after the reconstructor is restored
 	}
 	init_simu_evl(simu);
 #if USE_CUDA
@@ -1723,9 +1724,7 @@ void sim_free(sim_t* simu){
 	dfree(simu->segment_ts);
 	dfree(simu->segment_cmd);
 	dfree(simu->segment_cmd_add);
-	cellfree(simu->segment_gacc);
-	lfree(simu->segment_nacc);
-	cellfree(simu->segment_hist);
+	segment_free(simu->segment);
 	cellfree(simu->gain_hist);
 	cellfree(simu->twfs_hist);
 	cellfree(simu->dither_hist);

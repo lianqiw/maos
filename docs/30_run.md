@@ -821,6 +821,8 @@ Segment piston (and tip/tilt) is controlled with
       recon.segmentstep=10      #simulation step to start segment control
       recon.segmentgain=0.5     #integrator gain
       recon.segmentprior=[100 50] #expected segment piston (nm) and tip/tilt (nrad) RMS
+      recon.segmentclip=0.25    #limit of the segment piston command in wavelengths of the WFS
+      recon.segmentsaat=0.5     #subapertures less illuminated than this are not used
 
 It uses the pseudo open loop gradients of the high order Shack-Hartmann WFS,
 which are computed for these WFS even if the reconstructor does not use them
@@ -828,8 +830,16 @@ which are computed for these WFS even if the reconstructor does not use them
 are estimated jointly, using the turbulence covariance and \c
 recon.segmentprior as priors, since a WFS cannot tell a segment step from smooth
 turbulence on the subaperture scale. Global piston, tip/tilt and focus are
-removed from the estimate. The result updates a separate segment actuator
-command; the DM is not used. It requires closed loop simulation and hexagonal
+removed from the estimate. The partially illuminated subapertures at the pupil
+edge (normalized area below \c recon.segmentsaat) are not used in it: their
+physical optics response to a segment step differs from the geometric model.
+The result updates a separate segment actuator command; the DM is not used.
+The segment piston command is clipped to \c recon.segmentclip times the
+shortest wavelength of the WFS: a WFS measures the piston step between
+segments only modulo its wavelength, and the response of the (constrained)
+matched filter to a segment step depends on the remaining step, so that a
+segment could otherwise drift to a wrong solution (e.g., one wave off) in long
+simulations without turbulence. It requires closed loop simulation and hexagonal
 segments.
 
 The petals are the pupil regions separated by the secondary mirror support

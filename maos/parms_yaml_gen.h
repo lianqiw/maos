@@ -185,9 +185,11 @@ static void yaml_recon_cfg_t(FILE *fp, int indent, const parms_t *parms, const r
 	yaml_key(fp, indent, "psdservo_gain");yaml_real(fp, p->psdservo_gain);
 	yaml_key(fp, indent, "psol");yaml_int(fp, p->psol);
 	yaml_key(fp, indent, "segment");yaml_int(fp, p->segment);
+	yaml_key(fp, indent, "segmentclip");yaml_real(fp, p->segmentclip);
 	yaml_key(fp, indent, "segmentdtrat");yaml_int(fp, p->segmentdtrat);
 	yaml_key(fp, indent, "segmentgain");yaml_real(fp, p->segmentgain);
 	yaml_key(fp, indent, "segmentprior");yaml_dmat(fp, p->segmentprior);
+	yaml_key(fp, indent, "segmentsaat");yaml_real(fp, p->segmentsaat);
 	yaml_key(fp, indent, "segmentstep");yaml_int(fp, p->segmentstep);
 	yaml_key(fp, indent, "split");yaml_int(fp, p->split);
 	yaml_key(fp, indent, "twfs_offsetdm");yaml_int(fp, p->twfs_offsetdm);

@@ -1842,7 +1842,9 @@ static void readcfg_recon(parms_t *parms){
 	}
 	READ_INT(recon.segmentstep);
 	READ_DBL(recon.segmentgain);
+	READ_DBL(recon.segmentclip);
 	READ_DMAT(recon.segmentprior);
+	READ_DBL(recon.segmentsaat);
 }
 /**
    Read in simulation parameters
@@ -3287,6 +3289,12 @@ static void setup_parms_postproc_recon(parms_t *parms){
 			error("recon.segmentprior needs 1 or 2 positive numbers.\n");
 		}
 		dscale(parms->recon.segmentprior, 1e-9);//nm to m and nrad to rad
+		if(parms->recon.segmentclip<0){
+			error("recon.segmentclip=%g must not be negative.\n", parms->recon.segmentclip);
+		}
+		if(parms->recon.segmentsaat<0||parms->recon.segmentsaat>1){
+			error("recon.segmentsaat=%g must be between 0 and 1.\n", parms->recon.segmentsaat);
+		}
 		if(parms->recon.segmentdtrat<1){
 			error("recon.segmentdtrat=%d must be at least 1.\n", parms->recon.segmentdtrat);
 		}
