@@ -451,8 +451,19 @@ with open(fnout, 'w', encoding='utf-8', newline='\n') as fpout:
           'The type generic math routines are also available without the type prefix (e.g., pinv\n'
           'for dpinv, spinv, cpinv, zpinv), which calls the routine for the type of its data.\n"""', file=fpout)
     print("from interface import *", file=fpout)
-    for argtype, argval in strdef.items():
-        print(argtype+'=make_class(\''+argtype+'\''+','+json.dumps(argval)+')', file=fpout)
+    #a struct embedded by value in another (e.g., the cfg of an object) is made first
+    order=[]
+    def add_struct(name, seen=()):
+        if name in order or name in seen:
+            return
+        for ftype in strdef[name].values():
+            if ftype in strdef:
+                add_struct(ftype, seen+(name,))
+        order.append(name)
+    for argtype in strdef:
+        add_struct(argtype)
+    for argtype in order:
+        print(argtype+'=make_class(\''+argtype+'\''+','+json.dumps(strdef[argtype])+', globals())', file=fpout)
     for name, val in enums.items():
         print(f'{name}={val}', file=fpout)
     print('_src={', file=fpout)

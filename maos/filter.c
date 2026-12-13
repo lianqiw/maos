@@ -291,11 +291,10 @@ static void postproc_dm(sim_t* simu){
 		dcellmm(&simu->telfocusint, recon->RFdm, simu->dmcmd, "nn", parms->sim.epfocus2tel);
 	}
 	if(recon->dither_m){
-		//Change phase in dither_amp_calc if phase of dithering is changed
-		//this is for step isim+1
-		//2023-05-20: bias by pi/2 so that it works with npoint==2
-		real anglei=M_PI*0.5+((isim+1)/recon->dither_dtrat)*(2*M_PI/recon->dither_npoint);
-		dcelladd(&simu->dmcmd, 1, recon->dither_m, sin(anglei));
+		//The dithered modes (common to the WFS that dither, with the same configuration), for step isim+1.
+		real cx, cy;
+		dither_cmd(&cx, &cy, simu->dither[recon->dither_iwfs], isim+1);
+		dcelladd(&simu->dmcmd, 1, recon->dither_m, cx);
 	}
 
 	if(parms->ncpa.preload==1&&recon->dm_ncpa){
@@ -434,15 +433,11 @@ void filter_fsm(sim_t* simu){
 	for(int iwfs=0; iwfs<parms->nwfs; iwfs++){
 		const int ipowfs=parms->wfs[iwfs].powfs;
 		/*Inject dithering command, for step isim+1*/
-		if(parms->powfs[ipowfs].dither==1){//T/T dithering.
-			//adjust delay due to propagation, and computation delay.
-			const real adjust=parms->powfs[ipowfs].alfsm+1-parms->powfs[ipowfs].dtrat+0.5;//0.5 is for testing. the value here shouldn't matter
-			//Use isim+1 because the command is for next time step.
-			//minus adjust for delay
-			real anglei=(2*M_PI/parms->powfs[ipowfs].dither_npoint);
-			real angle=(simu->wfsisim+1-adjust)*anglei;
-			P(P(simu->fsmcmd, iwfs), 0)-=parms->powfs[ipowfs].dither_amp*cos(angle);
-			P(P(simu->fsmcmd, iwfs), 1)-=parms->powfs[ipowfs].dither_amp*sin(angle);
+		if(parms->powfs[ipowfs].dither==1){//T/T dithering, for step isim+1.
+			real cx, cy;
+			dither_cmd(&cx, &cy, simu->dither[iwfs], simu->wfsisim+1);
+			P(P(simu->fsmcmd, iwfs), 0)+=parms->powfs[ipowfs].dither_amp*cx;
+			P(P(simu->fsmcmd, iwfs), 1)+=parms->powfs[ipowfs].dither_amp*cy;
 		}
 
 		sho_step(&P(simu->fsmreal, iwfs), simu->fsmsho?simu->fsmsho[iwfs]:NULL,

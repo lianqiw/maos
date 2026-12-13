@@ -547,10 +547,10 @@ void* wfsgrad_iwfs(thread_t* info){
 				if(parms->powfs[ipowfs].i0save){
 					dcelladd(&P(simu->intsout, iwfs), 1, ints, 1);
 				}
-				if(abs(parms->powfs[ipowfs].dither)==1 && isim>=parms->powfs[ipowfs].dither_ogskip
+				if(abs(parms->powfs[ipowfs].dither)==1 && isim>=dither_ogstep(&parms->powfs[ipowfs])
 					&&parms->powfs[ipowfs].type==WFS_SH
 					&&(parms->powfs[ipowfs].dither==-1||parms->powfs[ipowfs].phytype_sim2==PTYPE_MF)){
-					dither_acc_i0(simu->parms, simu->dither[iwfs] , ints, iwfs, isim);
+					dither_acc_ints(simu->dither[iwfs], ints, isim);
 				}
 
 				if(parms->powfs[ipowfs].type==WFS_SH){

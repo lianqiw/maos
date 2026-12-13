@@ -24,7 +24,8 @@
 #define AOS_MAOS_DITHER_UTILS_H
 #include "common.h"
 void gradoff_acc(sim_t* simu, int ipowfs);
-void dither_acc_i0(const parms_t *parms, dither_t* pd, dcell *ints, int iwfs, int isim);
+int dither_ogstep(const powfs_cfg_t *p);
+dither_t *dither_new_wrap(const parms_t *parms, const recon_t *recon, int iwfs);
 void dither_acc(sim_t* simu, int iwfs);
 void dither_post(sim_t* simu);
 void sodium_fit_wrap(dmat** psodium, dcell** pgrad, dcell** pi0, dcell** pgx, dcell** pgy, const dcell* i0in, 

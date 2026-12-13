@@ -202,18 +202,27 @@ void sim_update_recon_cn2(sim_t *simu, int runtime){
 	recon->cn2_update=runtime;
 }
 /**
-   Post process each isim: update the reconstructor if requested by simu->tomo_update.
+   Post process each isim: update the reconstructor if requested by simu->tomo_update,
+   and the segment control estimator if requested by simu->segment_rebuild.
 
    @param[in,out] simu Simulation data.
 */
 void postproc_isim(sim_t *simu){
+	int segment_done=0;
 	if(simu->tomo_update){//This part causes random CUDA error in Geforce.
 		if(simu->tomo_update==1){//Only update cn2 regularization term
 			sim_update_recon_cn2(simu, 1);
 		} else{//Also update noise in reconstructor, with the NEA updated by dither_post(). Includes the cn2 regularization.
 			sim_update_recon_nea(simu, 1);
+			segment_done=1;
 		}
 		simu->tomo_update=0;
+	}
+	if(simu->segment_rebuild){//the model of the images changed (recon.segment_phy)
+		if(!segment_done){
+			segment_update(simu);
+		}
+		simu->segment_rebuild=0;
 	}
 }
 

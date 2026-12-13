@@ -38,6 +38,7 @@ shwfs_model_t *powfs_model_rt(powfs_t *p);
 dcell *powfs_sanea_rt(powfs_t *p);
 int powfs_runtime_reset(const parms_t *parms, powfs_t *powfs, int ipowfs);
 void shwfs_grad_wrap(dmat **pgrad, const dcell *ints, const parms_t *parms, const powfs_t *powfs, int iwfs, int phytype);
+dsp *powfs_mkg_phy(const parms_t *parms, const powfs_t *powfs, int iwfsr, const dsp *modes, real step);
 void lgs_wfs_sph_psd(const parms_t *parms, powfs_t *powfs, recon_t *recon, const int iwfs);
 dcell *readwfs(const char *file, const parms_t *parms, int ipowfs);
 #endif

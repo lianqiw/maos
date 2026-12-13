@@ -21,6 +21,7 @@
 #include "powfs.h"
 #include "ahst.h"
 #include "twfs.h"
+#include "powfs_utils.h"
 
 /**
    \file recon_geom.c
@@ -665,7 +666,7 @@ setup_recon_GP(recon_t* recon, const parms_t* parms, const map_t *aper, const po
 							(plot_opts_t){.title="GP amplitude map", .xlabel="x (m)", .ylabel="y (m)"}, "gamp %d", iwfs);
 					}
 					dsp* gp=0;
-					if(parms->powfs[ipowfs].gtype_recon==GTYPE_G){//Average tilt
+					if(parms->powfs[ipowfs].gtype_recon==GTYPE_G||parms->powfs[ipowfs].gtype_recon==GTYPE_P){//Average tilt (GTYPE_P: replaced by setup_recon_GP_phy())
 						gp=mkg(ploc, gloc, gamp, P(recon->saloc, ipowfs), 
 							PR(powfs[ipowfs].saa, jwfs), parms->powfs[ipowfs].saat,
 							1, 0, 0, 1);
@@ -700,6 +701,42 @@ setup_recon_GP(recon_t* recon, const parms_t* parms, const map_t *aper, const po
 	}
 }
 
+/**
+   Replace GP of the Shack-Hartmann WFS with powfs.gtype_recon=2 by the physical
+   optics interaction matrix of the points of ploc (powfs_mkg_phy() with the
+   bilinear interpolation from ploc to powfs[].loc as the modes, step
+   powfs.gpstep), the response of the gradients in use to the OPD at the
+   operating point. Called after setup_powfs_phy(), which makes the images and
+   the gradient algorithm, and before GP is used (setup_recon_GA()).
+
+   @param[in,out] recon The reconstruction struct. recon->GP is updated.
+   @param[in] parms The parameter struct.
+   @param[in] powfs The powfs struct array.
+*/
+void setup_recon_GP_phy(recon_t *recon, const parms_t *parms, const powfs_t *powfs){
+	if(parms->load.GP) return;
+	int any=0;
+	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+		if(parms->powfs[ipowfs].gtype_recon!=GTYPE_P||!parms->powfs[ipowfs].nwfsr) continue;
+		TIC;tic;
+		dsp *H=mkh(ADDR((propdata_t){.locin=recon->ploc, .locout=powfs[ipowfs].loc}));
+		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfsr; jwfs++){
+			const int iwfsr=(int)P(parms->powfs[ipowfs].wfsr, jwfs);
+			dsp *gp=powfs_mkg_phy(parms, powfs, iwfsr, H, parms->powfs[ipowfs].gpstep);
+			if(!gp){
+				error("powfs%d: physical optics GP is not available.\n", ipowfs);
+			}
+			dspfree(P(recon->GP, iwfsr));
+			P(recon->GP, iwfsr)=gp;
+		}
+		dspfree(H);
+		any=1;
+		toc2("powfs%d: physical optics GP", ipowfs);
+	}
+	if(any&&parms->save.recon){
+		writebin(recon->GP, "GP");
+	}
+}
 /**
    Setup gradient operator form aloc for wfs by using GP.
 
@@ -1097,8 +1134,10 @@ void setup_recon_dither_dm(recon_t* recon, const powfs_t* powfs, const parms_t* 
 	real dither_amp=0;
 	int dither_npoint=0;
 	int dither_dtrat=0;
+	int dither_iwfs=-1;
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 		if(parms->powfs[ipowfs].dither>1){//common path dithering
+			if(dither_iwfs==-1) dither_iwfs=(int)P(parms->powfs[ipowfs].wfs, 0);
 			if(any){//already found, check consistency
 				if(dither_mode!=parms->powfs[ipowfs].dither||
 					fabs(dither_amp-parms->powfs[ipowfs].dither_amp)>dither_amp*1e-5
@@ -1116,8 +1155,7 @@ void setup_recon_dither_dm(recon_t* recon, const powfs_t* powfs, const parms_t* 
 	}
 	if(any){
 		const int idm=parms->idmground;
-		recon->dither_npoint=dither_npoint;
-		recon->dither_dtrat=dither_dtrat;
+		recon->dither_iwfs=dither_iwfs;
 		dcellfree(recon->dither_m);
 		dcellfree(recon->dither_ra);
 		dcellfree(recon->dither_rg);

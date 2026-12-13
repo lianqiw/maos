@@ -410,14 +410,13 @@ void *gpu_wfsgrad_queue(thread_t* info){
 						curcelladd(cuwfs[iwfs].intsout, 1, ints, 1, stream);
 					}
 					if(abs(parms->powfs[ipowfs].dither)==1
-						&&isim>=parms->powfs[ipowfs].dither_ogskip
+						&&isim>=dither_ogstep(&parms->powfs[ipowfs])
 						&&parms->powfs[ipowfs].type==WFS_SH
 						&&(parms->powfs[ipowfs].dither==-1||parms->powfs[ipowfs].phytype_sim2==PTYPE_MF)){
 						int npll=parms->powfs[ipowfs].dither_pllrat;
 						if(parms->powfs[ipowfs].dither==1){
 							real cs=0, ss=0;
-							dither_position(&cs, &ss, parms->powfs[ipowfs].alfsm, parms->powfs[ipowfs].dtrat,
-								parms->powfs[ipowfs].dither_npoint, isim, simu->dither[iwfs]->deltam);
+							dither_pos(&cs, &ss, simu->dither[iwfs], isim);
 							cuwfs[iwfs].dither.acc(simu->dither[iwfs], ints, cs, ss, npll, stream);
 						}else{//just accumulate i0
 							cuwfs[iwfs].dither.acc_i0(simu->dither[iwfs], ints, npll, stream);

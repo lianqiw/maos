@@ -429,17 +429,17 @@ class SHWFS:
 class Dither:
     '''Tip/tilt dithering of a Shack-Hartmann WFS, as maos does with powfs.dither=1, to update during the
     simulation the model images of the matched filter (from the images) or the optical gain of CoG (from the
-    gradients), e.g., of an LGS whose sodium profile and spot size change.
+    gradients), e.g., of an LGS whose sodium profile and spot size change. A thin wrapper of the dithering loop
+    of aos/dither.h (dither_t), which maos uses.
 
     Each frame, add the tip/tilt of command() (radian) to the spots, e.g., with the uplink steering mirror of an
     LGS or the tip/tilt mirror (tt[0]*x+tt[1]*y added to the OPD given to SHWFS.ints()), and give the images and
     gradients to update(), which returns the gradients with the dithering removed. commands(n) gives those of the
     next n frames, so that update() can take several frames at once. The phase of the measured dithering is
     locked to the command (phase locked loop) and its amplitude estimated every pllrat frames; the images (or
-    gradients) are accumulated (dither_acc_add(), dither_acc_cycle() of aos/dither.h, as in maos), and every
-    ograt of these cycles, after ogskip of them, the matched filter of wfs is remade from the average images and
-    their derivatives measured with the dithering (mode='mf'), or the gain of each gradient, gradscale, is updated
-    (mode='cog'; multiply the gradients by it).
+    gradients) are accumulated in these cycles, and every ograt of them, after ogskip of them, the matched filter
+    of wfs is remade from the average images and their derivatives measured with the dithering (mode='mf'), or
+    the gain of each gradient, gradscale, is updated (mode='cog'; multiply the gradients by it).
 
     Args:
         wfs: the SHWFS.
@@ -460,23 +460,31 @@ class Dither:
         self.npoint, self.pllrat, self.ograt, self.ogskip=int(npoint), int(pllrat), int(ograt), int(ogskip)
         self.gpll, self.gog, self.delay, self.mode=float(gpll), float(gog), int(delay), mode
         self.iframe=0     #frames so far
-        self.ncycle=0     #estimates so far
-        self.nupdate=0    #updates so far
-        self.delta=0.     #phase offset of the measured dithering (radian), from the phase locked loop
-        self.deltam=0.    #delta at the last estimate, used for the detection
-        self.a2m=0.       #amplitude of the command (radian), estimated over the last cycle
-        self.a2me=0.      #amplitude of the measured dithering (radian)
         self.gradscale=np.ones(2*wfs.nsa)
-        self._hist=[]     #command and measured tip/tilt of the frames of the cycle
-        self._acc=ctypes.pointer(aos.dither_acc_t()) #the arrays are allocated by C
+        self._d=aos.dither_new({'mode':1, 'dtrat':1, 'npoint':self.npoint, 'amp':self.amp, 'alfsm':self.delay,
+            'gpll':self.gpll, 'pllrat':self.pllrat, 'ogskip':self.ogskip, 'ograt':self.ograt,
+            'gog':self.gog, 'glpf':1})
+        if not self._d:
+            raise RuntimeError('dither_new failed')
+        shape=(wfs.nsa, wfs.pixpsay, wfs.pixpsax)
+        self._i0, self._gx, self._gy=np.zeros(shape), np.zeros(shape), np.zeros(shape) #the model of the updates
+
+    #the state of the loop (dither_t)
+    delta=property(lambda self: self._d.contents.delta, doc='phase offset (radian) of the measured dithering, from the phase locked loop')
+    deltam=property(lambda self: self._d.contents.deltam, doc='delta at the last estimate, used for the detection')
+    a2m=property(lambda self: self._d.contents.a2m, doc='amplitude of the command (radian), estimated over the last cycle')
+    a2me=property(lambda self: self._d.contents.a2me, doc='amplitude of the measured dithering (radian)')
+    nupdate=property(lambda self: self._d.contents.nupdate, doc='updates so far')
 
     def command(self):
         '''Tip/tilt (radian, x and y) of the next frame.'''
         return self.commands(1)[0]
 
     def commands(self, nframe):
-        '''Tip/tilt (radian) of the next nframe frames, (nframe, 2).'''
-        th=np.pi/2+2*np.pi/self.npoint*(self.iframe+np.arange(nframe)) #the reference of dither_position()
+        '''Tip/tilt (radian) of the next nframe frames, (nframe, 2). They are at the positions of
+        dither_position() (on the x and y axes), so the phase offset deltam locks to 0 (dither_cmd(), which maos
+        uses, is half a frame later, between the axes).'''
+        th=np.pi/2+2*np.pi/self.npoint*(self.iframe+np.arange(nframe))
         return self.amp*np.stack([np.cos(th), np.sin(th)], axis=1)
 
     def update(self, ints, grad):
@@ -491,52 +499,31 @@ class Dither:
             ints=np.asarray(ints, dtype=np.double).reshape(grad.shape[0], nsa, self.wfs.pixpsay, self.wfs.pixpsax)
         cmd=self.commands(grad.shape[0])
         for k in range(grad.shape[0]):
-            cs, ss=aos.dither_position(self.delay, 1, self.npoint, self.iframe, self.deltam)
-            meas=(grad[k, :nsa].mean(), grad[k, nsa:].mean())
-            self.delta=aos.dither_pll_add(self.delta, meas[0], meas[1], cs, ss, self.amp, self.gpll, self.pllrat)
-            self._hist.append((cmd[k, 0], cmd[k, 1], meas[0], meas[1]))
-            if self.ncycle>=self.ogskip: #accumulate
-                if self.mode=='mf':
-                    aos.dither_acc_add(self._acc, _cell(list(ints[k])), None, 1, cs, ss)
-                else:
-                    aos.dither_acc_add(self._acc, None, grad[k], 1, cs, ss)
-            grad[k, :nsa]-=self.a2me*cs #remove the dithering
-            grad[k, nsa:]-=self.a2me*ss
+            meas=np.array([grad[k, :nsa].mean(), grad[k, nsa:].mean()])
+            if self.mode=='mf':
+                aos.dither_acc_ints(self._d, _cell(list(ints[k])), self.iframe)
+            events=aos.dither_step(self._d, self.iframe, cmd[k], meas, grad[k] if self.mode=='cog' else None)
+            tx, ty=aos.dither_est(self._d) #remove the dithering
+            grad[k, :nsa]-=tx
+            grad[k, nsa:]-=ty
             self.iframe+=1
-            if self.iframe%self.pllrat==0:
-                self._cycle()
+            if events&aos.DITHER_OGOUT:
+                self._update()
         return grad[0] if single else grad
-
-    def _cycle(self):
-        '''End of a cycle: estimate the phase and the amplitudes, and accumulate.'''
-        hist=np.array(self._hist)
-        self._hist=[]
-        self.deltam=self.delta
-        self.a2m=aos.dither_amp_calc(np.ascontiguousarray(hist[:, :2]), 1, self.npoint, 0, 1)[0]
-        self.a2me=aos.dither_amp_calc(np.ascontiguousarray(hist[:, 2:]), 1, self.npoint, 0, 1)[0]
-        if self.ncycle>=self.ogskip and self.a2m>0:
-            n=self.pllrat*self.ograt #averaged over the cycles of an update
-            aos.dither_acc_cycle(self._acc, 1./n, 2./(self.a2m*n))
-        self.ncycle+=1
-        if self.ncycle>self.ogskip and (self.ncycle-self.ogskip)%self.ograt==0:
-            self._update()
 
     def _update(self):
         '''Update the matched filter or the CoG gain from the accumulation.'''
-        acc=self._acc.contents
         if self.mode=='mf':
-            self.wfs._mtch(0, acc.i0, acc.gx, acc.gy)
-        elif acc.gg0: #the gain of each gradient, as maos
-            mgold=self.gradscale.mean()
-            self.a2me*=aos.dither_gain_update(self.gradscale, acc.gg0, self.a2m, self.a2me, self.gog)/mgold
-        aos.dither_acc_reset(self._acc)
-        self.nupdate+=1
+            aos.dither_i0(self._d, _cell(list(self._i0)), _cell(list(self._gx)), _cell(list(self._gy)), 0)
+            self.wfs._mtch(0, _cell(list(self._i0)), _cell(list(self._gx)), _cell(list(self._gy)))
+        else:
+            aos.dither_gain(self._d, self.gradscale, None)
 
     def close(self):
         '''Free the C data.'''
-        if getattr(self, '_acc', None):
-            aos.dither_acc_free(self._acc)
-            self._acc=None
+        if getattr(self, '_d', None):
+            aos.dither_free(self._d)
+            self._d=None
     def __del__(self):
         self.close()
 

@@ -21,6 +21,7 @@
 #include "plot_utils.h"
 #include "powfs.h"
 #include "recon.h"
+#include "segment_utils.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
 #endif
@@ -187,30 +188,55 @@ static void wfsgrad_sa_drift(sim_t* simu, int ipowfs){
 	}
 }
 /**
-   Collect statistics with dithering
+   The first simulation step of the accumulation of the images or gradients of
+   the dithering (after dither_pllskip frames and dither_ogskip PLL cycles).
 
-   @param[in] parms Simulation parameters.
-   @param[in,out] pd Dithering data. imb, and imx and imy for tip/tilt dithering, are accumulated.
-   @param[in] ints Subaperture images of this step.
-   @param[in] iwfs WFS index.
-   @param[in] isim Simulation step index.
+   @param[in] p The powfs configuration.
+   @return The step.
 */
-void dither_acc_i0(const parms_t *parms, dither_t* pd, dcell *ints, int iwfs, int isim){
-	const int ipowfs=parms->wfs[iwfs].powfs;
-	real cs=0, ss=0;
-	if(parms->powfs[ipowfs].dither==1){
-		dither_position(&cs, &ss, parms->powfs[ipowfs].alfsm, parms->powfs[ipowfs].dtrat,
-			parms->powfs[ipowfs].dither_npoint, isim, pd->deltam);
-	}
-	//accumulate for matched filter
-	dither_acc_add(&pd->acc, ints, NULL, parms->powfs[ipowfs].dither==1, cs, ss);
+int dither_ogstep(const powfs_cfg_t *p){
+	return (p->dither_pllskip+p->dither_ogskip*p->dither_pllrat)*p->dtrat;
 }
 /**
-   Accumulate dithering parameters
-   - Every step: accumulate signal for phase detection.
-   - At PLL output: determine input/output amplitude of dithering signal.
-   - At Gain output:determine matched filter i0, gx, gy, or CoG gain.
-   - Subtract t/t from gradients for non-comon-path (TT) dithering.
+   Make the dithering loop of a WFS from the parameters of its powfs.
+
+   @param[in] parms Simulation parameters.
+   @param[in] recon Reconstruction data (recon->dither_rg gives the number of dithered DM modes).
+   @param[in] iwfs WFS index.
+   @return The dithering loop.
+*/
+dither_t *dither_new_wrap(const parms_t *parms, const recon_t *recon, int iwfs){
+	const int ipowfs=parms->wfs[iwfs].powfs;
+	const powfs_cfg_t *p=&parms->powfs[ipowfs];
+	const dither_cfg_t cfg={
+		.mode=p->dither,
+		.nmod=p->dither>1?(int)NX(P(recon->dither_rg, iwfs, iwfs)):0,
+		.dtrat=p->dtrat,
+		.npoint=p->dither_npoint,
+		.amp=p->dither_amp,
+		.alfsm=p->alfsm,
+		.gpll=p->dither_gpll,
+		.pllskip=p->dither_pllskip,
+		.pllrat=p->dither_pllrat,
+		.ogskip=p->dither_ogskip,
+		.ograt=p->dither_ograt,
+		.gdrift=p->dither_gdrift,
+		.glpf=p->dither_glpf,
+		.gog=p->dither_gog,
+		.ogsingle=p->dither_ogsingle,
+		.detrend=(p->dither==1&&p->llt)?0:1,//no detrending for the LGS uplink
+	};
+	return dither_new(&cfg);
+}
+/**
+   Run the dithering loop of a WFS at the end of its frame (dither_step()):
+   feed the applied and measured dithering, the uplink FSM command and error
+   (fsmerr) for tip/tilt dithering, or the dithered modes in the DM command
+   and in the gradients (recon->dither_ra, dither_rg) for DM dithering, and the
+   gradients for the CoG gain. Record the estimates in simu->resdither, and for
+   tip/tilt dithering, remove the estimated dithering from fsmerr (zeroed
+   before the first estimate so that the FSM loop is not closed on it) and the
+   gradients.
 
    @param[in,out] simu Simulation data.
    @param[in] iwfs WFS index.
@@ -221,143 +247,48 @@ void dither_acc(sim_t* simu, int iwfs){
 	const int ipowfs=parms->wfs[iwfs].powfs;
 	const int iwfsr=parms->recon.glao?ipowfs:iwfs;
 	const int isim=simu->wfsisim;
-	const int pllrat=parms->powfs[ipowfs].dither_pllrat;
-	if(!parms->powfs[ipowfs].dither||isim<parms->powfs[ipowfs].dither_pllskip){
+	if(!parms->powfs[ipowfs].dither||isim<parms->powfs[ipowfs].dither_pllskip*parms->powfs[ipowfs].dtrat){
 		return;
 	}
-	real cs, ss; //Current phase of tip/tilt dithering signal
 	dither_t* pd=simu->dither[iwfs];
+	int events=0;
 	if(parms->powfs[ipowfs].dither==1){ //T/T dithering.
-		//Current dithering signal phase
-		dither_position(&cs, &ss, parms->powfs[ipowfs].alfsm, parms->powfs[ipowfs].dtrat,
-			parms->powfs[ipowfs].dither_npoint, isim, pd->deltam);
-
-		/* Use delay locked loop to determine the phase of actual
-		dithering signal (position of LGS spot averaged over a WFS
-		integration period) using measured signal (WFS global
-		tip/tilt). In actual system, the LGS uplink propagation
-		needs to be accounted.
-		*/
-		pd->delta=dither_pll_add(pd->delta, P(P(simu->fsmerr, iwfs), 0), P(P(simu->fsmerr, iwfs), 1), cs, ss,
-			parms->powfs[ipowfs].dither_amp, parms->powfs[ipowfs].dither_gpll, pllrat);
-
-		//For SHWFS CoG gaim update.
-		if(parms->powfs[ipowfs].type==WFS_SH&&parms->powfs[ipowfs].phytype_sim2!=PTYPE_MF&&isim>=parms->powfs[ipowfs].dither_ogskip){
-			dither_acc_add(&pd->acc, NULL, P(simu->gradcl, iwfs), 1, cs, ss);
-		}
+		//The gradients for the CoG gain update.
+		const int gacc=parms->powfs[ipowfs].type==WFS_SH&&parms->powfs[ipowfs].phytype_sim2!=PTYPE_MF;
+		events=dither_step(pd, isim, P(simu->fsmcmd, iwfs), P(simu->fsmerr, iwfs), gacc?P(simu->gradcl, iwfs):NULL);
 	} else if(parms->powfs[ipowfs].dither>1){ //DM dithering.
-
 		const int idm=parms->idmground;
+		dmat *mr_in=NULL, *mr_out=NULL;
 		//Input dither signal
-		dmat *mr_in=drefcols(P(pd->mr, 0), isim, 1);
 		dmm(&mr_in, 0, P(recon->dither_ra, iwfs, idm), P(simu->dmreal, idm), "nn", 1);
-		dfree(mr_in);
-		/*P(P(pd->mr, 0), isim)=P(tmp, 0);
-		if(PN(tmp)>1){//2 mode dithering
-			P(P(pd->mr,2),isim)=P(tmp,1);
-		}*/
-
-		dmat *mr_out=drefcols(P(pd->mr, 1), isim, 1);
 		//Measured dither signal from gradients
 		dmm(&mr_out, 0, P(recon->dither_rg, iwfs, iwfs), P(simu->gradcl, iwfs), "nn", 1);
-
-		/*P(P(pd->mr, 1), isim)=P(mr_out, 0);
-		if(PN(mr_out)>1){
-			P(P(pd->mr, 3), isim)=P(mr_out, 1);
-		}*/
+		if(simu->dither_mr[iwfs]){//time history
+			memcpy(PCOL(P(simu->dither_mr[iwfs], 0), isim), P(mr_in), PN(mr_in)*sizeof(real));
+			memcpy(PCOL(P(simu->dither_mr[iwfs], 1), isim), P(mr_out), PN(mr_out)*sizeof(real));
+		}
+		events=dither_step(pd, isim, mr_in, mr_out, NULL);
+		dfree(mr_in);
 		dfree(mr_out);
+	} else{//i0 collection
+		events=dither_step(pd, isim, NULL, NULL, NULL);
 	}
-	if(simu->wfsflags[ipowfs].pllout&&parms->powfs[ipowfs].dither>0){
-		//Synchronous detection of dither signal amplitude in input (DM) and output (gradients).
-		//The ratio between the two is used for (optical) gain adjustment.
-		const int npoint=parms->powfs[ipowfs].dither_npoint;
-		const int ncol=(pllrat-1)*parms->powfs[ipowfs].dtrat+1;
-		if(parms->powfs[ipowfs].dither==1){//TT
-			//dbg("deltam=%g is updated to %g+%g=%g\n", pd->deltam, pd->delta, pd->deltao, pd->delta+pd->deltao);
-			pd->deltam=pd->delta+(pd->deltao*parms->powfs[ipowfs].dither_gdrift);//output PLL
-			dmat* tmp=0;
-			const int detrend=parms->powfs[ipowfs].llt?0:1;
-			tmp=drefcols(P(simu->save->fsmcmds, iwfs), simu->wfsisim-ncol+1, ncol);
-			pd->a2m=dither_amp_calc(NULL, tmp, parms->powfs[ipowfs].dtrat, npoint, detrend, 1);
-			dfree(tmp);
-			tmp=drefcols(P(simu->save->fsmerrs, iwfs), simu->wfsisim-ncol+1, ncol);
-			pd->a2me=dither_amp_calc(NULL, tmp, parms->powfs[ipowfs].dtrat, npoint, detrend, 1);
-			dfree(tmp);
-		} else if(parms->powfs[ipowfs].dither>1){//DM
-			dmat* tmp=0;
-			int detrend=1;//1: default.
-			tmp=drefcols(P(pd->mr, 0), simu->wfsisim-ncol+1, ncol);//DM
-			pd->a2m=dither_amp_calc(&pd->a2mv, tmp, parms->powfs[ipowfs].dtrat, npoint, detrend, 0);
-			dfree(tmp);
-			tmp=drefcols(P(pd->mr, 1), simu->wfsisim-ncol+1, ncol);//Grad
-			pd->a2me=dither_amp_calc(&pd->a2mev, tmp, parms->powfs[ipowfs].dtrat, npoint, detrend, 0);
-			dfree(tmp);
-			/*if(PN(pd->a2mv)>1){//multi-mode
-				warning_once("Use the last dithering mode\n");
-				pd->a2m=P(pd->a2mv, PN(pd->a2mv)-1);
-				pd->a2me=P(pd->a2mev, PN(pd->a2mev)-1);
-			}*/
-			/*if(PN(pd->mr)>3){
-				tmp=drefcols(P(pd->mr, 2), simu->wfsisim-ncol+1, ncol);//DM
-				pd->a2m2=dither_amp_calc(tmp, parms->powfs[ipowfs].dtrat, npoint, detrend);
-				dfree(tmp);
-				tmp=drefcols(P(pd->mr, 3), simu->wfsisim-ncol+1, ncol);//Grad
-				pd->a2me2=dither_amp_calc(tmp, parms->powfs[ipowfs].dtrat, npoint, detrend);
-				dfree(tmp);
-			}*/
-		}
-
-		/*
-		//Print PLL phase. Moved to OG gain print out
-		if(iwfs==P(parms->powfs[ipowfs].wfs, 0)){
-			const real anglei=(2*M_PI/parms->powfs[ipowfs].dither_npoint);
-			const real scale=parms->powfs[ipowfs].dither==1?(1./parms->powfs[ipowfs].dither_amp):1;
-			if(pd->a2m2){
-				info2("Step %5d wfs %d PLL: delay=%.2f frame, dither amplitude=(%.2fx %.2fx), estimate=(%.2fx, %.2fx)\n",
-					isim, iwfs, pd->deltam/anglei, pd->a2m*scale, pd->a2m2*scale, pd->a2me*scale, pd->a2me2*scale);
-			}else{
-				info2("Step %5d wfs %d PLL: delay=%.2f frame, dither amplitude=%.2fx, estimate=%.2fx\n",
-					isim, iwfs, pd->deltam/anglei, pd->a2m*scale, pd->a2me*scale);
-			}
-		}*/
-		if(simu->resdither){
-			int ic=simu->wfsflags[ipowfs].pllout-1;
-			P(P(simu->resdither, iwfs), 0, ic)=pd->deltam;
-			P(P(simu->resdither, iwfs), 1, ic)=pd->a2m;
-			P(P(simu->resdither, iwfs), 2, ic)=pd->a2me;
-			if(PN(pd->a2mv)>1){
-				int nm=(int)PN(pd->a2mv);
-				memcpy(&P(P(simu->resdither, iwfs), 4, ic), P(pd->a2mv), nm*sizeof(real));
-				memcpy(&P(P(simu->resdither, iwfs), 4+nm, ic), P(pd->a2mev), nm*sizeof(real));
-				/*P(P(simu->resdither, iwfs), 4, ic)=pd->a2m2;
-				P(P(simu->resdither, iwfs), 5, ic)=pd->a2me2;*/
-			}
+	if((events&DITHER_PLLOUT)&&simu->resdither){
+		int ic=dither_due(pd, isim, DITHER_PLLOUT)-1;
+		P(P(simu->resdither, iwfs), 0, ic)=pd->deltam;
+		P(P(simu->resdither, iwfs), 1, ic)=pd->a2m;
+		P(P(simu->resdither, iwfs), 2, ic)=pd->a2me;
+		if(PN(pd->a2mv)>1){
+			int nm=(int)PN(pd->a2mv);
+			memcpy(&P(P(simu->resdither, iwfs), 4, ic), P(pd->a2mv), nm*sizeof(real));
+			memcpy(&P(P(simu->resdither, iwfs), 4+nm, ic), P(pd->a2mev), nm*sizeof(real));
 		}
 	}
-
-	if(simu->wfsflags[ipowfs].ogacc){//Gain update statistics
-		/*if(parms->dbg.gradoff_reset==2 && simu->gradoffisim0<=0
-			&& parms->powfs[ipowfs].phytype_sim2==PTYPE_MF){//trigger accumulation of gradoff
-			simu->gradoffisim0=simu->wfsisim;
-			simu->gradoffisim=simu->wfsisim;
-		}*/
-		if(abs(parms->powfs[ipowfs].dither)==1){//TT Dither or i0 collection
-			real scale1=1./pllrat;
-			real amp=pd->a2m;
-			real scale2=amp?(scale1*2./(amp)):0;
-			//i0, gx, gy for the matched filter, or the CoG gain (only with tip/tilt dithering)
-			if(pd->acc.imb||parms->powfs[ipowfs].dither==1){
-				dither_acc_cycle(&pd->acc, scale1, scale2);
-			}
-		}
-	}
-
 	if(parms->powfs[ipowfs].dither==1){
 		/* subtract estimated tip/tilt dithering signal to avoid perturbing the loop or dithering pattern.*/
-		real amp=pd->a2me;
-		real tt[2]={-cs*amp, -ss*amp};
+		const real amp=pd->a2me;
+		real tt[2]={-pd->cs*amp, -pd->ss*amp};//dither_est()
 		if(parms->powfs[ipowfs].trs){
-			//info("fsmerr: %g %g %g %g\n", P(P(simu->fsmerr,iwfs),0), P(P(simu->fsmerr,iwfs),1), -tt[0], -tt[1]);
 			if(!amp){//no estimate yet, do not close up FSM loop.
 				P(P(simu->fsmerr, iwfs), 0)=0;
 				P(P(simu->fsmerr, iwfs), 1)=0;
@@ -431,7 +362,7 @@ static void dither_recon_nea_update(sim_t *simu, int ipowfs){
 }
 /**
    Apply the statistics accumulated by dither_acc() at the end of each optical
-   gain update cycle (wfsflags.ogout) of every dithering powfs.
+   gain update cycle (DITHER_OGOUT of dither_due()) of every dithering powfs.
 
    For matched filter (phytype_sim2=PTYPE_MF) or i0 collection (dither=-1):
    - Low pass filter (powfs.dither_glpf) the averaged images into model->i0
@@ -477,9 +408,9 @@ void dither_post(sim_t* simu){
 		if(!parms->powfs[ipowfs].dither || isim<parms->powfs[ipowfs].step || (isim+1)%parms->powfs[ipowfs].dtrat!=0) continue;
 		const int nwfs=parms->powfs[ipowfs].nwfs;
 
-		if(simu->wfsflags[ipowfs].ogout){//This is matched filter or cog update
+		const int ogout=dither_due(simu->dither[P(parms->powfs[ipowfs].wfs, 0)], isim, DITHER_OGOUT);
+		if(ogout){//This is matched filter or cog update
 			const long nsa=powfs[ipowfs].saloc->nloc;
-			const real scale1=(real)parms->powfs[ipowfs].dither_pllrat/(real)parms->powfs[ipowfs].dither_ograt;
 			int ptype2=parms->powfs[ipowfs].phytype_sim2;
 			if(parms->powfs[ipowfs].dither==-1||(ptype2==PTYPE_MF)){
 				if(parms->powfs[ipowfs].dither==-1){
@@ -505,31 +436,26 @@ void dither_post(sim_t* simu){
 					model->gx=dcellnew_same(nsa, nwfs, pixpsax, pixpsay);
 					model->gy=dcellnew_same(nsa, nwfs, pixpsax, pixpsay);
 				}
-				real g2=parms->powfs[ipowfs].dither_glpf;
-				if(simu->wfsflags[ipowfs].ogout*g2<1){//not enough accumulations yet.
-					g2=1./(simu->wfsflags[ipowfs].ogout);
-				}
 				gradoff_acc(simu, ipowfs);
-				if(g2<1){
-					info("Applying LPF with gain %.2f to i0/gx/gy update at update cycle %d\n", g2, simu->wfsflags[ipowfs].ogout);
+				/*The LGS focus measured from the averaged images is absorbed in lgsfocuslpf when it
+				  changes with the update (see below). It is measured from the gradients minus gradoff,
+				  as the loop uses them, so that the gradoff adjustment below is accounted for.*/
+				const int ptype_old=powfs[ipowfs].rt.phytype_sim;//of the loop so far (CoG before a first update from CoG)
+				const int focus_absorb=ptype2==PTYPE_MF&&parms->powfs[ipowfs].llt&&simu->lgsfocuslpf&&(model->mtche||ptype_old!=PTYPE_MF);
+				dcell* gradoff_old=NULL;
+				if(focus_absorb&&simu->gradoff){
+					gradoff_old=dcellnew(nwfs, 1);
+					for(int jwfs=0; jwfs<nwfs; jwfs++){
+						P(gradoff_old, jwfs)=ddup(P(simu->gradoff, P(parms->powfs[ipowfs].wfs, jwfs)));
+					}
 				}
 				for(int jwfs=0; jwfs<nwfs; jwfs++){
 					int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-					dither_t* pd=simu->dither[iwfs];
-					//Scale the output due to accumulation
-					//TODO: remove the LPF which is not useful.
-					//TODO: combine pd->i0 with model->i0
-					//TODO: accumulate directly to model->i0 instead of to pd->acc.imx
-					for(long isa=0; isa<nsa; isa++){
-						dadd(&P(model->i0, isa, jwfs), 1-g2, P(pd->acc.i0, isa), scale1*g2);
-						if(parms->powfs[ipowfs].dither==1){
-							dadd(&P(model->gx, isa, jwfs), 1-g2, P(pd->acc.gx, isa), scale1*g2);
-							dadd(&P(model->gy, isa, jwfs), 1-g2, P(pd->acc.gy, isa), scale1*g2);
-						}
+					//The averaged images (and derivatives) of the cycles, low pass filtered into the model.
+					const real g2=dither_i0(simu->dither[iwfs], model->i0, model->gx, model->gy, jwfs);
+					if(jwfs==0&&g2<1){
+						info("Applying LPF with gain %.2f to i0/gx/gy update at update cycle %d\n", g2, ogout);
 					}
-					dcellzero(pd->acc.i0);
-					dcellzero(pd->acc.gx);
-					dcellzero(pd->acc.gy);
 					if(parms->powfs[ipowfs].dither==1){
 						if(parms->dbg.gradoff_reset==0){
 							if(jwfs==0) info("Step %5d: powfs%d reducing gradoff by grad of i0.\n", isim, ipowfs);
@@ -572,21 +498,25 @@ void dither_post(sim_t* simu){
 					dfree(i0grad);
 				}
 				/*When LGS focus is used in reconstruction with a high pass filter
-				  (sim.mffocus with finite sim.fcfocus), the change of the matched
-				  filter reference below changes the measured LGS focus as a step,
-				  which the HPF only removes slowly. Record the focus measured with
-				  the current matched filter from the averaged images, and absorb
-				  the change into lgsfocuslpf after the matched filter is updated.*/
+				  (sim.mffocus with finite sim.fcfocus), a change of the measured LGS
+				  focus by the update of the matched filter is a step, which the HPF
+				  only removes slowly. Record the focus measured by the loop so far
+				  from the averaged images (minus gradoff before its adjustment), and
+				  absorb the change into lgsfocuslpf after the matched filter is
+				  updated. The gradoff adjustment (dbg.gradoff_reset=0) already keeps
+				  it: absorbing the change of the focus of the gradient alone added
+				  the focus of gradoff as an error.*/
 				dcell* i0avg=NULL;//averaged images of each WFS before they are replaced.
 				dmat* focus_old=NULL;
-				if(ptype2==PTYPE_MF&&parms->powfs[ipowfs].llt&&simu->lgsfocuslpf&&model->mtche){
+				if(focus_absorb){
 					i0avg=dcelldup(model->i0);
 					focus_old=dnew(nwfs, 1);
 					dmat* grad=NULL;
 					dmat* focus=NULL;
 					for(int jwfs=0; jwfs<nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-						shwfs_grad_wrap(&grad, i0avg, parms, powfs, iwfs, PTYPE_MF);
+						shwfs_grad_wrap(&grad, i0avg, parms, powfs, iwfs, ptype_old);
+						if(gradoff_old) dadd(&grad, 1, P(gradoff_old, jwfs), -1);
 						dmm(&focus, 0, P(recon->RFlgsg, iwfs, iwfs), grad, "nn", 1);
 						P(focus_old, jwfs)=P(focus, 0);
 					}
@@ -701,6 +631,9 @@ void dither_post(sim_t* simu){
 				}
 				//Generating matched filter or CoG references, with NEA from i0.
 				shwfs_model_update(parms, powfs, ipowfs, 1);
+				if(parms->recon.segment&&parms->recon.segment_phy>0&&segment_use_powfs(parms, ipowfs)){
+					simu->segment_rebuild=1;//the physical optics response of the segment modes changes
+				}
 				if(ptype2==PTYPE_MF||ptype2==PTYPE_COG){//the reconstructor uses the new sanea (setup_recon_saneai)
 					powfs[ipowfs].rt.nea_update=1;
 				}
@@ -715,6 +648,7 @@ void dither_post(sim_t* simu){
 					for(int jwfs=0; jwfs<nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
 						shwfs_grad_wrap(&grad, i0avg, parms, powfs, iwfs, PTYPE_MF);
+						if(simu->gradoff) dadd(&grad, 1, P(simu->gradoff, iwfs), -1);
 						dmm(&focus, 0, P(recon->RFlgsg, iwfs, iwfs), grad, "nn", 1);
 						const real dfocus=P(focus, 0)-P(focus_old, jwfs);
 						P(simu->lgsfocuslpf, iwfs)+=dfocus;
@@ -727,6 +661,7 @@ void dither_post(sim_t* simu){
 				}
 				dfree(focus_old);
 				cellfree(i0avg);
+				cellfree(gradoff_old);
 				if(parms->save.dither>1){
 					writebin(model->i0, "extra/powfs%d_i0_%d", ipowfs, isim);
 					if(ptype2==PTYPE_MF){
@@ -763,52 +698,15 @@ void dither_post(sim_t* simu){
 					}
 					const real mgold=dsum(P(simu->gradscale, iwfs))/ng;
 					const char* ogtype=ogsingle?"globally":"on average";
-					if(!ogsingle){
-						dscale(pd->acc.gg0, scale1); //Scale value at end of accumulation
-					}
-					//gg0 is output/input of dither dithersig. A single gain for all subapertures with ogsingle (Pyramid WFS).
-					const real mgnew=dither_gain_update(P(simu->gradscale, iwfs), ogsingle?NULL:pd->acc.gg0,
-						pd->a2m, pd->a2me, parms->powfs[ipowfs].dither_gog);
-					if(ogsingle){
-#define HIA_G_UPDATE 0
-						if(nd>1){//multi-mode dithering
-							dmat *gs2=P(simu->gradscale2, iwfs);
-							for(int id=0; id<nd; id++){
-								const real g2err=P(pd->a2mv, id)/P(pd->a2mev, id);
-								/**
-								 * A low pass filter is used to update gs2
-								 * instead of an integrator like gradscale
-								 * because the gradient and a2mev is not
-								 * affected by its value.
-								*/
-								const real g=parms->powfs[ipowfs].dither_gog;
-#if HIA_G_UPDATE //HIA method.
-									P(gs2, id)+=(g2err-P(gs2, id))*g;
-#else
-									P(gs2, id)*=pow(g2err/P(gs2, id), g);
-#endif
-							}
-							//mgnew2=P(gs2, nd-1);
-							//dshow(gs2, "gradscale2");
-							//info2("Scale ratios are High: %g Low: %g\n", P(simu->gradscale2, iwfs), P(P(simu->gradscale, iwfs), 0));
-						}
-
-					} else{//separate gain for each gradient. For shwfs.
-						dzero(pd->acc.gg0);
-					}
-					/*if(mgnew2){
-						info2("Step %5d: wfs %d estimate/dither=%.2f, updated CoG gain=(%5.2f, %5.2f) %s\n",
-							isim, iwfs, pd->a2me/pd->a2m, mgnew, mgnew2, ogtype);
-					}else*/{
-						info2("Step %5d: wfs %d estimate/dither=%.2f, updated CoG gain=%5.2f %s\n",
-							isim, iwfs, pd->a2me/pd->a2m, mgnew, ogtype);
-					}
-					if(simu->resdither){
-						int ic=simu->wfsflags[ipowfs].pllout-1;
+					const real ratio=pd->a2me/pd->a2m;
+					//Updates a2me with the gain, as it is measured with the gradients (used for the dithering removal).
+					const real mgnew=dither_gain(pd, P(simu->gradscale, iwfs), P(simu->gradscale2, iwfs));
+					info2("Step %5d: wfs %d estimate/dither=%.2f, updated CoG gain=%5.2f %s\n",
+						isim, iwfs, ratio, mgnew, ogtype);
+					const int ic=dither_due(pd, isim, DITHER_PLLOUT)-1;
+					if(simu->resdither&&ic>=0){//the updates are at estimates (ograt is a multiple of pllrat)
 						P(P(simu->resdither, iwfs), 3, ic)=mgnew;
 					}
-					//adjust WFS measurement dither dithersig by gain adjustment. used for dither t/t removal from gradients.
-					pd->a2me*=(mgnew/mgold);//Adjust for updated gain
 					if(powfs_sanea(&powfs[ipowfs])&&jwfs<PN(powfs_sanea(&powfs[ipowfs]))){//sanea is per wfs or shared (by the first wfs)
 						dscale(P(powfs_sanea_rt(&powfs[ipowfs]), jwfs), pow(mgnew/mgold, 2));
 						sanea_scaled=1;
@@ -832,7 +730,7 @@ void dither_post(sim_t* simu){
 	}
 	if(parms->plot.run){
 		for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
-			if(parms->powfs[ipowfs].dither>0&&simu->wfsflags[ipowfs].pllout){
+			if(parms->powfs[ipowfs].dither>0&&dither_due(simu->dither[P(parms->powfs[ipowfs].wfs, 0)], simu->wfsisim, DITHER_PLLOUT)){
 				dither_plot(simu, ipowfs);
 			}
 		}

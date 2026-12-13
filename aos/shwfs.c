@@ -671,6 +671,155 @@ static void shwfs_grad_check(const dcell *ints, const shwfs_grad_cfg_t *cfg){
 	}
 }
 /**
+   The algorithm and the model arrays of shwfs_grad() for one column, prepared
+   to compute the gradients of each subaperture with shwfs_grad_sa().
+*/
+typedef struct{
+	const shwfs_grad_cfg_t *cfg;
+	const real *srot;      /**<Angle of the radial direction of each subaperture. NULL: x/y pixels.*/
+	dmat *const *mtche;    /**<Matched filter of each subaperture.*/
+	dmat *const *cogmask;  /**<CoG mask of each subaperture.*/
+	dmat *const *i0;       /**<Model image of each subaperture.*/
+	const real *i0sum;     /**<Sum of the model image (or of its pixels in CoG) of each subaperture.*/
+	real cogthres;         /**<Threshold of CoG (0 with cogmask).*/
+	real i1sum;            /**<sigmatch=2: total intensity of the images of all the subapertures.*/
+	real sigtot;           /**<Expected total signal level of a fully illuminated subaperture.*/
+}shwfs_grad_prep_t;
+/**
+   Prepare the model arrays of shwfs_grad() (which checks cfg).
+
+   @param[out] g The prepared data.
+   @param[in] cfg The algorithm and the model.
+*/
+static void shwfs_grad_prep(shwfs_grad_prep_t *g, const shwfs_grad_cfg_t *cfg){
+	const int type=cfg->type;
+	const int icol=cfg->icol;
+	const shwfs_model_t model0={0};
+	const shwfs_model_t *model=cfg->model?cfg->model:&model0;
+	const dmat *i0sumc=(type==PTYPE_COG&&model->cogsum)?model->cogsum:model->i0sum;
+	memset(g, 0, sizeof(*g));
+	g->cfg=cfg;
+	g->srot=cfg->det->srot?P(PR(cfg->det->srot, icol, 0)):NULL;
+	g->mtche=model->mtche?PCOLR(model->mtche, icol):NULL;
+	g->cogmask=(type==PTYPE_COG&&model->cogmask)?PCOLR(model->cogmask, icol):NULL;
+	g->i0=model->i0?PCOLR(model->i0, icol):NULL;
+	g->i0sum=i0sumc?PCOLR(i0sumc, icol):NULL;
+	g->cogthres=g->cogmask?0:cfg->cogthres;
+	g->sigtot=NAN;
+}
+/**
+   Set the total intensity of the images of all the subapertures, which
+   sigmatch=2 uses, and the expected signal level of a fully illuminated
+   subaperture.
+
+   @param[in,out] g The prepared data.
+   @param[in] ints The image of each subaperture of the column (nsa). Not used unless sigmatch=2.
+*/
+static void shwfs_grad_prep_sum(shwfs_grad_prep_t *g, dmat *const *ints){
+	const shwfs_grad_cfg_t *cfg=g->cfg;
+	const long nsa=PN(cfg->saa);
+	real i1sum=0;
+	if(cfg->sigmatch==2){
+		for(long isa=0; isa<nsa; isa++){
+			if(cfg->type==PTYPE_COG){//only pixels included in CoG
+				real gtmp[2];
+				i1sum+=dcog(gtmp, ints[isa], 0, 0, g->cogthres, cfg->cogoff, 0, g->cogmask?g->cogmask[isa]:NULL);
+			}else{
+				i1sum+=dsum(ints[isa]);
+			}
+		}
+	}
+	g->i1sum=i1sum;
+	//sigtot: expected total signal level for full subapertures
+	switch(cfg->sigmatch){
+	case 0:
+		g->sigtot=cfg->siglev;
+		break;
+	case 2:
+		g->sigtot=i1sum/dsum(cfg->saa);
+		break;
+	}
+}
+/**
+   The gradient of a subaperture from its image (see shwfs_grad()).
+
+   @param[out] geach The gradient (radian) along x and y.
+   @param[in] g The prepared data.
+   @param[in] ints The image of the subaperture.
+   @param[in] isa The subaperture.
+   @param[in,out] pcorr Work array of correlation.
+*/
+static void shwfs_grad_sa(real geach[2], const shwfs_grad_prep_t *g, const dmat *ints, long isa, dmat **pcorr){
+	const shwfs_grad_cfg_t *cfg=g->cfg;
+	const int type=cfg->type;
+	const int icol=cfg->icol;
+	const dmat *saa=cfg->saa;
+	real gtmp[3]={0,0,1};
+	switch(type){
+	case PTYPE_MF:{//matched filter
+		real scale=1.;
+		switch(cfg->sigmatch){
+		case 0://no normalization
+			break;
+		case 1://match per subaperture
+			scale=g->i0sum[isa]/dsum(ints);
+			//This happens for za=60, 75p profile randomly
+			//limit maximum scaling (randomly extremely low signal level)
+			if(scale<=0||scale>10||!isfinite(scale)) scale=1;
+			break;
+		case 2://match globally.
+			scale=PR(cfg->model->i0sumsum, icol)/g->i1sum;
+			break;
+		}
+		dmulvec(gtmp, g->mtche[isa], P(ints), scale);
+	}
+		break;
+	case PTYPE_COG:{//CoG
+		real sumi=0;
+		switch(cfg->sigmatch){
+		case 0://normalization use model intensity (linear model)
+			if(g->i0sum){
+				sumi=g->i0sum[isa];
+			} else{
+				sumi=g->sigtot*P(saa, isa);
+			}
+			break;
+		case 1://normalization use current intensity (usual method, non-linear)
+			break;
+		case 2://normalized use scaled current intensity (non-linear)
+			sumi=g->sigtot*P(saa, isa);
+			break;
+		}
+		dcog(gtmp, ints, 0., 0., g->cogthres, cfg->cogoff, sumi, g->cogmask?g->cogmask[isa]:NULL);
+		gtmp[0]*=cfg->det->pixthetax;
+		gtmp[1]*=cfg->det->pixthetay;
+	}
+		break;
+	case PTYPE_CORR:{//Correlation. Peak first.
+		dcorr(pcorr, ints, g->i0[isa]);
+		dparabolic_peak_3x3(gtmp, *pcorr);
+		if((fabs(gtmp[0])+fabs(gtmp[1]))>NX(ints)){
+			warning_once("subaperture %ld has incorrect gradient measurement\n", isa);
+			gtmp[0]=0;
+			gtmp[1]=0;
+		}
+		gtmp[0]*=cfg->det->pixthetax;
+		gtmp[1]*=cfg->det->pixthetay;
+	}
+		break;
+	}
+	if(type!=PTYPE_MF&&g->srot){//Matched filter already contains the rotation.
+		real theta=g->srot[isa];
+		real cx=cos(theta);
+		real sx=sin(theta);
+		real tmp=gtmp[0]*cx-gtmp[1]*sx;
+		gtmp[1]=gtmp[0]*sx+gtmp[1]*cx;
+		gtmp[0]=tmp;
+	}
+	geach[0]=gtmp[0];
+	geach[1]=gtmp[1];
+}
+/**
    Compute the gradients of a Shack-Hartmann WFS from the subaperture images.
 
    @param[in,out] pgrad The gradients (radian), x of all the subapertures then
@@ -680,21 +829,9 @@ static void shwfs_grad_check(const dcell *ints, const shwfs_grad_cfg_t *cfg){
 */
 void shwfs_grad(dmat **pgrad, const dcell *ints_in, const shwfs_grad_cfg_t *cfg){
 	shwfs_grad_check(ints_in, cfg);
-	const int type=cfg->type;
-	const int icol=cfg->icol;
 	const dmat *saa=cfg->saa;
 	const long nsa=PN(saa);
-	const real pixthetax=cfg->det->pixthetax;
-	const real pixthetay=cfg->det->pixthetay;
-	const real *srot=cfg->det->srot?P(PR(cfg->det->srot, icol, 0)):NULL;
-	const shwfs_model_t model0={0};
-	const shwfs_model_t *model=cfg->model?cfg->model:&model0;
-	dmat *const *ints=PCOLR(ints_in, icol);
-	dmat *const *mtche=model->mtche?PCOLR(model->mtche, icol):NULL;
-	dmat *const *cogmask=(type==PTYPE_COG&&model->cogmask)?PCOLR(model->cogmask, icol):NULL;
-	dmat *const *i0=model->i0?PCOLR(model->i0, icol):NULL;
-	const dmat *i0sumc=(type==PTYPE_COG&&model->cogsum)?model->cogsum:model->i0sum;
-	const real *i0sum=i0sumc?PCOLR(i0sumc, icol):NULL;
+	dmat *const *ints=PCOLR(ints_in, cfg->icol);
 	if(!*pgrad){
 		*pgrad=dnew(nsa*2, 1);
 	}else if(PN(*pgrad)!=nsa*2){
@@ -702,98 +839,236 @@ void shwfs_grad(dmat **pgrad, const dcell *ints_in, const shwfs_grad_cfg_t *cfg)
 	}
 	real *pgradx=P(*pgrad);
 	real *pgrady=pgradx+nsa;
-	real i1sum=0;
+	shwfs_grad_prep_t g;
+	shwfs_grad_prep(&g, cfg);
+	shwfs_grad_prep_sum(&g, ints);
 	dmat *corr=0;
-	const real cogthres=cogmask?0:cfg->cogthres;
-	const real cogoff=cfg->cogoff;
-	if(cfg->sigmatch==2){
-		for(long isa=0; isa<nsa; isa++){
-			if(type==PTYPE_COG){//only pixels included in CoG
-				real gtmp[2];
-				i1sum+=dcog(gtmp, ints[isa], 0, 0, cogthres, cogoff, 0, cogmask?cogmask[isa]:NULL);
-			}else{
-				i1sum+=dsum(ints[isa]);
-			}
-		}
-	}
-	//sigtot: expected total signal level for full subapertures
-	real sigtot=NAN;
-	switch(cfg->sigmatch){
-	case 0:
-		sigtot=cfg->siglev;
-		break;
-	case 2:
-		sigtot=i1sum/dsum(saa);
-		break;
-	}
 	for(long isa=0; isa<nsa; isa++){
-		real geach[3]={0,0,1};
 		if(P(saa, isa)<cfg->saat) continue; //do not compute gradients for vignetted subapertures
-		switch(type){
-		case PTYPE_MF:{//matched filter
-			real scale=1.;
-			switch(cfg->sigmatch){
-			case 0://no normalization
-				break;
-			case 1://match per subaperture
-				scale=i0sum[isa]/dsum(ints[isa]);
-				//This happens for za=60, 75p profile randomly
-				//limit maximum scaling (randomly extremely low signal level)
-				if(scale<=0||scale>10||!isfinite(scale)) scale=1;
-				break;
-			case 2://match globally.
-				scale=PR(model->i0sumsum, icol)/i1sum;
-				break;
-			}
-			dmulvec(geach, mtche[isa], P(ints[isa]), scale);
-		}
-			break;
-		case PTYPE_COG:{//CoG
-			real sumi=0;
-			switch(cfg->sigmatch){
-			case 0://normalization use model intensity (linear model)
-				if(i0sum){
-					sumi=i0sum[isa];
-				} else{
-					sumi=sigtot*P(saa, isa);
-				}
-				break;
-			case 1://normalization use current intensity (usual method, non-linear)
-				break;
-			case 2://normalized use scaled current intensity (non-linear)
-				sumi=sigtot*P(saa, isa);
-				break;
-			}
-			dcog(geach, ints[isa], 0., 0., cogthres, cogoff, sumi, cogmask?cogmask[isa]:NULL);
-			geach[0]*=pixthetax;
-			geach[1]*=pixthetay;
-		}
-			break;
-		case PTYPE_CORR:{//Correlation. Peak first.
-			dcorr(&corr, ints[isa], i0[isa]);
-			dparabolic_peak_3x3(geach, corr);
-			if((fabs(geach[0])+fabs(geach[1]))>NX(ints[isa])){
-				warning_once("subaperture %ld has incorrect gradient measurement\n", isa);
-				geach[0]=0;
-				geach[1]=0;
-			}
-			geach[0]*=pixthetax;
-			geach[1]*=pixthetay;
-		}
-			break;
-		}
-		if(type!=PTYPE_MF&&srot){//Matched filter already contains the rotation.
-			real theta=srot[isa];
-			real cx=cos(theta);
-			real sx=sin(theta);
-			real tmp=geach[0]*cx-geach[1]*sx;
-			geach[1]=geach[0]*sx+geach[1]*cx;
-			geach[0]=tmp;
-		}
+		real geach[2];
+		shwfs_grad_sa(geach, &g, ints[isa], isa, &corr);
 		pgradx[isa]=geach[0];
 		pgrady[isa]=geach[1];
 	}//for isa
 	dfree(corr);
+}
+/**
+   Data of the threads of shwfs_mkg_phy().
+*/
+typedef struct{
+	const shwfs_mkg_phy_cfg_t *cfg;
+	const lmat *pmod;      /**<The mode of each (mode, subaperture) pair.*/
+	const lmat *psa;       /**<The subaperture of each pair.*/
+	const dmat *amp;       /**<The amplitude (m) of the step of each mode.*/
+	const shwfs_grad_prep_t *g;/**<The prepared gradient algorithm.*/
+	dmat *res;             /**<The response (x, y) of each pair, 2*npair.*/
+}shwfs_mkg_phy_t;
+/**
+   Gradients of the pairs of a thread partition with the +/- step of the mode.
+*/
+static void *shwfs_mkg_phy_do(thread_t *thread_data){
+	shwfs_mkg_phy_t *data=(shwfs_mkg_phy_t *)thread_data->data;
+	const shwfs_mkg_phy_cfg_t *cfg=data->cfg;
+	const dsp *modes=cfg->modes;
+	const pts_t *pts=cfg->ints->lenslet->pts;
+	const long nsa=pts->nsa;
+	const long npsa=pts->nxsa*pts->nxsa;
+	const shwfs_det_t *det=cfg->ints->det;
+	dmat *opd=ddup(cfg->ints->opd);//the subaperture of a pair is modified and restored
+	dcell *ints=dcellnew(nsa, 1);
+	dmat *img=dnew(det->pixpsax, det->pixpsay);
+	shwfs_ints_work_t *work=shwfs_ints_work_new();
+	shwfs_ints_cfg_t icfg=*cfg->ints;
+	icfg.opd=opd;
+	dmat *corr=NULL;
+	for(long ipair=thread_data->start; ipair<thread_data->end; ipair++){
+		const long imod=P(data->pmod, ipair);
+		const long isa=P(data->psa, ipair);
+		const real amp=P(data->amp, imod);
+		const long i0=isa*npsa;
+		real grad[2][2];
+		for(int is=0; is<2; is++){
+			const real alpha=is?-amp:amp;
+			memcpy(P(opd)+i0, P(cfg->ints->opd)+i0, sizeof(real)*npsa);
+			for(spint ip=modes->pp[imod]; ip<modes->pp[imod+1]; ip++){
+				const spint ir=modes->pi[ip];
+				if(ir>=i0&&ir<i0+npsa){
+					P(opd, ir)+=alpha*modes->px[ip];
+				}
+			}
+			dzero(img);
+			P(ints, isa)=img;
+			shwfs_ints(ints, NULL, NULL, &icfg, isa, isa+1, work);
+			P(ints, isa)=NULL;
+			shwfs_grad_sa(grad[is], data->g, img, isa, &corr);
+		}
+		memcpy(P(opd)+i0, P(cfg->ints->opd)+i0, sizeof(real)*npsa);
+		P(data->res, 0, ipair)=(grad[0][0]-grad[1][0])/(2*amp);
+		P(data->res, 1, ipair)=(grad[0][1]-grad[1][1])/(2*amp);
+	}
+	dfree(corr);
+	shwfs_ints_work_free(work);
+	dfree(img);
+	dcellfree(ints);
+	dfree(opd);
+	return NULL;
+}
+/**
+   Images of all the subapertures at the operating point for the total
+   intensity used by sigmatch=2.
+*/
+typedef struct{
+	const shwfs_ints_cfg_t *cfg;
+	dcell *ints;
+}shwfs_mkg_phy_ints_t;
+static void *shwfs_mkg_phy_ints_do(thread_t *thread_data){
+	shwfs_mkg_phy_ints_t *data=(shwfs_mkg_phy_ints_t *)thread_data->data;
+	shwfs_ints_work_t *work=shwfs_ints_work_new();
+	shwfs_ints(data->ints, NULL, NULL, data->cfg, thread_data->start, thread_data->end, work);
+	shwfs_ints_work_free(work);
+	return NULL;
+}
+/**
+   Compare two long for qsort().
+*/
+static int shwfs_mkg_phy_cmp(const void *a, const void *b){
+	const long ia=*(const long *)a, ib=*(const long *)b;
+	return ia<ib?-1:(ia>ib?1:0);
+}
+/**
+   The physical optics interaction matrix of modes, such as segment piston and
+   tip/tilt, of a Shack-Hartmann WFS: the response of the gradients to each mode
+   at the operating point, computed with the images of shwfs_ints() and the
+   gradients of shwfs_grad() (the algorithm and the model as used in the
+   simulation) by central difference of a +/- step of the mode. Only the
+   subapertures that a mode changes are computed (with saa at least saat and the
+   mode not constant over the illuminated points), so modes that are local, as
+   segment modes, are cheap. The images do not include noise, the turbulence,
+   nor etf2 interpolation beyond what cfg->ints sets. The result does not depend
+   on the number of threads.
+
+   @param[in] cfg The WFS, the operating point, the gradient algorithm, and the modes.
+   @return The interaction matrix (radian per unit of the mode), 2nsa*nmod, x of all the subapertures then y.
+*/
+dsp *shwfs_mkg_phy(const shwfs_mkg_phy_cfg_t *cfg){
+	if(!cfg||!cfg->ints||!cfg->grad||!cfg->modes||!(cfg->step>0)||!cfg->ints->lenslet||!cfg->ints->lenslet->pts
+		||!cfg->ints->amp||!cfg->ints->opd||!cfg->ints->det||cfg->ints->det!=cfg->grad->det){
+		error("ints (with lenslet, amp, opd, and det), grad (with the same det), modes, and step are required.\n");
+		return NULL;
+	}
+	const shwfs_ints_cfg_t *icfg=cfg->ints;
+	const dsp *modes=cfg->modes;
+	const pts_t *pts=icfg->lenslet->pts;
+	const long nsa=pts->nsa;
+	const long npsa=pts->nxsa*pts->nxsa;
+	const long nmod=NY(modes);
+	const dmat *saa=cfg->grad->saa;
+	if(NX(modes)!=nsa*npsa||PN(saa)!=nsa){
+		error("modes has %ld rows and saa %ld elements, but there are %ld subapertures of %ld points.\n",
+			NX(modes), PN(saa), nsa, npsa);
+	}
+	const real *amp=P(icfg->amp);
+	//Number of illuminated points of each subaperture
+	lmat *nillu=lnew(nsa, 1);
+	for(long isa=0; isa<nsa; isa++){
+		for(long ip=0; ip<npsa; ip++){
+			if(amp[isa*npsa+ip]>0) P(nillu, isa)++;
+		}
+	}
+	//The subapertures that each mode changes
+	lmat *cnt=lnew(nsa, 1);
+	dmat *vmin=dnew(nsa, 1);
+	dmat *vmax=dnew(nsa, 1);
+	lmat *touched=lnew(nsa, 1);
+	lmat *pmod=lnew(nsa, 1);
+	lmat *psa=lnew(nsa, 1);
+	long npair=0;
+	dmat *mamp=dnew(nmod, 1);
+	for(long imod=0; imod<nmod; imod++){
+		long ntouch=0;
+		real vabs=0;
+		for(spint ip=modes->pp[imod]; ip<modes->pp[imod+1]; ip++){
+			const spint ir=modes->pi[ip];
+			if(!(amp[ir]>0)) continue;
+			const long isa=ir/npsa;
+			const real v=modes->px[ip];
+			if(!P(cnt, isa)){
+				P(touched, ntouch++)=isa;
+				P(vmin, isa)=P(vmax, isa)=v;
+			}else{
+				if(v<P(vmin, isa)) P(vmin, isa)=v;
+				if(v>P(vmax, isa)) P(vmax, isa)=v;
+			}
+			P(cnt, isa)++;
+			if(fabs(v)>vabs) vabs=fabs(v);
+		}
+		qsort(P(touched), (size_t)ntouch, sizeof(long), shwfs_mkg_phy_cmp);
+		for(long it=0; it<ntouch; it++){
+			const long isa=P(touched, it);
+			if(P(cnt, isa)<P(nillu, isa)){//other illuminated points are 0
+				if(P(vmin, isa)>0) P(vmin, isa)=0;
+				if(P(vmax, isa)<0) P(vmax, isa)=0;
+			}
+			if(P(saa, isa)>0&&P(saa, isa)>=cfg->grad->saat&&P(vmax, isa)-P(vmin, isa)>1e-10*vabs){
+				if(npair>=PN(pmod)){
+					lresize(pmod, PN(pmod)*2, 1);
+					lresize(psa, PN(psa)*2, 1);
+				}
+				P(pmod, npair)=imod;
+				P(psa, npair)=isa;
+				npair++;
+			}
+			P(cnt, isa)=0;
+		}
+		P(mamp, imod)=vabs>0?cfg->step/vabs:0;
+	}
+	lfree(cnt);
+	dfree(vmin);
+	dfree(vmax);
+	lfree(touched);
+	lfree(nillu);
+	shwfs_grad_prep_t g;
+	shwfs_grad_prep(&g, cfg->grad);
+	if(cfg->grad->sigmatch==2){//the total intensity of all the images at the operating point
+		dcell *ints=dcellnew_same(nsa, 1, icfg->det->pixpsax, icfg->det->pixpsay);
+		shwfs_mkg_phy_ints_t idata={icfg, ints};
+		thread_t *tdata=thread_prep(0, nsa, MAX(1, MIN((long)NTHREAD, nsa)), shwfs_mkg_phy_ints_do, &idata);
+		CALL_THREAD(tdata, 1);
+		free(tdata);
+		shwfs_grad_prep_sum(&g, P(ints));
+		dcellfree(ints);
+	}else{
+		shwfs_grad_prep_sum(&g, NULL);
+	}
+	dmat *res=dnew(2, npair);
+	if(npair){
+		shwfs_mkg_phy_t data={cfg, pmod, psa, mamp, &g, res};
+		thread_t *tdata=thread_prep(0, npair, MAX(1, MIN((long)NTHREAD, npair)), shwfs_mkg_phy_do, &data);
+		CALL_THREAD(tdata, 1);
+		free(tdata);
+	}
+	//Assemble the sparse matrix: the pairs are ordered by mode and then by subaperture.
+	dsp *G=dspnew(2*nsa, nmod, 2*npair);
+	long ipair=0;
+	long nz=0;
+	for(long imod=0; imod<nmod; imod++){
+		G->pp[imod]=nz;
+		const long ip0=ipair;
+		while(ipair<npair&&P(pmod, ipair)==imod) ipair++;
+		for(int ixy=0; ixy<2; ixy++){
+			for(long jp=ip0; jp<ipair; jp++){
+				G->pi[nz]=P(psa, jp)+ixy*nsa;
+				G->px[nz]=P(res, ixy, jp);
+				nz++;
+			}
+		}
+	}
+	G->pp[nmod]=nz;
+	dfree(res);
+	dfree(mamp);
+	lfree(pmod);
+	lfree(psa);
+	return G;
 }
 /**
    compute cog NEA using Monte Carlo realizations of noise

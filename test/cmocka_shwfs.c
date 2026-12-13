@@ -775,6 +775,78 @@ static void shwfs_frames_test(void **state){
 	dfree(saa); dfree(opds); shwfs_det_free(det); dfree(wvlwts); dfree(wvl); dfree(amp); ptsfree(lenslet.pts); locfree(saloc);
 }
 
+/** shwfs_mkg_phy() equals the central difference of the gradients of all the subapertures (shwfs_ints() and
+	shwfs_grad()) and computes only the subapertures that a mode changes. */
+static void shwfs_mkg_phy_test(void **state){
+	(void)state;
+	const real dsa=0.5, pixtheta=0.5/206265.;
+	loc_t *saloc=shwfs_saloc(4, dsa, 0, 0, 0);
+	shwfs_lenslet_t lenslet={.pts=shwfs_pts(saloc, dsa, dsa/8), .areascale=1};
+	const pts_t *pts=lenslet.pts;
+	const long nsa=pts->nsa, npsa=pts->nxsa*pts->nxsa, nopd=nsa*npsa;
+	dmat *amp=dnew(nopd, 1); dset(amp, 1);
+	dmat *wvl=dnew(1, 1); P(wvl, 0)=0.7e-6;
+	dmat *wvlwts=dnew(1, 1); P(wvlwts, 0)=1;
+	shwfs_det_cfg_t detcfg={.pts=pts, .wvl=wvl, .pixpsax=6, .pixpsay=6, .pixthetax=pixtheta, .pixthetay=pixtheta, .pixblur=0.3};
+	shwfs_det_t *det=shwfs_det_new(&detcfg);
+	//modes: tip (OPD=x), a step of x<0.25 (only subapertures across x=0.25 respond), and the step in a corner subaperture.
+	const long nmod=3;
+	dmat *md=dnew(nopd, nmod);
+	dmat *opd0=dnew(nopd, 1);
+	for(long isa=0; isa<nsa; isa++){
+		for(long i=0; i<npsa; i++){
+			const real x=pts->origx[isa]+(i%pts->nxsa)*pts->dx, y=pts->origy[isa]+(i/pts->nxsa)*pts->dx;
+			const long ii=isa*npsa+i;
+			P(md, ii, 0)=x;
+			P(md, ii, 1)=x<0.25?1:0;
+			P(md, ii, 2)=(isa==0&&x<pts->origx[isa]+0.2)?1:0;
+			P(opd0, ii)=30e-9*(x*x-y*y);//operating point
+		}
+	}
+	dsp *modes=d2sp(md, 0);//drops the zeros
+	dmat *saa=shwfs_saa(amp, npsa);
+	shwfs_ints_cfg_t icfg={.lenslet=&lenslet, .amp=amp, .det=det, .opd=opd0, .siglev=1000, .wvlwts=wvlwts};
+	for(int sigmatch=1; sigmatch<3; sigmatch++){
+		shwfs_grad_cfg_t gcfg={.type=PTYPE_COG, .saa=saa, .det=det, .sigmatch=sigmatch};
+		const real step=50e-9;
+		shwfs_mkg_phy_cfg_t cfg={.ints=&icfg, .grad=&gcfg, .modes=modes, .step=step};
+		dsp *G=shwfs_mkg_phy(&cfg);
+		assert_int_equal(NX(G), 2*nsa);
+		assert_int_equal(NY(G), nmod);
+		assert_int_equal(G->pp[1]-G->pp[0], 2*nsa);//all subapertures
+		assert_int_equal(G->pp[2]-G->pp[1], 2*4);//one column of subapertures
+		assert_int_equal(G->pp[3]-G->pp[2], 2);//one subaperture
+		dmat *Gd=NULL;
+		dspfull(&Gd, G, 'n', 1);
+		for(long imod=0; imod<nmod; imod++){
+			const real a=step/dvecabsmax(PCOL(md, imod), nopd);
+			dmat *gg[2]={NULL, NULL};
+			for(int is=0; is<2; is++){
+				dmat *opd=ddup(opd0);
+				for(long i=0; i<nopd; i++) P(opd, i)+=(is?-a:a)*P(md, i, imod);
+				shwfs_ints_cfg_t cfgi=icfg;
+				cfgi.opd=opd;
+				dcell *ints=dcellnew_same(nsa, 1, 6, 6);
+				shwfs_ints(ints, NULL, NULL, &cfgi, 0, nsa, NULL);
+				shwfs_grad(&gg[is], ints, &gcfg);
+				dcellfree(ints); dfree(opd);
+			}
+			const real gmax=dabsmax(gg[0]);
+			for(long i=0; i<2*nsa; i++){
+				const real ref=(P(gg[0], i)-P(gg[1], i))/(2*a);
+				assert_float_equal(P(Gd, i, imod), ref, (CPU_SINGLE?1e-4:1e-6)*fabs(gmax/a)+1e-12);//the finite difference loses precision
+			}
+			if(imod==0){//tip of the full subapertures: about 1 radian per radian
+				assert_float_equal(P(Gd, nsa/2, 0), 1, 0.2);
+			}
+			dfree(gg[0]); dfree(gg[1]);
+		}
+		dfree(Gd); dspfree(G);
+	}
+	dfree(saa); dspfree(modes); dfree(opd0); dfree(md); shwfs_det_free(det); dfree(wvlwts); dfree(wvl); dfree(amp);
+	ptsfree(lenslet.pts); locfree(saloc);
+}
+
 UNITTEST_MAIN(
 	cmocka_unit_test(shwfs_saloc_test),
 	cmocka_unit_test(shwfs_pts_test),
@@ -792,4 +864,5 @@ UNITTEST_MAIN(
 	cmocka_unit_test(shwfs_lgs_new_test),
 	cmocka_unit_test(shwfs_cog_sum_noise_test),
 	cmocka_unit_test(shwfs_frames_test),
+	cmocka_unit_test(shwfs_mkg_phy_test),
 )

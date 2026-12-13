@@ -117,7 +117,7 @@ typedef struct llt_cfg_t{
     int ttfr;      /**<Remove piston/tip/tilt and focus (if = 2) from ncpa*/
     int colprep;   /**<starting column to use in fn for ETF in preparation of matched filter*/
     int colsim;    /**<starting column to use in fn for ETF in simulation*/
-    int coldtrat;  /**<change to next sodium profile during simulation every coldtrat time step*/
+    int coldtrat;  /**<Number of simulation steps to advance to the next column of the sodium profile during simulation*/
     int nhs;       /**<Number of sublayer to simulate for LGS*/
 	//Moved from dbg_cfg_t
 	int na_smooth;   /**<1: smooth sodium profile to coarser grid before computing etf*/
@@ -133,24 +133,6 @@ typedef struct llt_cfg_t{
     //real lpfsm;    /**<Low pass filter for LLT FSM offloading*/
     real epfsm;    /**<Integrator gain for LLT FSM offloading*/
 } llt_cfg_t;
-/**
-* parameters for dithering
-* */
-typedef struct dither_cfg_t{
-	int mode;
-	real amp; /**<Dither amplitude.*/
-	real gpll;/**<Gain of phase locked loop*/
-	real gog; /**<Gain for updating optical gain for cog*/
-	real gdrift;/**<Gain for drift control*/
-	real glpf; /**<LPF gain for i0,gx,gy update (matched filter)*/
-	int npoint;/**<Number of points in each dither peroid (4)*/
-	int pllskip;/**<Skip WFS frames for uplink loop to stable*/
-	int pllrat; /**<Number of WFS frames for updating PLL.*/
-	int ogskip; /**<Number of WFS frames to skip before computing averaged images*/
-	int ograt;  /**<Number of WFS frames to update pixel processing algorithm (MF/CoG)*/
-	int ogsingle;/**<*Force using single gain update (when dither==1 for SHWFS)*/
-} dither_cfg_t;
-
 /**
    contains input parameters for each type of wfs (powfs).
 */
@@ -225,9 +207,11 @@ typedef struct powfs_cfg_t{
     int gtype_sim; /**<wfs type if not using physical optics in simulation.
 		       - 0: geometric
 		       - 1: ztilt.*/
-    int gtype_recon;/**<wfs type if not using physical optics in reconstruction.
+    int gtype_recon;/**<gradient operator (GP) of the WFS in reconstruction.
 		       - 0: geometric
-		       - 1: ztilt.*/
+		       - 1: ztilt
+		       - 2: physical optics (shwfs_mkg_phy(), Shack-Hartmann WFS with physical optics).*/
+    real gpstep;   /**<step, in units of the shortest wavelength of the WFS, of the physical optics GP (gtype_recon=2)*/
     int phytype_recon;/**<physical optics type for reconstruction. 1: matched filter, 2: CoG*/
     int phytype_sim;  /**<physical optics type for simulation (also 3: correlation). -1 to follow phytype_recon*/
     int phytype_sim2; /**<physical optics type after dithering update. -1 to follow phytype_sim*/
@@ -276,14 +260,14 @@ typedef struct powfs_cfg_t{
 	real dither_gog; /**<Gain for updating optical gain for cog*/
 	real dither_gdrift;/**<Gain for drift control*/
 	real dither_glpf; /**<LPF gain for i0,gx,gy update (matched filter)*/
-	int dither_npoint;/**<Number of points in each dither peroid (4)*/
-	int dither_pllskip;/**<Skip WFS frames for uplink loop to stable*/
+	int dither_npoint;/**<Number of WFS frames in each dither period (4)*/
+	int dither_pllskip;/**<Number of WFS frames to skip for the uplink loop to be stable*/
 	int dither_pllrat; /**<Number of WFS frames for updating PLL.*/
-	int dither_ogskip; /**<Number of WFS frames to skip before computing averaged images*/
-	int dither_ograt;  /**<Number of WFS frames to update pixel processing algorithm (MF/CoG)*/
+	int dither_ogskip; /**<Number of PLL cycles, after pllskip, to skip before computing averaged images*/
+	int dither_ograt;  /**<Number of PLL cycles to update pixel processing algorithm (MF/CoG)*/
 	int dither_ogsingle;/**<*Force using single gain update (when dither==1 for SHWFS)*/
     //options for zoom corrector
-    int zoomdtrat;   /**<Separated from llt.coldtrat to work with statc sodium profile*/
+    int zoomnframe;  /**<Number of WFS frames between trombone updates (separate from llt.coldtrat to work with static sodium profile)*/
     int zoomshare;   /**<1: All LGS share the same trombone*/
     real zoomgain; /**<gain of the trombone controller*/
     real zoomgain_drift; /**<gain for the trombone controller with i0 drift input*/
@@ -536,8 +520,8 @@ typedef struct recon_cfg_t{
 						subtract from the result.*/
 
     int psd;         /**<Flag: compute PSDs of DM error signal averaged over aperture and field points (m^2/Hz).*/
-    int psddtrat_hi; /**<how many time step to sample for PSD computation.*/
-    int psddtrat_lo; /**<how many time step to sample for low order PSD computation.*/
+    int psdnframe_hi; /**<how many high order reconstruction frames to sample for PSD computation.*/
+    int psdnframe_lo; /**<how many low order reconstruction frames to sample for low order PSD computation.*/
 
     int psdnseg;     /**<how many overlapping partitions of the time history to compute PSD.*/
     int twfs_rmin; 	 /**<minimum zernike order (inclusive)*/
@@ -546,20 +530,21 @@ typedef struct recon_cfg_t{
     int twfs_offsetdm;/**<1: Offset DM error signal instead of WFS gradients*/
     real twfs_svdthres;/**<Threshold in SVD inversion of reconstructor*/
 	int petal;  	 /**<petal mode control. 1: corrected with the ground DM. 2: with a petal actuator in the pupil*/
-	int petaldtrat;	 /**<how many time steps to average for petaling mode control.*/
-	real petalgain;  /**<integrator gain of petal mode control*/
-	int petalstep; 	 /**<simulation step to enable petal mode control*/
-	int petalnpsf;   /**<number of pixels (each dimension) used for petal reconstruction*/
-	int petalnrep;   /**<number of Gerchberg-Saxton iterations in petal reconstruction*/
-	int petaltt;    /**<whether include t/t modes in the reconstruction*/
-	int petalasync; /**<1: reconstruct in a background thread and apply the result when done. 0: reconstruct and apply at the step it is due (deterministic)*/
+	int petal_nframe; /**<how many frames of the low order WFS to average for petaling mode control.*/
+	real petal_gain;  /**<integrator gain of petal mode control*/
+	int petal_step; 	 /**<simulation step to enable petal mode control*/
+	int petal_npsf;   /**<number of pixels (each dimension) used for petal reconstruction*/
+	int petal_nrep;   /**<number of Gerchberg-Saxton iterations in petal reconstruction*/
+	int petal_tt;    /**<whether include t/t modes in the reconstruction*/
+	int petal_async; /**<1: reconstruct in a background thread and apply the result when done. 0: reconstruct and apply at the step it is due (deterministic)*/
 	int segment;     /**<1: enable segment piston control with high order WFS gradients. 2: also segment tip/tilt*/
-	int segmentdtrat;/**<how many time steps to average for segment control. Converted from seconds if negative in the configuration.*/
-	int segmentstep; /**<simulation step to enable segment control*/
-	real segmentgain;/**<integrator gain of segment control*/
-	real segmentclip;/**<limit of the segment piston command in units of the shortest wavelength of the WFS used. 0: no limit*/
-	dmat *segmentprior;/**<RMS of segment piston (m) and tip/tilt (rad) assumed in the segment mode estimate*/
-	real segmentsaat;/**<subapertures with normalized area below this are not used in the segment mode estimate*/
+	real segment_nframe;/**<how many frames of the high order WFS to average for segment control. Converted from seconds if negative in the configuration.*/
+	int segment_step; /**<simulation step to enable segment control*/
+	real segment_gain;/**<integrator gain of segment control*/
+	real segment_clip;/**<limit of the segment piston command in units of the shortest wavelength of the WFS used. 0: no limit*/
+	dmat *segment_prior;/**<RMS of segment piston (m) and tip/tilt (rad) assumed in the segment mode estimate*/
+	real segment_saat;/**<subapertures with normalized area below this are not used in the segment mode estimate*/
+	real segment_phy; /**<step, in units of the shortest wavelength of the WFS, of the physical optics interaction matrix of the segment modes of WFS with physical optics. 0: geometric*/
     char **distortion_dm2wfs; /**<Distortion from DM to each WFS model used in reconstruction. Affects GA*/
     char **distortion_dm2sci; /**<Distortion from DM to each science model used in reconstruction. Affects HA*/
     char **distortion_tel2wfs;/**<Distortion from Telescope to each WFS model used in reconstruction. Affects HXW*/
@@ -938,6 +923,7 @@ enum WFS_TYPE{ //WFS type
 enum GTYPE{//geometric WFS gradient algoirthm
     GTYPE_G=0,//G tilt: average gradient over aperture (high order WFS)
     GTYPE_Z=1,//Z tilt: zernike best fit tilt (low order WFS)
+    GTYPE_P=2,//physical optics (reconstruction only): response of the gradients in use at the operating point
     GTYPE_TOT
 };
 

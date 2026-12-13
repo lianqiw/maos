@@ -312,6 +312,16 @@ void shwfs_cog_nea_sa(real* nea, const dmat* ints, const dmat* cogmask, real cog
 );
 void shwfs_ints_frames(dmat **pints, const shwfs_ints_cfg_t *cfg, const dmat *opds, rand_t *rstat, int icol,
 	shwfs_ints_work_t *work);
+/**
+   Input of shwfs_mkg_phy(). The pointers are borrowed.
+*/
+typedef struct shwfs_mkg_phy_cfg_t{
+	const shwfs_ints_cfg_t *ints;/**<The WFS and the OPD (opd) at the operating point for the images (shwfs_ints()). Required.*/
+	const shwfs_grad_cfg_t *grad;/**<The gradient algorithm and the model of the images (shwfs_grad()), with the same det. Required.*/
+	const dsp *modes;      /**<OPD (m) of each mode (column) on the points of lenslet->pts (nsa*nxsa*nxsa rows). Required.*/
+	real step;             /**<Step (m) of each mode for the central difference, as the peak OPD of the mode on the illuminated points. Required.*/
+}shwfs_mkg_phy_cfg_t;
+dsp *shwfs_mkg_phy(const shwfs_mkg_phy_cfg_t *cfg);
 void shwfs_ints_noise(dcell *ints, rand_t *rstat, real bkgrnd, real bkgrndc, dmat *const *bkgrnd2, dmat *const *bkgrnd2c,
 	const dmat *qe, real rne, real excess);
 void shwfs_det_noise(dcell *ints, rand_t *rstat, const shwfs_det_t *det, int icol);

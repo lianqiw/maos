@@ -46,6 +46,7 @@ typedef struct STORE_T{
 	int prefix;  //whether this is prefix'ed entry.
 	int block;   //1: set in a block (see group_t).
 	int dflt;    //1: a default of a group at its reset, replaced (not appended to) by +=.
+	int renamed; //1: a replacement entry (old=>new) that warns when the old key is used.
 }STORE_T;
 /**
    Compare two STORE_T by key for the binary tree.
@@ -670,6 +671,7 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 			}
 			if(replace){
 				store->flag=-1;
+				store->renamed=replace==2;
 			}else{
 				store->flag=0;
 			}
@@ -684,7 +686,7 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 				STORE_T* oldstore=*(STORE_T**)entryfind;
 				if(oldstore->flag==-1){//a replacement entry
 					if(oldstore->data&&oldstore->data[0]!=0&&oldstore->data[0]!='('){
-						if(replace==2) warning("%s has been renamed to %s.\n", store->key, oldstore->data);
+						if(oldstore->renamed) warning("%s has been renamed to %s.\n", store->key, oldstore->data);
 						free(store->key);store->key=NULL;
 						if(!store->data||strcmp(store->data, oldstore->data)){//this is not an replacement entry
 							store->key=strdup(oldstore->data);

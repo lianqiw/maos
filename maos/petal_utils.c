@@ -142,11 +142,11 @@ void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs
 		if(fabs(pdtheta-1)>0.01){
 			warning("TODO: pdtheta!=1 requries resampling PSFs\n");
 		}
-		//only withtt only for t/t oiwfs unless petaltt>1. 
+		//only withtt only for t/t oiwfs unless petal_tt>1. 
 		//enable it for TTF OIWFS sometimes results in a clocking gradient pattern.
-		int withtt=(parms->powfs[ipowfs].order==1||parms->recon.petaltt>1)?parms->recon.petaltt:0;
+		int withtt=(parms->powfs[ipowfs].order==1||parms->recon.petal_tt>1)?parms->recon.petal_tt:0;
 		recon->petal[ir]=petal_new(powfs[ipowfs].lenslet->pts->loc, powfs[ipowfs].loc->dx, P(powfs[ipowfs].amp, 0),
-			pdtheta, parms->powfs[ipowfs].pixblur, parms->aper.npetal, parms->aper.petaltheta, parms->recon.petalnpsf, withtt);
+			pdtheta, parms->powfs[ipowfs].pixblur, parms->aper.npetal, parms->aper.petaltheta, parms->recon.petal_npsf, withtt);
 		if(parms->save.setup){
 			petal_save(recon->petal[ir], "petal_%d", ir);
 		}
@@ -172,7 +172,7 @@ void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs
 */
 static void *wfsgrad_petal_thread(void *psimu){
 	sim_t *simu=(sim_t *)psimu;
-	const int nrep=simu->parms->recon.petalnrep;
+	const int nrep=simu->parms->recon.petal_nrep;
 	for(int ir=0; ir<2; ir++){
 		if(!simu->recon->petal[ir]) continue;//this step is not configured.
 		//WFS images are centered between the central pixels; petal_solve() expects (n/2, n/2).
@@ -216,7 +216,7 @@ static void petal_apply(sim_t *simu, int isim, int irout, real rad2m){
 			"Petal Estimate", "Petal Piston (nm)", "Petal");
 		dfree(petal_nm);
 	}
-	const real gain=parms->recon.petalgain;
+	const real gain=parms->recon.petal_gain;
 	if(parms->recon.petal==1){//through the ground DM
 		int idm=parms->idmground;
 		if(!simu->petal_dm){
@@ -262,7 +262,8 @@ static void petal_apply(sim_t *simu, int isim, int irout, real rad2m){
 }
 /**
    Reconstruct petal modes. The function is now split into three parts:
-   Part 1: accumuate i0 at every time step and mark it due once recon.petaldtrat frames are accumulated.
+   Part 1: accumulate i0 at the end of every WFS frame and mark it due once recon.petal_nframe
+   frames are accumulated.
    Part 2: join the background thread once it has finished (or at the last step) and do
    post-processing to update the reference vectors. The DM update is handed to filter_cl()
    through simu->dmint_add as filter may run in parallel. The i0 accumulated so far is
@@ -270,7 +271,7 @@ static void petal_apply(sim_t *simu, int isim, int irout, real rad2m){
    Part 3: launch a new background thread for the due i0 when no thread is running. If the
    previous thread is still running, i0 keeps accumulating and the launch is deferred, so the
    main loop never waits for the reconstruction. The step at which the result is applied then
-   depends on the speed of the simulation. With recon.petalasync=0, the reconstruction runs
+   depends on the speed of the simulation. With recon.petal_async=0, the reconstruction runs
    in this step instead and its result is applied immediately, which is deterministic.
 
    @param[in,out] simu The simulation struct.
@@ -302,10 +303,13 @@ void petal_recon(sim_t *simu){
 		}else{
 			continue;
 		}
-		if(isim<parms->powfs[ipowfs].phystep || isim<parms->recon.petalstep || isim<simu->petal_istart) continue;
+		const int dtrat=parms->powfs[ipowfs].dtrat;
+		if((isim+1)%dtrat!=0) continue;//the image is complete at the end of a WFS frame
+		const int isim0=isim+1-dtrat;//first step of the frame
+		if(isim0<parms->powfs[ipowfs].phystep || isim0<parms->recon.petal_step || isim0<simu->petal_istart) continue;
 		int iwfs=(int)P(parms->powfs[ipowfs].wfs, 0);
 		dcelladd(&P(simu->petal_i0, ir, 0), 1, P(simu->ints, iwfs), 1);
-		if(++P(simu->petal_nacc, ir)>=parms->recon.petaldtrat){
+		if(++P(simu->petal_nacc, ir)>=parms->recon.petal_nframe){
 			simu->petal_due|=1<<ir;
 		}
 	}
@@ -329,7 +333,7 @@ void petal_recon(sim_t *simu){
 		simu->petal_due=0;
 		simu->petal_isim=isim;
 		simu->petal_done=0;
-		if(parms->recon.petalasync){
+		if(parms->recon.petal_async){
 			simu->petal_running=1;
 			pthread_create(&simu->petal_thread, NULL, wfsgrad_petal_thread, simu);
 		}else{//reconstruct now and apply the result in this step: deterministic

@@ -756,7 +756,17 @@ powfs.bkgrnd=[10 0 0]   #background level per pixel per frame at sim.dtref
 powfs.rne=[3 1 1]       #read out noise for physical optics wfs mode
 powfs.nearecon=[20 2 1] #noise equivalent angle in milli-arcsecond for geometric wfs mode
 powfs.neasim=[20 2 1]   #nea for simulation. -1 to match nearecon.
+powfs.gtype_recon=[2 1 1] #gradient operator (GP) of the reconstruction. 0: average gradient, 1: Zernike tilt, 2: physical optics
 ```
+
+With \c powfs.gtype_recon=2 (Shack-Hartmann WFS with physical optics), the
+gradient operator from the pupil grid of the reconstruction to the gradients is
+the response of the gradients in use (matched filter or CoG) to a +/- step of
+\c powfs.gpstep wavelengths at each point of the grid, computed from the
+images at the operating point (the calibrated NCPA of the WFS, the static
+uplink OPD, and the elongation, without turbulence or noise) at setup. It
+includes the optical gain and the response of the partially illuminated
+subapertures. It is not rebuilt when the matched filter is updated.
 
 WFS specific parameters usually include WFS coordinates
 ```
@@ -828,24 +838,35 @@ non-zero RMS:
 Segment piston (and tip/tilt) is controlled with
 
       recon.segment=1           #1: piston, 2: piston and tip/tilt
-      recon.segmentdtrat=-1     #number of steps to average the gradients for each update. Negative: in seconds
-      recon.segmentstep=10      #simulation step to start segment control
-      recon.segmentgain=0.5     #integrator gain
-      recon.segmentprior=[100 50] #expected segment piston (nm) and tip/tilt (nrad) RMS
-      recon.segmentclip=0.25    #limit of the segment piston command in wavelengths of the WFS
-      recon.segmentsaat=0.5     #subapertures less illuminated than this are not used
+      recon.segment_nframe=-1    #number of WFS frames to average the gradients for each update. Negative: in seconds
+      recon.segment_step=10      #simulation step to start segment control
+      recon.segment_gain=0.5     #integrator gain
+      recon.segment_prior=[100 50] #expected segment piston (nm) and tip/tilt (nrad) RMS
+      recon.segment_clip=0.25    #limit of the segment piston command in wavelengths of the WFS
+      recon.segment_saat=0.5     #subapertures less illuminated than this are not used
+      recon.segment_phy=0.05     #step (in wavelengths) of the physical optics interaction matrix. 0: geometric
 
 It uses the pseudo open loop gradients of the high order Shack-Hartmann WFS,
 which are computed for these WFS even if the reconstructor does not use them
 (e.g., \c recon.alg=1). The segment modes and the turbulence seen by each WFS
 are estimated jointly, using the turbulence covariance and \c
-recon.segmentprior as priors, since a WFS cannot tell a segment step from smooth
+recon.segment_prior as priors, since a WFS cannot tell a segment step from smooth
 turbulence on the subaperture scale. Global piston, tip/tilt and focus are
 removed from the estimate. The partially illuminated subapertures at the pupil
-edge (normalized area below \c recon.segmentsaat) are not used in it: their
+edge (normalized area below \c recon.segment_saat) are not used in it: their
 physical optics response to a segment step differs from the geometric model.
+For WFS with physical optics, the gradients of the segment modes are modeled
+with a physical optics interaction matrix (\c recon.segment_phy>0) instead of
+the geometric one: the images of the subapertures that each segment mode
+changes (shwfs_mkg_phy()) at the operating point (the calibrated NCPA of the
+WFS, the static uplink OPD, and the elongation of the simulation, without
+turbulence) with a +/- step of the mode, processed with the gradient algorithm
+and model images in use (e.g., the matched filter). It captures the optical
+gain of the matched filter on these images and its response at the segment
+gaps. It is rebuilt when the matched filter or the CoG references are updated
+(dithering, sodium profile fitting).
 The result updates a separate segment actuator command; the DM is not used.
-The segment piston command is clipped to \c recon.segmentclip times the
+The segment piston command is clipped to \c recon.segment_clip times the
 shortest wavelength of the WFS: a WFS measures the piston step between
 segments only modulo its wavelength, and the response of the (constrained)
 matched filter to a segment step depends on the remaining step, so that a
@@ -867,9 +888,9 @@ Random differential petal piston is enabled by
 Petal piston is controlled with \c recon.petal=1, which uses phase retrieval on
 the PSFs of the low order WFS. These WFS must use physical optics (\c
 powfs.phystep not -1). Its timing is set by \c
-recon.petaldtrat and \c recon.petalstep, its integrator gain by \c
-recon.petalgain, \c recon.petalnrep sets the number of
-phase retrieval iterations, and \c recon.petaltt selects whether
+recon.petal_nframe (frames of the low order WFS) and \c recon.petal_step, its integrator gain by \c
+recon.petal_gain, \c recon.petal_nrep sets the number of
+phase retrieval iterations, and \c recon.petal_tt selects whether
 tip/tilt modes are included. If \c aper.petal does not set the number of
 petals, \c recon.petal uses 6. With \c recon.petal=1, the estimate is
 corrected with the ground DM, and the reference vectors of the high order WFS

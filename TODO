@@ -6,15 +6,22 @@ Features
    instead of only sending them to a drawdaemon (aos/draw.c). Also save the plots of a figure over
    the simulation steps as an animation (e.g., GIF, or MP4 with ffmpeg), e.g., of the residual OPD
    or the PSF.
+*) Optical differentiation WFS (ODWFS), like the one of SIGHT at the Palomar 200-inch (P-200).
+*) Zernike WFS.
+*) NCPA calibration by phase diversity.
+*) NCPA calibration by image sharpening.
+*) NCPA calibration by Fast & Furious (focal plane wavefront sensing from the science images
+   and the DM commands).
 *) Subharmonics for the FFT turbulence screens: add tip/tilt and low order modes from a coarse,
    large screen, as a periodic screen smaller than the outer scale lacks low order power
    (test/cmocka_fractal.c notes it).
 *) Test the Zernike variance of the generated turbulence (test/cmocka_atm.c tests the per-pixel
    variance and the PSD; evaluation already decomposes into Zernike modes with evl.rmax).
-*) Segment control: the response of the constrained matched filter to a segment step at the gaps
-   is nonlinear (sign flipping at the operating point), which recon.segmentclip only bounds. A
-   physical optics interaction matrix of the segment modes would fix it. The rotated segment case
-   of maos_check differs by 7% between GPU and CPU, as it is sensitive to rounding.
+*) Segment control: the physical optics interaction matrix (recon.segment_phy) is linearized at
+   the operating point; recon.segment_clip is still needed in the rotated Keck case (without it,
+   21 -> 31 nm), as the response far from the operating point (large steps) is nonlinear and
+   ambiguous modulo the wavelength. The matrix does not include the turbulence blur nor the
+   CoG gain scaling (gradscale), and is not rebuilt as the sodium profile (ETF) evolves.
 
 Performance
 *) FFTW_ESTIMATE plans of power of two sizes from 256x256 are 8-15 times slower than measured

@@ -31,19 +31,42 @@ Fixes that change results:
   right hand side replaces its input gradients by the weighted ones, and the unit gradient of
   each column was reused with only two of its entries reset, so the leftovers grew about 1000
   times per column until they overflowed. The unit gradient is now made again for each column.
+- LGS matched filter update with tip/tilt dithering (powfs.dither=1) with the LGS focus in a
+  high pass filter (finite sim.fcfocus): the change of the focus measured by the update,
+  absorbed in the low pass filter, was taken from the gradients without gradoff, which the
+  update also adjusts, so the focus of gradoff was added as an error (Keck LTAO test: 10.75
+  nm instead of 5.90 nm without update, now 6.66 nm). It is also measured with the algorithm
+  the loop used (CoG before a first update from CoG).
+- dbg.gradoff_reset is 1 by default: gradoff is reset at each matched filter update with
+  dithering, holding the spots at the measured images. Subtracting the gradient of the new
+  i0 by the old algorithm (0) carries the error of the loop in the units of the old matched
+  filter, whose gain differs: it was worse than no update (TMT test: 123 nm, 110 nm without
+  update, 42 nm with the reset; Keck: 6.66, 5.90, and 5.82 nm).
+- Petal control with a low order WFS of powfs.dtrat>1 added its image at every
+  simulation step, partially integrated and without noise. It adds the image of each
+  complete frame that starts after the last correction reaches the WFS.
+- The warning that a key given by its old name (old=>new in changes.conf) has been
+  renamed was never printed.
 New features:
+- recon.segment_phy (0.05 by default): segment control models the gradients of the segment
+  modes of WFS with physical optics with a physical optics interaction matrix (shwfs_mkg_phy():
+  images of the subapertures each mode changes at the operating point, +/- a step of this
+  times the shortest wavelength, with the matched filter or CoG in use), rebuilt when the
+  matched filter is updated, instead of the geometric one. The residual segment piston is
+  smaller (e.g., 8.4 to 3.7 nm in the Keck LTAO test) and the rotated Keck case no longer
+  differs by 7% between CPU and GPU. 0 restores the geometric model.
 - An ncpa.surf file name may be followed by ;key=value entries that add to or
   override the keywords of the file header, e.g., "surf.fits;SURFNAME=M1".
 - recon.petal=2 corrects the petal modes with a petal actuator in the pupil (the
   petal modes themselves, as recon.segment does for the segments) instead of the
   ground DM (recon.petal=1).
-- recon.segmentsaat (0.5 by default) leaves the partially illuminated subapertures at the
+- recon.segment_saat (0.5 by default) leaves the partially illuminated subapertures at the
   pupil edge out of the segment control estimate. Their physical optics response to a
   segment step differs from the geometric model.
-- recon.segmentclip (0.25 by default) clips the segment piston command to this fraction
+- recon.segment_clip (0.25 by default) clips the segment piston command to this fraction
   of the shortest wavelength of the WFS, which kept segments from drifting to a wrong
   solution (one wave off) in long simulations without turbulence.
-- recon.petalgain sets the integrator gain of petal mode control, 1 by default (was
+- recon.petal_gain sets the integrator gain of petal mode control, 1 by default (was
   fixed at 1, or 0.5 with recon.petaldtrat=1).
 - Petal mode reconstruction (recon.petal) runs its phase retrieval in the GPU of the
   OIWFS when the WFS run in GPU (gpu_gs_new() of aos/phase_gpu.h, also from Python).
@@ -177,6 +200,16 @@ New features:
   reconnects (after 0.5 s, was 3 s) and takes it over, so that maos keeps drawing and the
   final plots of a run are not lost.
 Interface changes:
+- Parameters counted in frames of a WFS (or of the reconstruction) are named nframe, and
+  dtrat is kept for periods in simulation steps (changes.conf maps the old names):
+  recon.psddtrat_hi/lo => recon.psdnframe_hi/lo, recon.petaldtrat => recon.petal_nframe
+  (frames of the low order WFS), recon.segmentdtrat => recon.segment_nframe (frames of the
+  high order WFS; negative: in seconds), powfs.zoomdtrat => powfs.zoomnframe (frames of
+  the WFS). The values are the same when the WFS has dtrat=1. The keys of petal and
+  segment control have _ after recon.petal and recon.segment (e.g., recon.petal_step,
+  recon.segment_gain). The parameters of dithering keep their input units in parms_t,
+  and dither_cfg_t takes the same units (pllskip, pllrat, npoint in WFS frames; ogskip
+  and ograt in PLL cycles, ogskip after pllskip), as maos_wfs.Dither.
 - Detector images from an OTF are formed by dtf_otf2ints() and, with the derivatives
   for matched filters, dtf_otf2i0g() (aos/mkdtf.h), used by maos, skyc, and the tools;
   dtf_t has si only for radial pixels, and ex/ey (DFT) and sx/sy (interpolation of
@@ -187,6 +220,32 @@ Interface changes:
   reconstruction in GPU (aos/recon_gpu.h: gpu_tomo_*, gpu_dmfit_*, gpu_moaofit_*,
   gpu_fdpcg_*, gpu_muv_*), also from Python. gpu_pywfs_mkg() takes locfft as
   pywfs_mkg() does, and pywfs_t.gpu makes pywfs_mkg() compute in GPU.
+- The dithering loop is an aos object, dither_t (aos/dither.h), made by dither_new()
+  from a dither_cfg_t: dither_cmd() gives the command of a step, dither_acc_ints() and
+  dither_step() take the images and the applied and measured signals of each frame (the
+  phase locked loop, the amplitude estimates from its own histories, the accumulation
+  cycles, and the events of dither_due(), which replace pllout/ogacc/ogout of the WFS
+  flags), dither_est() is the dithering to remove, and dither_i0() and dither_gain()
+  give the model images and the gradient gain at an update. maos fills it from the
+  parameters (dither_new_wrap()) and applies the outputs, with the same, bit-identical,
+  results; maos_wfs.Dither wraps it. In Python, a struct embedded by value in another
+  (e.g., the cfg of an object) is mapped. The CoG gain update with dtrat>1, which is not
+  at an estimate, no longer writes before the start of Resditheramp.
+- Tip/tilt dithering with powfs.dtrat>1: powfs.dither_npoint, pllrat, and ograt were
+  converted to simulation steps, but the dithering loop counts WFS frames, so the phase
+  locked loop and the amplitude estimates used the wrong period (the measured amplitude was
+  about 0). They stay in WFS frames, and pllskip and ogskip, which were in simulation
+  steps, are also in WFS frames (dither_cfg_t), so that the dithering loop is the same in
+  time when sim.dt and powfs.dtrat change together; the command rotates
+  by 2*pi/(npoint*dtrat) every step, and the applied amplitude is that of its average over
+  a frame, as measured (Keck LGS test with dtrat=2: measured to applied ratio 1.001). DM
+  dithering with dtrat>1 now has the period npoint frames. Results with dtrat=1 are unchanged.
+- powfs.gtype_recon=2: GP of a Shack-Hartmann WFS with physical optics is the physical
+  optics interaction matrix of the points of ploc (shwfs_mkg_phy() with the bilinear
+  interpolation from ploc as the modes, a +/- step of powfs.gpstep times the shortest
+  wavelength), the response of the matched filter or CoG at the operating point, made
+  after the images at setup (0.3 s for a 2852 subaperture LGS). Keck LGS SCAO: 193.4 to
+  191.2 nm. The segment control interaction matrix uses the same function (powfs_mkg_phy()).
 - GPU: copies between GPUs of memory allocated in the stream order failed without peer
   access (e.g., the turbulence of GPU 0 copied to GPU 1, the MVM assembled with several
   GPUs); they use cudaMemcpyPeerAsync() (mycudaMemcpyD2D()).

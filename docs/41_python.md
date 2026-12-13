@@ -127,13 +127,15 @@ Ai=aos.pinv(np.random.rand(40, 30), None)   # pseudo inverse, (30, 40)
 - **In place.** A non-const array argument that is modified by C is copied
   back if it had to be converted (dtype or memory order), so in place routines
   work on any array.
-- **Structs.** A struct of numbers and pointers (e.g., the `*_cfg_t`
-  configuration structs) can be given as a `dict` with its field names; the
-  missing fields are zero (or NULL):
+- **Structs.** A struct of numbers, pointers, and embedded structs (e.g., the
+  `*_cfg_t` configuration structs) can be given as a `dict` with its field
+  names; the missing fields are zero (or NULL):
   ```
   H=aos.mkh({'locin':loc1, 'locout':loc2, 'alpha':1})   # ray tracing loc1 -> loc2, sparse (nloc1, nloc2)
   opd2=H.T@opd1
   ```
+  A struct returned by C (e.g., the `dither_t` of `dither_new()`) is a ctypes
+  pointer whose fields are read with `.contents` (`d.contents.a2m`).
 - **Handles.** A type that is only declared in the header
   (`typedef struct X X;`) is an opaque handle, made and freed by C functions:
   ```
@@ -289,18 +291,22 @@ for i in range(nstep):
 ```
 
 `commands(n)` gives the tip/tilt of the next `n` frames, so that `ints()` and
-`update()` can take several frames at once. The aos routines that `maos`
-uses do the work: every frame, the phase locked loop (`dither_pll_add()`, with
-the dithering position of `dither_position()`) locks the phase of the measured
-dithering to the command, and every `pllrat` frames its estimate (`deltam`)
-and the amplitudes (`a2m`, `a2me`, `dither_amp_calc()`) are updated; the
-images or gradients are accumulated (`dither_acc_add()`, `dither_acc_cycle()`),
-and every `ograt` cycles (after `ogskip`) the matched filter of the WFS is
-remade from the average images and their derivatives measured with the
-dithering (`mode='mf'`), or `gradscale`, the gain of each gradient, is updated
-(`dither_gain_update()`; `mode='cog'`; multiply the gradients by it). Let the
-phase lock first (`ogskip` of a few cycles): an update with the phase still
-off rotates the measured derivatives, which the next updates make worse.
+`update()` can take several frames at once. `Dither` is a thin wrapper of the
+dithering loop of `maos`, `dither_t` of `aos/dither.h` (`dither_new()`): every
+frame, `dither_acc_ints()` adds the images and `dither_step()` takes the
+command and the measured tip/tilt (the average gradients) and the gradients;
+the phase locked loop locks the phase of the measured dithering to the command,
+and every `pllrat` frames its estimate (`deltam`) and the amplitudes (`a2m`,
+`a2me`) are updated, and the images or gradients are accumulated; every `ograt`
+of these cycles (after `ogskip`) the matched filter of the WFS is remade from
+the average images and their derivatives measured with the dithering
+(`dither_i0()`; `mode='mf'`), or `gradscale`, the gain of each gradient, is
+updated (`dither_gain()`; `mode='cog'`; multiply the gradients by it).
+`dither_est()` is the dithering removed from the gradients. The commands are on
+the x and y axes, at the positions of `dither_position()`, so `deltam` locks to
+0 (`maos` applies those of `dither_cmd()`, half a frame later). Let the phase
+lock first (`ogskip` of a few cycles): an update with the phase still off
+rotates the measured derivatives, which the next updates make worse.
 
 With `seed` set, `ints()` adds noise: photon (Poisson) noise of the signal
 plus background and Gaussian read out noise, then removes the background, as

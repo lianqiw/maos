@@ -362,11 +362,11 @@ void recon_servo_update(sim_t* simu){
 	const parms_t* parms=simu->parms;
 	recon_t* recon=simu->recon;
 	if(!parms->recon.psd) return;
-	if(simu->dmerr&&parms->recon.psddtrat_hi>0
+	if(simu->dmerr&&parms->recon.psdnframe_hi>0
 		&& (simu->reconisim+1)%parms->sim.dtrat_hi==0){//compute PSD on dmerr.
-		const int dtrat=parms->recon.psddtrat_hi;
+		const int nframe=parms->recon.psdnframe_hi;
 		const int iacc=(simu->reconisim/parms->sim.dtrat_hi);//reconstruction steps
-		const int iframe=iacc%dtrat;
+		const int iframe=iacc%nframe;
 		//Accumulate data history.
 		for(int ievl=0; ievl<parms->evl.nevl; ievl++){
 			for(int idm=0; idm<parms->ndm; idm++){
@@ -375,7 +375,7 @@ void recon_servo_update(sim_t* simu){
 				dfree(out);
 			}
 		}
-		if(iframe+1==dtrat){//ready for output.
+		if(iframe+1==nframe){//ready for output.
 			dmat* psdall=0;
 			real dthi=parms->sim.dt*parms->sim.dtrat_hi;
 			for(int ievl=0; ievl<parms->evl.nevl; ievl++){
@@ -401,7 +401,7 @@ void recon_servo_update(sim_t* simu){
 				P(simu->dmint->ep,0)=oldep*(1-g)+P(P(coeff,0),0)*g;
 				dbg2("Step %5d updated HO loop gain: %5.3f->%5.3f (%ld points)\n",
 					simu->reconisim, oldep, P(simu->dmint->ep,0), NY(P(simu->dmerrts,0)));
-				if(simu->save->gain) P(P(simu->save->gain,0),(iacc/dtrat))=P(simu->dmint->ep,0);
+				if(simu->save->gain) P(P(simu->save->gain,0),(iacc/nframe))=P(simu->dmint->ep,0);
 				plot_gain(simu);
 
 				dcellfree(coeff);
@@ -412,11 +412,11 @@ void recon_servo_update(sim_t* simu){
 			dfree(psd);
 		}
 	}
-	if((simu->Merr_lo||parms->evl.split)&&parms->recon.psddtrat_lo>0
+	if((simu->Merr_lo||parms->evl.split)&&parms->recon.psdnframe_lo>0
 		&&(simu->reconisim+1)%parms->sim.dtrat_lo==0){//compute PSD on low order control
 		const int iacc=(simu->reconisim/parms->sim.dtrat_lo);//reconstruction steps
-		const int dtrat=parms->recon.psddtrat_lo;
-		const int iframe=iacc%dtrat;
+		const int nframe=parms->recon.psdnframe_lo;
+		const int iframe=iacc%nframe;
 		if(simu->Merr_lo){
 			dmulvec(PCOL(simu->Merrts, iframe), recon->ngsmod->MCCu, P(P(simu->Merr_lo,0)), 1);
 		}else if(!parms->recon.split && simu->dmerr){
@@ -424,7 +424,7 @@ void recon_servo_update(sim_t* simu){
 			dcellmm(&simu->Mtmp_lo, recon->ngsmod->Pngs, simu->dmerr, "nn", 1);
 			dmulvec(PCOL(simu->Merrts, iframe), recon->ngsmod->MCCu, P(P(simu->Mtmp_lo, 0)), 1);
 		}
-		if(iframe+1==dtrat){
+		if(iframe+1==nframe){
 			/*if(parms->save.dm){
 				writebin(simu->Merrts, "Merrts_%d", simu->reconisim);
 			}*/
@@ -460,7 +460,7 @@ void recon_servo_update(sim_t* simu){
 						P(simu->Mint_lo->ep,0,icol)=oldep*(1.-g)+P(P(coeff,0),0)*g;
 						dbg2("Step %5d updated LO loop gain: %5.3f->%5.3f (%ld points)\n", simu->reconisim, oldep, P(simu->Mint_lo->ep,0,icol), NY(simu->Merrts));
 						if(simu->save->gain && icol<NY(P(simu->save->gain,1))){
-							P(P(simu->save->gain,1),(iacc/dtrat),icol)=P(simu->Mint_lo->ep,0,icol);
+							P(P(simu->save->gain,1),(iacc/nframe),icol)=P(simu->Mint_lo->ep,0,icol);
 						}
 						dfree(psdol);
 						dcellfree(coeff);
@@ -587,7 +587,7 @@ void* reconstruct(sim_t* simu){
 				//multi-mode dithering for PWFS
 				if(parms->powfs[ipowfs].type==1&&simu->gradscale2&&P(simu->gradscale2, iwfs)){
 					//const double gscale=P(P(simu->gradscale, iwfs),0);
-					int print=simu->wfsflags[ipowfs].ogout?1:0;
+					int print=dither_due(simu->dither[iwfs], simu->wfsisim, DITHER_OGOUT)?1:0;
 					for(int idm=0; idm<parms->ndm; idm++){
 						//long nmod=parms->powfs[ipowfs].dither_mode2>1?parms->powfs[ipowfs].dither_mode2:PN(simu->dmrecon, idm);
 						const dmat *gs2=P(simu->gradscale2, iwfs);

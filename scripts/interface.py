@@ -837,11 +837,13 @@ class csr(Structure):#CSR sparse matrix. We convert C CSC to Python CSR just lik
         if obj is None:
             return
         self.__dict__.update(getattr(obj, "__dict__", {}))
-def convert_fields(fields):
+def convert_fields(fields, types=None):
     '''Convert a dict of {field name: C type string} to a ctypes _fields_ list.
 
     Pointers to mat/cell types become POINTER(cell), loc_t* becomes
     POINTER(loc), other pointers (including pointers to pointers) c_void_p.
+    A struct embedded by value is the Structure class of its name in types
+    (a dict, e.g., the globals() of libaos.py), if it is there.
     Returns None if any field has an unsupported type (e.g., char or function
     pointer).
     '''
@@ -869,22 +871,26 @@ def convert_fields(fields):
                 val=c_void_p
         elif val in val2type:
             val=val2type[val]
+        elif types and isinstance(types.get(val), type) and issubclass(types[val], Structure): #embedded struct
+            val=types[val]
         else:
             return None
         newfields.append((key,val))
     return newfields
 
-def make_class(name, fields):
+def make_class(name, fields, types=None):
     '''Dynamically create a ctypes Structure class with the fields listed.
 
     Args:
         name: class name.
         fields: dict of {field name: C type string} in the C struct order.
+        types: dict of the Structure classes of the structs that may be
+            embedded by value (e.g., globals()).
 
     Returns:
         The class, or None if a field type is not supported (see convert_fields).
     '''
-    fields_type=convert_fields(fields)
+    fields_type=convert_fields(fields, types)
     if fields_type:
         loccells=set(k for k, v in fields.items() if v=='loccell*')
         return type(name, (Structure,), {"_fields_": fields_type, "_loccell_": loccells, "_ctype_": dict(fields)})

@@ -130,6 +130,7 @@ void maos_setup(const parms_t* parms){
 		//creates DM to WFS IA. needs GPU for pwfs. create amod for modal control.
 		
 		info_green("\nSetting up reconstructor\n\n");
+		setup_recon_GP_phy(recon, parms, powfs);//physical optics GP needs the images of setup_powfs_phy()
 		setup_recon_GA(recon, parms, powfs);//PWFS uses GPU data.
 		setup_recon_GF(recon, parms);//GF depends on GA.
 		twfs_setup_GR(recon, parms);

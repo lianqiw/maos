@@ -693,3 +693,69 @@ void lgs_wfs_sph_psd(const parms_t* parms, powfs_t* powfs, recon_t* recon, const
 	dcellfree(i0);
 	dfree(i0sum);
 }
+/**
+   The physical optics interaction matrix of modes of a Shack-Hartmann
+   reconstruction WFS, e.g., the segment modes (recon.segment_phy) or the points
+   of ploc (powfs.gtype_recon=2): the gradients of the subapertures that each
+   mode changes, computed by shwfs_mkg_phy() with the images (shwfs_ints()) at
+   the operating point and the gradient algorithm and model of the images in use
+   (shwfs_grad(), as shwfs_grad_wrap()). The operating point is the calibrated
+   OPD of the WFS (powfs.opdbias, to which the loop converges), the static OPD of
+   the uplink, and the ETF of the simulation, without turbulence or noise.
+
+   @param[in] parms The parameter struct.
+   @param[in] powfs The powfs struct array.
+   @param[in] iwfsr The reconstruction WFS index.
+   @param[in] modes OPD of each mode (column) on powfs[].loc.
+   @param[in] step Peak OPD of the step of each mode, in units of the shortest wavelength of the WFS.
+   @return The interaction matrix (2nsa*nmod), or NULL if the WFS does not use physical optics.
+*/
+dsp *powfs_mkg_phy(const parms_t *parms, const powfs_t *powfs, int iwfsr, const dsp *modes, real step){
+	const int ipowfs=parms->wfsr[iwfsr].powfs;
+	const powfs_cfg_t *powfsi=&parms->powfs[ipowfs];
+	const powfs_t *pw=&powfs[ipowfs];
+	const int phytype=pw->rt.phytype_sim;
+	if(!(step>0)||!modes||!powfsi->usephy||!pw->det||!pw->lenslet
+		||(phytype!=PTYPE_COG&&!powfs_model(pw))){
+		return NULL;
+	}
+	int jwfs=0;//index of the WFS in the powfs
+	while(jwfs<powfsi->nwfsr&&P(powfsi->wfsr, jwfs)!=iwfsr) jwfs++;
+	const int iwfs=(int)P(powfsi->wfs, jwfs);
+	const llt_cfg_t *lltcfg=powfsi->llt;
+	dmat *opd=pw->opdbias&&PR(pw->opdbias, jwfs)?ddup(PR(pw->opdbias, jwfs)):dnew(pw->loc->nloc, 1);
+	const dmat *lltopd=(pw->lgs&&pw->lgs->llt->opd)?PR(pw->lgs->llt->opd, jwfs, 0):NULL;
+	const shwfs_ints_cfg_t icfg={
+		.lenslet=pw->lenslet,
+		.amp=PR(pw->amp, jwfs),
+		.det=pw->det,
+		.etf=lltcfg?powfs_etfsim(pw):NULL,
+		.illt=lltcfg?(int)P(lltcfg->i, jwfs):0,
+		.uplink=lltopd?pw->lgs->llt:NULL,
+		.uplink_opd=lltopd,
+		.opd=opd,
+		.siglev=parms->wfs[iwfs].sigsim*powfsi->dtrat,
+		.wvlwts=parms->wfs[iwfs].wvlwts,
+	};
+	const shwfs_grad_cfg_t gcfg={
+		.type=phytype,
+		.icol=jwfs,
+		.saa=PR(pw->saa, jwfs),
+		.saat=powfsi->saat,
+		.det=pw->det,
+		.model=powfs_model(pw),
+		.sigmatch=powfsi->sigmatch,
+		.siglev=parms->wfs[iwfs].siglev*powfsi->dtrat,
+		.cogthres=powfsi->cogthres,
+		.cogoff=powfsi->cogoff,
+	};
+	const shwfs_mkg_phy_cfg_t cfg={
+		.ints=&icfg,
+		.grad=&gcfg,
+		.modes=modes,
+		.step=step*dmin(powfsi->wvl),
+	};
+	dsp *GS=shwfs_mkg_phy(&cfg);
+	dfree(opd);
+	return GS;
+}

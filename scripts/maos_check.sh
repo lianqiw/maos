@@ -43,20 +43,20 @@ esac
 
 case $D in
     5)
-	REF_GPU=(1203.15 106.78 107.74 125.29 122.04 119.09 116.15 127.19 137.16 562.18 147.66 141.91 143.07 120.26 124.13 142.97 146.77 156.04 165.48 154.02 153.56 151.88 145.25 152.99 158.26 0.29 13.22 1.02 2.07) #2026-12-10 hesperus D=5
-	REF_GPU_TT=(1082.10 19.91 24.18 22.90 20.75 23.57 15.16 27.31 27.56 384.51 63.33 55.25 46.35 31.07 26.91 44.07 44.41 61.00 78.34 55.54 54.42 52.96 45.40 54.45 59.76 0.13 1.09 0.01 0.01) #2026-12-10 hesperus D=5
-	REF_CPU=(1203.15 107.19 108.00 125.64 122.59 119.10 116.02 126.46 137.24 567.68 147.89 142.01 142.63 120.35 124.14 143.56 146.48 155.13 163.51 153.67 153.89 152.12 146.16 152.40 159.96 0.29 13.08 1.25 2.63) #2026-12-10 hesperus D=5
-	REF_CPU_TT=(1082.10 21.72 24.39 24.81 22.80 23.26 15.07 26.71 29.17 385.03 62.60 56.15 43.89 31.47 26.96 44.71 43.87 59.57 74.68 54.88 55.69 53.81 45.91 53.06 61.66 0.12 1.13 0.01 0.01) #2026-12-10 hesperus D=5
-	REF_CPU_SR=(0.119 0.749 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.807 0 0 0 0 0 0 0 0 0 0 0) #2026-12-10 hesperus D=5
-	REF_GPU_SR=(0.119 0.750 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.808 0 0 0 0 0 0 0 0 0 0 0) #2026-12-10 hesperus D=5
+	REF_GPU=(1203.15 106.78 107.74 125.29 122.04 119.09 116.15 127.19 137.16 562.18 147.66 141.91 143.07 120.26 124.13 142.97 146.77 156.04 165.48 154.02 153.56 151.88 145.25 152.99 158.26 0.29 13.22 1.02 1.00 152.17) #2026-12-10 hesperus D=5
+	REF_GPU_TT=(1082.10 19.91 24.18 22.90 20.75 23.57 15.16 27.31 27.56 384.51 63.33 55.25 46.35 31.07 26.91 44.07 44.41 61.00 78.34 55.54 54.42 52.96 45.40 54.45 59.76 0.13 1.09 0.01 0.00 53.83) #2026-12-10 hesperus D=5
+	REF_CPU=(1203.15 107.19 108.00 125.64 122.59 119.10 116.02 126.46 137.24 567.68 147.89 142.01 142.63 120.35 124.14 143.56 146.48 155.13 163.51 153.67 153.89 152.12 146.16 152.40 159.96 0.29 13.08 1.25 1.23 000.0) #2026-12-10 hesperus D=5
+	REF_CPU_TT=(1082.10 21.72 24.39 24.81 22.80 23.26 15.07 26.71 29.17 385.03 62.60 56.15 43.89 31.47 26.96 44.71 43.87 59.57 74.68 54.88 55.69 53.81 45.91 53.06 61.66 0.12 1.13 0.01 0.00 000.0) #2026-12-10 hesperus D=5
+	REF_CPU_SR=(0.119 0.749 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.807 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-10 hesperus D=5
+	REF_GPU_SR=(0.119 0.750 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.808 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-10 hesperus D=5
 	;;
     10)
-	REF_GPU=(1494.00 111.20 111.05 126.50 117.72 121.94 110.67 191.43 199.97 769.09 149.15 135.48 141.75 117.32 127.94 138.88 146.39 153.75 161.96 153.67 153.99 152.92 146.62 153.00 157.73 1.62 21.30 5.76 11.36 22.12 2.91 7.77) #2026-12-10 hesperus D=10
-	REF_GPU_TT=(1133.85 26.43 25.46 24.59 24.16 24.36 22.30 49.76 40.01 514.73 32.63 44.30 30.71 19.94 12.53 17.18 20.14 36.62 58.39 33.09 32.07 34.06 21.46 33.01 39.44 0.79 3.54 0.14 1.28 6.66 0.06 0.18) #2026-12-10 hesperus D=10
-	REF_CPU=(1494.00 111.17 111.28 126.42 118.05 121.81 110.55 191.45 199.19 769.76 149.82 135.59 141.52 116.46 127.92 138.66 146.64 153.73 163.80 153.60 153.29 152.45 146.42 152.99 158.09 1.62 21.03 5.76 11.33 23.76 4.44 10.75) #2026-12-10 hesperus D=10
-	REF_CPU_TT=(1133.85 26.47 26.86 24.67 25.15 23.05 22.30 49.77 40.47 514.70 31.63 44.18 29.41 18.15 12.54 17.37 20.85 34.83 62.73 32.98 31.85 33.17 21.11 32.72 39.11 0.78 3.49 0.14 1.27 9.24 0.09 0.24) #2026-12-10 hesperus D=10
-	REF_CPU_SR=(0.011 0.732 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.789 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-10 hesperus D=10
-	REF_GPU_SR=(0.011 0.732 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.792 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-10 hesperus D=10
+	REF_GPU=(1494.00 111.20 111.05 126.50 117.72 121.94 110.67 191.43 199.97 769.09 149.15 135.48 141.75 117.32 127.94 138.88 146.39 153.75 161.96 153.67 153.99 152.92 146.62 153.00 157.73 1.62 21.30 5.76 10.93 20.98 2.91 4.12 152.75) #2026-12-10 hesperus D=10
+	REF_GPU_TT=(1133.85 26.43 25.46 24.59 24.16 24.36 22.30 49.76 40.01 514.73 32.63 44.30 30.71 19.94 12.53 17.18 20.14 36.62 58.39 33.09 32.07 34.06 21.46 33.01 39.44 0.79 3.54 0.14 1.55 5.92 0.06 0.07 33.39) #2026-12-10 hesperus D=10
+	REF_CPU=(1494.00 111.17 111.28 126.42 118.05 121.81 110.55 191.45 199.19 769.76 149.82 135.59 141.52 116.46 127.92 138.66 146.64 153.73 163.80 153.60 153.29 152.45 146.42 152.99 158.09 1.62 21.03 5.76 10.91 21.15 4.44 5.82 000.0) #2026-12-10 hesperus D=10
+	REF_CPU_TT=(1133.85 26.47 26.86 24.67 25.15 23.05 22.30 49.77 40.47 514.70 31.63 44.18 29.41 18.15 12.54 17.37 20.85 34.83 62.73 32.98 31.85 33.17 21.11 32.72 39.11 0.78 3.49 0.14 1.54 6.01 0.09 0.10 000.0) #2026-12-10 hesperus D=10
+	REF_CPU_SR=(0.011 0.732 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.789 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-10 hesperus D=10
+	REF_GPU_SR=(0.011 0.732 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.792 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-10 hesperus D=10
 	;;
     30)
 	REF_GPU=(1835.90 119.02 119.27 125.10 122.76 125.64 113.99 391.93 407.31 764.12 135.20 136.64 146.40 123.96 131.28 141.86 153.21 158.61 174.99 159.20 158.29 156.90 160.62 208.05 167.30 0.90 47.66 15.29 10.60 4.71 113.22) #2026-12-10 hesperus D=30
@@ -136,9 +136,14 @@ printf "%-20s     Res     %%  %%$ARCH2      TT     %%  %%$ARCH2        SR     %%
 function reldiff(){
 	echo "200*($1-$2)/($1+$2+10)" | bc
 }
-#Relative difference in % (integer) between Strehl ratios $1 and $2. 0 if either is 0.
+#Whether a reference value is 0 (e.g., 000.0 for a case that is skipped).
+function iszero(){
+	awk -v a="$1" 'BEGIN{exit !(a==0)}'
+}
+#Relative difference in % (integer) between Strehl ratios $1 and $2 (printed
+#with 3 decimals; 0.01 is added to the denominator for small ones). 0 if either is 0.
 function srdiff(){
-	awk -v a="$1" -v b="$2" 'BEGIN{if(a>0&&b>0) print sprintf("%.0f", 200*(a-b)/(a+b))+0; else print 0}'
+	awk -v a="$1" -v b="$2" 'BEGIN{if(a>0&&b>0) print sprintf("%.0f", 200*(a-b)/(a+b+0.01))+0; else print 0}'
 }
 function run_maos(){
 	aotype=$1
@@ -227,7 +232,10 @@ function run_maos(){
 	else
 		srcol=$(printf "%9s %5s %5s" - - -)
 	fi
-	printf "%-20s %7.2f %5.0f %5.0f %7.2f %5.0f %5.0f %s %5d %5d %6d %s\n" "$aotype" "$a" "$diff" "$diff2" "$t" "$difft" "$difft2" "$srcol" "$nwarn" "$s_diff" "$s_diff2" "$flag"| tee -a $fnres
+	#- against the reference of the other device if it has none (a case skipped there)
+	if iszero $b2;then diff2=-; fi
+	if iszero $bt2;then difft2=-; fi
+	printf "%-20s %7.2f %5.0f %5s %7.2f %5.0f %5s %s %5d %5d %6d %s\n" "$aotype" "$a" "$diff" "$diff2" "$t" "$difft" "$difft2" "$srcol" "$nwarn" "$s_diff" "$s_diff2" "$flag"| tee -a $fnres
 	ii=$((ii+1))
 }
 function run_maos_gpu(){
@@ -311,7 +319,7 @@ run_maos "LGS NCPA noatm: " -cmcao_lgs.conf sim.noatm=1 evl.isim=0.9 ncpa.surf=[
 
 run_maos "LGS NCPA TWFS:  " -cmcao_lgs.conf powfs_shtwfs.conf ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;SURFWFS=[1,0,0,0]'"] powfs.dtrat=[1 1 1 10] sim.noatm=1 evl.isim=0.9 ncpa.calib=0 powfs.step=[0 2 2 10] powfs.noisy=[0] sim.eptwfs=0.5
 if [ "$D" = 30 -o "$D" = 10 ];then #segmented apertures (TMT or Keck)
-run_maos "Petal control:  " -ctest_petal.conf evl.isim=0.9 sim.end=400 #random petal piston corrected with recon.petal=2 (petal modes in the pupil; deterministic with recon.petalasync=0), LTAO without turbulence
+run_maos "Petal control:  " -ctest_petal.conf evl.isim=0.9 sim.end=400 #random petal piston corrected with recon.petal=2 (petal modes in the pupil; deterministic with recon.petal_async=0), LTAO without turbulence
 run_maos "Segment control:" -ctest_segment.conf evl.isim=0.9 #random segment piston corrected with recon.segment, LTAO without turbulence
 fi
 if [ "$D" = 10 ];then
@@ -321,6 +329,10 @@ fi
 #Update of the LGS matched filter whose model has a Gaussian sodium profile while the simulation has NapMean, which biases the gradients, with NCPA in the WFS path (known, in the model images), without turbulence, sodium range variation, or noise, which would dominate with the fast updates here (without update: 1.2, 6.2, and 110 nm at D=5, 10, and 30; 0 with the actual profile)
 run_maos "LGS Na fitting: " -cscao_lgs.conf sim.noatm=1 evl.isim=0.9 powfs.noisy=[0] atm.r0z=10 powfs0.llt.fnrange= ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;'"] powfs0.llt.fnprep=NapGaussian.bin powfs0.dither=-1 powfs0.dither_pllskip=0 powfs0.dither_pllrat=50 powfs0.dither_npoint=1 powfs0.dither_ogskip=0 powfs0.dither_ograt=1 #sodium profile fitting every 50 steps, which removes the bias (most of it at D=10 and 30)
 run_maos "LGS TT dithering:" -cscao_lgs.conf sim.noatm=1 evl.isim=0.9 powfs.noisy=[0] atm.r0z=10 powfs0.llt.fnrange= ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;'"] powfs0.llt.fnprep=NapGaussian.bin sim.end=400 powfs0.dither=1 powfs0.dither_pllskip=0 powfs0.dither_pllrat=40 powfs0.dither_ogskip=4 powfs0.dither_ograt=1 #i0, gx, gy measured with tip/tilt dithering every 40 steps after the PLL locks (4 cycles; an update before it diverges); they are measured where the loop holds the spots, so the bias stays
+
+if [ ${D%.*} -le 10 ];then
+run_maos_gpu "LGS MCAO (MVM2): " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] recon.mvm=2 #MVM assembled directly in GPU, a column for each gradient (CG fitting)
+fi
 
 echo "REF_${ARCH}=(${RMS[*]}) #$(date +%Y-%m-%d) $HOSTNAME D=$D" | tee -a $fnres >> $fnref
 echo "REF_${ARCH}_TT=(${RMS_TT[*]}) #$(date +%Y-%m-%d) $HOSTNAME D=$D" | tee -a $fnres >> $fnref

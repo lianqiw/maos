@@ -211,7 +211,7 @@ void free_parms(parms_t *parms){
 	dfree(parms->aper.misregu);
 	dfree(parms->aper.segment);
 	dfree(parms->aper.segment_rms);
-	dfree(parms->recon.segmentprior);
+	dfree(parms->recon.segment_prior);
 	dfree(parms->aper.petal);
 	free_strarr(parms->distortion.tel2wfs,parms->nwfs);
 	free_strarr(parms->distortion.dm2wfs,parms->ndm*parms->nwfs);
@@ -405,6 +405,7 @@ static void readcfg_powfs(parms_t *parms){
 	READ_POWFS_RELAX(int,pistatstc);
 	READ_POWFS_RELAX(int,gtype_sim);
 	READ_POWFS_RELAX(int,gtype_recon);
+	READ_POWFS_RELAX(dbl,gpstep);
 	READ_POWFS_RELAX(int,phytype_recon);
 	READ_POWFS_RELAX(int,phytype_sim);
 	READ_POWFS_RELAX(int,phytype_sim2);
@@ -438,7 +439,7 @@ static void readcfg_powfs(parms_t *parms){
 	READ_POWFS_RELAX(dbl,dither_gog);
 	READ_POWFS_RELAX(dbl,dither_gdrift);
 	READ_POWFS_RELAX(dbl,dither_glpf);
-	READ_POWFS_RELAX(int,zoomdtrat);
+	READ_POWFS_RELAX(int,zoomnframe);
 	READ_POWFS_RELAX(int,zoomshare);
 	READ_POWFS_RELAX(dbl,zoomgain);
 	READ_POWFS_RELAX(dbl,zoomgain_drift);
@@ -1814,8 +1815,8 @@ static void readcfg_recon(parms_t *parms){
 	readcfg_strarr(&parms->recon.distortion_dm2wfs,parms->ndm*parms->nwfs,1,"recon.distortion_dm2wfs");
 	readcfg_strarr(&parms->recon.distortion_dm2sci,parms->ndm*parms->fit.nfit,1,"recon.distortion_dm2sci");
 	READ_INT(recon.psd);
-	READ_INT(recon.psddtrat_hi);
-	READ_INT(recon.psddtrat_lo);
+	READ_INT(recon.psdnframe_hi);
+	READ_INT(recon.psdnframe_lo);
 	READ_DBL(recon.psdservo_gain);
 	READ_INT(recon.psdnseg);
 	READ_INT(recon.twfs_rmin);
@@ -1824,27 +1825,21 @@ static void readcfg_recon(parms_t *parms){
 	READ_INT(recon.twfs_offsetdm);
 	READ_DBL(recon.twfs_svdthres);
 	READ_INT(recon.petal);
-	READ_INT(recon.petaldtrat);
-	READ_DBL(recon.petalgain);
-	READ_INT(recon.petalstep);
-	READ_INT(recon.petalnpsf);
-	READ_INT(recon.petalnrep);
-	READ_INT(recon.petaltt);
-	READ_INT(recon.petalasync);
+	READ_INT(recon.petal_nframe);
+	READ_DBL(recon.petal_gain);
+	READ_INT(recon.petal_step);
+	READ_INT(recon.petal_npsf);
+	READ_INT(recon.petal_nrep);
+	READ_INT(recon.petal_tt);
+	READ_INT(recon.petal_async);
 	READ_INT(recon.segment);
-	{//negative: in seconds. sim.dt is already read.
-		const real dtrat=readcfg_dbl("recon.segmentdtrat");
-		const real nstep=dtrat<0?-dtrat/parms->sim.dt:dtrat;
-		if(dtrat>=0&&nstep!=round(nstep)){
-			error("recon.segmentdtrat=%g must be an integer number of steps, or negative for seconds.\n", dtrat);
-		}
-		parms->recon.segmentdtrat=(int)round(nstep);
-	}
-	READ_INT(recon.segmentstep);
-	READ_DBL(recon.segmentgain);
-	READ_DBL(recon.segmentclip);
-	READ_DMAT(recon.segmentprior);
-	READ_DBL(recon.segmentsaat);
+	READ_DBL(recon.segment_nframe);//negative: in seconds. converted in setup_parms_postproc_recon()
+	READ_INT(recon.segment_step);
+	READ_DBL(recon.segment_gain);
+	READ_DBL(recon.segment_clip);
+	READ_DMAT(recon.segment_prior);
+	READ_DBL(recon.segment_saat);
+	READ_DBL(recon.segment_phy);
 }
 /**
    Read in simulation parameters
@@ -2528,6 +2523,12 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 			powfsi->usephy=0;
 			powfsi->phystep=parms->sim.end+1;
 		}
+		if(powfsi->gtype_sim<0||powfsi->gtype_sim>GTYPE_Z||powfsi->gtype_recon<0||powfsi->gtype_recon>=GTYPE_TOT){
+			error("powfs%d: gtype_sim=%d should be 0 or 1 and gtype_recon=%d 0, 1, or 2.\n", ipowfs, powfsi->gtype_sim, powfsi->gtype_recon);
+		}
+		if(powfsi->gtype_recon==GTYPE_P&&(powfsi->type!=WFS_SH||!powfsi->usephy||!(powfsi->gpstep>0&&powfsi->gpstep<=0.25))){
+			error("powfs%d: gtype_recon=2 requires a Shack-Hartmann WFS with physical optics and 0<gpstep=%g<=0.25.\n", ipowfs, powfsi->gpstep);
+		}
 		if(powfsi->dither||(parms->recon.petal&&parms->powfs[ipowfs].lo)||powfsi->type==WFS_PY){
 			if(!powfsi->usephy){
 				error("powfs%d: Physical optics mode is required for dithering or petaling control.\n", ipowfs);
@@ -2572,17 +2573,7 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 					error("Cannot build matched filter with dither>1.");
 				}
 			}
-			//Convert all rate in unit of WFS frame rate
-			//pllrat was already in WFS frame rate.
-			powfsi->dither_npoint*=powfsi->dtrat;
-			powfsi->dither_pllrat*=powfsi->dtrat;
-			powfsi->dither_pllskip*=powfsi->dtrat;
-			if(powfsi->dtrat>1){
-				info("dither_npoint, pllrat, pllskip scaled by dtrat=%d",powfsi->dtrat);
-			}
-			powfsi->dither_ograt*=powfsi->dither_pllrat;
-			powfsi->dither_ogskip=powfsi->dither_ogskip*powfsi->dither_pllrat+powfsi->dither_pllskip;
-			//Convert all in simulation rate (sim.dt).
+			//pllskip and pllrat are in WFS frames, ogskip and ograt in PLL cycles (dither_cfg_t).
 			if(powfsi->dither_ograt<=0||powfsi->dither_pllrat<=0){
 				error("dither_ograt or _pllrat must be positive\n");
 			}
@@ -3267,11 +3258,11 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		if(parms->aper.npetal%2){
 			error("recon.petal requires an even number of petals, got aper.petal=%d.\n", parms->aper.npetal);
 		}
-		if(parms->recon.petalgain<=0||parms->recon.petalgain>2){
-			error("recon.petalgain must be in (0, 2], got %g.\n", parms->recon.petalgain);
+		if(parms->recon.petal_gain<=0||parms->recon.petal_gain>2){
+			error("recon.petal_gain must be in (0, 2], got %g.\n", parms->recon.petal_gain);
 		}
-		if(parms->recon.petalnrep<1){
-			error("recon.petalnrep must be at least 1, got %d.\n", parms->recon.petalnrep);
+		if(parms->recon.petal_nrep<1){
+			error("recon.petal_nrep must be at least 1, got %d.\n", parms->recon.petal_nrep);
 		}
 	}
 	if(parms->aper.segment_rms||parms->recon.segment){
@@ -3286,18 +3277,29 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		if(!parms->sim.closeloop){
 			error("recon.segment requires closed loop simulation.\n");
 		}
-		if(PN(parms->recon.segmentprior)<1||PN(parms->recon.segmentprior)>2||dmin(parms->recon.segmentprior)<=0){
-			error("recon.segmentprior needs 1 or 2 positive numbers.\n");
+		if(PN(parms->recon.segment_prior)<1||PN(parms->recon.segment_prior)>2||dmin(parms->recon.segment_prior)<=0){
+			error("recon.segment_prior needs 1 or 2 positive numbers.\n");
 		}
-		dscale(parms->recon.segmentprior, 1e-9);//nm to m and nrad to rad
-		if(parms->recon.segmentclip<0){
-			error("recon.segmentclip=%g must not be negative.\n", parms->recon.segmentclip);
+		dscale(parms->recon.segment_prior, 1e-9);//nm to m and nrad to rad
+		if(parms->recon.segment_clip<0){
+			error("recon.segment_clip=%g must not be negative.\n", parms->recon.segment_clip);
 		}
-		if(parms->recon.segmentsaat<0||parms->recon.segmentsaat>1){
-			error("recon.segmentsaat=%g must be between 0 and 1.\n", parms->recon.segmentsaat);
+		if(parms->recon.segment_saat<0||parms->recon.segment_saat>1){
+			error("recon.segment_saat=%g must be between 0 and 1.\n", parms->recon.segment_saat);
 		}
-		if(parms->recon.segmentdtrat<1){
-			error("recon.segmentdtrat=%d must be at least 1.\n", parms->recon.segmentdtrat);
+		if(parms->recon.segment_phy<0||parms->recon.segment_phy>0.25){
+			error("recon.segment_phy=%g must be between 0 and 0.25.\n", parms->recon.segment_phy);
+		}
+		{//negative: in seconds. Converted to frames of the high order WFS.
+			const real nframe=parms->recon.segment_nframe;
+			if(nframe<0){
+				parms->recon.segment_nframe=round(-nframe/(parms->sim.dt*parms->sim.dtrat_hi));
+			}else if(nframe!=round(nframe)){
+				error("recon.segment_nframe=%g must be an integer number of frames, or negative for seconds.\n", nframe);
+			}
+			if(parms->recon.segment_nframe<1){
+				error("recon.segment_nframe=%g must be at least 1.\n", parms->recon.segment_nframe);
+			}
 		}
 		int nuse=0;
 		for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
@@ -4039,7 +4041,7 @@ static void print_parms(const parms_t *parms){
 			info("]\n");
 		}
 		info("    %s in reconstruction. ",
-			parms->powfs[ipowfs].gtype_recon==GTYPE_G?"Gtilt":"Ztilt");
+			parms->powfs[ipowfs].gtype_recon==GTYPE_G?"Gtilt":(parms->powfs[ipowfs].gtype_recon==GTYPE_Z?"Ztilt":"Physical optics G"));
 
 		if(!parms->powfs[ipowfs].use){
 				info("Not used in simulation\n");
@@ -4060,9 +4062,9 @@ static void print_parms(const parms_t *parms){
 				info("(noise free)\n");
 			}
 			if(parms->powfs[ipowfs].dither){
-				info("    Delay locked loop starts at step %d and outputs every %d WFS frames.\n",
+				info("    Delay locked loop starts after %d WFS frames and outputs every %d WFS frames.\n",
 					parms->powfs[ipowfs].dither_pllskip,parms->powfs[ipowfs].dither_pllrat);
-				info("    Pixel processing update starts at step %d and outputs every %d WFS frames.\n",
+				info("    Pixel processing update starts after %d more PLL cycles and outputs every %d PLL cycles.\n",
 					parms->powfs[ipowfs].dither_ogskip,parms->powfs[ipowfs].dither_ograt);
 			}
 		}

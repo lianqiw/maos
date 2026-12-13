@@ -25,6 +25,7 @@
 #include "petal_utils.h"
 #include "segment_utils.h"
 #include "plot_utils.h"
+#include "dither_utils.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
 #endif
@@ -267,7 +268,7 @@ void genatm(sim_t* simu){
    used for the ETF at the start (isim1=isim) or end of an ETF interpolation
    interval starting at isim. The column advances by one every llt.coldtrat
    steps from llt.colsim. The trombone position is interpolated linearly from
-   zoomprev to zoomint over the current trombone update interval (zoomdtrat
+   zoomprev to zoomint over the current trombone update interval (zoomnframe WFS frames, zoomdtrat
    steps starting at the last trombone update), as in simu->zoompos.
 
    @param[out] col Sodium profile column. Integer at multiples of coldtrat.
@@ -280,7 +281,7 @@ void genatm(sim_t* simu){
 static void sodium_state(real* col, real* dh, const sim_t* simu, int ipowfs, int isim, int isim1){
 	const parms_t* parms=simu->parms;
 	const int coldtrat=parms->powfs[ipowfs].llt->coldtrat;
-	const int zoomdtrat=parms->sim.mffocus?parms->powfs[ipowfs].zoomdtrat:0;
+	const int zoomdtrat=parms->sim.mffocus?parms->powfs[ipowfs].zoomnframe*parms->powfs[ipowfs].dtrat:0;//steps between trombone updates
 	*col=parms->powfs[ipowfs].llt->colsim;
 	if(coldtrat>0){
 		*col+=isim1/coldtrat;
@@ -325,7 +326,7 @@ real sim_etf2wt(const sim_t* simu, int ipowfs, int isim){
 
    For each LGS powfs that forms images, the simulation ETF is recomputed when
    either the sodium profile advances (every llt.coldtrat steps) or the
-   trombone is updated (every zoomdtrat steps with sim.mffocus). At a trombone
+   trombone is updated (every zoomnframe WFS frames, zoomdtrat steps, with sim.mffocus). At a trombone
    update, the averaged LGS focus (zoomavg, gradient based) and i0 drift
    (zoomdrift) error of each WFS (shared by the powfs when zoomshare is set)
    are integrated into zoomint with gains zoomgain and zoomgain_drift; the
@@ -358,7 +359,7 @@ void sim_update_sodium(sim_t* simu){
 		const int has_phy=parms->powfs[ipowfs].usephy||parms->powfs[ipowfs].psfout||parms->powfs[ipowfs].pistatout;
 		if(!parms->powfs[ipowfs].llt || !has_phy) continue;
 		const int coldtrat=parms->powfs[ipowfs].llt->coldtrat;
-		const int zoomdtrat=parms->sim.mffocus?parms->powfs[ipowfs].zoomdtrat:0;
+		const int zoomdtrat=parms->sim.mffocus?parms->powfs[ipowfs].zoomnframe*parms->powfs[ipowfs].dtrat:0;//steps between trombone updates
 		//Time for sodium profile update
 		const int na_update=coldtrat>0&&isim%coldtrat==0;
 		//Time for trombone position update
@@ -434,15 +435,15 @@ void sim_update_sodium(sim_t* simu){
 			}
 	#endif
 		}
-		if(parms->sim.mffocus && parms->powfs[ipowfs].zoomdtrat>0 && simu->zoompos){
-			real finterp=(real)((isim)%parms->powfs[ipowfs].zoomdtrat)/(real)parms->powfs[ipowfs].zoomdtrat;
+		if(parms->sim.mffocus && zoomdtrat>0 && simu->zoompos){
+			real finterp=(real)((isim)%zoomdtrat)/(real)zoomdtrat;
 			for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 				int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
 				P(P(simu->zoompos, iwfs), simu->zoompos_icol)=((1.-finterp)*P(simu->zoomprev, iwfs)+finterp*P(simu->zoomint, iwfs))*f2ht;
 			}
 			zoompos_updated=1;
 			//Plot only if the trombone moves during the simulation.
-			if(parms->powfs[ipowfs].zoomdtrat<parms->sim.end
+			if(zoomdtrat<parms->sim.end
 				&&(parms->powfs[ipowfs].zoomgain||parms->powfs[ipowfs].zoomgain_drift)){
 				zoom_plot=1;
 			}
@@ -457,8 +458,9 @@ void sim_update_sodium(sim_t* simu){
 	}
 }
 /**
-   Update per powfs flags (gradient output, physical optics, pistat, dithering
-   PLL and optical gain update) for the current WFS time step simu->wfsisim.
+   Update per powfs flags (gradient output, physical optics, pistat) for the
+   current WFS time step simu->wfsisim, and start the accumulation of gradoff
+   for dbg.gradoff_reset=2 with dithering.
 
    @param[in,out] simu Simulation data; simu->wfsflags is allocated if NULL and updated.
 */
@@ -474,16 +476,9 @@ void update_wfsflags(sim_t* simu){
 		wfsflags->gradout=(wfsframe>0&&wfsframe%dtrat==0)?(wfsframe/dtrat):0;
 		wfsflags->do_phy=parms->powfs[ipowfs].usephy&&simu->wfsisim>=parms->powfs[ipowfs].phystep;
 		wfsflags->do_pistat=parms->powfs[ipowfs].pistatout&&simu->wfsisim>=parms->powfs[ipowfs].pistatstart;
-		if(parms->powfs[ipowfs].dither){
-			const int pllrat=parms->powfs[ipowfs].dither_pllrat;
-			const int pllcount=(simu->wfsisim-parms->powfs[ipowfs].dither_pllskip+1)/dtrat;
-			wfsflags->pllout=((pllcount>0)&&(pllcount%pllrat)==0)?(pllcount/pllrat):0;
-			const int ograt=parms->powfs[ipowfs].dither_ograt;//multiple of pllrat
-			const int ogcount=(simu->wfsisim-parms->powfs[ipowfs].dither_ogskip+1)/dtrat;
-			wfsflags->ogacc=(ogcount>0&&(ogcount%pllrat)==0)?(ogcount/pllrat):0;
-			wfsflags->ogout=(ogcount>0&&(ogcount%ograt)==0)?(ogcount/ograt):0;
+		if(parms->powfs[ipowfs].dither){//the events of the dithering loop are given by dither_due()
 			if(simu->gradoffisim0<=0
-				&&simu->wfsisim>=parms->powfs[ipowfs].dither_ogskip
+				&&simu->wfsisim>=dither_ogstep(&parms->powfs[ipowfs])
 				&&parms->dbg.gradoff_reset==2
 				&&parms->powfs[ipowfs].phytype_sim2==PTYPE_MF){
 				simu->gradoffisim0=simu->wfsisim;
@@ -1216,7 +1211,7 @@ static void init_simu_wfs(sim_t* simu){
 			if(parms->powfs[ipowfs].llt){
 				nnx[iwfs]=1;
 				nny[iwfs]=0;
-				if(parms->powfs[ipowfs].zoomdtrat){
+				if(parms->powfs[ipowfs].zoomnframe){
 					nny[iwfs]=nsim;
 				}
 				nnx2[iwfs]=2;//raw and HPF
@@ -1236,14 +1231,14 @@ static void init_simu_wfs(sim_t* simu){
 	if(parms->dither){
 		const char *fndither=(parms->save.extra||parms->save.dither)?"extra":"-";//dither outputs are also saved with save.dither
 		simu->dither=mycalloc(nwfs, dither_t*);
+		simu->dither_mr=mycalloc(nwfs, dcell*);
 		for(int iwfs=0; iwfs<nwfs; iwfs++){
 			int ipowfs=parms->wfs[iwfs].powfs;
 			if(parms->powfs[ipowfs].dither){
-				simu->dither[iwfs]=mycalloc(1, dither_t);
+				simu->dither[iwfs]=dither_new_wrap(parms, recon, iwfs);
 				if(parms->powfs[ipowfs].dither>1){
-					//int nm=parms->powfs[ipowfs].dither_mode2?2:1;
 					int nm=(int)NX(P(recon->dither_rg, iwfs, iwfs));
-					simu->dither[iwfs]->mr=dcellnew_same_file(2, 1, nm, nsim, "Common path dithering time history", "%s/Resdithererr_wfs%d_%d", fndither, iwfs, seed);
+					simu->dither_mr[iwfs]=dcellnew_same_file(2, 1, nm, nsim, "Common path dithering time history", "%s/Resdithererr_wfs%d_%d", fndither, iwfs, seed);
 				}
 			}
 		}
@@ -1259,7 +1254,7 @@ static void init_simu_wfs(sim_t* simu){
 						int nm=(int)NX(P(recon->dither_rg, iwfs, iwfs));
 						nnx[iwfs]=4+2*nm;
 					}
-					nny[iwfs]=(nsim-parms->powfs[ipowfs].dither_pllskip)/(parms->powfs[ipowfs].dtrat*parms->powfs[ipowfs].dither_pllrat);
+					nny[iwfs]=(nsim-parms->powfs[ipowfs].dither_pllskip*parms->powfs[ipowfs].dtrat)/(parms->powfs[ipowfs].dtrat*parms->powfs[ipowfs].dither_pllrat);
 				} else{
 					nnx[iwfs]=0;
 					nny[iwfs]=0;
@@ -1409,21 +1404,21 @@ static void init_simu_recon(sim_t* simu){
 	}
 	if(parms->recon.psd){
 		long mstep[2]={0,0};
-		if(parms->recon.psddtrat_hi){
+		if(parms->recon.psdnframe_hi){
 			simu->dmerrts=dcellnew_same(parms->evl.nevl, 1, P(recon->Herr, 0)->nx,
-				parms->recon.psddtrat_hi);
+				parms->recon.psdnframe_hi);
 			if(parms->save.extra){
 				save->psdcl=zfarr_init(0, 0, "%s/Respsdcl_hi_%d.bin", fnextra, seed);
 				save->psdol=zfarr_init(0, 0, "%s/Respsdol_hi_%d.bin", fnextra, seed);	
-				mstep[0]=parms->sim.end/(parms->sim.dtrat_hi * parms->recon.psddtrat_hi);
+				mstep[0]=parms->sim.end/(parms->sim.dtrat_hi * parms->recon.psdnframe_hi);
 			}
 		}
-		if((parms->recon.split||parms->evl.split)&&parms->recon.psddtrat_lo){
-			simu->Merrts=dnew(recon->ngsmod->nmod, parms->recon.psddtrat_lo);
+		if((parms->recon.split||parms->evl.split)&&parms->recon.psdnframe_lo){
+			simu->Merrts=dnew(recon->ngsmod->nmod, parms->recon.psdnframe_lo);
 			if(parms->save.extra){
 				save->psdcl_lo=zfarr_init(0, 0, "%s/Respsdcl_lo_%d.bin", fnextra, seed);
 				save->psdol_lo=zfarr_init(0, 0, "%s/Respsdol_lo_%d.bin", fnextra, seed);
-				mstep[1]=parms->sim.end/(parms->sim.dtrat_lo * parms->recon.psddtrat_lo);
+				mstep[1]=parms->sim.end/(parms->sim.dtrat_lo * parms->recon.psdnframe_lo);
 			}
 		}
 		if(parms->save.extra){
@@ -1927,16 +1922,11 @@ void sim_free(sim_t* simu){
 	cellfree(simu->pistatout);
 	if(simu->dither){
 		for(int iwfs=0; iwfs<parms->nwfs; iwfs++){
-			if(simu->dither[iwfs]){
-				dither_acc_free(&simu->dither[iwfs]->acc);
-				cellfree(simu->dither[iwfs]->mr);
-				dfree(simu->dither[iwfs]->a2mv);
-				dfree(simu->dither[iwfs]->a2mev);
-
-				free(simu->dither[iwfs]);
-			}
+			dither_free(simu->dither[iwfs]);
+			cellfree(simu->dither_mr[iwfs]);
 		}
 		free(simu->dither);
+		free(simu->dither_mr);
 	}
 	cellfree(simu->resdither);
 

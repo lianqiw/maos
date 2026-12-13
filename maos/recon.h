@@ -26,6 +26,7 @@ void setup_recon_saneai(recon_t *recon, const parms_t *parms, const powfs_t *pow
 void setup_recon_fit(recon_t *recon, const parms_t *parms);
 void setup_powfs_fit(powfs_t *powfs, const recon_t *recon, const parms_t *parms);
 void free_powfs_fit(powfs_t *powfs, const parms_t *parms);
+void setup_recon_GP_phy(recon_t *recon, const parms_t *parms, const powfs_t *powfs);
 void setup_recon_GA(recon_t* recon, const parms_t* parms, const powfs_t *powfs);
 void setup_recon_GF(recon_t* recon, const parms_t* parms);
 void setup_recon_tomo_reg(recon_t *recon, const parms_t *parms);

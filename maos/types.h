@@ -276,8 +276,7 @@ typedef struct recon_t{
 
     //For common path dithering
     dcell *dither_m;   /**<The dither mode added to DM command (ndm*1)*/
-    int dither_npoint; /**<The dither period*/
-    int dither_dtrat;  /**<The dtrat of the powers that requests dithering*/
+    int dither_iwfs;   /**<A WFS with common path dithering, whose dithering loop gives the command of dither_m (the same for all)*/
     int dither_md;     /**<multi-mode dithering bin size in amod*/
     dcell *dither_rg;  /**<The dither mode recon from grads (nwfs*nwfs)*/
     dcell *dither_ra;  /**<The dither mode recon from dm commands (ndm*ndm)*/
@@ -367,33 +366,12 @@ typedef struct wfsints_t{
     real etf2wt; /**<Weight of etfsim2 in the ETF interpolation (sim_etf2wt()).*/
 }wfsints_t;
 /**
-  data for dithering statistics collection
-*/
-typedef struct dither_t{
-    //For PLL
-    real delta; /**<PLL estimation of servo lag (only) at every time step*/
-    real deltam;/**<Output of PLL*/
-    real deltao;/**<Offset of delta from outer loop*/
-    real delay; /**<Diference of delay from 2 frame due to beam propagation*/
-    real a2m;    /**<input dither amplitude*/
-    real a2me;   /**<measured dither amplitude*/
-    dmat *a2mv;  /**<input dither amplitude per mode*/
-    dmat *a2mev;  /**<measured dither amplitude per mode*/
-    dither_acc_t acc;/**<Accumulated images (matched filter i0, gx, gy) and gradients (CoG gain gg0).*/
-    //For DM dithering
-    dcell *mr;    /**<Mode reconstructed from actuator and gradients*/
-}dither_t;
-/**
  * A collection of flags during simulation for each powfs.
  * */
 typedef struct {
     int do_phy;   /**<Do physical optics*/
     int do_pistat;/**<Collect pixel intensity statistics*/
     int gradout;  /**<Gradient count or 0 if no output*/
-    int pllout;   /**<PLL output count or 0 if no update*/
-    //int ogcount;   /**<Number of optical gain accumulations*/
-    int ogacc;    /**<OG accumulation count or 0 if no action*/
-    int ogout;    /**<OG output count or 0 if no update*/
 	//int zoomout;  /**<Trombone zoom output*/
 }wfsflags_t;
 /**
@@ -440,6 +418,7 @@ typedef struct sim_t{
     dmat *segment_cmd;  /**<Segment actuator command (nmod*1) from segment control. The applied OPD is ts-cmd.*/
     dmat *segment_cmd_add; /**<Pending addition to segment_cmd from segment_recon(). Applied by filter_cl(). Protected by dmadd_mutex.*/
     segment_t *segment; /**<Segment control (recon.segment), see segment_new().*/
+    int segment_rebuild; /**<The model of the images of a WFS used by segment control with recon.segment_phy changed (dither_post()): rebuild the estimator in postproc_isim().*/
     dcell *gain_hist;    /**<Time history of the high and low order loop gains updated by recon.psd, for plotting.*/
     int gain_hist_isim;  /**<Last step recorded in gain_hist.*/
     dcell *twfs_hist;    /**<Time history of the truth WFS measurement RMS for plotting.*/
@@ -496,7 +475,7 @@ typedef struct sim_t{
 	int petal_due;    /**<Bit mask of petal_i0 rows that are due for reconstruction.*/
 	int petal_isim;   /**<Step at which petal_thread is launched.*/
 	lmat *petal_nacc; /**<Number of WFS frames accumulated in petal_i0 for each row.*/
-	int petal_istart;  /**<First step whose WFS frames are accumulated: frames before the last petal correction reaches the WFS are discarded.*/
+	int petal_istart;  /**<First step of the WFS frames accumulated: frames that start before the last petal correction reaches the WFS are discarded.*/
 	dcell *dmint_add; /**<Pending addition to dmint from petal_recon(). Applied by filter_cl(). Protected by dmadd_mutex.*/
     /*Tomography*/
     dcell *opdr;       /**<reconstructed OPD defined on xloc in tomography output.*/
@@ -642,7 +621,8 @@ typedef struct sim_t{
 
     sim_save_t *save;  /**<Telemetry output*/
     status_t *status;  /**<status report to scheduler.*/
-    dither_t **dither;
+    dither_t **dither; /**<The dithering loop of each WFS with powfs.dither (aos/dither.h).*/
+    dcell **dither_mr; /**<Common path dithering (powfs.dither>1) history of each WFS: the dithered modes in the DM command and from the gradients (Resdithererr_wfs*).*/
     /**For testing*/
     ccell *opdrhat;    /**<For wind estimation (testing)*/
     ccell *opdrhatlast;/**<for wind estimation.(testing)*/

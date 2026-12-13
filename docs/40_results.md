@@ -329,7 +329,7 @@ element per WFS have empty elements for WFS that do not use the feature.
 
 - `Reszoompos_1.bin`: For LGS WFS when `sim.mffocus` is set, the trombone
   (zoom) position. It is plotted in the `Trombone` page when the trombone is
-  updated during the simulation (`powfs.zoomdtrat` less than `sim.end` and a
+  updated during the simulation (`powfs.zoomnframe` frames less than `sim.end` and a
   nonzero `powfs.zoomgain` or `powfs.zoomgain_drift`).
 
 - `Resfocuserrs_1.bin`: For LGS WFS, the LGS focus error time history (raw
