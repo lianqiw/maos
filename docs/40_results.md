@@ -155,8 +155,8 @@ The PSFs saved by MAOS can be processed with:
 \subsection sect-idl IDL
 
 The `scripts` folder contains `readbin.pro` (with `readdata.pro`) for
-reading `.bin` files in IDL. There is also a Julia reader `readbin.jl` that
-uses `aolib.so`.
+reading `.bin` files in IDL. There are also a pure Julia reader `readbin.jl`
+(`.bin` and `.fits` files) and writer `writebin.jl`.
 
 \subsection sect-fits FITS
 

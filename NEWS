@@ -48,6 +48,11 @@ Fixes that change results:
 - The warning that a key given by its old name (old=>new in changes.conf) has been
   renamed was never printed.
 New features:
+- writebin.jl writes .bin files, as writebin.py and writebin.m do. readbin.jl and writebin.jl
+  are pure Julia (readbin.jl needed aolib.so): readbin.jl reads .bin and .fits files (gzip or
+  zstd compressed) with the stored types (aolib.so converted int16 and uint8 to Int32, and the
+  sparse values to the precision of the build), returns the header with header=true, and reads
+  absolute patterns in readmany.
 - recon.segment_phy (0.05 by default): segment control models the gradients of the segment
   modes of WFS with physical optics with a physical optics interaction matrix (shwfs_mkg_phy():
   images of the subapertures each mode changes at the operating point, +/- a step of this

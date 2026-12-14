@@ -309,7 +309,8 @@ The \c data part is empty if either \c nx or \c ny equals zero.
 
 The \c bin file is readable in Python with \c scripts/readbin.py, in Matlab
 with \c scripts/readbin.m or the \c read mex routine built from \c mex/read.c,
-in Julia with \c scripts/readbin.jl, and in IDL with \c scripts/readbin.pro. In
+in Julia with \c scripts/readbin.jl, and in IDL with \c scripts/readbin.pro (and
+written with \c writebin.py, \c writebin.m, and \c writebin.jl). In
 \c maos, a file can be either read or mapped into memory. For example, the
 atmospheric screens can be mapped into memory, which enables using very large
 screens that may not fit in memory and sharing between concurrent maos runs

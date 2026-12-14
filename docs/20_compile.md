@@ -299,7 +299,8 @@ export PYTHONPATH=$src_dir/scripts
 export MAOS_AOLIB=~/work/maos/optim/bin/aolib.so
 ```
 \ref page41_python describes their use. Readers for other languages are also
-provided: `readbin.m` (MATLAB), `readbin.pro` (IDL), and `readbin.jl` (Julia).
+provided: `readbin.m` (MATLAB), `readbin.pro` (IDL), and `readbin.jl` (Julia), and
+writers `writebin.m` and `writebin.jl`.
 
 ## Troubleshooting {#compile-trouble}
 

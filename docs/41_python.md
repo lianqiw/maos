@@ -607,8 +607,9 @@ functions print a warning and return nothing.
   size (see \ref sect-python).
 - `maos_client.py`: read the variables of a running `maos` and pause it (see
   \ref compile-maos-client).
-- `readbin.m` (MATLAB, see also \ref compile-mex), `readbin.pro` (IDL), and
-  `readbin.jl` (Julia) read the `.bin` files in other languages.
+- `readbin.m`/`writebin.m` (MATLAB, see also \ref compile-mex), `readbin.pro`
+  (IDL), and `readbin.jl`/`writebin.jl` (Julia) read and write the `.bin` files
+  in other languages.
 
 # Troubleshooting {#python-trouble}
 
