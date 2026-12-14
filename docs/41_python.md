@@ -253,8 +253,8 @@ Attributes: `loc` (`(2, nopd)` OPD coordinates), `nopd`, `nsa`, `saloc`
   derivatives with the ETF (`shwfs_model_i0()`; for an LGS not shifted to
   center, as `powfs.mtchstc=0`), and the matched filter
   (`shwfs_model_mtch()`). `sigmatch`
-  normalizes by: 0: the model, 1: each subaperture, 2: all the
-  subapertures. All three run on GPU with `gpu`; on CPU, the frames are
+  normalizes by: 0: the model, 1: each subaperture (for the matched filter,
+  its noise weighted estimate of the intensity), 2: all the subapertures. All three run on GPU with `gpu`; on CPU, the frames are
   shared by the threads (`shwfs_grad_frames()`).
 - `set_sodium(sodium=None, col=0, model=False)` (with `llt`): sets the sodium
   profile (as the `llt` keys `sodium` and `col`), e.g., as it evolves, for

@@ -34,7 +34,7 @@
    @param[in,out] powfs The powfs struct array. hpetal is set. May be NULL.
 */
 void petal_screen_setup(const parms_t *parms, aper_t *aper, powfs_t *powfs){
-	if(parms->aper.petal_rms<=0&&parms->recon.petal!=2) return;
+	if(parms->aper.petal_rms<=0&&parms->recon.petal!=PETAL_ACTUATOR) return;
 	if(parms->aper.petal_rms>0){
 		info("Simulating %g nm RMS petal piston with %d petals and %g s correlation time.\n",
 			parms->aper.petal_rms*1e9, parms->aper.npetal, parms->aper.petal_tau);
@@ -117,7 +117,7 @@ void petal_screen_plot(sim_t *simu, int isim){
 */
 void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs){
 	if(!parms->recon.petal) return;
-	if(parms->recon.petal==1){
+	if(parms->recon.petal==PETAL_DM){
 		int idm=parms->idmground;
 		recon->apetal=petal_mkh_loc(P(recon->aloc,idm), parms->aper.npetal, parms->aper.petaltheta);
 		if(parms->save.setup){
@@ -217,7 +217,7 @@ static void petal_apply(sim_t *simu, int isim, int irout, real rad2m){
 		dfree(petal_nm);
 	}
 	const real gain=parms->recon.petal_gain;
-	if(parms->recon.petal==1){//through the ground DM
+	if(parms->recon.petal==PETAL_DM){//through the ground DM
 		int idm=parms->idmground;
 		if(!simu->petal_dm){
 			simu->petal_dm=dcellnew(parms->ndm, 1);
@@ -242,7 +242,7 @@ static void petal_apply(sim_t *simu, int isim, int irout, real rad2m){
 	}
 	//dmint and petal_cmd are used by filter_cl() and perfevl() which may run in parallel. filter_cl() adds dmint_add to dmint and petal_cmd_add to petal_cmd.
 	pthread_mutex_lock(&simu->dmadd_mutex);
-	if(parms->recon.petal==1){
+	if(parms->recon.petal==PETAL_DM){
 		dcelladd(&simu->dmint_add, 1, simu->petal_dm, gain);
 	}
 	if(simu->petal_cmd&&PN(simu->petal_cmd)==PN(petal_out)){
@@ -353,7 +353,7 @@ void petal_cmd_update(sim_t *simu){
 	dadd(&simu->petal_cmd, 1, simu->petal_cmd_add, 1);
 	dfree(simu->petal_cmd_add);
 #if USE_CUDA
-	if(simu->parms->recon.petal==2&&(simu->parms->gpu.wfs||simu->parms->gpu.evl)){
+	if(simu->parms->recon.petal==PETAL_ACTUATOR&&(simu->parms->gpu.wfs||simu->parms->gpu.evl)){
 		gpu_petal_cmd2gpu(simu->petal_cmd);
 	}
 #endif

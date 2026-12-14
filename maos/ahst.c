@@ -382,7 +382,7 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 	  ngsmod to NGS gradient interaction matrix. In modal control, the Modes are
 	  defined in actuator space, but GA is in modal space for skip==0 WFS.
 	*/
-	if(parms->recon.split==1&&!parms->tomo.ahst_idealngs&&parms->ntipowfs){
+	if(parms->recon.split==SPLIT_AHST&&!parms->tomo.ahst_idealngs&&parms->ntipowfs){
 		ngsmod->GM=dcellnew(parms->nwfsr, 1);
 		for(int iwfs=0; iwfs<parms->nwfsr; iwfs++){
 			int ipowfs=parms->wfsr[iwfs].powfs;
@@ -579,7 +579,7 @@ static dcell* inv_gm(const dcell* GM, const dspcell* saneai, const lmat* wfsmask
 */
 void ngsmod_setup(const parms_t* parms, recon_t* recon){
 	ngsmod_t* ngsmod=recon->ngsmod;
-	if(parms->recon.split==1&&!parms->tomo.ahst_idealngs&&parms->ntipowfs){
+	if(parms->recon.split==SPLIT_AHST&&!parms->tomo.ahst_idealngs&&parms->ntipowfs){
 		cellfree(ngsmod->Rngs);
 		ngsmod->Rngs=dccellnew(2, 1);
 		P(ngsmod->Rngs,0)=inv_gm(ngsmod->GM, recon->saneai, NULL, ngsmod, 0);

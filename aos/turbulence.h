@@ -52,6 +52,16 @@ dmat* turbpsd(long nx, long ny, real dx, real r0, real L0, real slope, real powe
 real turb_theta0(real r0, int nht, real *ht, real *wt);
 real turb_greenwood(real r0, int nps, real *ws, real *wt);
 real turb_theta2(real r0, int nht, real *ht, real *wt, real hc1, real hc2);
+/**
+   Interpolation of the turbulence between the frames of atm_interp().
+*/
+enum ATM_INTERP{
+	ATM_INTERP_STEP=0,   /**<No interpolation (stepwise).*/
+	ATM_INTERP_LINEAR=1, /**<Linear.*/
+	ATM_INTERP_SIN2=2,   /**<sin^2 weighting.*/
+	ATM_INTERP_PCHIP=3,  /**<Piecewise cubic Hermite (p-chip) of 4 frames.*/
+	ATM_INTERP_TOT
+};
 int atm_interp(real *wt, int ips, int isim, int dtrat, int natm, int interp);
 /**
    Moving turbulence layers given by their screens, for atm_new() and atm_opd().

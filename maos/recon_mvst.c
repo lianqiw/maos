@@ -86,7 +86,7 @@ setup_recon_mvst(recon_t* recon, const parms_t* parms){
 	  called muv_direct_solve. The former doesn ot apply the low rank
 	  terms.
 	*/
-	if(parms->recon.split!=2){
+	if(parms->recon.split!=SPLIT_MVST){
 		return;
 	}
 	cellfree(recon->MVRngs);

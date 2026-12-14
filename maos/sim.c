@@ -73,7 +73,7 @@ sim_t* maos_iseed(int iseed){
 			if(recon->HXWtomo){
 				setup_recon_HXW(simu->recon, simu->parms, simu->atm);
 			}
-			if(parms->tomo.precond==1){
+			if(parms->tomo.precond==PCG_FD){
 				fdpcg_free(recon->fdpcg);
 				recon->fdpcg=fdpcg_prepare(parms, recon, powfs, parms->tomo.predict?simu->atm:NULL);
 			}

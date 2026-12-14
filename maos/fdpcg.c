@@ -80,7 +80,7 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 	cmat* invpsd=cnew(nxtot, 1);
 	long offset=0;
 	switch(parms->tomo.cxxalg){
-	case 0:/*forward matrix uses biharmonic approx. We use here also. */
+	case CXX_BIHARMONIC:/*forward matrix uses biharmonic approx. We use here also. */
 		for(long ips=0; ips<nps; ips++){
 			cmat* psd=cnew(nx[ips], ny[ips]);
 			//cfft2plan(psd,-1);
@@ -111,8 +111,8 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 			cfree(psd);
 		}
 		break;
-	case 1:
-	case 2:
+	case CXX_INVPSD:
+	case CXX_FRACTAL:
 	/*forward matrix uses inverse PSD or fractal. we use PSD here. */
 		for(long ips=0; ips<nps; ips++){
 			dmat* tmp=ddup(P(recon->invpsd->invpsd,ips));

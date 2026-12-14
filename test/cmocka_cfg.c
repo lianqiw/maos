@@ -693,6 +693,37 @@ static void cfg_files(void **state){
 	freepath();
 }
 
+/** Names of values given by "key: name=value ..." in enums.conf are replaced by the values when read, ignoring case. */
+static void cfg_enum(void **state){
+	(void)state;
+	open_config(CONFDIR "/enums.conf", -1);
+	open_config("powfs.type=[sh PY sh] tomo.alg=Auto tomo.precond=ref:tomo.alg atm.interp=[step 2*pchip inf 1e1] recon.alg=lsr", 0);
+	open_config("powfs2.type=py", 0);//element override
+	int *type=NULL;
+	assert_int_equal(readcfg_intarr(&type, 3, 0, "powfs.type"), 3);
+	assert_int_equal(type[0], 0);
+	assert_int_equal(type[1], 1);
+	assert_int_equal(type[2], 1);
+	free(type);
+	assert_int_equal(readcfg_int("tomo.alg"), -1);
+	assert_int_equal(readcfg_int("tomo.precond"), -1);//names of the referenced key
+	dmat *x=readcfg_dmat(0, 0, "atm.interp");
+	assert_int_equal(PN(x), 4);
+	assert_float_equal(P(x, 0), 0, 0);
+	assert_float_equal(P(x, 1), 6, 0);
+	assert_true(isinf(P(x, 2)));
+	assert_float_equal(P(x, 3), 10, 0);
+	dfree(x);
+	assert_int_equal(readcfg_int("recon.alg"), 1);
+	//a name that is not given for the key
+	signal_caught=0;
+	open_config("recon.split=cgx", 0);
+	readcfg_int("recon.split");
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	assert_int_equal(close_check(), 0);
+}
+
 /*Clear the configuration even if a test fails.*/
 static int teardown(void **state){
 	(void)state;
@@ -742,5 +773,6 @@ UNITTEST_MAIN(
 	TEST(cfg_errors),
 	TEST(cfg_prefix),
 	TEST(cfg_files),
+	TEST(cfg_enum),
 	TEST(cfg_once)
 )

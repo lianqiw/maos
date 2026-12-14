@@ -649,12 +649,15 @@ static void shwfs_grad_check(const dcell *ints, const shwfs_grad_cfg_t *cfg){
 		if(!model->mtche){
 			error("mtche is required for the matched filter.\n");
 		}
-		if((cfg->sigmatch==1&&!model->i0sum)||(cfg->sigmatch==2&&!model->i0sumsum)){
-			error("i0sum (sigmatch=1) or i0sumsum (sigmatch=2) is required for the matched filter.\n");
+		if(NX(P(model->mtche, 0))!=3){
+			error("mtche has %ld rows, expect 3 (see mtch()).\n", NX(P(model->mtche, 0)));
+		}
+		if(cfg->sigmatch==SIGMATCH_GLOBAL&&!model->i0sumsum){
+			error("i0sumsum is required for the matched filter with sigmatch=2.\n");
 		}
 		break;
 	case PTYPE_COG:
-		if(cfg->sigmatch==0&&!model->i0sum&&!model->cogsum&&!(cfg->siglev>0)){
+		if(cfg->sigmatch==SIGMATCH_NONE&&!model->i0sum&&!model->cogsum&&!(cfg->siglev>0)){
 			error("i0sum, cogsum, or siglev is required for CoG with sigmatch=0.\n");
 		}
 		break;
@@ -719,7 +722,7 @@ static void shwfs_grad_prep_sum(shwfs_grad_prep_t *g, dmat *const *ints){
 	const shwfs_grad_cfg_t *cfg=g->cfg;
 	const long nsa=PN(cfg->saa);
 	real i1sum=0;
-	if(cfg->sigmatch==2){
+	if(cfg->sigmatch==SIGMATCH_GLOBAL){
 		for(long isa=0; isa<nsa; isa++){
 			if(cfg->type==PTYPE_COG){//only pixels included in CoG
 				real gtmp[2];
@@ -761,11 +764,16 @@ static void shwfs_grad_sa(real geach[2], const shwfs_grad_prep_t *g, const dmat 
 		switch(cfg->sigmatch){
 		case 0://no normalization
 			break;
-		case 1://match per subaperture
-			scale=g->i0sum[isa]/dsum(ints);
-			//This happens for za=60, 75p profile randomly
+		case 1:{//match per subaperture by the intensity relative to i0 estimated by the third row (see mtch())
+			const dmat *mtche=g->mtche[isa];
+			real intensity=0;
+			for(long ip=0; ip<PN(ints); ip++){
+				intensity+=P(mtche, 2, ip)*P(ints, ip);
+			}
+			scale=1./intensity;
 			//limit maximum scaling (randomly extremely low signal level)
 			if(scale<=0||scale>10||!isfinite(scale)) scale=1;
+		}
 			break;
 		case 2://match globally.
 			scale=PR(cfg->model->i0sumsum, icol)/g->i1sum;
@@ -1029,7 +1037,7 @@ dsp *shwfs_mkg_phy(const shwfs_mkg_phy_cfg_t *cfg){
 	lfree(nillu);
 	shwfs_grad_prep_t g;
 	shwfs_grad_prep(&g, cfg->grad);
-	if(cfg->grad->sigmatch==2){//the total intensity of all the images at the operating point
+	if(cfg->grad->sigmatch==SIGMATCH_GLOBAL){//the total intensity of all the images at the operating point
 		dcell *ints=dcellnew_same(nsa, 1, icfg->det->pixpsax, icfg->det->pixpsay);
 		shwfs_mkg_phy_ints_t idata={icfg, ints};
 		thread_t *tdata=thread_prep(0, nsa, MAX(1, MIN((long)NTHREAD, nsa)), shwfs_mkg_phy_ints_do, &idata);

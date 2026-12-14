@@ -207,7 +207,7 @@ static void* mvm_trans_igpu(thread_t* info){
 */
 void gpu_setup_recon_mvm_trans(const parms_t* parms, recon_t* recon){
 	TIC;tic;
-	if(parms->recon.alg!=0){
+	if(parms->recon.alg!=RECON_MVR){
 		error("Please adapt to LSR\n");
 	}
 	if(parms->load.mvm){
@@ -288,7 +288,7 @@ void gpu_setup_recon_mvm_trans(const parms_t* parms, recon_t* recon){
 			dmat* FLId=NULL; /* MI is inv(FL) for direct methods*/
 			/*Prepare FitR, FitL is don't load fitting results using mvmf*/
 			switch(parms->fit.alg){
-			case 0:{//Use CPU to handle CBS.
+			case ALG_CBS:{//Use CPU to handle CBS.
 				dmat* eye=dnew(ntotact, ntotact);
 				daddI(eye, 1);
 				FLId=dnew(ntotact, ntotact);
@@ -297,9 +297,9 @@ void gpu_setup_recon_mvm_trans(const parms_t* parms, recon_t* recon){
 				toc2("Fit CBS");tic;
 			}
 				  break;
-			case 1://Use GPU.
+			case ALG_CG://Use GPU.
 				break;
-			case 2:
+			case ALG_SVD:
 				FLId=dref(recon->fit->FL.MI);
 				break;
 			default:

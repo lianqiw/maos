@@ -247,7 +247,7 @@ static void cog_wrap(const parms_t* parms, powfs_t* powfs, int ipowfs, int updat
 	if(parms->powfs[ipowfs].cogcalib&&!update){
 		setup_shwfs_cog_gradoff(parms, powfs, ipowfs);
 	}
-	if(parms->powfs[ipowfs].sigmatch==0&&(parms->powfs[ipowfs].cogthres||parms->powfs[ipowfs].cogoff||parms->powfs[ipowfs].cogmask>0)){
+	if(parms->powfs[ipowfs].sigmatch==SIGMATCH_NONE&&(parms->powfs[ipowfs].cogthres||parms->powfs[ipowfs].cogoff||parms->powfs[ipowfs].cogmask>0)){
 		setup_shwfs_cog_sum(parms, powfs, ipowfs, model);
 	}
 	if(update||!parms->powfs[ipowfs].phyusenea){//NEA from the measured i0 during simulation
@@ -653,9 +653,11 @@ void lgs_wfs_sph_psd(const parms_t* parms, powfs_t* powfs, recon_t* recon, const
 
 		//writebin(i0_new, "i0_%d", icol);
 		for(long isa=0; isa<nsa; isa++){
-			real geach[3]={0,0,1};
-			dmulvec(geach, P(mtche,isa), P(P(i0_new,isa)), 1);
-			if(parms->powfs[ipowfs].sigmatch){
+			real geach[3]={0,0,0};
+			dmulvec(geach, P(mtche,isa), P(P(i0_new,isa)), 1);//third row: intensity relative to i0 (see mtch())
+			if(parms->powfs[ipowfs].sigmatch==SIGMATCH_SA){
+				scale=1./geach[2];
+			}else if(parms->powfs[ipowfs].sigmatch){
 				scale=P(i0sum,isa)/dsum(P(i0_new,isa));
 			}
 			P(gradmf,isa)=geach[0]*scale;

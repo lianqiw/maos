@@ -8,6 +8,7 @@ are found by name, as those in `config/maos` (see \ref page30_run).
 - \subpage changes
 - \subpage dbg
 - \subpage default
+- \subpage enums
 - \subpage recon
 - \subpage sim
 
@@ -172,6 +173,9 @@ are found by name, as those in `config/maos` (see \ref page30_run).
 
 \page default default.conf
 \include default.conf
+
+\page enums enums.conf
+\include enums.conf
 
 \page recon recon.conf
 \include recon.conf

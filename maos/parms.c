@@ -691,7 +691,7 @@ static void readcfg_powfs(parms_t *parms){
 			pycfg->hs=powfsi->hs;
 			pycfg->hc=powfsi->hc;
 			pycfg->dx=parms->powfs[ipowfs].dx;
-			powfsi->phytype_recon=powfsi->phytype_sim=powfsi->phytype_sim2=2;//like quad cell cog
+			powfsi->phytype_recon=powfsi->phytype_sim=powfsi->phytype_sim2=PTYPE_COG;//like quad cell cog
 			powfsi->pixpsa=2;//always 2x2 pixels by definition.
 			if(powfsi->phyusenea==-1){
 				powfsi->phyusenea=1;
@@ -701,7 +701,7 @@ static void readcfg_powfs(parms_t *parms){
 			powfsi->pixtheta=0;
 			powfsi->ng=pywfs_ng(pycfg); //number of gradients per subaperture
 			if(powfsi->sigmatch==-1){
-				powfsi->sigmatch=2;//global match
+				powfsi->sigmatch=SIGMATCH_GLOBAL;//global match
 			}
 			pycfg->sigmatch=powfsi->sigmatch;
 		}else{//SHWFS
@@ -755,7 +755,7 @@ static void readcfg_powfs(parms_t *parms){
 			if(pixpsay==0){
 				error("powfs%d: pixpsa and radpix cannot both be zero\n", ipowfs);
 			}else if(pixpsax*pixpsay<4){
-				powfsi->mtchcr=0;//cannot do constraint.
+				powfsi->mtchcr=MTCHCR_NONE;//cannot do constraint.
 			}
 
 			if(powfsi->radgx&&!powfsi->radpix){
@@ -768,7 +768,7 @@ static void readcfg_powfs(parms_t *parms){
 				powfsi->cogoff*=-powfsi->rne;
 			}
 			if(powfsi->sigmatch==-1){
-				powfsi->sigmatch=1;
+				powfsi->sigmatch=SIGMATCH_SA;
 			}
 		}
 		if(!powfsi->llt){
@@ -1368,11 +1368,11 @@ static void readcfg_atm(parms_t *parms){
 	}
 	if(parms->atm.dtrat){
 		int nps=1;
-		if(parms->atm.interp==0){
+		if(parms->atm.interp==ATM_INTERP_STEP){
 			nps=1;//stepwise: no interpolation
-		}else if(parms->atm.interp>0 && parms->atm.interp<=2){
+		}else if(parms->atm.interp==ATM_INTERP_LINEAR||parms->atm.interp==ATM_INTERP_SIN2){
 			nps=2;//1: do not interpolate, 2: interpolate between two frames.
-		}else if(parms->atm.interp==3){
+		}else if(parms->atm.interp==ATM_INTERP_PCHIP){
 			nps=4;//p-chip interpolation with four frames
 		}else{
 			error("atm.interp=%d is not supported.\n", parms->atm.interp);
@@ -2434,9 +2434,9 @@ static void setup_parms_postproc_modes(parms_t *parms){
 		if(!parms->tomo.ahst_idealngs){
 			parms->tomo.ahst_idealngs=1;
 		}
-		if(parms->ndm>0&&parms->recon.split!=1){
+		if(parms->ndm>0&&parms->recon.split!=SPLIT_AHST){
 			info("Can only do skysim in split tomography mode 1. Changed\n");
-			parms->recon.split=1;
+			parms->recon.split=SPLIT_AHST;
 		}
 		for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 			if(parms->powfs[ipowfs].lo){
@@ -2455,7 +2455,7 @@ static void setup_parms_postproc_modes(parms_t *parms){
 		}
 		if(parms->recon.split){
 			dbg2("idealtomo only works in integrated tomo mode. changed.\n");
-			parms->recon.split=0;
+			parms->recon.split=SPLIT_INTEGRATED;
 		}
 		if(parms->recon.mvm){
 			dbg2("idealtomo cannot be used with recon.mvm. changed.\n");
@@ -2467,7 +2467,7 @@ static void setup_parms_postproc_modes(parms_t *parms){
 		}
 		if(parms->recon.modal){
 			dbg2("idealtomo only works with zonal reconstruction. changed.\n");
-			parms->recon.modal=0;
+			parms->recon.modal=MODAL_ZONAL;
 		}
 		if(parms->sim.wfsalias){
 			error("wfsalias and idealtomo conflicts\n");
@@ -2505,7 +2505,7 @@ static void setup_parms_postproc_modes(parms_t *parms){
 	  dtrat check and in make_dirs() for dirrecon).*/
 	if(parms->recon.split){
 		if(!parms->nwfs||!parms->sim.closeloop || !parms->ndm || parms->evl.tomo||parms->sim.evlol){
-			parms->recon.split=0;
+			parms->recon.split=SPLIT_INTEGRATED;
 			dbg("Split tomography is not support in current configuration. Changed.\n");
 		}
 	}
@@ -2809,9 +2809,9 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 			warning("powfs%d: there is sky background, but wfs is in geometric mode. The background is ignored.\n",ipowfs);
 		}
 		
-		int calib_i0=(powfsi->type==WFS_SH&&powfsi->phytype_sim==1&&powfsi->usephy)
+		int calib_i0=(powfsi->type==WFS_SH&&powfsi->phytype_sim==PTYPE_MF&&powfsi->usephy)
 			&&!(parms->tomo.ahst_idealngs&&powfsi->skip);
-		if(powfsi->ncpa_method==-1){//auto
+		if(powfsi->ncpa_method==NCPA_AUTO){//auto
 			if(calib_i0){//mtch
 				powfsi->ncpa_method=NCPA_I0;//default to 2
 			} else{
@@ -3439,9 +3439,12 @@ static void setup_parms_postproc_dm(parms_t *parms){
    @param[in,out] parms The parameter struct. Reconstruction parameters are adjusted.
 */
 static void setup_parms_postproc_recon(parms_t *parms){
+	if(parms->recon.modal<MODAL_IDENTITY||parms->recon.modal>=MODAL_TOT){
+		error("recon.modal=%d is invalid. Use identity, zonal, kl, or zernike.\n", parms->recon.modal);
+	}
 	if(parms->recon.petal){
-		if(parms->recon.petal<0||parms->recon.petal>2){
-			error("recon.petal=%d is invalid. Use 0, 1, or 2.\n", parms->recon.petal);
+		if(parms->recon.petal<0||parms->recon.petal>=PETAL_TOT){
+			error("recon.petal=%d is invalid. Use none, dm, or actuator.\n", parms->recon.petal);
 		}
 		if(!parms->aper.npetal){
 			parms->aper.npetal=6;
@@ -3572,13 +3575,13 @@ static void setup_parms_postproc_recon(parms_t *parms){
 	}
 	/*if(parms->recon.alg==RECON_MVR&&parms->recon.modal){
 		error("Modal control is not supported yet with MV reconstructor. Consider change to LSR reconstructor or disable modal control.\n");
-		parms->recon.modal=0;
+		parms->recon.modal=MODAL_ZONAL;
 	}*/
 	if(parms->recon.alg==RECON_LSR){
-		if(parms->recon.split==2){
+		if(parms->recon.split==SPLIT_MVST){
 			error("MVST does not work with least square reconstructor.\n");
 		}
-		if(parms->lsr.alg==2){
+		if(parms->lsr.alg==ALG_SVD){
 			parms->recon.mvm=1;
 		}
 		if(parms->lsr.actextrap==-1){
@@ -3622,7 +3625,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}
 		if(parms->tomo.ahst_wt==1){
 			//ahst_wt=1 uses the NGS mode reconstructor Rngs, which only exists for recon.split=1 (not for MVST).
-			if(parms->recon.split!=1||parms->tomo.ahst_idealngs||!parms->ntipowfs||P(parms->sim.eplo,0)<0.01){
+			if(parms->recon.split!=SPLIT_AHST||parms->tomo.ahst_idealngs||!parms->ntipowfs||P(parms->sim.eplo,0)<0.01){
 				dbg("Change tomo.ahst_wt from 1 to 3 when there is no AHST NGS WFS control.\n");
 				parms->tomo.ahst_wt=3;
 			}
@@ -3650,7 +3653,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 			parms->powfs[ipowfs].psol=1;
 		} else if(parms->recon.psol){//PSOL reconstruction
 			/*low order wfs in ahst mode does not need psol. */
-			if((parms->recon.split==1&&parms->powfs[ipowfs].skip)){
+			if((parms->recon.split==SPLIT_AHST&&parms->powfs[ipowfs].skip)){
 				parms->powfs[ipowfs].psol=0;
 			} else{
 				parms->powfs[ipowfs].psol=1;
@@ -3702,7 +3705,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		if(parms->tomo.minwt<0||parms->tomo.minwt*parms->atmr.nps>=1){
 			error("tomo.minwt=%g is invalid: it must be in [0, 1/atmr.nps) with %d reconstruction layers.\n", parms->tomo.minwt, parms->atmr.nps);
 		}
-		if(parms->tomo.alg==-1){//default to CG
+		if(parms->tomo.alg==ALG_AUTO){//default to CG
 			parms->tomo.alg=ALG_CG;
 		}
 		if(parms->tomo.alg==ALG_CG){
@@ -3710,10 +3713,10 @@ static void setup_parms_postproc_recon(parms_t *parms){
 				if(parms->tomo.precond==PCG_FD){
 					warning("Disable FDPCG when there are multiple high order powfs.\n");
 					parms->tomo.precond=PCG_NONE;
-				}else if(parms->tomo.precond==-1){
+				}else if(parms->tomo.precond==PCG_AUTO){
 					parms->tomo.precond=PCG_NONE;
 				}
-			}else if(parms->tomo.precond==-1){
+			}else if(parms->tomo.precond==PCG_AUTO){
 				if(parms->fit.fovas<=120){
 					parms->tomo.precond=PCG_FD;
 				}else{
@@ -3725,7 +3728,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}
 	}
 	if(parms->recon.alg==RECON_MVR||parms->sim.dmproj){//DM fitting is also used by dmproj (with LSR)
-		if(parms->fit.alg==-1){
+		if(parms->fit.alg==ALG_AUTO){
 			if(parms->recon.modal){
 				parms->fit.alg=parms->recon.mvm?ALG_SVD:ALG_CG;
 			}else{
@@ -3769,17 +3772,17 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		parms->lsr.cgwarm=1;
 		parms->tomo.cgwarm=1;
 	}//else: no warm
-	if(parms->recon.split==1&&!parms->sim.closeloop&&parms->ndm>1){
+	if(parms->recon.split==SPLIT_AHST&&!parms->sim.closeloop&&parms->ndm>1){
 		warning("ahst split tomography does not have good NGS correction in open loop.\n");
 	}
-	if(parms->recon.split==2&&parms->sim.fuseint){
+	if(parms->recon.split==SPLIT_MVST&&parms->sim.fuseint){
 		warning("MVST Mode can only use separate integrator for the moment. Changed.\n");
 		parms->sim.fuseint=0;
 	}
-	if(parms->recon.split==2&&parms->sim.mffocus){//report at setup instead of during simulation (recon_split_lo).
+	if(parms->recon.split==SPLIT_MVST&&parms->sim.mffocus){//report at setup instead of during simulation (recon_split_lo).
 		error("MVST (recon.split=2) does not support sim.mffocus yet. Set sim.mffocus=0.\n");
 	}
-	if(parms->recon.split==2&&parms->tomo.splitlrt!=2){
+	if(parms->recon.split==SPLIT_MVST&&parms->tomo.splitlrt!=2){
 		/*MVST uses the tomography left hand side as the inverse covariance of
 		  the LGS tomography estimate. It must include the LGS tip/tilt (and
 		  focus) removal of the right hand side, otherwise the NGS mode
@@ -3798,9 +3801,9 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		if(parms->sim.ecnn||parms->load.tomo||parms->tomo.alg!=ALG_CG||parms->tomo.bgs){
 			parms->tomo.assemble=1;
 		}
-		if((parms->tomo.bgs||parms->tomo.alg!=ALG_CG)&&parms->tomo.cxxalg!=0){
+		if((parms->tomo.bgs||parms->tomo.alg!=ALG_CG)&&parms->tomo.cxxalg!=CXX_BIHARMONIC){
 			error("Only CG work with non L2 cxx.\n");
-			parms->tomo.cxxalg=0;
+			parms->tomo.cxxalg=CXX_BIHARMONIC;
 		}
 		if(parms->tomo.predict==1&&parms->tomo.alg!=ALG_CG){
 			error("Predictive tomography only works with CG. need to redo CBS/MVM after wind velocity is know.\n");
@@ -3883,7 +3886,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		info2("lsr.actslave>1 disables lsr.tikcr\n");
 		parms->lsr.tikcr=0;
 		}*/
-		if(parms->lsr.alg==1&&parms->lsr.maxit<=0){
+		if(parms->lsr.alg==ALG_CG&&parms->lsr.maxit<=0){
 			int factor;
 			factor=parms->lsr.cgwarm?1:10;
 			parms->lsr.maxit=30*factor;
@@ -4287,11 +4290,11 @@ static void print_parms(const parms_t *parms){
 			info2("Tomography is using ");
 			print_alg(parms->tomo.bgs, parms->tomo.alg, parms->tomo.maxit, parms->tomo.precond, parms->tomo.svdthres);
 			switch(parms->recon.split){
-			case 0:
+			case SPLIT_INTEGRATED:
 				info2(", integrated tomo.\n");break;
-			case 1:
+			case SPLIT_AHST:
 				info2(", ad hoc split tomo.\n"); break;
-			case 2:
+			case SPLIT_MVST:
 				info2(", minimum variance split tomo\n"); break;
 			default:
 				error(", invalid\n");
@@ -4562,15 +4565,15 @@ void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
 				warning("Disable gpu.tomo when dbg.tomo_hxw=1\n");
 				parms->gpu.tomo=0;
 			}
-			if(parms->gpu.tomo&&parms->tomo.cxxalg!=0){
+			if(parms->gpu.tomo&&parms->tomo.cxxalg!=CXX_BIHARMONIC){
 				parms->gpu.tomo=0;
-				warning("GPU reconstruction is only available for tomo.cxxalg==0. Disable GPU Tomography.\n");
+				warning("GPU reconstruction is only available for tomo.cxxalg==CXX_BIHARMONIC. Disable GPU Tomography.\n");
 			}
-			if(parms->gpu.tomo&&parms->tomo.alg>2){
+			if(parms->gpu.tomo&&parms->tomo.alg>ALG_SVD){
 				parms->gpu.tomo=0;
 				warning("GPU reconstruction is only available for CBS/CG. Disable GPU Tomography.\n");
 			}
-			if(parms->gpu.fit&&parms->fit.alg>2){
+			if(parms->gpu.fit&&parms->fit.alg>ALG_SVD){
 				warning("GPU reconstruction is only available for CBS/CG. Disable GPU Fitting.\n");
 				parms->gpu.fit=0;
 			}
@@ -4605,7 +4608,7 @@ void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
 	//Other flags that depends on GPU enabling flags
 	if(use_cuda){
 		if(parms->recon.alg==RECON_MVR){/*MV*/
-			if((parms->gpu.tomo&&(!parms->tomo.assemble||parms->tomo.precond==1))||parms->gpu.fit==2||parms->evl.tomo){
+			if((parms->gpu.tomo&&(!parms->tomo.assemble||parms->tomo.precond==PCG_FD))||parms->gpu.fit==2||parms->evl.tomo){
 				tomo_square(parms, parms->gpu.tomo, "Cuda code");
 			} 
 			if(parms->evl.tomo && !parms->tomo.square){

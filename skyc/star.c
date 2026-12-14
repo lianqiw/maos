@@ -339,6 +339,7 @@ static void setup_star_mtch(const parms_s* parms, powfs_s* powfs, star_s* star, 
 			int ndtrat=parms->skyc.ndtrat;
 			pistat->mtche=mycalloc(ndtrat, dcell*);
 			pistat->sanea=dcellnew(ndtrat, 1);
+			pistat->saneal=dcellnew(ndtrat, 1);
 			pistat->sanea0=dcellnew(ndtrat, 1);
 			pistat->snr=dnew(ndtrat, 1);
 			dcell* i0s=NULL; dcell* gxs=NULL; dcell* gys=NULL;
@@ -348,41 +349,46 @@ static void setup_star_mtch(const parms_s* parms, powfs_s* powfs, star_s* star, 
 				dcelladd(&i0s, 0, pistat->i0s, dtrat);
 				dcelladd(&gxs, 0, pistat->gxs, dtrat);
 				dcelladd(&gys, 0, pistat->gys, dtrat);
-				genmtch(&pistat->mtche[idtrat], &P(pistat->sanea,idtrat),
-					i0s, gxs, gys, pixtheta, P(rnefs, idtrat, ipowfs),
-					P(star[istar].bkgrnd,ipowfs)*dtrat, parms->skyc.mtchcr);
+				const real bkgrnd=P(star[istar].bkgrnd,ipowfs)*dtrat;
+				const shwfs_det_t det={.pixthetax=pixtheta, .pixthetay=pixtheta, .rne=P(rnefs, idtrat, ipowfs),
+					.bkgrnd=bkgrnd, .bkgrndc=bkgrnd};
+				dcell *sanea=NULL;//NEA covariance (nsa x 3: xx, yy, xy)
+				mtch_cell(&pistat->mtche[idtrat], &sanea, NULL, NULL, i0s, gxs, gys, &det, 0, parms->skyc.mtchcr, 1);
+				dmat *nea=P(pistat->sanea, idtrat)=dref(P(sanea, 0));
+				dcellfree(sanea);
 				if(parms->skyc.dbg>2){
 					writebin(pistat->mtche[idtrat], "%s/star%d_ipowfs%d_mtche_dtrat%d", dirsetup, istar, ipowfs, dtrat);
-					writebin(P(pistat->sanea,idtrat), "%s/star%d_ipowfs%d_sanea0_dtrat%d", dirsetup, istar, ipowfs, dtrat);
+					writebin(nea, "%s/star%d_ipowfs%d_sanea0_dtrat%d", dirsetup, istar, ipowfs, dtrat);
 				}
-				/*Add nolinearity*/
+				/*Add nolinearity to the variance along x and y (the table is in rms)*/
 				if(nonlin){
-					//add linearly not quadratically since the errors are related.
-					dmat* nea_nonlin=dinterp1(P(P(nonlin,ipowfs),igg), NULL, P(pistat->sanea,idtrat), 0);
+					dmat *rms=dnew(nsa*2, 1);
 					for(int i=0; i<nsa*2; i++){
-						//info("%g mas", P(P(pistat->sanea,idtrat),i)*RAD2MAS);
-						P(P(pistat->sanea,idtrat),i)=sqrt(pow(P(P(pistat->sanea,idtrat),i), 2)
-							+pow(P(nea_nonlin,i), 2));
-						//info("-->%g mas\n", P(P(pistat->sanea,idtrat),i)*RAD2MAS);
+						P(rms, i)=sqrt(P(nea, i));//xx then yy
+					}
+					dmat* nea_nonlin=dinterp1(P(P(nonlin,ipowfs),igg), NULL, rms, 0);
+					for(int i=0; i<nsa*2; i++){
+						P(nea, i)+=pow(P(nea_nonlin,i), 2);
 					}
 					dfree(nea_nonlin);
+					dfree(rms);
 				}
-				dcp(&P(pistat->sanea0,idtrat), P(pistat->sanea,idtrat));
+				dcp(&P(pistat->sanea0,idtrat), nea);
 				if(parms->skyc.neaaniso){
 					for(int i=0; i<nsa*2; i++){
-						P(P(pistat->sanea,idtrat),i)=sqrt(pow(P(P(pistat->sanea,idtrat),i), 2)
-							+pow(P(P(star[istar].pistat[ipowfs].neaspec,i),idtrat), 2));
+						P(nea, i)+=pow(P(P(star[istar].pistat[ipowfs].neaspec,i),idtrat), 2);
 					}
 				}
+				nea_chol(&P(pistat->saneal, idtrat), nea, 2);
 				if(parms->skyc.dbg>2){
-					writebin(P(pistat->sanea, idtrat), "%s/star%d_ipowfs%d_sanea_dtrat%d", dirsetup, istar, ipowfs, dtrat);
+					writebin(nea, "%s/star%d_ipowfs%d_sanea_dtrat%d", dirsetup, istar, ipowfs, dtrat);
 				}
-				//real nea=sqrt(dsumsq(P(pistat->sanea, idtrat))/2/nsa);//original version. averaged all subapertures
-				//real nea=sqrt(dsumsq(P(pistat->sanea,idtrat))/2)/(nsa);// /2 to separate x/y. nsa is outside of sqrt(). averging sa to get tip/tilt
-				//real nea=sqrt(dsumsq(P(pistat->sanea, idtrat)))/(nsa*2)*(nsa==1?2:5);// /2 to separate x/y. tt estimate 2 mode, ttf estimate 5 mode.
-				//real nea=sqrt(dsumsq(P(pistat->sanea,idtrat))/(2*(nsa==1?1:2.5)));// /2 to separate x/y. nsa is outside of sqrt(). averging sa to get tip/tilt
-				real nea=sqrt(dsumsq(P(pistat->sanea,idtrat))/(2*(nsa*nsa)));// /2 to separate x/y. nsa is outside of sqrt(). averging sa to get tip/tilt
-				real snr=sigma_theta/nea;
+				real nea2sum=0;//sum of the variance along x and y
+				for(int i=0; i<nsa*2; i++){
+					nea2sum+=P(nea, i);
+				}
+				real nea_tt=sqrt(nea2sum/(2*(nsa*nsa)));// /2 to separate x/y. nsa is outside of sqrt(). averging sa to get tip/tilt
+				real snr=sigma_theta/nea_tt;
 				P(pistat->snr,idtrat)=snr;
 				real snrmin=parms->skyc.multirate?P(parms->skyc.snrmin_fast, idtrat):parms->skyc.snrmin;
 				if(snr>=snrmin){
@@ -824,6 +830,7 @@ void free_pistat(pistat_s* pistat, int npistat, const parms_s* parms){
 		dcellfree(pistat[ipistat].gxs);
 		dcellfree(pistat[ipistat].gys);
 		dcellfree(pistat[ipistat].sanea);
+		dcellfree(pistat[ipistat].saneal);
 		dcellfree(pistat[ipistat].sanea0);
 		dfree(pistat[ipistat].scale);
 		dcellfree(pistat[ipistat].neaspec);

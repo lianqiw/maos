@@ -40,39 +40,3 @@ void psf2i0gxgy(dmat* i0, dmat* gx, dmat* gy, const dmat* psf, const dtf_t* dtf,
 	dtf_otf2i0g(i0, deriv?gx:NULL, deriv?gy:NULL, dtf, 0, 0, otf, 0, 1);
 	cfree(otf);
 }
-
-/**
-   Compute matched filter mtche and noise equivalent angle sanea (rms, x for all
-   subapertures followed by y) for each subaperture from i0, gx, gy with read out
-   noise rne and background bkgrnd.
-
-   @param[in,out] mtche Matched filter for each subaperture. Allocated if NULL.
-   @param[in,out] sanea Noise equivalent angle (rad), x for all subapertures followed by y. Allocated if NULL.
-   @param[in] i0 Pixel intensity for each subaperture.
-   @param[in] gx Gradient of i0 along x for each subaperture.
-   @param[in] gy Gradient of i0 along y for each subaperture.
-   @param[in] pixtheta Pixel size (rad).
-   @param[in] rne Read out noise.
-   @param[in] bkgrnd Background per pixel.
-   @param[in] cr Constraint flag passed to mtch().
-*/
-void genmtch(dcell** mtche, dmat** sanea,
-	dcell* i0, dcell* gx, dcell* gy, real pixtheta,
-	real rne, real bkgrnd, int cr){
-	const long nsa=i0->nx;
-	if(!*mtche){
-		*mtche=dcellnew(nsa, 1);
-	}
-	if(!*sanea){
-		*sanea=dnew(nsa*2, 1);
-	}
-	for(long isa=0; isa<nsa; isa++){
-		dmat* nea2=0;
-		mtch(&P(*mtche, isa), &nea2, P(i0, isa), P(gx, isa), P(gy, isa), 0, 0, 0,
-			bkgrnd, bkgrnd, rne, pixtheta, pixtheta, 0, 0, cr);
-	   /*Drop coupling in x/y gradients. */
-		P(*sanea,isa)=sqrt(P(nea2,0));
-		P(*sanea,isa+nsa)=sqrt(P(nea2,3));
-		dfree(nea2);
-	}
-}

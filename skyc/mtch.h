@@ -20,7 +20,4 @@
 #include "skyc.h"
 #include "types.h"
 void psf2i0gxgy(dmat *i0, dmat *gx, dmat *gy, const dmat *psf, const dtf_t *dtf, int deriv);
-void genmtch(dcell **mtche, dmat **sanea,
-	     dcell *i0, dcell *gx, dcell *gy, real pixtheta, 
-	     real rne, real bkgrnd, int cr);
 #endif

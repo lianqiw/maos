@@ -399,7 +399,7 @@ real average_powfs(dmat *vec, lmat *wfs, int replace){
    @param[in] gain Scaling factor.
 */
 void addlow2dm(dcell** dmval, const parms_t *parms, const recon_t *recon, const dcell* low_val, real gain){
-	if(parms->recon.split==2){
+	if(parms->recon.split==SPLIT_MVST){
 		dcellmm(dmval, recon->MVModes, low_val, "nn", gain);
 	}else{//ahst
 		dcellmm(dmval, recon->ngsmod->Modes, low_val, "nn", gain);

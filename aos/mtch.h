@@ -24,7 +24,7 @@
 #include "../math/mathdef.h"
 #include "shwfs.h"
 
-void mtch(dmat **mtche,   /**<[out] the matched filter*/
+void mtch(dmat **mtche,   /**<[out] the matched filter (3*npix: gradient x, y, and relative intensity)*/
 	  dmat **neaout,  /**<[out] the subaperture noise equivalent angle*/
 	  const dmat *i0, /**<[in] Averaged subaperture image*/
 	  const dmat *gx, /**<[in] derivative of i0 along x (r)*/

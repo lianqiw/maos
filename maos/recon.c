@@ -146,7 +146,7 @@ static void recon_split_lo(sim_t* simu){
 	const parms_t* parms=simu->parms;
 	const recon_t* recon=simu->recon;
 	const int isim=simu->reconisim;
-	if(parms->recon.split==2){
+	if(parms->recon.split==SPLIT_MVST){
 		if(!parms->gpu.tomo){
 			dcellmm(&simu->gngsmvst, recon->GXL, simu->opdr, "nn", 1./parms->sim.dtrat_lo);
 		}
@@ -161,7 +161,7 @@ static void recon_split_lo(sim_t* simu){
 		if(parms->sim.dtrat_lo!=parms->sim.dtrat_lofast&&(isim+1)%parms->sim.dtrat_lofast==0){
 			enRngs[1]=1;// Faster loop in Multi-rate control.
 			anyRngs++;
-			if(parms->recon.split==2){
+			if(parms->recon.split==SPLIT_MVST){
 				error("Multi-rate control for MVR is to be implemented\n");
 			}
 		}
@@ -171,7 +171,7 @@ static void recon_split_lo(sim_t* simu){
 		dcellzero(simu->Merr_lo);
 
 		switch(parms->recon.split){
-		case 1:	{//Low order NGS recon.
+		case SPLIT_AHST:	{//Low order NGS recon.
 			ngsmod_t* ngsmod=recon->ngsmod;
 			for(int iRngs=0; iRngs<2; iRngs++){
 				//For multi-rate control, iRngs=0 is slower loop (full reconstructor) and iRngs=1 is the faster loop (partial reconstructor)
@@ -223,7 +223,7 @@ static void recon_split_lo(sim_t* simu){
 			}
 		}//else: there is ideal NGS correction done in perfevl.
 		break;
-		case 2:{
+		case SPLIT_MVST:{
 			/*A separate integrator for low order is required. Use it to form error signal*/
 			dcelladd(&simu->gradlastol, 1, simu->gngsmvst, -1);
 			dcellzero(simu->gngsmvst);/*reset accumulation. */
@@ -533,10 +533,10 @@ void* reconstruct(sim_t* simu){
 				}
 		} else{
 			switch(parms->recon.alg){
-			case 0://MVR
+			case RECON_MVR://MVR
 				tomofit(&dmout, simu, gradin);//tomography and fitting.
 				break;
-			case 1://LSR
+			case RECON_LSR://LSR
 				if(simu->gradlastcl){
 #if USE_CUDA
 					if(parms->gpu.lsr){
@@ -573,7 +573,7 @@ void* reconstruct(sim_t* simu){
 			dcell* dmpsol;
 			if(parms->sim.idealtomo){
 				dmpsol=simu->dmpsol;
-			} else if(parms->sim.fuseint||parms->recon.split==1){
+			} else if(parms->sim.fuseint||parms->recon.split==SPLIT_AHST){
 				dmpsol=P(simu->wfspsol,P(parms->hipowfs,0));
 			} else{
 				warning_once("Temporary solution for MVST.\n");
@@ -585,7 +585,7 @@ void* reconstruct(sim_t* simu){
 			const int ipowfs=parms->wfs[iwfs].powfs;
 			if(parms->powfs[ipowfs].dither>1){
 				//multi-mode dithering for PWFS
-				if(parms->powfs[ipowfs].type==1&&simu->gradscale2&&P(simu->gradscale2, iwfs)){
+				if(parms->powfs[ipowfs].type==WFS_PY&&simu->gradscale2&&P(simu->gradscale2, iwfs)){
 					//const double gscale=P(P(simu->gradscale, iwfs),0);
 					int print=dither_due(simu->dither[iwfs], simu->wfsisim, DITHER_OGOUT)?1:0;
 					for(int idm=0; idm<parms->ndm; idm++){
@@ -617,7 +617,7 @@ void* reconstruct(sim_t* simu){
 				}
 			}
 		}
-		if(parms->recon.split==1){
+		if(parms->recon.split==SPLIT_AHST){
 			//AHST: NGS modes are controlled by the low order loop only. MVST
 			//keeps them as its low order loop corrects the residual of the LGS
 			//tomography (GXL*opdr is subtracted in recon_split_lo()).

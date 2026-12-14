@@ -58,7 +58,7 @@ void free_recon_moao(recon_t* recon, const parms_t* parms){
 void setup_recon_moao(recon_t* recon, const parms_t* parms){
 	const int nmoao=parms->nmoao;
 	if(nmoao==0) return;
-	if(parms->recon.alg!=0){
+	if(parms->recon.alg!=RECON_MVR){
 		error("Moao only works in recon.alg=0 mode MVR\n");
 	}
 	if(recon->moao){
@@ -182,7 +182,7 @@ void moao_recon(sim_t* simu){
 		if(parms->sim.closeloop){
 			if(parms->sim.fuseint){
 				dcellcp(&dmcommon, P(simu->dmint->mintc,0));
-				if(parms->recon.split==1){
+				if(parms->recon.split==SPLIT_AHST){
 					ngsmod_remove(simu, dmcommon);
 				}
 			} else{

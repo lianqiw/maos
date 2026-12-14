@@ -24,6 +24,7 @@
 #include <ctype.h>
 #include <limits.h>
 #include <fnmatch.h>
+#include <strings.h> //strncasecmp
 #include "readcfg.h"
 /**
    Routines to read .conf type config files. Each entry is composed of a key and
@@ -44,6 +45,7 @@ static int permissive(void){
 
 static void* MROOT=NULL;
 static void* MERGED=NULL;//the arrays of groups as read (see merged_add()), saved by close_config().
+static void* MENUM=NULL;//the names of the values of keys (see enum_add()).
 static char **file_keys=NULL;//the keys that give files loaded with a prefix (see open_config_prefix()).
 static int nfile_key=0;
 static char* default_config=NULL;
@@ -408,6 +410,10 @@ void erase_config(){
 	while(MERGED){
 		twalk(MERGED, delete_leaf);
 	}
+	delete_root=&MENUM;
+	while(MENUM){
+		twalk(MENUM, delete_leaf);
+	}
 	delete_root=NULL;
 	free_strarr(file_keys, nfile_key);
 	file_keys=NULL;
@@ -619,6 +625,136 @@ void close_config(const char* format, ...){
 }
 
 /**
+   Whether s starts with a name (a letter or _ followed by letters, digits, or
+   _) of length len.
+*/
+static int enum_isname(const char *s, size_t len){
+	if(!len||!(isalpha((unsigned char)s[0])||s[0]=='_')) return 0;
+	for(size_t i=1; i<len; i++){
+		if(!(isalnum((unsigned char)s[i])||s[i]=='_')) return 0;
+	}
+	return 1;
+}
+/**
+   Give names to the values of a key, from a line "key: name=value ..." (see
+   enums.conf, written by scripts/enums2conf.py from the enums of the code). A
+   name is then replaced by its value when the key is read (see enum_apply()).
+   The names of powfs.key also apply to powfs<i>.key. A later line for the same
+   key replaces the names.
+
+   @param[in] key The key.
+   @param[in] names The names and their integer values.
+*/
+static void enum_add(const char *key, const char *names){
+	char *table=(char *)calloc(strlen(names)+1, 1);
+	size_t n=0;
+	const char *p=names;
+	while(1){
+		while(isspace((unsigned char)p[0])||p[0]==',') p++;
+		if(!p[0]) break;
+		const char *eq=strchr(p, '=');
+		char *end=NULL;
+		if(eq) strtol(eq+1, &end, 10);
+		if(!eq||!enum_isname(p, eq-p)||end==eq+1||!(is_end(end[0])||isspace((unsigned char)end[0])||end[0]==',')){
+			error("%s: %s: entries must be name=integer.\n", key, names);
+			free(table);
+			return;
+		}
+		if(n) table[n++]=' ';
+		memcpy(table+n, p, end-p);
+		n+=end-p;
+		p=end;
+	}
+	STORE_T *store=mycalloc(1, STORE_T);
+	store->key=strdup(key);
+	store->data=table;
+	void *found=tfind(store, &MENUM, key_cmp);
+	if(found){
+		STORE_T *old=*(STORE_T **)found;
+		free(old->data); old->data=store->data;
+		free(store->key); free(store);
+	}else if(!tsearch(store, &MENUM, key_cmp)){
+		error("Error inserting to tree\n");
+	}
+}
+/**
+   Find the names of the values of a key (see enum_add()).
+
+   @param[in] key The key. For powfs<i>.key, those of powfs.key are used.
+   @return The names as name=value separated by space, or NULL if the key has none.
+*/
+static const char *enum_table(const char *key){
+	if(!MENUM) return NULL;
+	char key2[512];
+	const char *p=key;
+	while(isalpha((unsigned char)p[0])) p++;
+	const char *q=p;
+	while(isdigit((unsigned char)q[0])) q++;
+	if(q>p&&q[0]=='.'){
+		snprintf(key2, sizeof(key2), "%.*s%s", (int)(p-key), key, q);
+	}else{
+		strscpy(key2, key, sizeof(key2));
+	}
+	STORE_T tmp;
+	tmp.key=key2;
+	void *found=tfind(&tmp, &MENUM, key_cmp);
+	return found?(*(STORE_T **)found)->data:NULL;
+}
+/**
+   Replace the names in the value of a record by their values (see enum_add()),
+   which is done when it is read. Names are matched ignoring case. A name that
+   is not given for the key is an error, except inf and nan.
+
+   @param[in,out] store The record.
+*/
+static void enum_apply(STORE_T *store){
+	if(!store||!store->data||!mystrcmp(store->data, "ref:")) return;
+	const char *data=store->data;
+	const char *p=data;
+	while(p[0]&&!isalpha((unsigned char)p[0])&&p[0]!='_') p++;
+	if(!p[0]) return;//no names
+	const char *table=enum_table(store->key);
+	if(!table) return;
+	char *out=(char *)malloc(strlen(data)*12+1);//a name has at least one character, and a value of int at most 11.
+	size_t n=0;
+	for(size_t i=0; data[i];){
+		const char c=data[i];
+		if((isalpha((unsigned char)c)||c=='_')&&!(i>0&&(isalnum((unsigned char)data[i-1])||data[i-1]=='_'||data[i-1]=='.'))){
+			size_t len=1;
+			while(isalnum((unsigned char)data[i+len])||data[i+len]=='_') len++;
+			const char *val=NULL;
+			size_t nval=0;
+			if(len==3&&(!strncasecmp(data+i, "inf", 3)||!strncasecmp(data+i, "nan", 3))){
+				val=data+i; nval=3;
+			}else{
+				for(const char *t=table; t[0]&&!val;){
+					const char *eq=strchr(t, '=');
+					const char *end=strchr(eq, ' ');
+					if(!end) end=eq+strlen(eq);
+					if((size_t)(eq-t)==len&&!strncasecmp(t, data+i, len)){
+						val=eq+1; nval=end-val;
+					}
+					t=end[0]?end+1:end;
+				}
+			}
+			if(!val){
+				error("%s=%s: %.*s is not a valid name. Use one of %s, or a number.\n", store->key, data, (int)len, data+i, table);
+				free(out);
+				return;
+			}
+			memcpy(out+n, val, nval);
+			n+=nval;
+			i+=len;
+		}else{
+			out[n++]=c;
+			i++;
+		}
+	}
+	out[n]='\0';
+	free(store->data);
+	store->data=out;
+}
+/**
    An entry of a file named by a key (prefixed, e.g., powfs0.llt.focus from
    llt_CL.conf of powfs0.fnllt) replaces old, which is set before that key: the
    file is read at the place of the key. An error if old has the same level
@@ -656,6 +792,7 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 	if(!changes_loaded){//on first call, load changes.conf
 		changes_loaded=1;
 		open_config_full("changes.conf", NULL, -1, 0, 0);
+		open_config_full("enums.conf", NULL, -1, 0, 0);
 	}
 	FILE* fd=NULL;
 	char* config_file=NULL;
@@ -705,8 +842,8 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 	}
 	if(prefix){
 		info("%s loaded with prefix %s\n", config_file, prefix);
-	}else if(!strcmp(config_in, "changes.conf")){
-		dbg("Loaded change records from changes.conf\n");
+	}else if(!strcmp(config_in, "changes.conf")||!strcmp(config_in, "enums.conf")){
+		dbg("Loaded %s\n", config_in);
 	}else{
 		info_once("Loaded configurations:\n");
 		if(level<5 && fd){
@@ -786,6 +923,15 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 			continue;
 		}
 		char* eql=strchr(ssline, '=');
+		char* colon=strchr(ssline, ':');
+		if(eql&&colon&&colon<eql&&!prefix){//key: name=value ... gives names to values (see enum_add())
+			colon[0]='\0';
+			char *key=ssline;
+			strtrim(&key);
+			enum_add(key, colon+1);
+			ssline[0]='\0';
+			continue;
+		}
 		if(!eql){//no equal sign
 			if(strlen(ssline)>2 && ssline[0]=='_'&&ssline[1]=='_'){
 				/*if(!strcmp(ssline, "__reset__")){
@@ -1215,6 +1361,7 @@ static const STORE_T* getrecord(char* key, int mark){
 			(*(STORE_T**)found)->flag=1;
 			nused++;
 		}
+		enum_apply(*(STORE_T**)found);
 		const char* data=(*(STORE_T**)found)->data;
 		if(!mystrcmp(data, "ref:")){
 			//This key references another key's value
@@ -1451,6 +1598,7 @@ static char *getrecord_block(const char *key, int mark, int *found, int isstr){
 	tmp.key=keyb;
 	void *found_base=tfind(&tmp, &MROOT, key_cmp);
 	const STORE_T *base=found_base?*(STORE_T **)found_base:NULL;
+	enum_apply((STORE_T *)base);
 	const char *bdata=base?base->data:NULL;
 	char *bref=NULL;
 	if(bdata&&!mystrcmp(bdata, "ref:")){//the value of another key, which may also be assembled

@@ -222,7 +222,11 @@ void setup_recon_saneai(recon_t* recon, const parms_t* parms, const powfs_t* pow
 							P(sanea0, isa, iy)=INFINITY;
 						}
 					}
+					int nzero=0;//an NEA of 0 marks a subaperture without signal (from mtch()), which is not used (nea_inv())
 					for(int iy=0; iy<ng; iy++){
+						if(!P(sanea0, isa, iy)) nzero++;
+					}
+					for(int iy=0; iy<ng&&nzero<ng; iy++){//neaextra and neamin would give it a weight
 						if((P(sanea0, isa, iy)+=neaextra2)<neamin2){
 							P(sanea0, isa, iy)=neamin2;
 						}
@@ -442,10 +446,10 @@ void setup_recon_update_cn2(recon_t* recon, const parms_t* parms){
 		gpu_update_recon_cn2(parms, recon);
 	}
 #endif
-	if(parms->tomo.alg==1&&!parms->tomo.assemble){/*no need to do anything */
+	if(parms->tomo.alg==ALG_CG&&!parms->tomo.assemble){/*no need to do anything */
 		return;
 	}
-	if(parms->tomo.cxxalg==0&&recon->L2save){
+	if(parms->tomo.cxxalg==CXX_BIHARMONIC&&recon->L2save){
 	/*Need to adjust RLM with the new L2. */
 		dspcell* RLM=(dspcell*)recon->RL.M/*PDSPCELL*/;
 		const int npsr=recon->npsr;
@@ -465,17 +469,17 @@ void setup_recon_update_cn2(recon_t* recon, const parms_t* parms){
 		}
 	}
 
-	if(parms->tomo.alg==0||parms->tomo.alg==2){
+	if(parms->tomo.alg==ALG_CBS||parms->tomo.alg==ALG_SVD){
 	/*We need cholesky decomposition in CBS or MVST method. */
 		if(!parms->tomo.bgs){/*Full Matrix */
-			muv_direct_prep(&(recon->RL), (parms->tomo.alg==2)*parms->tomo.svdthres);
+			muv_direct_prep(&(recon->RL), (parms->tomo.alg==ALG_SVD)*parms->tomo.svdthres);
 		} else{/*BGS */
-			muv_direct_diag_prep(&(recon->RL), (parms->tomo.alg==2)*parms->tomo.svdthres);
+			muv_direct_diag_prep(&(recon->RL), (parms->tomo.alg==ALG_SVD)*parms->tomo.svdthres);
 		}
 		print_mem("After cholesky/svd");
 	}
 
-	if(parms->recon.split==2){
+	if(parms->recon.split==SPLIT_MVST){
 		setup_recon_mvst(recon, parms);
 	}
 #if USE_CUDA
@@ -497,7 +501,7 @@ void setup_recon_update_cn2(recon_t* recon, const parms_t* parms){
 static void
 setup_recon_focus(recon_t* recon, const parms_t* parms){
 	if(parms->nlgspowfs){
-		if(parms->recon.split==2&&parms->sim.mffocus){//For MVST.
+		if(parms->recon.split==SPLIT_MVST&&parms->sim.mffocus){//For MVST.
 			dmat* GMGngs=NULL;
 			dcell* GMngs=dcellnew(1, parms->nwfs);
 			/*Compute focus reconstructor from NGS Grads. fuse grads
@@ -599,10 +603,10 @@ void setup_recon_control(recon_t* recon, const parms_t* parms, const powfs_t* po
 			}
 		} else{
 			switch(parms->recon.alg){
-			case 0:
+			case RECON_MVR:
 				setup_recon_tomo(recon, parms, powfs);
 				break;
-			case 1:
+			case RECON_LSR:
 				setup_recon_lsr(recon, parms);
 				break;
 			default:
@@ -616,7 +620,7 @@ void setup_recon_control(recon_t* recon, const parms_t* parms, const powfs_t* po
 	}
 	if(parms->recon.split){/*split tomography */
 		ngsmod_setup(parms, recon);
-		if(parms->recon.split==2&&parms->recon.alg==RECON_MVR){/*Need to be after fit */
+		if(parms->recon.split==SPLIT_MVST&&parms->recon.alg==RECON_MVR){/*Need to be after fit */
 			setup_recon_mvst(recon, parms);
 		}
 	}
@@ -763,7 +767,7 @@ void free_recon_unused(const parms_t* parms, recon_t* recon){
 	/* Free arrays that will no longer be used after reconstruction setup is done. */
 	dspcellfree(recon->sanea);
 	dspcellfree(recon->saneal);
-	if(!(parms->tomo.assemble&&parms->tomo.alg==1)&&!parms->cn2.tomo&&!parms->tomo.bgs){
+	if(!(parms->tomo.assemble&&parms->tomo.alg==ALG_CG)&&!parms->cn2.tomo&&!parms->tomo.bgs){
 	/*We no longer need RL.M,U,V */
 		cellfree(recon->RL.M);
 		dcellfree(recon->RL.U);
@@ -776,7 +780,7 @@ void free_recon_unused(const parms_t* parms, recon_t* recon){
 		dcellfree(recon->PTTF);
 	}
 
-	if(parms->tomo.alg==1){
+	if(parms->tomo.alg==ALG_CG){
 		muv_direct_free(&recon->RL);
 	}
 
@@ -790,7 +794,7 @@ void free_recon_unused(const parms_t* parms, recon_t* recon){
 	dspcellfree(recon->GX);
 	dspcellfree(recon->GXtomo);/*we use HXWtomo instead. faster */
 	dspcellfree(recon->GXhi);/*we use HXWtomo instead. faster */
-	if(!(parms->cn2.tomo&&parms->recon.split==2)){/*mvst needs GXlo when updating. */
+	if(!(parms->cn2.tomo&&parms->recon.split==SPLIT_MVST)){/*mvst needs GXlo when updating. */
 		dspcellfree(recon->GXlo);
 	}
 	if(parms->tomo.square&&!parms->dbg.tomo_hxw&&recon->RR.M){

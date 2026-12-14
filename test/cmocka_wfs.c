@@ -1184,10 +1184,19 @@ static void mtch_apply(real g[2], const dmat *mtche, const dmat *i0){
 		g[1]+=P(mtche, 1, i)*P(i0, i);
 	}
 }
+/*The intensity relative to i0 estimated by the third row of the matched filter.*/
+static real mtch_intensity(const dmat *mtche, const dmat *i0){
+	real ii=0;
+	for(long i=0; i<PN(i0); i++){
+		ii+=P(mtche, 2, i)*P(i0, i);
+	}
+	return ii;
+}
 /**
    shwfs_grad(): CoG and correlation measure the shift of a Gaussian spot,
-   radial pixels rotate the gradients, vignetted subapertures are skipped, and
-   CoG with sigmatch=0 is linear in the intensity.
+   radial pixels rotate the gradients, vignetted subapertures are skipped, CoG
+   with sigmatch=0 is linear in the intensity, and the matched filter with
+   sigmatch=1 does not depend on the intensity.
 */
 static void wfs_shwfs_grad(void **state){
 	(void)state;
@@ -1250,6 +1259,27 @@ static void wfs_shwfs_grad(void **state){
 	shwfs_grad(&grad2, ints2, &cfg);
 	dscale(grad1, 2);
 	assert_dmat_near(grad2, grad1, 1e-12*pixtheta);
+	/*matched filter with sigmatch=1: normalized by the intensity of each
+	  subaperture estimated by the third row, so independent of the image scale*/
+	{
+		dcell *mi0=dcellnew(nsa, 1), *mgx=dcellnew(nsa, 1), *mgy=dcellnew(nsa, 1);
+		for(long isa=0; isa<nsa; isa++){
+			mkspot(&P(mi0, isa), &P(mgx, isa), &P(mgy, isa), nx, 1.5, 0, 0, 100, pixtheta);
+		}
+		shwfs_model_t mmodel={0};
+		det.rne=1;
+		mtch_cell(&mmodel.mtche, NULL, &mmodel.i0sum, &mmodel.i0sumsum, mi0, mgx, mgy, &det, 0, 0, 1);
+		shwfs_grad_cfg_t mcfg={.type=PTYPE_MF, .saa=saa, .det=&det, .model=&mmodel, .sigmatch=1};
+		shwfs_grad(&grad1, ints, &mcfg);
+		shwfs_grad(&grad2, ints2, &mcfg);
+		assert_dmat_near(grad2, grad1, 1e-10*pixtheta);
+		for(long isa=0; isa<nsa; isa++){//small shifts are measured
+			assert_float_equal(P(grad1, isa), sx[isa]*pixtheta, 0.2*pixtheta);
+			assert_float_equal(P(grad1, isa+nsa), sy[isa]*pixtheta, 0.2*pixtheta);
+		}
+		dcellfree(mi0); dcellfree(mgx); dcellfree(mgy);
+		dcellfree(mmodel.mtche); dfree(mmodel.i0sum); dfree(mmodel.i0sumsum);
+	}
 	dfree(grad); dfree(grad1); dfree(grad2); dcellfree(srot); dfree(saa);
 	dcellfree(ints); dcellfree(ints2); dcellfree(i0);
 }
@@ -1257,7 +1287,8 @@ static void wfs_shwfs_grad(void **state){
    mtch(): the matched filter maps gx, gy to unit x/y responses and i0 (plus
    background) to zero; it estimates small shifts; NEA equals the inverse
    Fisher matrix block; constraint columns map shifted images to +/-1 pixel;
-   qe, background, rotation, FFT derivative and negative pixels.
+   the third row gives the intensity relative to i0; qe, background, rotation,
+   FFT derivative and negative pixels.
 */
 static void wfs_mtch(void **state){
 	(void)state;
@@ -1269,7 +1300,7 @@ static void wfs_mtch(void **state){
 	const real rne=3, bkgrnd=10, bkgrndc=9;
 	dmat *mt=NULL, *nea=NULL;
 	mtch(&mt, &nea, i0, gx, gy, NULL, NULL, NULL, bkgrnd, bkgrndc, rne, pixtheta, pixtheta, 0, 0, 0);
-	assert_int_equal(NX(mt), 2);
+	assert_int_equal(NX(mt), 3);
 	assert_int_equal(NY(mt), nx*nx);
 	real g[2];
 	mtch_apply(g, mt, gx);
@@ -1280,6 +1311,13 @@ static void wfs_mtch(void **state){
 	dmat *ib=ddup(i0); dadds(ib, bkgrnd-bkgrndc);
 	mtch_apply(g, mt, ib);
 	assert_float_equal(g[0], 0, 10*TEPS); assert_float_equal(g[1], 0, 10*TEPS);
+	/*The third row: relative intensity 1 for the image at zero shift, scaling with
+	  the image (with the residual background), and 0 for the derivatives.*/
+	assert_float_equal(mtch_intensity(mt, ib), 1, 1e3*TEPS);
+	dscale(ib, 2);
+	assert_float_equal(mtch_intensity(mt, ib), 2, 2e3*TEPS);
+	assert_float_equal(mtch_intensity(mt, gx)*pixtheta, 0, 1e3*TEPS);
+	assert_float_equal(mtch_intensity(mt, gy)*pixtheta, 0, 1e3*TEPS);
 	dfree(ib);
 	/*small shift is measured (no residual background)*/
 	{
@@ -1390,6 +1428,8 @@ static void wfs_mtch(void **state){
 		dadds(sh, bkgrnd-bkgrndc);
 		mtch_apply(g, mt2, sh);
 		assert_float_equal(g[0], pixtheta, 1000*TEPS*pixtheta); assert_float_equal(g[1], 0, 1000*TEPS*pixtheta);
+		/*the shifted copies of i0 also carry the intensity*/
+		assert_float_equal(mtch_intensity(mt2, sh), 1, 1e3*TEPS);
 		dfree(sh); dfree(mt2);
 	}
 	/*radial gradients with pixel rotation: output rotated to x/y*/
@@ -1457,7 +1497,8 @@ static void wfs_fft_derivative(void **state){
 }
 /**
    mtch_cell(): per subaperture matched filter and NEA; dim subapertures are
-   disabled; sigratio scales NEA; sums of intensity; automatic constraint.
+   kept with a larger NEA; sigratio scales NEA; sums of intensity; automatic
+   constraint.
 */
 static void wfs_mtch_cell(void **state){
 	(void)state;
@@ -1480,8 +1521,8 @@ static void wfs_mtch_cell(void **state){
 		assert_float_equal(P(i0sum, isa), dsum(P(i0s, isa)), 1e-10);
 	}
 	assert_float_equal(P(i0sumsum, 0), dsum(i0sum), 1e-8);
-	/*bright subapertures: unit response; NEA from mtch*/
-	for(long isa=0; isa<2; isa++){
+	/*all subapertures, also the dim one: unit response; NEA from mtch*/
+	for(long isa=0; isa<nsa; isa++){
 		real g[2];
 		mtch_apply(g, P(mtche, isa), P(gxs, isa));
 		assert_float_equal(g[0], 1, 1e-8);
@@ -1494,9 +1535,17 @@ static void wfs_mtch_cell(void **state){
 	}
 	/*broader spot has larger NEA*/
 	assert_true(P(P(sanea, 0), 1, 0)>P(P(sanea, 0), 0, 0));
-	/*dim subaperture is disabled*/
-	assert_float_equal(P(P(sanea, 0), 2, 0), 0, 0);
-	assert_float_equal(dabsmax(P(mtche, 2)), 0, 0);
+	/*dim subaperture is kept, with a larger NEA*/
+	assert_true(P(P(sanea, 0), 2, 0)>10*P(P(sanea, 0), 0, 0));
+	/*a subaperture without signal has a zero filter and NEA (not NaN), which marks it as unused*/
+	{
+		dmat *z0=dnew(nx, nx), *zx=dnew(nx, nx), *zy=dnew(nx, nx);
+		dmat *zmt=NULL, *znea=NULL;
+		mtch(&zmt, &znea, z0, zx, zy, NULL, NULL, NULL, 0, 0, 1, pixtheta, pixtheta, 0, 0, 0);
+		assert_float_equal(dabsmax(zmt), 0, 0);
+		assert_float_equal(dabsmax(znea), 0, 0);
+		dfree(z0); dfree(zx); dfree(zy); dfree(zmt); dfree(znea);
+	}
 	/*sigratio scales NEA, auto constraint, rotation*/
 	dcell *sanea2=NULL;
 	dcell *pixrots=dcellnew(1, 1); P(pixrots, 0)=dnew(nsa, 1);

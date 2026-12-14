@@ -91,7 +91,7 @@ curecon_t::curecon_t(const parms_t* parms, recon_t* recon)
 	if(parms->recon.alg==RECON_MVR&&!(parms->recon.mvm&&parms->load.mvm)){
 		grid=new curecon_geom(parms, recon);//does not change
 	}
-	if(parms->recon.split==2){//mvst
+	if(parms->recon.split==SPLIT_MVST){//mvst
 		cp2gpu(GXL, recon->GXL);
 	}
 	init_mvm(parms, recon);
@@ -225,7 +225,7 @@ void curecon_t::init_tomo(const parms_t*parms, recon_t*recon){
 			break;
 		case ALG_CG:
 			RL=dynamic_cast<cusolve_cg*>(RR);
-			if(parms->tomo.precond==1){
+			if(parms->tomo.precond==PCG_FD){
 				if(parms->tomo.square){
 					(dynamic_cast<cusolve_cg*>(RR))->precond=new cufdpcg_t(recon->fdpcg, grid->npsr, grid->xnx, grid->xny);
 				}else{
@@ -350,7 +350,7 @@ void curecon_t::update_cn2(const parms_t* parms, recon_t* recon){
 	if(_RR&&_RR!=_RL){
 		_RR->update(&op);
 	}
-	if(parms->tomo.precond==1&&_RL){
+	if(parms->tomo.precond==PCG_FD&&_RL){
 		_RL->update_fdpcg(recon->fdpcg);
 	}
 }
@@ -552,7 +552,7 @@ void curecon_t::tomo_test(sim_t* simu){
 		writebin(lc, "CPU_TomoL");
 		muv(&lc, &recon->RL, rhsc, -1);
 		writebin(lc, "CPU_TomoL2");
-		if(parms->tomo.precond==1){
+		if(parms->tomo.precond==PCG_FD){
 			dcell* lp=NULL;
 			fdpcg_precond(&lp, recon, rhsc);
 			writebin(lp, "CPU_TomoP");
@@ -581,7 +581,7 @@ void curecon_t::tomo_test(sim_t* simu){
 		CUDA_SYNC_STREAM;//check for errors
 		RL2->L(lg, 1, rhsg, -1, stream);
 		cuwrite(lg, stream, "GPU_TomoL2");
-		if(parms->tomo.precond==1){
+		if(parms->tomo.precond==PCG_FD){
 			RL2=dynamic_cast<cusolve_cg*>(RL);
 			curcell lp;
 			RL2->Pre(lp, rhsg, stream);

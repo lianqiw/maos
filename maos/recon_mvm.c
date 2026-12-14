@@ -38,7 +38,7 @@ static void
 setup_recon_lsr_mvm(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 	info("Assembling LSR MVM in CPU\n");
 	dcell* MVM=NULL;
-	if(recon->LR.Mfun||parms->lsr.alg==1){
+	if(recon->LR.Mfun||parms->lsr.alg==ALG_CG){
 	/*
 	  First create an identity matrix. then solve each column one by one.
 	*/

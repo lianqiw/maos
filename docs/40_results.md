@@ -442,7 +442,7 @@ File name | Description
 `powfs0_i0`           |The subaperture time averaged image for matched filter
 `powfs0_gx`           |The pixel by pixel x gradient of i0
 `powfs0_gy`           |The pixel by pixel y gradient of i0
-`powfs0_mtche`        |The matched filter gradient estimator
+`powfs0_mtche`        |The matched filter gradient estimator (3 x npix per subaperture: x, y, and the relative intensity)
 `powfs0_sanea`        |The subaperture noise equivalent angle (NEA) covariance in \f$rad^2\f$
 
 \section telemetry Telemetry Data

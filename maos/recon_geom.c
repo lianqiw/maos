@@ -244,7 +244,7 @@ setup_recon_xloc(recon_t* recon, const parms_t* parms){
 		/*FFT in FDPCG prefers power of 2 dimensions. for embeding and fast FFT*/
 		if(parms->tomo.nxbase){
 			nin0=parms->tomo.nxbase;
-		} else if(parms->tomo.precond==1||parms->tomo.square==2){
+		} else if(parms->tomo.precond==PCG_FD||parms->tomo.square==2){
 			/*same square grid dimension in meter on all layers.*/
 			long nxmin=LONG_MAX, nymin=LONG_MAX;
 			long nxmax=0, nymax=0;
@@ -261,7 +261,7 @@ setup_recon_xloc(recon_t* recon, const parms_t* parms){
 				if(nxmin>nxi) nxmin=nxi;
 				if(nymin>nyi) nymin=nyi;
 			}
-			if(parms->tomo.precond==1){
+			if(parms->tomo.precond==PCG_FD){
 				/*FFT grid Must be at least 1.5 times the smallest (on pupil) to avoid
 			 		* severe aliasing penalty*/
 				long nx=MAX(nxmax, nxmin*1.5);
@@ -505,20 +505,20 @@ setup_recon_amod(recon_t* recon, const parms_t* parms){
 	for(int idm=0; idm<ndm; idm++){
 		const long nloc=P(recon->aloc, idm)->nloc;
 		switch(parms->recon.modal){
-		case -2: {//dummy modal control, emulating zonal mode with identity modal matrix
+		case MODAL_IDENTITY: {//dummy modal control, emulating zonal mode with identity modal matrix
 			P(recon->amod, idm, idm)=dnew(nloc, nloc);
 			real val=sqrt(nloc);
 			daddI(P(recon->amod, idm, idm), val);
 			dadds(P(recon->amod, idm, idm), -val/nloc);
 		}
 			   break;
-		case -1://zernike
+		case MODAL_ZERNIKE://zernike
 		{
 			int rmax=floor((sqrt(1+8*nloc)-3)*0.5);
 			P(recon->amod, idm, idm)=zernike(P(recon->aloc, idm), 0, 0, rmax, 0);
 		}
 		break;
-		case 1://Karhunen loeve. Don't limit number of modes here to make caching of G_M right.
+		case MODAL_KL://Karhunen loeve. Don't limit number of modes here to make caching of G_M right.
 			P(recon->amod, idm, idm)=kl_vonkarman(P(recon->aloc, idm), idm==parms->idmground?0:1, parms->atmr.L0);
 			break;
 		default:
@@ -567,7 +567,7 @@ void setup_recon_HXW(recon_t* recon, const parms_t* parms, mapcell *atm){
 		for(int iwfsr=0; iwfsr<nwfsr; iwfsr++){
 			int ipowfs=parms->wfsr[iwfsr].powfs;
 			int shwfs=parms->powfs[ipowfs].type==WFS_SH;
-			if(parms->powfs[ipowfs].skip==2 || (parms->recon.split!=2&&parms->powfs[ipowfs].skip==1)){
+			if(parms->powfs[ipowfs].skip==2 || (parms->recon.split!=SPLIT_MVST&&parms->powfs[ipowfs].skip==1)){
 				//don't need HXW for low order wfs that does not participate in tomography.
 				continue;
 			}
@@ -874,8 +874,8 @@ void setup_recon_GA(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 		toc2("GA");
 	}
 	if(parms->recon.modal){
-		//limit the number of modes
-		for(int idm=0; idm<ndm; idm++){
+		//limit the number of modes, but not of the identity modes, whose order is that of the actuators
+		for(int idm=0; idm<ndm&&parms->recon.modal!=MODAL_IDENTITY; idm++){
 			real nmod=parms->dm[idm].nmod;
 			if(nmod>0 && nmod<2){
 				nmod=round(nmod*abs2(parms->aper.d/P(recon->aloc, idm)->dx)*0.25*M_PI);
@@ -982,7 +982,7 @@ setup_recon_GX(recon_t* recon, const parms_t* parms){
 				}	
 				P(recon->GXtomo, iwfs, ips)=dspref(P(recon->GX, iwfs, ips));
 			}
-			if(parms->recon.split==2 && 
+			if(parms->recon.split==SPLIT_MVST && 
 				(parms->powfs[ipowfs].lo ||(parms->nlopowfs==0&&!parms->powfs[ipowfs].trs))){
 			 	/*for low order wfs or extracted t/t for high order ngs wfs. used by MVST*/
 				P(recon->GXlo, iwfs, ips)=dspref(P(recon->GX, iwfs, ips));
@@ -1195,7 +1195,7 @@ void setup_recon_dither_dm(recon_t* recon, const powfs_t* powfs, const parms_t* 
 					if (dither_nd==1){//single mode dithering uses zernike mode
 						dither_m=zernike(P(recon->aloc, idm), 0, 0, 0, -dither_mode);
 						dscale(dither_m, dither_amp);
-						if(parms->powfs[ipowfs].type==1){//PWFS
+						if(parms->powfs[ipowfs].type==WFS_PY){
 							dfree(grad);
 							grad=pywfs_mkg(powfs[ipowfs].pywfs, P(recon->aloc, idm),
 								parms->recon.distortion_dm2wfs[iwfs+idm*parms->nwfs],

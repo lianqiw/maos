@@ -288,6 +288,12 @@ be in the form `wfs.thetax=value`.
   `sim.aplo=ref:sim.aphi`.
 - Numbers can be written as simple expressions without spaces, such as `1/600`,
   `0.5*2`, or `30+5`. `inf` and `nan` are accepted.
+- Keys whose values are choices accept names in place of the numbers, e.g.,
+  `powfs.type=py` (pyramid WFS) or `powfs.type=[sh py]`, `recon.split=ahst`,
+  or `tomo.alg=cg`. The names, matched ignoring case, are listed in
+  `config/maos/enums.conf` (\ref enums), which is generated from the code and
+  loaded automatically; numbers still work. A line `key: name=value ...` there
+  gives the names of the values of a key (also for `powfs<i>.key`).
 - Numerical arrays are enclosed in `[]` with entries separated by spaces or
   commas: `[1 2 3]` or `[1, 2, 3]`.
   - `n@m` repeats the number `n` `m` times: `[0.5@3]` is `[0.5 0.5 0.5]`.
@@ -308,7 +314,7 @@ be in the form `wfs.thetax=value`.
   blocks, one per type:
   ```
   powfs.new=shngs       #starts a type (the name is used in messages)
-  powfs.type=0          #required in each type (no default)
+  powfs.type=sh         #required in each type (no default)
   powfs.dsa=0           #the value of this type
   powfs.wvl=[0.7e-6]    #several values (powfs.nwvl) of this type
   powfs.nwfs=1
@@ -584,7 +590,7 @@ describes it.
 | `llt` | \ref llt_CL, \ref llt_SL | laser launch telescope and sodium layer: `llt.d`, `llt.ox`, `llt.oy`, `llt.fnprof`, `llt.fnrange` |
 | `evl` | \ref sim, `evl_*.conf` | `evl.thetax`, `evl.thetay`, `evl.wt`, `evl.fov`, `evl.wvl`, `evl.psfmean`, `evl.psfisim`, `evl.isim`, `evl.psfsize`, `evl.psfcrop`, `evl.psfgridsize` |
 | `fit` | \ref recon, `fit_*.conf` | `fit.thetax`, `fit.thetay`, `fit.wt`, `fit.fov`, `fit.alg`, `fit.actslave` |
-| `recon`, `tomo`, `lsr` | \ref recon | `recon.alg` (0: MVR, 1: LSR), `recon.split` (1), `recon.glao`, `recon.mvm`, `recon.modal`, `recon.psd`, `tomo.alg`, `tomo.precond`, `tomo.maxit`, `lsr.alg`, `lsr.actslave` |
+| `recon`, `tomo`, `lsr` | \ref recon | `recon.alg` (mvr, lsr), `recon.split` (ahst), `recon.glao`, `recon.mvm`, `recon.modal`, `recon.psd`, `tomo.alg`, `tomo.precond`, `tomo.maxit`, `lsr.alg`, `lsr.actslave` |
 | `ncpa` | \ref sim | `ncpa.surf`, `ncpa.calib` (1), `ncpa.thetax`, `ncpa.thetay` |
 | `moao` | \ref sim | `moao.dx`, `moao.gdm`, `evl.moao`, `powfs.moao` |
 | `gpu` | \ref sim | `gpu.wfs`, `gpu.evl`, `gpu.tomo`, `gpu.fit`, `gpu.lsr`, `gpu.psf`, `gpu.moao`, `gpu.mvmstream` (see \ref sect-run-gpu) |

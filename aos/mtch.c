@@ -86,10 +86,18 @@ void addvec(real* restrict out, real alpha, const real* restrict in, long N, rea
    i0g=[gx gy i0 (shifted i0)] is inverted with noise weighting
    1/(rne^2+bkgrnd+i0) (QE aware) by weighted pseudo inverse, and i0m selects
    (and for the constraint, combines) the rows that give tx and ty. The NEA is
-   mtche*diag(noise variance)*mtche'. If radgx and pixrot are set, the filter
-   and NEA are rotated from r/a to x/y.
+   mtche*diag(noise variance)*mtche' of these two rows. If radgx and pixrot
+   are set, the filter and NEA are rotated from r/a to x/y.
 
-   @param[out] mtche The matched filter (2*npix). Allocated if NULL. Can be NULL to skip.
+   The third row gives the intensity of an image relative to i0, 1+c, from the
+   coefficients of i0 and its shifted copies. As the gradients estimated by the
+   first two rows scale with the intensity, they are divided by it to normalize
+   each subaperture (sigmatch=1). Being the noise weighted fit, it is less noisy
+   than the sum of the pixels, which includes the read noise of the pixels
+   without signal.
+
+   @param[out] mtche The matched filter (3*npix): gradient along x, y, and the
+   relative intensity. Allocated if NULL. Can be NULL to skip.
    @param[out] neaout The subaperture noise equivalent angle squared (2x2). Can be NULL to skip.
    @param[in] i0 Averaged subaperture image.
    @param[in] gx Derivative of i0 along x (r). If NULL, gx and gy are computed by FFT.
@@ -118,11 +126,11 @@ void mtch(dmat** mtche, dmat** neaout, const dmat* i0, const dmat* gx, const dma
 	int mtchcrx=0;
 	int mtchcry=0;
 
-	if(cr==1||cr==2){
+	if(cr==MTCHCR_BOTH||cr==MTCHCR_X){
 		mtchcrx=nmod;
 		nmod+=2;
 	}
-	if(cr==1||cr==3){
+	if(cr==MTCHCR_BOTH||cr==MTCHCR_Y){
 		mtchcry=nmod;
 		nmod+=2;
 	}
@@ -189,36 +197,54 @@ void mtch(dmat** mtche, dmat** neaout, const dmat* i0, const dmat* gx, const dma
 	}
 
 	dmat* tmp=dpinv(i0g, wt);
-	dmat* mtche0=0;
-	if(!mtche) mtche=&mtche0;
-	dmm(mtche, 0, i0m, tmp, "nn", 1);
+	dmat* mtchg=0;//the two gradient rows
+	dmm(&mtchg, 0, i0m, tmp, "nn", 1);
+	if(mtche){//the relative intensity from the coefficients of i0 and its shifted copies
+		if(!*mtche){
+			*mtche=dnew(3, i0n);
+		}else if(NX(*mtche)!=3||NY(*mtche)!=i0n){
+			error("mtche is %ldx%ld, expect 3x%ld.\n", NX(*mtche), NY(*mtche), i0n);
+		}
+		for(long i=0; i<i0n; i++){
+			real ii=P(tmp, 2, i)*kpx;
+			if(mtchcrx) ii+=(P(tmp, mtchcrx, i)+P(tmp, mtchcrx+1, i))*kpx;
+			if(mtchcry) ii+=(P(tmp, mtchcry, i)+P(tmp, mtchcry+1, i))*kpy;
+			P(*mtche, 2, i)=ii;
+		}
+	}
 	dfree(tmp);
 
 	for(long i=0; i<i0n; i++){/*noise weighting. */
 		P(wt,i)=1./P(wt,i);
 	}
-	dmat* nea2=dtmcc(*mtche, wt);
+	dmat* nea2=dtmcc(mtchg, wt);
 
 	if(radgx&&pixrot){
 	//Rotate mtched filter to x/y
-		drotvect(*mtche, pixrot);
+		drotvect(mtchg, pixrot);
 		//Rotate NEA to (x/y)
 		if(neaout) drotcov(neaout, nea2, pixrot);
 	} else{//Already in x/y
 		if(neaout) dcp(neaout, nea2);
 	}
 	dfree(nea2);
+	if(mtche){
+		for(long i=0; i<i0n; i++){
+			P(*mtche, 0, i)=P(mtchg, 0, i);
+			P(*mtche, 1, i)=P(mtchg, 1, i);
+		}
+	}
+	dfree(mtchg);
 	dfree(i0m);
 	dfree(i0g);
 	dfree(wt);
 	dfree(gx2);
 	dfree(gy2);
-	if(mtche0) dfree(mtche0);
 }
 /**
    A simplified wrapper for mtch() without noise, background, or pixel size.
 
-   @param[out] mtche The matched filter. Allocated if NULL.
+   @param[out] mtche The matched filter (3*npix, see mtch()). Allocated if NULL.
    @param[out] nea The noise equivalent angle squared. Can be NULL.
    @param[in] i0 Averaged subaperture image.
    @param[in] gx Derivative of i0 along x. If NULL, computed by FFT.
@@ -231,9 +257,10 @@ void mtch_simple(dmat** mtche, dmat** nea, const dmat* i0, const dmat* gx, const
 
 /**
    The routine used to generate matched filter from WFS mean short exposure
-   pixel intensities.
+   pixel intensities. No subaperture is switched off: a dim one has a large NEA,
+   which gives it a small weight in the reconstruction.
 
-   @param[out] pmtche Matched filter (nsa*ni0). Old content is freed and replaced. Can be NULL.
+   @param[out] pmtche Matched filter (nsa*ni0, each 3*npix, see mtch()). Old content is freed and replaced. Can be NULL.
    @param[out] psanea Subaperture noise equivalent angle squared (nsa*3 for each ni0: xx, yy, xy). Old content is freed and replaced. Can be NULL.
    @param[out] pi0sum Sum of subaperture intensity. Old content is freed and replaced. Can be NULL.
    @param[out] pi0sumsum Sum of all subaperture intensity for each ni0. Old content is freed and replaced. Can be NULL.
@@ -266,8 +293,6 @@ void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, 
 	}
 	if(!sigratio) sigratio=1;
 	dmat *i0sum=dcellsum_each(i0s);
-	real i0max=dmax(i0sum);
-	real i0thres=MAX(i0max*0.1, 10*rne);
 	if(pi0sum){
 		dfree(*pi0sum);
 		*pi0sum=dref(i0sum);
@@ -281,24 +306,22 @@ void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, 
 	const long npix=PN(i0s, 0, 0);
 	if(pmtche){
 		dcellfree(*pmtche);
-		*pmtche=dcellnew_same(nsa, ni0, 2, npix);
+		*pmtche=dcellnew_same(nsa, ni0, 3, npix);
 	}
 	real sigratior=1./sigratio;
 	for(int ii0=0; ii0<ni0; ii0++){
-		real nea2thres=pixthetax*pixthetay*100;
-		//P(sanea,ii0)=dnew(nsa, 3);
 		real i0sumsum=0;
 		int ncrdisable=0;
 		dmat* nea2=0;
 		for(long isa=0; isa<nsa; isa++){
 			real pixrot=pixrots?P(PR(pixrots, ii0, 0), isa):0;//pixel rotation
 			int cr=mtchcr;
-			if(cr==-1){
+			if(cr==MTCHCR_AUTO){
 				long fwhm=dfwhm_gauss(P(i0s, isa, ii0));
 				if(fwhm>4){
-					cr=1;
+					cr=MTCHCR_BOTH;
 				} else{
-					cr=0;
+					cr=MTCHCR_NONE;
 					ncrdisable++;
 				}
 			}
@@ -327,12 +350,6 @@ void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, 
 			}
 
 			i0sumsum+=P(i0sum, isa, ii0);
-			if(P(i0sum, isa, ii0)<i0thres||P(nea2, 0)>nea2thres||P(nea2, 3)>nea2thres){
-			//Signal level too low or error to high.
-				P(nea2, 0)=P(nea2, 3)=0;//nea2thres;
-				P(nea2, 1)=P(nea2, 2)=0;
-				if(pmtche) dset(P(*pmtche, isa, ii0), 0);
-			}
 			if(psanea){
 				P(P(*psanea, ii0), isa, 0)=P(nea2, 0);
 				P(P(*psanea, ii0), isa, 1)=P(nea2, 3);
@@ -341,7 +358,7 @@ void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, 
 		}/*isa  */
 		dfree(nea2);
 
-		if(mtchcr==-1){
+		if(mtchcr==MTCHCR_AUTO){
 			info("Mtched filter contraint are disabled for %d subaps out of %ld.\n", ncrdisable, nsa);
 		}
 		if(pi0sumsum){

@@ -48,9 +48,9 @@ function check_maos(){ #log
 	! grep -E ' [FLl?]*[FL][FLl?]*$' "$1"
 }
 function job_gen(){
-	(cd "$src" && python3 scripts/parms2yaml.py && sh scripts/conf2doc.sh) || return 1
-	if ! git -C "$src" diff --quiet -- maos/parms_yaml_gen.h docs/34_conf.md;then
-		echo "Generated files changed: commit maos/parms_yaml_gen.h and docs/34_conf.md"
+	(cd "$src" && python3 scripts/parms2yaml.py && python3 scripts/enums2conf.py && sh scripts/conf2doc.sh) || return 1
+	if ! git -C "$src" diff --quiet -- maos/parms_yaml_gen.h config/maos/enums.conf docs/34_conf.md;then
+		echo "Generated files changed: commit maos/parms_yaml_gen.h, config/maos/enums.conf, and docs/34_conf.md"
 		return 1
 	fi
 }

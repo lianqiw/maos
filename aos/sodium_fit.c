@@ -304,7 +304,7 @@ void sodium_fit(dmat **sodium, dcell **grad, dcell **i0, dcell **gx, dcell **gy,
 				dmat *grad2=P(*pgrad, ii0);//output
 OMP_FOR(NTHREAD)
 				for(long isa=0; isa<nsa; isa++){
-					real g[2]={0,0};
+					real g[3]={0,0,0};//the third row of mtche is the relative intensity (not used)
 					dmulvec(g, P(mtche, isa, ii0), P(P(i0in, isa, ii0)), 1);
 					P(grad2, isa)    =P(grad1, isa    )+g[0];
 					P(grad2, isa+nsa)=P(grad1, isa+nsa)+g[1];

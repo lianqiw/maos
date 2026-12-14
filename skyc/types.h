@@ -48,8 +48,9 @@ typedef struct pistat_s{
     dcell *gxs;        /**<gradient of i0s*/
     dcell *gys;        /**<gradient of i0s*/
     dcell **mtche;     /**<matched filter estimator*/
-    dcell *sanea;      /**<noise equivalent angle, including all effect*/
-    dcell *sanea0;     /**<noise equivalent angle due to photon noise alone*/
+    dcell *sanea;      /**<noise equivalent angle covariance (rad^2), nsa x 3 (xx, yy, xy) for each dtrat, including all effect*/
+    dcell *saneal;     /**<Cholesky factor of sanea (see nea_chol()), for each dtrat*/
+    dcell *sanea0;     /**<noise equivalent angle covariance due to photon noise alone, as sanea*/
     dmat  *scale;      /**<extra scaling factor for pistat and psf due to bicubic spline on strehl*/
     dmat  *snr;        /**<signal to noise ratio*/
 }pistat_s;

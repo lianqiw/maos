@@ -283,7 +283,7 @@ pywfs_t *pywfs_new(pywfs_cfg_t *pycfg, loc_t *loc, const dmat *amp, const dmat *
 	if(!pycfg->modulate) pycfg->modulate=5*dmax(pycfg->wvl)/pycfg->D;
 	if(!pycfg->modulpos) pycfg->modulpos=(32/pycfg->nside)*pycfg->nside;
 	if(!pycfg->modulring) pycfg->modulring=1;
-	if(!pycfg->sigmatch) pycfg->sigmatch=2;
+	if(!pycfg->sigmatch) pycfg->sigmatch=SIGMATCH_GLOBAL;
 	if(!pycfg->poke) pycfg->poke=1e-7;
 	if(!pycfg->wvlwts) {pycfg->wvlwts=dnew(PN(pycfg->wvl),1); dset(pycfg->wvlwts, 1./PN(pycfg->wvl));};
 	if(!pycfg->pixblur) pycfg->pixblur=0.3;
@@ -707,7 +707,7 @@ void pywfs_grad(dmat **pgrad, const pywfs_t *pywfs, const dmat *ints){
 	real gain=pywfs->gain;
 	real triscalex=sqrt(3.)/2;
 	real imean=0;
-	if(pycfg->sigmatch==2){
+	if(pycfg->sigmatch==SIGMATCH_GLOBAL){
 		imean=dsum(ints)/nsa;
 	}
 	for(long isa=0; isa<nsa; isa++){

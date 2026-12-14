@@ -148,7 +148,8 @@ typedef struct shwfs_model_t{
 	dcell *gy;             /**<Derivative of i0 along y (or azimuthal).*/
 	dmat *i0sum;           /**<Sum of i0 of each subaperture.*/
 	dmat *i0sumsum;        /**<Sum of i0sum of each column.*/
-	dcell *mtche;          /**<Matched filter (2 x npix) of each subaperture, along x/y even with radial pixels.*/
+	dcell *mtche;          /**<Matched filter (3 x npix) of each subaperture: gradient along x/y even with radial pixels, and the
+	                          intensity relative to i0 (see mtch()).*/
 	dcell *cogmask;        /**<Weight of each pixel in CoG (from shwfs_cog_mask()).*/
 	dmat *cogsum;          /**<Sum of the pixels of i0 included in CoG (threshold or mask) of each subaperture (from shwfs_cog_sum()).*/
 }shwfs_model_t;
@@ -176,7 +177,7 @@ typedef struct shwfs_model_mtch_cfg_t{
 	real siglev;           /**<Signal level of the model images. Required.*/
 	real sigrecon;         /**<Signal level for the matched filter and NEA. 0: siglev, limited to 1200.*/
 	int radgx;             /**<1: gx and gy of the model are along radial/azimuthal (see mtch_cell()).*/
-	int mtchcr;            /**<Constraint of the matched filter (see mtch()). -1: adaptive.*/
+	int mtchcr;            /**<Constraint of the matched filter (enum MTCHCR, see mtch()). -1: adaptive.*/
 	int mtchfft;           /**<1: the derivatives of i0 by FFT instead of gx and gy (also when they are NULL).*/
 }shwfs_model_mtch_cfg_t;
 void shwfs_model_set_i0(shwfs_model_t *model, const dcell *i0, const dcell *gx, const dcell *gy);
@@ -250,14 +251,37 @@ enum PTYPE{
     PTYPE_TOT
 };
 /**
+   Normalization of the intensity of the images in computing the gradients
+   (shwfs_grad_cfg_t.sigmatch, also pywfs_cfg_t.sigmatch).
+*/
+enum SIGMATCH{
+	SIGMATCH_NONE=0,  /**<By the model images (linear).*/
+	SIGMATCH_SA=1,    /**<By the image of each subaperture.*/
+	SIGMATCH_GLOBAL=2,/**<By the images of all the subapertures.*/
+	SIGMATCH_TOT
+};
+/**
+   Constraint of the matched filter (mtch()): its response to a shift of the
+   image along the constrained axis is kept linear over a wider range.
+*/
+enum MTCHCR{
+	MTCHCR_AUTO=-1, /**<MTCHCR_BOTH for subapertures with an image wider than 4 pixels, MTCHCR_NONE otherwise.*/
+	MTCHCR_NONE=0,  /**<No constraint.*/
+	MTCHCR_BOTH=1,  /**<Both axes.*/
+	MTCHCR_X=2,     /**<x (radial with radial pixels) only.*/
+	MTCHCR_Y=3,     /**<y (azimuthal with radial pixels) only.*/
+	MTCHCR_TOT
+};
+/**
    Input of shwfs_grad(). The pointers are borrowed. Set it with designated
    initializers; fields that are not set are 0 and take the default.
 
    The images and the model arrays (nsa*ncol) may hold all the WFS of a type,
    one column each: column icol is used, or column 0 if there is only one. The
-   algorithms use these model arrays: the matched filter mtche, i0sum
-   (sigmatch=1), or i0sumsum (sigmatch=2); CoG optionally cogmask, and cogsum or
-   i0sum (sigmatch=0); correlation i0.
+   algorithms use these model arrays: the matched filter mtche, whose third row
+   gives the relative intensity of each subaperture (sigmatch=1), and i0sumsum
+   (sigmatch=2); CoG optionally cogmask, and cogsum or i0sum (sigmatch=0);
+   correlation i0.
 */
 typedef struct shwfs_grad_cfg_t{
 	int type;              /**<Algorithm (enum PTYPE). Required.*/
@@ -266,8 +290,9 @@ typedef struct shwfs_grad_cfg_t{
 	real saat;             /**<The gradients of subapertures with saa<saat are not computed (left as is).*/
 	const shwfs_det_t *det;/**<The detector: pixel size and rotation (srot). Required.*/
 	const shwfs_model_t *model;/**<The model of the images. Required except for CoG.*/
-	int sigmatch;          /**<Normalization of the intensity. 0: by the model (linear), 1: by the image of each
-	                          subaperture, 2: by the images of all the subapertures.*/
+	int sigmatch;          /**<Normalization of the intensity (enum SIGMATCH). 0: by the model (linear), 1: by the image of each
+	                          subaperture (for the matched filter, the intensity estimated by its third row), 2: by the images of
+	                          all the subapertures.*/
 	real siglev;           /**<Photons of a fully illuminated subaperture. For CoG with sigmatch=0 without i0sum or cogsum.*/
 	real cogthres;         /**<Threshold (photon) of the pixels included in CoG. Not used with model->cogmask.*/
 	real cogoff;           /**<Offset (photon) to remove from the pixels in CoG.*/

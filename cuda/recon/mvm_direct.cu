@@ -168,7 +168,7 @@ static void* mvm_direct_igpu(thread_t* info){
 */
 void gpu_setup_recon_mvm_direct(const parms_t* parms, recon_t* recon){
 	TIC;tic;
-	if(parms->recon.alg!=0){
+	if(parms->recon.alg!=RECON_MVR){
 		error("Please adapt to LSR\n");
 	}
 	if(!parms->load.mvm){

@@ -817,18 +817,17 @@ void cushwfs_t::ints(curcell& ints, const Real* phiout, const curmat* uplink_opd
    is probably causing competition.
 
    @param[out] grad Gradients. x at grad[isa] and y at grad[isa+nsa].
-   @param[in] mtches Matched filter, 2 values (x, y) per pixel.
+   @param[in] mtches Matched filter, 3 values (x, y, relative intensity; see mtch()) per pixel.
    @param[in] ints Subaperture images, pixpsa per subaperture.
    @param[in] sigmatch Signal level normalization: 0: none, 1: per subaperture
-   by i0sum, 2: global by scale.
-   @param[in] i0sum Sum of i0 per subaperture. Used if sigmatch is 1.
+   by the relative intensity, 2: global by scale.
    @param[in] scale Global scaling factor. Used if sigmatch is 2.
    @param[in] pixpsa Number of pixels per subaperture.
    @param[in] nsa Total number of subapertures (stride between x and y).
 */
 __global__ static void
-mtche_do(Real* restrict grad, Real(*mtches)[2], const Real* restrict ints,
-	int sigmatch, const Real* restrict i0sum, Real scale, int pixpsa, int nsa){
+mtche_do(Real* restrict grad, Real(*mtches)[3], const Real* restrict ints,
+	int sigmatch, Real scale, int pixpsa, int nsa){
 	extern __shared__ Real g0[];
 	Real* g[3];
 	for(int i=0; i<3; i++){
@@ -837,12 +836,12 @@ mtche_do(Real* restrict grad, Real(*mtches)[2], const Real* restrict ints,
 	}
 	int isa=blockIdx.x;
 	ints+=isa*pixpsa;
-	const Real(* const restrict mtche)[2]=mtches+pixpsa*isa;
+	const Real(* const restrict mtche)[3]=mtches+pixpsa*isa;
 
 	for(int ipix=threadIdx.x; ipix<pixpsa; ipix+=blockDim.x){
 		g[0][threadIdx.x]+=mtche[ipix][0]*ints[ipix];
 		g[1][threadIdx.x]+=mtche[ipix][1]*ints[ipix];
-		g[2][threadIdx.x]+=ints[ipix];
+		g[2][threadIdx.x]+=mtche[ipix][2]*ints[ipix];
 	}
 	for(int step=(blockDim.x)>>1;step>0;step>>=1){
 		__syncthreads();
@@ -854,11 +853,11 @@ mtche_do(Real* restrict grad, Real(*mtches)[2], const Real* restrict ints,
 	}
 	__syncthreads();
 	if(threadIdx.x<2){
-		if(sigmatch==1){/*normalize gradients according to siglev.*/
-			Real scale_isa=i0sum[isa]/g[2][0];
+		if(sigmatch==SIGMATCH_SA){/*normalize gradients by the relative intensity.*/
+			Real scale_isa=1./g[2][0];
 			if(!(scale_isa<10 && scale_isa > 0)) scale_isa=1;
 			g[threadIdx.x][0]*=scale_isa;
-		} else if(sigmatch==2){/*normalize gradients according to subaperture averaged siglev.*/
+		} else if(sigmatch==SIGMATCH_GLOBAL){/*normalize gradients according to subaperture averaged siglev.*/
 			g[threadIdx.x][0]*=scale;
 		}//else: do not normalize
 		grad[isa+nsa*threadIdx.x]=g[threadIdx.x][0];
@@ -868,11 +867,10 @@ mtche_do(Real* restrict grad, Real(*mtches)[2], const Real* restrict ints,
    Apply matched filter by launching mtche_do in batches of msa subapertures.
 
    @param[out] grad Gradients. x at grad[isa] and y at grad[isa+nsa].
-   @param[in] mtches Matched filter, 2 values (x, y) per pixel.
+   @param[in] mtches Matched filter, 3 values (x, y, relative intensity) per pixel.
    @param[in] ints Subaperture images, pixpsa per subaperture.
    @param[in] sigmatch Signal level normalization: 0: none, 1: per subaperture
-   by i0sum, 2: global by scale.
-   @param[in] i0sum Sum of i0 per subaperture. Used if sigmatch is 1.
+   by the relative intensity, 2: global by scale.
    @param[in] scale Global scaling factor. Used if sigmatch is 2.
    @param[in] pixpsa Number of pixels per subaperture.
    @param[in] nsa Total number of subapertures (stride between x and y).
@@ -880,12 +878,12 @@ mtche_do(Real* restrict grad, Real(*mtches)[2], const Real* restrict ints,
    @param[in] stream CUDA stream.
 */
 static void
-sa_mtche(Real* restrict grad, Real(*mtches)[2], const Real* restrict ints, int sigmatch, const Real* restrict i0sum,
+sa_mtche(Real* restrict grad, Real(*mtches)[3], const Real* restrict ints, int sigmatch,
 	Real scale, int pixpsa, int nsa, int msa, cudaStream_t stream){
 	for(int isa=0; isa<nsa; isa+=msa){
 		int ksa=MIN(msa, nsa-isa);
 		mtche_do<<<ksa, 16, 16*3*sizeof(Real), stream>>>
-			(grad+isa, mtches+pixpsa*isa, ints+pixpsa*isa, sigmatch, i0sum?i0sum+isa:0, scale, pixpsa, nsa);
+			(grad+isa, mtches+pixpsa*isa, ints+pixpsa*isa, sigmatch, scale, pixpsa, nsa);
 	}
 }
 /**
@@ -1198,7 +1196,7 @@ static real sum_fixed(const curcell& ints, int nsa, int pixpsax, int pixpsay, co
    @param[in] ints Subaperture images.
    @param[in] type Pixel processing: 0: none, PTYPE_MF: matched filter, PTYPE_COG: CoG, PTYPE_CORR: correlation with i0.
    @param[in] sigmatch Normalization: 0: by i0sum or the expected signal (siglev*saa), 1: by the intensity of
-   each subaperture, 2: by the average intensity (in the CoG) normalized by saasum (matched filter: by i0sumsum).
+   each subaperture (matched filter: estimated by the third row of mtche), 2: by the average intensity (in the CoG) normalized by saasum (matched filter: by i0sumsum).
    @param[in] siglev Expected photons of a fully illuminated subaperture, for CoG with sigmatch=0 without i0sum.
    @param[in] cogthres CoG threshold.
    @param[in] cogoff CoG offset (background) removed.
@@ -1215,9 +1213,9 @@ int cushwfs_t::grad(curmat& grad, const curcell& ints, int type, int sigmatch, R
 		break; //no-op
 	case PTYPE_MF://Matched filter
 	{
-		Real sigratio=sigmatch==2?(i0sumsum/sum_fixed(ints, nsa, pixpsax, pixpsay, NULL, -INFINITY, 0, stream)):0;
-		sa_mtche(grad, (Real(*)[2])(mtche()), ints.M(),
-			sigmatch, i0sum(), sigratio,
+		Real sigratio=sigmatch==SIGMATCH_GLOBAL?(i0sumsum/sum_fixed(ints, nsa, pixpsax, pixpsay, NULL, -INFINITY, 0, stream)):0;
+		sa_mtche(grad, (Real(*)[3])(mtche()), ints.M(),
+			sigmatch, sigratio,
 			totpix, nsa, msa, stream);
 	}
 	break;

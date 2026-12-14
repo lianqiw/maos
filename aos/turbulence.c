@@ -644,23 +644,23 @@ real turb_theta2(real r0, int nps, real* ht, real* wt, real hc1, real hc2){
    @param[in] isim Current simulation frame index
    @param[in] dtrat Turbulence dtrat
    @param[in] natm Turbulence frame count
-   @param[in] interp Interpolation method: 0: no interpolation. 1: linear. 2: sin^2. 3: p-chip.
+   @param[in] interp Interpolation method (enum ATM_INTERP).
    @return Turbulence frame to use
 */
 int atm_interp(real *wt, int ips, int isim, int dtrat, int natm, int interp){
-	if(interp==3) ips=ips-1;
+	if(interp==ATM_INTERP_PCHIP) ips=ips-1;
 	int iframe=(int)wrap_seq(isim/dtrat+ips, natm);
-	if(interp<=0){
+	if(interp<=ATM_INTERP_STEP){
 		*wt=0;
 	} else{
 		*wt=(real)(isim%dtrat)/dtrat;
-		if(interp==2){
+		if(interp==ATM_INTERP_SIN2){
 			*wt=pow(sin(*wt*M_PI*0.5), 2);
-		} else if(interp==3){
+		} else if(interp==ATM_INTERP_PCHIP){
 			*wt=pchip_wt(ips, *wt);
 		}
 	}
-	if(ips==0&&interp<3) *wt=1.-*wt;
+	if(ips==0&&interp<ATM_INTERP_PCHIP) *wt=1.-*wt;
 	return iframe;
 }
 /**

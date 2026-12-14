@@ -48,6 +48,14 @@ Fixes that change results:
 - The warning that a key given by its old name (old=>new in changes.conf) has been
   renamed was never printed.
 New features:
+- Keys whose values are choices take names in place of the numbers, matched ignoring
+  case, e.g., powfs.type=py, powfs.phytype_recon=cog, recon.split=ahst, tomo.alg=cg,
+  tomo.cxxalg=fractal, atm.interp=pchip, powfs.sigmatch=sa (per subaperture),
+  powfs.mtchcr=both, recon.petal=actuator; numbers still work. The names are listed in
+  config/maos/enums.conf, which scripts/enums2conf.py generates from the enums of the
+  code (new: RECON_SPLIT, RECON_MODAL, RECON_PETAL, CXX_ALG, ATM_INTERP, SIGMATCH,
+  MTCHCR; NCPA_METHOD, ALG_TOMO_FIT, and PCG_ALG have auto=-1), and the default .conf
+  files use them.
 - writebin.jl writes .bin files, as writebin.py and writebin.m do. readbin.jl and writebin.jl
   are pure Julia (readbin.jl needed aolib.so): readbin.jl reads .bin and .fits files (gzip or
   zstd compressed) with the stored types (aolib.so converted int16 and uint8 to Int32, and the
@@ -205,6 +213,8 @@ New features:
   reconnects (after 0.5 s, was 3 s) and takes it over, so that maos keeps drawing and the
   final plots of a run are not lost.
 Interface changes:
+- recon.modal: Zernike modes are 2 (was -1) and the identity modes emulating zonal control
+  are -1 (was -2), which also ignore dm.nmod; use the names zernike and identity.
 - Parameters counted in frames of a WFS (or of the reconstruction) are named nframe, and
   dtrat is kept for periods in simulation steps (changes.conf maps the old names):
   recon.psddtrat_hi/lo => recon.psdnframe_hi/lo, recon.petaldtrat => recon.petal_nframe

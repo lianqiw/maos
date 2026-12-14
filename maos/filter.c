@@ -242,7 +242,7 @@ static void filter_cl(sim_t* simu){
 	  correction, as assumed by the MVST reconstructor (recon_split_lo()
 	  subtracts the low order integrator output from the NGS mode estimate).
 	  For AHST, the LGS do not sense the NGS modes.*/
-	const int lo_in_psol=parms->recon.split==2;
+	const int lo_in_psol=parms->recon.split==SPLIT_MVST;
 	if(lo_in_psol&&simu->Mint_lo&&!parms->sim.fuseint){
 		servo_output(simu->Mint_lo, &simu->Mtmp_lo);
 		addlow2dm(&simu->dmtmp, parms, recon, simu->Mtmp_lo, 1);

@@ -643,7 +643,7 @@ static void init_simu_evl(sim_t* simu){
 				simu->cleNGSmp=dcellnew_same_file(nevl, 1, recon->ngsmod->nmod, nsim, keywords, "%s/RescleNGSmp_%d.bin", fnextra, seed);
 			}
 		}
-		if(parms->recon.split==1&&!parms->sim.fuseint&&!parms->sim.evlol){
+		if(parms->recon.split==SPLIT_AHST&&!parms->sim.fuseint&&!parms->sim.evlol){
 			simu->corrNGSm=dnew_file(recon->ngsmod->nmod, nsim, keywords, "%s/RescorrNGSm_%d.bin", fnextra, seed);
 		}
 	}
@@ -902,7 +902,7 @@ static void init_simu_wfs(sim_t* simu){
 		if(parms->powfs[ipowfs].pistatout){
 			P(simu->pistatout, iwfs)=dcellnew(nsa, parms->powfs[ipowfs].nwvl);
 		}
-		if(powfs[ipowfs].gradoff&&!(parms->powfs[ipowfs].phytype_sim==1&&parms->powfs[ipowfs].ncpa_method==NCPA_I0)){
+		if(powfs[ipowfs].gradoff&&!(parms->powfs[ipowfs].phytype_sim==PTYPE_MF&&parms->powfs[ipowfs].ncpa_method==NCPA_I0)){
 			//CMF has gradoff within matched filter reference image
 			int wfsind=(int)P(parms->powfs[ipowfs].wfsind, iwfs);
 			dbg3("wfs %d: copying powfs.gradoff to simu.gradoff\n", iwfs);
@@ -1372,7 +1372,7 @@ static void init_simu_recon(sim_t* simu){
 	if(parms->recon.split||parms->evl.split>1){
 		simu->Merr_lo_store=dcellnew(1, 1);//, recon->ngsmod->nmod, 1);
 		//MVST (recon.split=2) has its own low order modes.
-		const long nmod_lo=(parms->recon.split==2&&recon->MVModes)?NY(P(recon->MVModes, 0)):recon->ngsmod->nmod;
+		const long nmod_lo=(parms->recon.split==SPLIT_MVST&&recon->MVModes)?NY(P(recon->MVModes, 0)):recon->ngsmod->nmod;
 		simu->Mtmp_lo=dcellnew_same(1,1,nmod_lo,1);
 		if(parms->sim.closeloop){
 			simu->Mint_lo=servo_new(NULL,
@@ -1568,7 +1568,7 @@ static void sim_restore_setup(sim_t* simu){
 	/*With tomo.assemble=1 and tomo.cxxalg=0, setup_recon_update_cn2() updates
 	  RL.M incrementally (+L2'L2-L2save'L2save), which does not restore the
 	  setup-time RL.M exactly. Rebuild the reconstructor from scratch instead.*/
-	const int cn2_rebuild=recon->cn2_update&&parms->tomo.assemble&&parms->tomo.cxxalg==0;
+	const int cn2_rebuild=recon->cn2_update&&parms->tomo.assemble&&parms->tomo.cxxalg==CXX_BIHARMONIC;
 	if(recon->nea_update||cn2_rebuild){
 		info("Restore the setup-time reconstructor.\n");
 		sim_update_recon_nea(simu, 0);//includes the cn2 regularization
@@ -1685,7 +1685,7 @@ sim_t* sim_init(const parms_t* parms, powfs_t* powfs, aper_t* aper, recon_t* rec
 		gpu_petal_ts2gpu(simu->petal_ts);
 		gpu_segment_ts2gpu(simu->segment_ts);
 		gpu_segment_cmd2gpu(simu->segment_cmd);
-		gpu_petal_cmd2gpu(parms->recon.petal==2?simu->petal_cmd:NULL);
+		gpu_petal_cmd2gpu(parms->recon.petal==PETAL_ACTUATOR?simu->petal_cmd:NULL);
 	}
 	if(parms->gpu.tomo||parms->gpu.fit){
 		gpu_recon_reset(parms);

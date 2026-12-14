@@ -51,7 +51,7 @@ void psfr_calc(sim_t* simu, dcell* opdr, dcell* dmpsol, dcell* dmerr, dcell* dme
 	   plocs is not too big.  Deprecated. Use dm space instead.
 	*/
 		if(dmpsol){/*Pseudo OL estimates */
-			if(parms->recon.split==1){
+			if(parms->recon.split==SPLIT_AHST){
 			/* We will remove NGS modes from dmlast which is in NULL modes of
 			   tomography reconstructor (is this 100% true)?  SHould we remove NGS
 			   modes from final OPD, xx, instead?*/

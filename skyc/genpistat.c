@@ -385,7 +385,9 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 			dcell* gys=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
 			dcell* is=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
 			dcell* mtche=0;
-			dmat* sanea=0;
+			dcell* sanea=0;//NEA covariance (nsa x 3)
+			dmat* neal=0;//its Cholesky factor
+			const shwfs_det_t det={.pixthetax=pixtheta, .pixthetay=pixtheta, .rne=3};
 			ccell* otf1=ccellnew(nsa, nwvl);
 			ccell* otf2=ccellnew(nsa, nwvl);
 			long ncomp=parms->maos.ncomp[ipowfs];
@@ -441,7 +443,8 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 						dcelladd(&i0s, 0, i0, sig);
 						dcelladd(&gxs, 0, gx, sig);
 						dcelladd(&gys, 0, gy, sig);
-						genmtch(&mtche, &sanea, i0s, gxs, gys, pixtheta, 3, 0, 0);
+						mtch_cell(&mtche, &sanea, NULL, NULL, i0s, gxs, gys, &det, 0, 0, 1);
+						nea_chol(&neal, P(sanea, 0), 2);
 						/*writebin(mtche, "mtche_%.0f", sig);
 						  writebin(sanea, "sanea_%.0f", sig);
 						  writebin(i0s, "i0s_%.0f", sig);
@@ -450,7 +453,7 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 #define SCAN 0
 						real sxe=0, sye=0, neam=0;
 						for(int isa=0; isa<nsa; isa++){
-							neam+=P(sanea,isa)+P(sanea,isa+nsa);
+							neam+=P(neal, isa, 0)+sqrt(P(P(sanea, 0), isa, 1));//rms along x and y
 #if SCAN
 							dmat* resp=dnew(nstep, 4);
 #endif
@@ -460,10 +463,11 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 								real sx=pixtheta*istep/nstep;
 								real sy=0;
 #else
-								real sx=randn(&rstat)*P(sanea,isa);
-								real sy=randn(&rstat)*P(sanea,isa+nsa);
+								const real rx=randn(&rstat);
+								real sx=rx*P(neal, isa, 0);
+								real sy=rx*P(neal, isa, 2)+randn(&rstat)*P(neal, isa, 1);
 #endif
-								real sout[2]={0,0};
+								real sout[3]={0,0,0};//the third row of mtche is the relative intensity (not used)
 								for(long iwvl=0; iwvl<nwvl; iwvl++){
 									ccp(&P(otf2,isa,iwvl), P(otf1,isa,iwvl));
 									ctilt(P(otf2,isa,iwvl), sx/dtheta[iwvl], sy/dtheta[iwvl], 0);
@@ -502,7 +506,8 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 
 			dcellfree(is);
 			dcellfree(mtche);
-			dfree(sanea);
+			dcellfree(sanea);
+			dfree(neal);
 			ccellfree(otf1);
 			ccellfree(otf2);
 			P(nonlin, ipowfs)=nonxy;

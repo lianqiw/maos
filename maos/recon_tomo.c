@@ -54,7 +54,7 @@ setup_recon_tomo_reg(recon_t* recon, const parms_t* parms){
 	const int npsr=recon->npsr;
 	recon->cxxalg=parms->tomo.cxxalg;
 	/*test_cxx(recon, parms); */
-	if(parms->tomo.cxxalg==0){
+	if(parms->tomo.cxxalg==CXX_BIHARMONIC){
 		if(parms->load.cxx){
 			recon->L2=dspcellread("%s", parms->load.cxx);
 			if(NX(recon->L2)!=npsr||NY(recon->L2)!=npsr){
@@ -79,7 +79,7 @@ setup_recon_tomo_reg(recon_t* recon, const parms_t* parms){
 		}
 		dspcellscale(recon->L2, sqrt(parms->tomo.cxxscale*TOMOSCALE));
 	}
-	if(parms->tomo.cxxalg==1||(parms->tomo.cxxalg==2&&parms->tomo.precond==1)){
+	if(parms->tomo.cxxalg==CXX_INVPSD||(parms->tomo.cxxalg==CXX_FRACTAL&&parms->tomo.precond==PCG_FD)){
 		dcell *invpsd=NULL;
 		if(parms->load.cxx){
 			invpsd=dcellread("%s", parms->load.cxx);
@@ -97,7 +97,7 @@ setup_recon_tomo_reg(recon_t* recon, const parms_t* parms){
 		recon->invpsd=invpsd_new(recon->xloc, invpsd, parms->tomo.square);
 		dcellfree(invpsd);
 	}
-	if(parms->tomo.cxxalg==2){
+	if(parms->tomo.cxxalg==CXX_FRACTAL){
 		//applied once. same scaling as invpsd.
 		recon->fractal=fractal_new(recon->xloc, parms->atmr.r0, parms->atmr.L0, parms->atmr.wt,
 			parms->tomo.cxxscale*TOMOSCALE, parms->tomo.ninit);
@@ -238,7 +238,7 @@ void setup_recon_tomo_matrix(recon_t* recon, const parms_t* parms){
 		}
 		/*add L2 and ZZT */
 		switch(parms->tomo.cxxalg){
-		case 0:/*Add L2'*L2 to RL.M */
+		case CXX_BIHARMONIC:/*Add L2'*L2 to RL.M */
 			for(int ips=0; ips<npsr; ips++){
 				dsp* tmp=dspmulsp(P(recon->L2,ips,ips), P(recon->L2,ips,ips), "tn");
 				if(!tmp){
@@ -248,11 +248,11 @@ void setup_recon_tomo_matrix(recon_t* recon, const parms_t* parms){
 				dspfree(tmp);
 			}
 			break;
-		case 1:/*Need to apply invpsd separately */
+		case CXX_INVPSD:/*Need to apply invpsd separately */
 			recon->RL.extra=recon->invpsd;
 			recon->RL.exfun=invpsd_apply;
 			break;
-		case 2:/*Need to apply fractal separately */
+		case CXX_FRACTAL:/*Need to apply fractal separately */
 			recon->RL.extra=recon->fractal;
 			recon->RL.exfun=fractal_apply;
 		}
@@ -322,21 +322,21 @@ void setup_recon_tomo_matrix(recon_t* recon, const parms_t* parms){
 			writebin(recon->RL.V, "tomo_RLV");
 		}
 			}
-	if((parms->tomo.alg==0||parms->tomo.alg==2)&&parms->tomo.bgs){
+	if((parms->tomo.alg==ALG_CBS||parms->tomo.alg==ALG_SVD)&&parms->tomo.bgs){
 	/* We need cholesky decomposition in CBS or MVST method. */
-		muv_direct_diag_prep(&(recon->RL), (parms->tomo.alg==2)*parms->tomo.svdthres);
+		muv_direct_diag_prep(&(recon->RL), (parms->tomo.alg==ALG_SVD)*parms->tomo.svdthres);
 	}
-	if(((parms->tomo.alg==0||parms->tomo.alg==2)&&!parms->tomo.bgs)||(parms->sim.ecnn&&!parms->recon.mvm)){
+	if(((parms->tomo.alg==ALG_CBS||parms->tomo.alg==ALG_SVD)&&!parms->tomo.bgs)||(parms->sim.ecnn&&!parms->recon.mvm)){
 		if(parms->load.tomo){
-			if(parms->tomo.alg==0&&zfexist("tomo_RLC")){
+			if(parms->tomo.alg==ALG_CBS&&zfexist("tomo_RLC")){
 				recon->RL.C=chol_read("tomo_RLC");
 			}
-			if(parms->tomo.alg==2&&zfexist("tomo_RLMI")){
+			if(parms->tomo.alg==ALG_SVD&&zfexist("tomo_RLMI")){
 				recon->RL.MI=dread("tomo_RLMI");
 			}
 		}
 		if(!recon->RL.C&&!recon->RL.MI){
-			muv_direct_prep(&(recon->RL), (parms->tomo.alg==2)*parms->tomo.svdthres);
+			muv_direct_prep(&(recon->RL), (parms->tomo.alg==ALG_SVD)*parms->tomo.svdthres);
 		}
 		print_mem("After cholesky/svd");
 	}
@@ -441,11 +441,11 @@ void setup_recon_tomo_op(recon_t* recon, const parms_t* parms, const mapcell* at
 	cfg->PTTF_LHS=recon->PTTF_LHS;
 	cfg->L2=recon->L2;
 	switch(parms->tomo.cxxalg){
-	case 1:
+	case CXX_INVPSD:
 		cfg->invpsd=recon->invpsd;
 		cfg->fractal=NULL;
 		break;
-	case 2:
+	case CXX_FRACTAL:
 		cfg->invpsd=NULL;
 		cfg->fractal=recon->fractal;
 		break;
@@ -478,7 +478,7 @@ void setup_recon_tomo(recon_t* recon, const parms_t* parms, const powfs_t* powfs
 		int full=(!parms->recon.split||parms->tomo.splitlrt==2);
 		recon->TTF_LHS=dcellref(full?recon->TTF:recon->FF);
 		recon->PTTF_LHS=dcellref(full?recon->PTTF:recon->PFF);
-		if(parms->recon.split==1){
+		if(parms->recon.split==SPLIT_AHST){
 			//To avoid rank deficienciy in AHST, we do not remove the modes in the first wfs.
 			//MVST needs them removed in all wfs to match the right hand side.
 			for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
@@ -492,13 +492,13 @@ void setup_recon_tomo(recon_t* recon, const parms_t* parms, const powfs_t* powfs
 	}else{
 		info("No low rank terms in tomography left hand side.\n");
 	}
-	if(parms->tomo.assemble||parms->recon.split==2){
+	if(parms->tomo.assemble||parms->recon.split==SPLIT_MVST){
 	/*assemble the matrix only if not using CG CG apply the
 	  individual matrices on fly to speed up and save memory. */
 		setup_recon_tomo_matrix(recon, parms);
 	}
 
-	if(parms->tomo.precond==1){
+	if(parms->tomo.precond==PCG_FD){
 		fdpcg_free(recon->fdpcg); recon->fdpcg=NULL;
 		recon->fdpcg=fdpcg_prepare(parms, recon, powfs, NULL);
 	}
@@ -510,13 +510,13 @@ void setup_recon_tomo(recon_t* recon, const parms_t* parms, const powfs_t* powfs
 	recon->RR.Mfun=tomo_R;
 	recon->RR.Mtfun=tomo_Rt;
 	recon->RR.Mdata=&recon->tomo;
-	if(parms->tomo.alg==1){/*CG */
+	if(parms->tomo.alg==ALG_CG){/*CG */
 		switch(parms->tomo.precond){
-		case 0:/*no preconditioner */
+		case PCG_NONE:/*no preconditioner */
 			recon->RL.pfun=NULL;
 			recon->RL.pdata=NULL;
 			break;
-		case 1:
+		case PCG_FD:
 			recon->RL.pfun=fdpcg_precond;
 			recon->RL.pdata=recon;
 			break;

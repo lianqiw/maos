@@ -191,16 +191,15 @@ void setup_aster_ztilt(aster_s* aster, star_s* star){
   trace(Mcc*(pgm*neam*pgm'))
 
   @param[in] pgm The reconstructor.
-  @param[in] neam Diagonal of the measurement error covariance matrix.
+  @param[in] neam The measurement error covariance matrix (block diagonal, with the x/y coupling of each subaperture).
   @param[in] mcc NGS mode covariance matrix.
   @return Vector of nmod+1: the error of each mode followed by the total. Newly allocated; the caller frees it.
 */
-static dmat* calc_recon_error(const dmat* pgm, const dmat* neam, const dmat* mcc){
+static dmat* calc_recon_error(const dmat* pgm, const dsp* neam, const dmat* mcc){
 	dmat* psp=NULL;
 	dmat* tmp=NULL;
 	dmat* var=NULL;
-	dcp(&tmp, pgm);
-	dmuldiag(tmp, neam);
+	dmulsp(&tmp, pgm, neam, "nn", 1);
 	dmm(&psp, 0, tmp, pgm, "nt", 1);
 	dfree(tmp);
 	dmm(&var, 0, mcc, psp, "nn", 1);
@@ -437,11 +436,11 @@ setup_aster_multirate(aster_s* aster, const parms_s* parms){
    Compute reconstructor that is insensitive to mblind modes
 
    @param[in] gm Gradient interaction matrix.
-   @param[in] nea Measurement noise used as the weighting in the pseudo inverse.
+   @param[in] nea Inverse of the measurement error covariance, used as the weighting in the pseudo inverse.
    @param[in] mblind Mode mask. Columns of gm for marked modes are zeroed. May be NULL.
    @return The reconstructor. Newly allocated; the caller frees it.
 */
-static dmat* recon_mblind(const dmat* gm, const dmat* nea, const lmat *mblind){
+static dmat* recon_mblind(const dmat* gm, const dsp* nea, const lmat *mblind){
 	//old method:
 	dmat *gmzero;
 	if(mblind){
@@ -517,7 +516,8 @@ static void setup_aster_servo(sim_s* simu, aster_s* aster, const parms_s* parms)
 	dmat* gmfast=NULL;
 	const long nmod=parms->maos.nmod;
 	
-	dcell* nea=dcellnew_dims(aster->nwfs, 1, aster->ngrad, 0);
+	dspcell* neac=dspcellnew(aster->nwfs, aster->nwfs);//measurement error covariance (block diagonal)
+	dspcell* neai=dspcellnew(aster->nwfs, aster->nwfs);//its inverse
 	lmat* fast_mask=multirate?lnew(aster->nwfs, 1):0;
 	real res_ngs=0;/*residual error due to signal after servo rejection. */
 	real res_ngsn=0;/*residual error due to noise. */
@@ -541,16 +541,22 @@ static void setup_aster_servo(sim_s* simu, aster_s* aster, const parms_s* parms)
 		}
 		//Since we masked gm, no need to mask NEA.
 		for(int iwfs=0; iwfs<aster->nwfs; iwfs++){
-			dcp(&P(nea,iwfs), P(aster->wfs[iwfs].pistat->sanea, idtrat));
-			dcwpow(P(nea,iwfs), -2);//in radian^-2
+			const dmat *sanea=P(aster->wfs[iwfs].pistat->sanea, idtrat);//nsa x 3 covariance (radian^2)
+			dmat *saneai=NULL;
+			nea_inv(&saneai, sanea, 2, 1);//in radian^-2
+			dspfree(P(neac, iwfs, iwfs));
+			dspfree(P(neai, iwfs, iwfs));
+			P(neac, iwfs, iwfs)=nea2sp(sanea, 1, 1, 2);
+			P(neai, iwfs, iwfs)=nea2sp(saneai, 1, 1, 2);
+			dfree(saneai);
 		}
-		//dshow(nea->m, "nea");
+		dsp *nea=dspcell2sp(neai);
 		if(multirate){
 			if(icase==icase_fast){//fast loop
 				if(parms->skyc.dbg) lshow(aster->mdirect, "mdirect");
 				//zero out GM for modes not measured by the faster loop. 
 				gmfast=setup_aster_gm_mask(&aster->mdirect, parms, aster->g, fast_mask);
-				P(aster->pgm,icase)=recon_mblind(gmfast, nea->m, aster->mdirect);
+				P(aster->pgm,icase)=recon_mblind(gmfast, nea, aster->mdirect);
 				if(ncase>=1){//do not control highly aliased modes in the fast loop when there is a slow loop.
 					dmat *aliased=NULL;
 					real factor=ncase>1?1:5;
@@ -581,7 +587,7 @@ static void setup_aster_servo(sim_s* simu, aster_s* aster, const parms_s* parms)
 					if(nr){
 						if(parms->skyc.dbg) lshow(aster->mdirect, "mdirect_aliased");
 						dfree(P(aster->pgm,icase));
-						P(aster->pgm,icase)=recon_mblind(gmfast, nea->m, aster->mdirect);
+						P(aster->pgm,icase)=recon_mblind(gmfast, nea, aster->mdirect);
 						//dshow(gmfast, "gmfast");
 						//dshow(P(aster->pgm, icase), "pgmfast");
 					}
@@ -603,26 +609,26 @@ static void setup_aster_servo(sim_s* simu, aster_s* aster, const parms_s* parms)
 				}
 				dmat *gmslow=NULL;
 				dmm(&gmslow, 0, gmfull, Mslow, "nn", 1);
-				dmat *pgmslow=dpinv(gmslow, nea->m);
+				dmat *pgmslow=dpinv(gmslow, nea);
 				dmm(&P(aster->pgm,icase), 0, Mslow, pgmslow, "nn", 1);
 				dfree(Mslow);
 				dfree(gmslow);
 				dfree(pgmslow);
 			}
 		}else{
-			P(aster->pgm,icase)=recon_mblind(gmfull, nea->m, mblind);
+			P(aster->pgm,icase)=recon_mblind(gmfull, nea, mblind);
 		}
 		
 		//Compute noise propagation
-		for(int iwfs=0; iwfs<aster->nwfs; iwfs++){
-			dcwpow(P(nea,iwfs), -1);//in radian^2.
-		}
-		P(aster->sigman,icase)=calc_recon_error(P(aster->pgm,icase), nea->m, parms->maos.mcc);
+		dspfree(nea);
+		nea=dspcell2sp(neac);//in radian^2.
+		P(aster->sigman,icase)=calc_recon_error(P(aster->pgm,icase), nea, parms->maos.mcc);
+		dspfree(nea);
 		if(parms->skyc.dbg){
 			dshow(P(aster->sigman, icase), "aster%d_sigman_%.0f", aster->iaster, P(parms->skyc.dtrats, idtrat));
 		}
 		if(parms->skyc.dbg>2){
-			writebin(nea, "%s/aster%d_nea%d", dirsetup, aster->iaster, icase);
+			writebin(neac, "%s/aster%d_nea%d", dirsetup, aster->iaster, icase);
 		}
 		//look gain optimization.
 		/*gsplit:
@@ -703,7 +709,8 @@ static void setup_aster_servo(sim_s* simu, aster_s* aster, const parms_s* parms)
 			//dshow(nea->m, "nea_%d", icase);
 		}
 	}//for icase
-	dcellfree(nea);
+	dspcellfree(neac);
+	dspcellfree(neai);
 	lfree(mblind);
 	lfree(fast_mask);
 	if(multirate){//for setup_aster_select() to use.
@@ -755,16 +762,18 @@ static void setup_aster_servo(sim_s* simu, aster_s* aster, const parms_s* parms)
 	dfree(gmfast);
 }
 /**
-   Place sanea**2 to diagonal of neam
+   Fill the measurement error covariance matrix of a WFS from its NEA
 
-   @param[in,out] pneam The square matrix. Allocated if NULL, otherwise zeroed and reused.
-   @param[in] sanea Noise equivalent angle vector.
+   @param[in,out] pneam The square matrix (x of all subapertures, then y). Allocated if NULL, otherwise zeroed and reused.
+   @param[in] sanea NEA covariance, nsa x 3 (xx, yy, xy).
 */
-static void set_diag_pow2(dmat **pneam, dmat *sanea){
-	long ng=PN(sanea);
-	dinit(pneam, ng, ng);
-	for(long ig=0; ig<ng; ig++){
-		P(*pneam,ig,ig)=pow(P(sanea,ig), 2);
+static void set_nea_cov(dmat **pneam, const dmat *sanea){
+	const long nsa=NX(sanea);
+	dinit(pneam, nsa*2, nsa*2);
+	for(long isa=0; isa<nsa; isa++){
+		P(*pneam, isa, isa)=P(sanea, isa, 0);
+		P(*pneam, isa+nsa, isa+nsa)=P(sanea, isa, 1);
+		P(*pneam, isa, isa+nsa)=P(*pneam, isa+nsa, isa)=P(sanea, isa, 2);
 	}
 }
 
@@ -789,14 +798,14 @@ static void setup_aster_kalman(sim_s* simu, aster_s* aster, const parms_s* parms
 			if(!neam) neam=dcellnew(aster->nwfs, 1);
 			lset(dtrats, P(parms->skyc.dtrats,idtrat));
 			for(int iwfs=0; iwfs<aster->nwfs; iwfs++){
-				set_diag_pow2(&P(neam, iwfs), P(aster->wfs[iwfs].pistat->sanea, idtrat));
+				set_nea_cov(&P(neam, iwfs), P(aster->wfs[iwfs].pistat->sanea, idtrat));
 			}
 		}else{
 			lmat *idtrats=lunique(aster->idtrats, 0);
 			if(!neam) neam=dcellnew(aster->nwfs, PN(idtrats));
 			for(int i=0; i<PN(idtrats); i++){
 				for(int iwfs=0; iwfs<aster->nwfs; iwfs++){
-					set_diag_pow2(&P(neam, iwfs, i), P(aster->wfs[iwfs].pistat->sanea, P(idtrats, i)));
+					set_nea_cov(&P(neam, iwfs, i), P(aster->wfs[iwfs].pistat->sanea, P(idtrats, i)));
 				}
 			}
 			lfree(idtrats);

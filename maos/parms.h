@@ -57,7 +57,7 @@ typedef struct atm_cfg_t{
     int frozenflow;  /**<frozen flow. required if closeloop=1*/
     int r0evolve; /**<Evolve r0 according to r0logpsd*/
 	int dtrat;    /**<Only used if atm are loaded with frames that need to playback in time. */
-	int interp;   /**<Interpolation method when atm.dtrat>0. 0: stepwise(no interpolation), 1:linear, 2:sin^2, 3: p-chip.*/
+	int interp;   /**<Interpolation method when atm.dtrat>0 (enum ATM_INTERP). 0: stepwise(no interpolation), 1:linear, 2:sin^2, 3: p-chip.*/
 }atm_cfg_t;
 /**
    contains input parameters for the atmospheric reconstruction.  */
@@ -183,7 +183,7 @@ typedef struct powfs_cfg_t{
     char* fnllt;   /**<filename of LLT configuration. empty means no llt.*/
     pywfs_cfg_t *pycfg; /**<Set only for Pyramid WFS.*/
     char *pywfs; /**<Pyramid WFS configuration*/
-    int type;      /**<WFS type: 0: SHWFS, 1:Pyramid WFS*/
+    int type;      /**<WFS type (enum WFS_TYPE): 0: SHWFS, 1:Pyramid WFS*/
     int step;      /**<frame to start using WFS*/
     int trs;       /**<tip/tilt removal flag. True for LGS, False for NGS*/
     int frs;       /**<Global focus removal flag. Optional for LGS, False for NGS*/
@@ -227,7 +227,7 @@ typedef struct powfs_cfg_t{
     int mtchcr;     /**<use constrained matched filter (0: disable, 1: both axis. 2: radial/x only, 3: az/y only)*/
     int mtchcpl;    /**<use coupling between r/a measure error. useful for LGS with x-y ccd.*/
     int mtchstc;    /**<shift peak in the time averaged short exposure PSF to center using fft.*/
-    int sigmatch;   /**<normalize gradient by flux. 0: no, 1: per subaperture, 2: globally. -1: auto (1 for SHWFS, 2 for PWFS)*/
+    int sigmatch;   /**<normalize gradient by flux. 0: no, 1: per subaperture (matched filter: by its intensity estimate), 2: globally. -1: auto (1 for SHWFS, 2 for PWFS)*/
     int mtchadp;    /**<Using adaptive matched filter: use constraint when FWHM>4 pixels.*/
     int mtchfft;    /**<Compute gx, gy using i0 with FFT derivative instead of PSF.*/
     real cogthres; /**<CoG threshold in electron. -n: n*rne*/
@@ -408,7 +408,7 @@ typedef struct tomo_cfg_t{
     real svdthres; /**<Threshold in SVD inversion*/
     int square;      /**<use square/rectangular grid instead of tighter irregular grid*/
     int cone;        /**<use cone coordinate in xloc: keep true*/
-    int cxxalg;      /**<method to compute Cxx^-1. 0: bihormonic approx. 1: inverse psd. 2: fractal*/
+    int cxxalg;      /**<method to compute Cxx^-1 (enum CXX_ALG). 0: bihormonic approx. 1: inverse psd. 2: fractal*/
     int guard;       /**<guard rings of reconstruction grid ploc and xloc*/
     int pos;         /**<over sampling factor of ploc over atmr.dx*/
     int nxbase;      /**<Each layer xloc grid size is atmr.os*tomo.nxbase if not zero.*/
@@ -511,7 +511,7 @@ typedef struct recon_cfg_t{
 						- 0: integrated tomography
 						- 1: adhoc split tomography
 						- 2: minimum variance split tomography (only valid if recon.alg=0)*/
-    int modal;       /**<-2: emulate zonal, -1: zernike, 0: zonal, 1: KL modes*/
+    int modal;       /**<enum RECON_MODAL. -1: emulate zonal, 0: zonal, 1: KL modes, 2: zernike*/
     int psol;        /**<Use pseudo open loop gradients for wavefront reconstruction. -1: auto*/
     int mvm;         /**<Use the various algorithms recon.alg to assemble a control
 						matrix to multiply to gradients to get DM commands. If
@@ -915,30 +915,59 @@ typedef enum T_TYPE{
     T_ATM,
 }T_TYPE;
 
-enum WFS_TYPE{ //WFS type
+/*The enums marked with "conf:" give names to the values of these keys in the
+  .conf files: scripts/enums2conf.py writes config/maos/enums.conf from them,
+  with the members named by their lower case suffix (WFS_PY is py).*/
+//conf: powfs.phytype_recon powfs.phytype_sim powfs.phytype_sim2=PTYPE
+//conf: atm.interp=ATM_INTERP
+//conf: powfs.sigmatch=SIGMATCH auto=-1
+//conf: powfs.mtchcr=MTCHCR
+enum WFS_TYPE{ //WFS type. conf: powfs.type
     WFS_SH=0,//shack-hartmann WFS
     WFS_PY=1, //pyramid WFS
     WFS_TOT
 };
-enum GTYPE{//geometric WFS gradient algoirthm
+enum GTYPE{//geometric WFS gradient algoirthm. conf: powfs.gtype_sim powfs.gtype_recon
     GTYPE_G=0,//G tilt: average gradient over aperture (high order WFS)
     GTYPE_Z=1,//Z tilt: zernike best fit tilt (low order WFS)
     GTYPE_P=2,//physical optics (reconstruction only): response of the gradients in use at the operating point
     GTYPE_TOT
 };
 
-enum NCPA_METHOD{//method to handle NCPA
+enum NCPA_METHOD{//method to handle NCPA. conf: powfs.ncpa_method
+    NCPA_AUTO=-1,//NCPA_G for CoG, NCPA_I0 for matched filter
+    NCPA_NONE=0, //do nothing
     NCPA_G=1,  //with gradient offset
     NCPA_I0=2, //with i0 offset (opd)
     NCPA_TOT
 };
 
-enum RECON_ALG{
-    RECON_MVR=0,//least squares reconstructor
-    RECON_LSR=1,//minimum reconstructor
+enum RECON_ALG{//conf: recon.alg
+    RECON_MVR=0,//minimum variance reconstructor
+    RECON_LSR=1,//least squares reconstructor
     RECON_TOT
 };
-enum ALG_TOMO_FIT{
+enum RECON_SPLIT{//conf: recon.split
+    SPLIT_INTEGRATED=0,//integrated tomography of all WFS
+    SPLIT_AHST=1,     //ad hoc split tomography
+    SPLIT_MVST=2,     //minimum variance split tomography
+    SPLIT_TOT
+};
+enum RECON_MODAL{//conf: recon.modal
+    MODAL_IDENTITY=-1,//modal control with identity modes: emulates zonal control
+    MODAL_ZONAL=0,    //zonal control
+    MODAL_KL=1,       //Karhunen Loeve modes
+    MODAL_ZERNIKE=2,  //zernike modes
+    MODAL_TOT
+};
+enum RECON_PETAL{//petal mode control. conf: recon.petal
+    PETAL_NONE=0,    //disabled
+    PETAL_DM=1,      //corrected with the ground DM
+    PETAL_ACTUATOR=2,//corrected with a petal actuator in the pupil
+    PETAL_TOT
+};
+enum ALG_TOMO_FIT{//conf: tomo.alg fit.alg lsr.alg
+    ALG_AUTO=-1,//chosen by maos (see recon.conf)
     ALG_CBS=0, //cholesky backsolve
     ALG_CG=1,  //conjugate gradients
     ALG_SVD=2, //svd inverse
@@ -946,10 +975,17 @@ enum ALG_TOMO_FIT{
     ALG_TOT
 };
 
-enum PCG_ALG{
+enum PCG_ALG{//conf: tomo.precond fit.precond
+    PCG_AUTO=-1, //chosen by maos
     PCG_NONE=0,  //no PCG
     PCG_FD=1,    //fourier domain PCG
     PCG_TOT
+};
+enum CXX_ALG{//regularization of tomography (Cxx^-1). conf: tomo.cxxalg
+    CXX_BIHARMONIC=0,//biharmonic approximation
+    CXX_INVPSD=1,    //inverse PSD
+    CXX_FRACTAL=2,   //fractal operator
+    CXX_TOT
 };
 
 #endif
