@@ -441,6 +441,12 @@ static dcell *setup_recon_ecnn(const recon_t *recon, const parms_t *parms, const
 void setup_recon_update_cn2(recon_t* recon, const parms_t* parms){
 	if(parms->sim.evlol) return;
 	setup_recon_tomo_reg(recon, parms); /*redo L2, invpsd */
+	//the assembled operator applies invpsd or fractal separately: point it to the new one (the old one is freed)
+	if(recon->RL.exfun==invpsd_apply){
+		recon->RL.extra=recon->invpsd;
+	}else if(recon->RL.exfun==fractal_apply){
+		recon->RL.extra=recon->fractal;
+	}
 #if USE_CUDA
 	if(parms->gpu.tomo&&!parms->recon.mvm){//MVM is rebuilt by setup_recon_mvm_update().
 		gpu_update_recon_cn2(parms, recon);

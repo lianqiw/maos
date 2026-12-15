@@ -52,6 +52,6 @@ void mtch_cell(
 	const shwfs_det_t *det, /**<The detector (noise, background, pixel size and rotation)*/
 	int radgx,     /**<Leave gradients at radial direction */
 	int mtchcr,     /**<constraint. -1: auto*/
-	real sigratio  /**<scale signal level to increase NEA (testing)*/
+	real sigratio  /**<signal level of the NEA relative to i0s (the filter is that of i0s). 0 is treated as 1*/
 );
 #endif

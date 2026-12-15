@@ -546,9 +546,7 @@ void muv_free(muv_t* A){
 	cellfree(A->M);
 	dcellfree(A->U);
 	dcellfree(A->V);
-	if(A->extra){
-		free(A->extra);/*a struct contains pointers. */
-	}
+	//A->extra is borrowed (e.g., the invpsd or fractal operator owned by the caller): not freed here.
 	muv_direct_free(A);
 	muv_direct_diag_free(A);
 	memset(A, 0, sizeof(muv_t));

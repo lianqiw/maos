@@ -129,31 +129,28 @@ void Dither_t::acc_i0(dither_t *dither, curcell &ints, int npll, cudaStream_t st
 	}
 }
 /**
-   Calculate SHWFS gradients from subaperture images in GPU for the types of
-   cushwfs_t::GradOnGpu() (phytype_sim). Other types are handled by the CPU version,
-   with output in simu->gradcl. Gradients of subapertures with saa<saat are zero.
+   Calculate SHWFS gradients from subaperture images in GPU with the pixel
+   processing of phytype_sim (all the types are done in GPU). Gradients of
+   subapertures with saa<saat are zero.
 
    @param[out] gradcalc Gradients.
    @param[in] ints Subaperture images.
    @param[in] cuwfs GPU WFS data.
    @param[in] parms Simulation parameters.
    @param[in] powfs WFS type data.
-   @param[in,out] simu Simulation data. ints and gradcl are updated for the CPU version.
    @param[in] iwfs WFS index.
    @param[in] ipowfs WFS type index.
    @param[in] bkgrnd 1: the images are noisy and contain the residual background, which the matched filter removes.
 */
 static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>& cuwfs,
-	const parms_t* parms, const powfs_t* powfs, sim_t* simu, int iwfs, int ipowfs, int bkgrnd){
+	const parms_t* parms, const powfs_t* powfs, int iwfs, int ipowfs, int bkgrnd){
 	const int wfsind=parms->powfs[ipowfs].wfsind->p[iwfs];
 	const int phytype=powfs[ipowfs].rt.phytype_sim;
 	CUDA_CHECK_ERROR;
 	if(cuwfs[iwfs].shwfs->grad(gradcalc, ints, phytype, parms->powfs[ipowfs].sigmatch,
 		parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat, parms->powfs[ipowfs].cogthres, parms->powfs[ipowfs].cogoff,
-		parms->powfs[ipowfs].saat, PR(powfs[ipowfs].saasum, wfsind), bkgrnd)){//Use CPU version
-		cp2cpu(&simu->ints->p[iwfs], ints, cuwfs[iwfs].stream);//this already syncs stream.
-		info_once("Calling shwfs_grad CPU version for phytype %d\n", phytype);
-		shwfs_grad_wrap(&simu->gradcl->p[iwfs], simu->ints->p[iwfs], parms, powfs, iwfs, phytype, bkgrnd);
+		parms->powfs[ipowfs].saat, PR(powfs[ipowfs].saasum, wfsind), bkgrnd)){
+		error("Pixel processing type %d is not supported in GPU\n", phytype);
 	}
 }
 /**
@@ -390,13 +387,9 @@ void *gpu_wfsgrad_queue(thread_t* info){
 							if(parms->powfs[ipowfs].type==WFS_PY){//PWFS
 								cuwfs[iwfs].pywfs->grad(gradcalc, cuwfs[iwfs].ints[0]);
 							} else{
-								shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, parms, powfs, simu, iwfs, ipowfs, 0);//noise free
+								shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, parms, powfs, iwfs, ipowfs, 0);//noise free
 							}
-							if(cushwfs_t::GradOnGpu(powfs[ipowfs].rt.phytype_sim)){
-								zfarr_push_scale(simu->save->gradnf[iwfs], isim, gradcalc, 1, stream);
-							} else{//CPU version
-								zfarr_push(simu->save->gradnf[iwfs], isim, simu->gradcl->p[iwfs]);
-							}
+							zfarr_push_scale(simu->save->gradnf[iwfs], isim, gradcalc, 1, stream);
 						}
 						rne=parms->powfs[ipowfs].rne;
 						bkgrnd=parms->powfs[ipowfs].bkgrnd*dtrat;
@@ -429,7 +422,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 						cuwfs[iwfs].pywfs->grad(gradcalc, cuwfs[iwfs].ints[0]);
 						//cuwrite(gradcalc, stream, "gradcalc"); exit(0);
 					} else{
-						shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, parms, powfs, simu, iwfs, ipowfs, noisy);
+						shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, parms, powfs, iwfs, ipowfs, noisy);
 					}
 					ctoc("grad");
 
@@ -473,9 +466,7 @@ void gpu_wfsgrad_sync(sim_t* simu, int iwfs){
 		const int save_gradgeom=parms->save.gradgeom->p[iwfs];
 		const int do_phy=(parms->powfs[ipowfs].usephy&&isim>=parms->powfs[ipowfs].phystep);
 		if(do_phy){
-			if(cushwfs_t::GradOnGpu(simu->powfs[ipowfs].rt.phytype_sim)){//the others are computed in CPU (shwfs_grad_gpu())
-				cp2cpu(&simu->gradcl->p[iwfs], cuwfs[iwfs].gradcalc, stream);
-			}
+			cp2cpu(&simu->gradcl->p[iwfs], cuwfs[iwfs].gradcalc, stream);
 			if(save_gradgeom){//also do geom grad during phy grad sims
 				zfarr_push_scale(simu->save->gradgeom[iwfs], isim, cuwfs[iwfs].gradacc, 1, stream);
 			}

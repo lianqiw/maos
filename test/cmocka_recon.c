@@ -1045,10 +1045,11 @@ static void *turbreg_thread(void *p){
 	return NULL;
 }
 /**
-   invpsd_apply() and fractal_apply(): a Fourier mode on a square grid is
-   scaled by the inverse PSD at its frequency; the operators are symmetric and
-   positive on a grid that is embedded; a copy gives the same result; other
-   blocks than the diagonal are not changed.
+   invpsd_layers() adds the aliases; invpsd_apply() and fractal_apply(): a Fourier mode (without piston/tip/tilt)
+   on a square grid is scaled by the inverse PSD at its frequency; the
+   operators are symmetric and positive on a grid that is embedded; piston,
+   tip, and tilt are not regularized, and the result has none; a copy gives the
+   same result; other blocks than the diagonal are not changed.
 */
 static void recon_turbreg(void **state){
 	(void)state;
@@ -1059,17 +1060,29 @@ static void recon_turbreg(void **state){
 	P(sq, 0)=mksqloc(n, n, dx, dx, -n/2*dx, -n/2*dx);
 	dmat *wt=dnew(1, 1); P(wt, 0)=1;
 	dcell *psd=invpsd_layers(sq, 0.2, 30, wt);
+	{/*the PSD of the samples adds the aliases: the inverse is smaller, by about half at the Nyquist frequency*/
+		dmat *ref=turbpsd(n, n, dx, 0.2, 30, 0, -1);
+		dscale(ref, pow((real)(n*n), -2));
+		assert_float_equal(P(P(psd, 0), 0), 0, 0);//piston
+		for(long i=1; i<n*n; i++){
+			assert_true(P(P(psd, 0), i)<=P(ref, i)*(1+1e-6));
+		}
+		assert_float_equal(P(P(psd, 0), 1, 0)/P(ref, 1, 0), 1, 1e-2);//lowest frequency: aliases are negligible
+		const real rnyq=P(P(psd, 0), n/2, 0)/P(ref, n/2, 0);
+		assert_true(rnyq>0.4&&rnyq<0.6);
+		dfree(ref);
+	}
 	invpsd_t *A=invpsd_new(sq, psd, 1);
 	const long k=3;
 	dcell *x=dcellnew(1, 1); P(x, 0)=dnew(n*n, 1);
 	for(long iy=0; iy<n; iy++){
 		for(long ix=0; ix<n; ix++){
-			P(P(x, 0), ix+iy*n)=cos(2*M_PI*k*ix/n);
+			P(P(x, 0), ix+iy*n)=cos(2*M_PI*k*ix/n)*cos(2*M_PI*k*iy/n);//no piston/tip/tilt
 		}
 	}
 	dcell *y=dcellnew(1, 1); P(y, 0)=dnew(n*n, 1);
 	invpsd_apply(&y, A, x, 2, -1, -1);
-	const real eig=2*P(P(psd, 0), k, 0)*n*n;
+	const real eig=2*P(P(psd, 0), k, k)*n*n;
 	assert_true(eig>0);
 	for(long i=0; i<n*n; i++){
 		assert_float_equal(P(P(y, 0), i), eig*P(P(x, 0), i), fmax(1e-8, 100*TEPS)*eig);//relative to the largest value
@@ -1111,6 +1124,21 @@ static void recon_turbreg(void **state){
 		const real ab=ddot(P(b, 0), P(Aa, 0));
 		assert_float_equal(ab, ddot(P(a, 0), P(Ab, 0)), 1e-8*sqrt(ddot(P(a, 0), P(Aa, 0))*ddot(P(b, 0), P(Ab, 0))));
 		assert_true(ddot(P(a, 0), P(Aa, 0))>0);
+		/*no piston/tip/tilt in the result*/
+		real ptt[3];
+		loc_calc_ptt(NULL, ptt, P(cir, 0), 0, NULL, NULL, P(P(Aa, 0)));
+		const real ref=sqrt(ddot(P(Aa, 0), P(Aa, 0))/nloc);
+		for(int i=0; i<3; i++){
+			assert_float_equal(ptt[i]*(i==0?1:n*dx), 0, fmax(1e-8, 100*TEPS)*ref);
+		}
+		/*piston/tip/tilt are not regularized*/
+		dcell *t=dcellnew(1, 1); P(t, 0)=dnew(nloc, 1);
+		const loc_t *lc=P(cir, 0);
+		for(long i=0; i<nloc; i++) P(P(t, 0), i)=1+0.3*lc->locx[i]-0.2*lc->locy[i];
+		dcell *At=dcellnew_same(1, 1, nloc, 1);
+		fun(&At, dat, t, 1, -1, -1);
+		assert_true(dnorm(P(At, 0))<fmax(1e-8, 100*TEPS)*ref*sqrt(nloc));
+		dcellfree(t); dcellfree(At);
 		dcellfree(Aa); dcellfree(Ab);
 	}
 	fractal_free(F); invpsd_free(A); dcellfree(psd);

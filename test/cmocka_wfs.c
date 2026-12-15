@@ -1575,12 +1575,19 @@ static void wfs_mtch_cell(void **state){
 		assert_float_equal(dabsmax(znea), 0, 0);
 		dfree(z0); dfree(zx); dfree(zy); dfree(zmt); dfree(znea);
 	}
-	/*sigratio scales NEA, auto constraint, rotation*/
+	/*sigratio: the NEA of the images scaled by it (less than 1/sigratio of the NEA with read noise), auto constraint, rotation*/
 	dcell *sanea2=NULL;
 	dcell *pixrots=dcellnew(1, 1); P(pixrots, 0)=dnew(nsa, 1);
 	det.srot=pixrots;
 	mtch_cell(NULL, &sanea2, NULL, NULL, i0s, gxs, gys, &det, 0, 0, 2);
-	assert_float_equal(P(P(sanea2, 0), 0, 0), 0.5*P(P(sanea, 0), 0, 0), 1e-10*P(P(sanea, 0), 0, 0));
+	{
+		dmat *i0t=NULL, *gxt=NULL, *gyt=NULL, *neat=NULL;
+		dadd(&i0t, 0, P(i0s, 0), 2); dadd(&gxt, 0, P(gxs, 0), 2); dadd(&gyt, 0, P(gys, 0), 2);
+		mtch(NULL, &neat, i0t, gxt, gyt, NULL, NULL, 0, 1, 1, pixtheta, pixtheta, 0, 0, 0);
+		assert_float_equal(P(P(sanea2, 0), 0, 0), P(neat, 0, 0), 1e-10*P(neat, 0, 0));
+		assert_true(P(P(sanea2, 0), 0, 0)<0.5*P(P(sanea, 0), 0, 0) && P(P(sanea2, 0), 0, 0)>0.25*P(P(sanea, 0), 0, 0));
+		dfree(i0t); dfree(gxt); dfree(gyt); dfree(neat);
+	}
 	mtch_cell(&mtche, &sanea2, NULL, NULL, i0s, gxs, gys, &det, 0, -1, 1);
 	assert_true(P(P(sanea2, 0), 0, 0)>0);
 	real g[2];

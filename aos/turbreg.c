@@ -19,17 +19,6 @@
 #include "turbulence.h"
 #include "fractal.h"
 
-/**
-   Make the inverse turbulence PSD of each layer for invpsd_new(): the von
-   Karman PSD of r0*wt^(-3/5) on the FFT grid of xloc->map, scaled by
-   1/(nx*ny)^2 for the FFT pair.
-
-   @param[in] xloc The grid of each layer. Its map is created if not yet.
-   @param[in] r0 Fried parameter (m) of all the layers.
-   @param[in] L0 Outer scale (m).
-   @param[in] wt Weight of each layer.
-   @return The inverse PSD of each layer, nlayer*1. Newly allocated.
-*/
 struct turbreg_work_t{
 	pthread_mutex_t lock;
 	cell *arr;          /**<Work array of each layer (ccell for invpsd_t, dcell for fractal_t).*/
@@ -67,20 +56,105 @@ static cell *turbreg_work_get(turbreg_work_t *work){
 static void turbreg_work_put(turbreg_work_t *work, cell *arr){
 	if(arr) pthread_mutex_unlock(&work->lock);
 }
+/**
+   The inverse of the piston/tip/tilt mode covariance of each layer, for loc_remove_ptt().
+*/
+static dcell *turbreg_imcc(loccell *xloc){
+	dcell *imcc=dcellnew(PN(xloc), 1);
+	for(long ips=0; ips<PN(xloc); ips++){
+		P(imcc, ips)=loc_mcc_ptt(P(xloc, ips), NULL);
+		dsvd_pow(P(imcc, ips), -1);
+	}
+	return imcc;
+}
+/**
+   The function that applies the regularization to xin (with piston/tip/tilt removed) and adds to xout.
+*/
+typedef void (*turbreg_fun_t)(dcell **xout, const void *A, const dcell *xin, real alpha, int ips1, int ips2);
+/**
+   Apply Q*C^-1*Q, where Q removes the piston/tip/tilt of each layer: the layers
+   are not periodic (invpsd) or not the full square (fractal), so C^-1 would
+   penalize the jump at the edge of a tilted layer, which pulls the tip/tilt of
+   each layer to zero, as the biharmonic regularization does not.
+*/
+static void turbreg_apply_ptt(turbreg_fun_t fun, const void *A, const loccell *xloc, const dcell *imcc,
+	dcell **xout, const dcell *xin, real alpha, int xb, int yb){
+	if(xb!=yb) return;
+	const int ips1=xb<0?0:xb;
+	const int ips2=xb<0?(int)PN(xin):xb+1;
+	if(!*xout){
+		*xout=dcellnew_like(xin);
+	}
+	dcell *xq=dcellnew(NX(xin), NY(xin));
+	dcell *yq=dcellnew(NX(xin), NY(xin));
+	for(int ips=ips1; ips<ips2; ips++){
+		if(!P(*xout, ips)) P(*xout, ips)=dnew(NX(P(xin, ips)), NY(P(xin, ips)));
+		P(xq, ips)=ddup(P(xin, ips));
+		loc_remove_ptt(P(xq, ips), P(xloc, ips), NULL, P(imcc, ips), 0);
+		P(yq, ips)=dnew(NX(P(xin, ips)), NY(P(xin, ips)));
+	}
+	fun(&yq, A, xq, alpha, ips1, ips2);
+	for(int ips=ips1; ips<ips2; ips++){
+		loc_remove_ptt(P(yq, ips), P(xloc, ips), NULL, P(imcc, ips), 0);
+		dadd(&P(*xout, ips), 1, P(yq, ips), 1);
+	}
+	dcellfree(xq);
+	dcellfree(yq);
+}
+/**
+   Make the inverse turbulence PSD of each layer for invpsd_new(): the inverse
+   of the PSD of the samples of the von Karman turbulence of r0*wt^(-3/5) on the
+   FFT grid of xloc->map, scaled for the unnormalized FFT pair.
+
+   The samples on the grid of spacing dx alias the frequencies beyond the
+   Nyquist frequency, so their PSD at f is the sum of the PSD at f+(mx,my)/dx
+   (summed for |mx|,|my|<=TURBREG_NALIAS), about twice the PSD at f near the
+   Nyquist frequency. The weight is dx^2/(nx*ny*PSD) (in the units of
+   turbpsd()), or 1/(nx*ny)^2 times turbpsd() with power -1 without the aliases.
+   The piston (f=0) is 0.
+
+   @param[in] xloc The grid of each layer. Its map is created if not yet.
+   @param[in] r0 Fried parameter (m) of all the layers.
+   @param[in] L0 Outer scale (m).
+   @param[in] wt Weight of each layer.
+   @return The inverse PSD of each layer, nlayer*1. Newly allocated.
+*/
 dcell *invpsd_layers(loccell *xloc, real r0, real L0, const dmat *wt){
 	const long npsr=PN(xloc);
 	if(!wt||PN(wt)!=npsr){
 		error("wt should have %ld elements.\n", npsr);
 	}
+	const long M=TURBREG_NALIAS;
+	const real z2=isinf(L0)?0:pow(L0, -2);
 	dcell *invpsd=dcellnew(npsr, 1);
 	for(long ips=0; ips<npsr; ips++){
 		loc_t *loc=P(xloc, ips);
 		if(!loc->map) loc_create_map(loc);
-		long nx=loc->map->nx;
-		long ny=loc->map->ny;
-		real r0i=r0*pow(P(wt, ips), -3./5.);
-		P(invpsd, ips)=turbpsd(nx, ny, loc->dx, r0i, L0, 0, -1);
-		dscale(P(invpsd, ips), pow((real)(nx*ny), -2));
+		const long nx=loc->map->nx;
+		const long ny=loc->map->ny;
+		const real dx=loc->dx;
+		const real r0i=r0*pow(P(wt, ips), -3./5.);
+		//the strength of turbpsd(), times the frequency bin and the FFT pair.
+		const real strength=0.0229*pow(r0i, -5./3.)*pow((0.5e-6)/(2.*M_PI), 2);
+		const real coef=1./(strength/(nx*dx*ny*dx)*pow((real)(nx*ny), 2));
+		dmat *psd=P(invpsd, ips)=dnew(nx, ny);
+		OMP_FOR(NTHREAD)
+		for(long iy=0; iy<ny; iy++){
+			const real fy=(iy<ny/2?iy:iy-ny)/(ny*dx);
+			for(long ix=0; ix<nx; ix++){
+				const real fx=(ix<nx/2?ix:ix-nx)/(nx*dx);
+				if(ix==0&&iy==0) continue;//piston
+				real sum=0;
+				for(long my=-M; my<=M; my++){
+					const real gy=fy+my/dx;
+					for(long mx=-M; mx<=M; mx++){
+						const real gx=fx+mx/dx;
+						sum+=pow(gx*gx+gy*gy+z2, -11./6.);
+					}
+				}
+				P(psd, ix, iy)=coef/sum;
+			}
+		}
 	}
 	return invpsd;
 }
@@ -117,6 +191,7 @@ invpsd_t *invpsd_new(loccell *xloc, const dcell *invpsd, int square){
 		P(fftxopd, ips)=cnew(nx, ny);
 	}
 	A->work=turbreg_work_new((cell*)fftxopd);
+	A->imcc=turbreg_imcc(xloc);
 	return A;
 }
 /**
@@ -127,6 +202,7 @@ invpsd_t *invpsd_new(loccell *xloc, const dcell *invpsd, int square){
 void invpsd_free(invpsd_t *A){
 	if(!A) return;
 	dcellfree(A->invpsd);
+	dcellfree(A->imcc);
 	turbreg_work_free(A->work);
 	free(A);
 }
@@ -168,6 +244,7 @@ fractal_t *fractal_new(loccell *xloc, real r0, real L0, const dmat *wt, real sca
 		P(xopd, ips)=dnew(nn, nn);
 	}
 	A->work=turbreg_work_new((cell*)xopd);
+	A->imcc=turbreg_imcc(xloc);
 	return A;
 }
 /**
@@ -178,40 +255,20 @@ fractal_t *fractal_new(loccell *xloc, real r0, real L0, const dmat *wt, real sca
 void fractal_free(fractal_t *A){
 	if(!A) return;
 	turbreg_work_free(A->work);
+	dcellfree(A->imcc);
 	dfree(A->wt);
 	free(A);
 }
 /**
-   Apply the inverse turbulence PSD to xin in the Fourier domain, scaled by alpha, and add to xout.
+   Apply the inverse turbulence PSD to the layers ips1 to ips2-1 of xin in the
+   Fourier domain, scaled by alpha, and add to xout (allocated).
    Thread safe: the work arrays of A are used by one caller at a time, others use temporary arrays.
-
-   @param[in,out] xout The output; accumulated into. Allocated (zero) like xin if NULL.
-   @param[in] A The invpsd_t struct.
-   @param[in] xin The input.
-   @param[in] alpha Scaling factor.
-   @param[in] xb Block index. If -1, do all blocks.
-   @param[in] yb Block index. Do nothing if xb != yb, since we apply to diagonal only.
 */
-void invpsd_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int xb, int yb){
-	if(xb!=yb) return;
+static void invpsd_apply_do(dcell** xout, const void* A, const dcell* xin, real alpha, int ips1, int ips2){
 	const invpsd_t* extra=(const invpsd_t*)A;
 	dcell* invpsd=extra->invpsd;
 	cell* work=turbreg_work_get(extra->work);
 	ccell* fftxopd=work?ccell_cast(work):ccellnew(NX(invpsd), 1);//temporary arrays if the work arrays are in use
-	int ips1, ips2;
-	if(xb<0){/*do all cells */
-		ips1=0;
-		ips2=(int)(NX(xin)*NY(xin));
-	} else{/*do the specified cell */
-		ips1=xb;
-		ips2=xb+1;
-	}
-	if(!*xout){
-		*xout=dcellnew_like(xin);
-	}
-	for(int ips=ips1; ips<ips2; ips++){
-		if(!P(*xout, ips)) P(*xout, ips)=dnew(NX(P(xin, ips)), NY(P(xin, ips)));
-	}
 	for(int ips=ips1; ips<ips2; ips++){
 		const long nx=NX(P(invpsd, ips));
 		const long ny=NY(P(invpsd, ips));
@@ -244,35 +301,14 @@ void invpsd_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int
 }
 
 /**
-   Apply the fractal regularization to xin, scaled by alpha, and add to xout.
+   Apply the fractal regularization to the layers ips1 to ips2-1 of xin, scaled
+   by alpha, and add to xout (allocated).
    Thread safe: the work arrays of A are used by one caller at a time, others use temporary arrays.
-
-   @param[in,out] xout The output; accumulated into. Allocated (zero) like xin if NULL.
-   @param[in] A The fractal_t struct.
-   @param[in] xin The input.
-   @param[in] alpha Scaling factor.
-   @param[in] xb Block index. If -1, do all blocks.
-   @param[in] yb Block index. Do nothing if xb != yb, since we apply to diagonal only.
 */
-void fractal_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int xb, int yb){
-	if(xb!=yb) return;
+static void fractal_apply_do(dcell** xout, const void* A, const dcell* xin, real alpha, int ips1, int ips2){
 	const fractal_t* extra=(const fractal_t*)A;
 	cell* work=turbreg_work_get(extra->work);
 	dcell* xopd=work?dcell_cast(work):dcellnew(PN(extra->xloc), 1);//temporary arrays if the work arrays are in use
-	int ips1, ips2;
-	if(xb<0){/*do all cells */
-		ips1=0;
-		ips2=(int)(NX(xin)*NY(xin));
-	} else{/*do the specified cell */
-		ips1=xb;
-		ips2=xb+1;
-	}
-	if(!*xout){
-		*xout=dcellnew_like(xin);
-	}
-	for(int ips=ips1; ips<ips2; ips++){
-		if(!P(*xout, ips)) P(*xout, ips)=dnew(NX(P(xin, ips)), NY(P(xin, ips)));
-	}
 	for(int ips=ips1; ips<ips2; ips++){
 		if(!P(xopd, ips)){
 			const long nmax=MAX(P(extra->xloc, ips)->map->nx, P(extra->xloc, ips)->map->ny);
@@ -295,4 +331,38 @@ void fractal_apply(dcell** xout, const void* A, const dcell* xin, real alpha, in
 	}else{
 		dcellfree(xopd);
 	}
+}
+/**
+   Apply the inverse turbulence PSD to xin in the Fourier domain, with the
+   piston/tip/tilt of each layer removed from the input and the result
+   (turbreg_apply_ptt()), scaled by alpha, and add to xout.
+   Thread safe: the work arrays of A are used by one caller at a time, others use temporary arrays.
+
+   @param[in,out] xout The output; accumulated into. Allocated (zero) like xin if NULL.
+   @param[in] A The invpsd_t struct.
+   @param[in] xin The input.
+   @param[in] alpha Scaling factor.
+   @param[in] xb Block index. If -1, do all blocks.
+   @param[in] yb Block index. Do nothing if xb != yb, since we apply to diagonal only.
+*/
+void invpsd_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int xb, int yb){
+	const invpsd_t* extra=(const invpsd_t*)A;
+	turbreg_apply_ptt(invpsd_apply_do, A, extra->xloc, extra->imcc, xout, xin, alpha, xb, yb);
+}
+/**
+   Apply the fractal regularization to xin, with the piston/tip/tilt of each
+   layer removed from the input and the result (turbreg_apply_ptt()), scaled by
+   alpha, and add to xout.
+   Thread safe: the work arrays of A are used by one caller at a time, others use temporary arrays.
+
+   @param[in,out] xout The output; accumulated into. Allocated (zero) like xin if NULL.
+   @param[in] A The fractal_t struct.
+   @param[in] xin The input.
+   @param[in] alpha Scaling factor.
+   @param[in] xb Block index. If -1, do all blocks.
+   @param[in] yb Block index. Do nothing if xb != yb, since we apply to diagonal only.
+*/
+void fractal_apply(dcell** xout, const void* A, const dcell* xin, real alpha, int xb, int yb){
+	const fractal_t* extra=(const fractal_t*)A;
+	turbreg_apply_ptt(fractal_apply_do, A, extra->xloc, extra->imcc, xout, xin, alpha, xb, yb);
 }

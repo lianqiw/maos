@@ -858,25 +858,17 @@ void gpu_update_recon_control(const parms_t* parms, recon_t* recon){
 	curecon->init_tomo(parms, recon);
 }
 /**
-   Update the GPU tomography operators after the turbulence profile is updated.
-   Not implemented for MVM.
+   Update the GPU tomography operators after the turbulence profile, or, for
+   prediction, the wind velocity is updated. With MVM, the GPU reconstructor
+   has no tomography; the MVM is rebuilt instead (setup_recon_mvm_update()).
 
    @param[in] parms Simulation parameters.
    @param[in] recon Reconstruction data with updated turbulence profile.
 */
 void gpu_update_recon_cn2(const parms_t* parms, recon_t* recon){
-	if(!parms->gpu.tomo) return;
-	for(int igpu=0; igpu<NGPU; igpu++){
-		if((parms->recon.mvm&&parms->gpu.tomo&&parms->gpu.fit)||igpu==cuglobal->recongpu){
-			gpu_set(igpu);
-			curecon_t* curecon=cudata->recon;
-			if(parms->recon.mvm){
-				warning("Not yet implemented, skip.\n");
-			} else{
-				curecon->update_cn2(parms, recon);
-			}
-		}
-	}
+	if(!parms->gpu.tomo||parms->recon.mvm) return;
+	gpu_set(cuglobal->recongpu);
+	cudata->recon->update_cn2(parms, recon);
 }
 /**
    Reset GPU reconstruction runtime data and MOAO DM commands in all GPUs, for

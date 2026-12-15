@@ -99,7 +99,8 @@ setup_recon_tomo_reg(recon_t* recon, const parms_t* parms){
 	}
 	if(parms->tomo.cxxalg==CXX_FRACTAL){
 		//applied once. same scaling as invpsd.
-		recon->fractal=fractal_new(recon->xloc, parms->atmr.r0, parms->atmr.L0, parms->atmr.wt,
+		//the profile in use (clipped by tomo.minwt, normalized, and updated by the Cn2 estimation), as invpsd
+		recon->fractal=fractal_new(recon->xloc, recon->r0, recon->L0, recon->wt,
 			parms->tomo.cxxscale*TOMOSCALE, parms->tomo.ninit);
 	}
 

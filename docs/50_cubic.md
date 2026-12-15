@@ -5,6 +5,7 @@ This section describes some of the models and numerical algorithms used in
 MAOS.
 
 - \ref sect-dm-actuator (below)
+- \subpage reconstruction
 - \subpage hysteresis
 - \subpage pop
 

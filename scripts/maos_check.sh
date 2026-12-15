@@ -43,28 +43,28 @@ esac
 
 case $D in
     5)
-	REF_GPU=(1203.15 106.97 107.74 125.21 122.38 119.09 115.96 127.55 136.26 561.08 147.17 142.04 143.33 120.37 124.13 142.97 146.96 155.78 165.48 153.51 153.85 152.08 145.33 152.95 158.04 0.29 13.16 1.02 1.00 152.86) #2026-12-14 hesperus D=5
-	REF_GPU_TT=(1082.10 19.62 24.18 23.85 22.96 23.57 15.73 28.42 26.30 384.62 63.40 55.24 46.81 30.75 26.91 44.07 43.94 60.88 78.34 54.72 54.94 53.78 45.45 54.52 59.46 0.13 1.08 0.01 0.00 54.56) #2026-12-14 hesperus D=5
-	REF_CPU=(1203.15 107.12 108.00 125.19 122.15 119.10 116.26 126.64 136.36 567.38 147.47 142.05 142.91 119.53 124.14 143.56 146.02 156.32 163.51 153.33 154.15 152.08 145.89 152.70 158.03 0.29 13.02 1.25 1.23 000.0) #2026-12-14 hesperus D=5
-	REF_CPU_TT=(1082.10 21.59 24.39 23.59 20.82 23.26 15.49 26.71 28.72 385.06 62.35 56.19 45.10 30.55 26.96 44.71 42.46 61.89 74.68 54.44 55.46 54.13 45.52 53.82 60.20 0.12 1.12 0.01 0.00 000.0) #2026-12-14 hesperus D=5
-	REF_CPU_SR=(0.119 0.749 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.807 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-14 hesperus D=5
-	REF_GPU_SR=(0.119 0.750 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.808 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-14 hesperus D=5
+	REF_GPU=(1203 107 107.7 125.2 122.4 119.1 116 129.3 141.8 561.1 147.2 142 143.3 120.4 124.1 143 162.1 162.9 165.5 153.5 155.1 151.2 145.3 153.8 160.2 0.288 13.16 1.02 0.9991 152.9) #2026-12-15 hesperus D=5
+	REF_GPU_TT=(1082 19.62 24.18 23.85 22.96 23.57 15.73 28.44 29.36 384.6 63.4 55.24 46.81 30.75 26.91 44.07 64.8 68.95 78.34 54.72 55.15 52.8 45.45 55.12 62.73 0.1276 1.084 0.01488 0.0007131 54.56) #2026-12-15 hesperus D=5
+	REF_CPU=(1203 107.1 108 125.2 122.1 119.1 116.3 130.1 140 567.4 147.5 142.1 142.9 119.5 124.1 143.6 162.1 163.1 163.5 153.3 153.4 151.9 145.9 152.6 160.3 0.2891 13.02 1.25 1.234 0) #2026-12-15 hesperus D=5
+	REF_CPU_TT=(1082 21.59 24.39 23.59 20.82 23.26 15.49 30.69 29.49 385.1 62.35 56.19 45.1 30.55 26.96 44.71 65.31 69.46 74.68 54.44 54.96 53.8 45.52 53.4 62.35 0.1235 1.122 0.0102 0.0005441 0) #2026-12-15 hesperus D=5
+	REF_CPU_SR=(0.119 0.749 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.799 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-15 hesperus D=5
+	REF_GPU_SR=(0.119 0.750 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.800 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-15 hesperus D=5
 	;;
     10)
-	REF_GPU=(1494.00 110.96 111.05 126.32 117.83 121.94 110.67 192.05 198.87 768.88 149.78 136.09 141.77 116.46 127.94 138.88 146.07 153.55 161.96 153.41 154.36 152.44 146.81 153.05 156.63 1.62 21.27 5.75 10.93 20.99 2.92 4.13 152.61) #2026-12-14 hesperus D=10
-	REF_GPU_TT=(1133.85 25.73 25.46 23.81 24.72 24.36 22.30 50.51 40.29 514.75 31.76 44.59 30.92 18.40 12.53 17.18 19.62 36.98 58.39 32.25 33.03 33.11 22.23 33.19 37.96 0.79 3.53 0.14 1.55 5.94 0.06 0.07 33.51) #2026-12-14 hesperus D=10
-	REF_CPU=(1494.00 111.25 111.28 125.98 117.86 121.81 110.55 191.34 198.56 769.60 149.13 135.49 141.49 116.29 127.92 138.66 146.55 153.20 163.80 153.52 153.17 152.64 146.33 152.43 157.08 1.62 21.01 5.75 10.91 21.16 4.45 5.82 000.0) #2026-12-14 hesperus D=10
-	REF_CPU_TT=(1133.85 26.89 26.86 22.91 24.23 23.05 22.30 50.13 38.55 514.70 31.23 43.92 29.70 18.00 12.54 17.37 20.69 34.68 62.73 32.63 32.07 33.22 20.85 31.53 38.27 0.78 3.48 0.14 1.54 6.02 0.08 0.10 000.0) #2026-12-14 hesperus D=10
-	REF_CPU_SR=(0.011 0.732 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.793 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-14 hesperus D=10
-	REF_GPU_SR=(0.011 0.733 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.793 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-14 hesperus D=10
+	REF_GPU=(1494 111 111.1 126.3 117.8 121.9 110.7 194.8 203.1 768.9 149.8 136.1 141.8 116.5 127.9 138.9 150 158.3 162 153.4 153.6 151.8 146.8 153.9 159.1 1.622 21.27 5.75 10.93 20.99 2.916 4.128 152.6) #2026-12-15 hesperus D=10
+	REF_GPU_TT=(1134 25.73 25.46 23.81 24.72 24.36 22.3 52.71 44.18 514.8 31.76 44.59 30.92 18.4 12.53 17.18 19.84 48.56 58.39 32.25 32.93 33.74 22.23 33.29 39.48 0.791 3.532 0.1385 1.55 5.938 0.06065 0.0679 33.51) #2026-12-15 hesperus D=10
+	REF_CPU=(1494 111.3 111.3 126 117.9 121.8 110.5 195.3 202.5 769.6 149.1 135.5 141.5 116.3 127.9 138.7 150 158.4 163.8 153.5 153.6 151.3 146.3 152.9 158.7 1.624 21.01 5.749 10.91 21.16 4.449 5.823 0) #2026-12-15 hesperus D=10
+	REF_CPU_TT=(1134 26.89 26.86 22.91 24.23 23.05 22.3 53.78 43.74 514.7 31.23 43.92 29.7 18 12.54 17.37 20.1 48.97 62.73 32.63 32.36 31.38 20.85 31.89 37.44 0.7764 3.484 0.1365 1.539 6.019 0.08494 0.09905 0) #2026-12-15 hesperus D=10
+	REF_CPU_SR=(0.011 0.732 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.789 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-15 hesperus D=10
+	REF_GPU_SR=(0.011 0.733 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.789 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-15 hesperus D=10
 	;;
     30)
-	REF_GPU=(1835.90 118.86 119.27 125.70 123.06 125.64 113.99 391.48 405.31 764.14 134.73 135.75 146.34 123.27 131.28 141.86 152.90 158.29 174.99 159.24 158.40 156.61 159.86 207.82 167.30 0.90 47.65 15.28 10.25 4.73 27.94) #2026-12-14 hesperus D=30
-	REF_GPU_TT=(826.39 34.98 36.78 34.75 32.64 31.99 32.48 47.23 61.77 161.44 23.69 24.93 30.78 11.69 3.02 7.78 11.61 19.87 36.05 17.17 17.88 16.79 20.50 53.43 49.13 0.41 27.14 4.26 3.33 0.59 0.30) #2026-12-14 hesperus D=30
-	REF_CPU=(1835.90 119.09 119.51 125.25 123.44 000.0 113.98 391.97 406.06 763.45 134.71 136.57 145.80 123.52 131.26 141.78 153.62 158.26 174.73 158.65 000.0 156.64 159.87 208.02 000.0 0.95 48.01 15.28 10.25 4.33 41.89) #2026-12-14 hesperus D=30
-	REF_CPU_TT=(826.39 35.65 36.32 33.77 34.50 000.0 32.48 47.86 61.91 161.46 24.35 27.53 30.57 11.40 3.03 7.86 11.10 20.07 36.95 17.10 000.0 17.94 21.18 57.39 000.0 0.44 27.78 4.26 3.33 0.59 0.33) #2026-12-14 hesperus D=30
-	REF_CPU_SR=(0.003 0.700 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.768 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-14 hesperus D=30
-	REF_GPU_SR=(0.003 0.701 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.767 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-14 hesperus D=30
+	REF_GPU=(1836 118.9 119.3 125.7 123.1 125.6 114 395.6 410.2 764.1 134.7 135.8 146.3 123.3 131.3 141.9 168.2 165.3 175 159.2 157.9 157.2 161 207.8 167.3 0.8963 47.65 15.28 10.25 4.725 27.94) #2026-12-15 hesperus D=30
+	REF_GPU_TT=(826.4 34.98 36.78 34.75 32.64 31.99 32.48 52.97 63.81 161.4 23.69 24.93 30.78 11.69 3.022 7.782 11.62 24.88 36.05 17.17 18.08 17.63 21.03 53.43 49.13 0.4106 27.14 4.263 3.334 0.5889 0.2999) #2026-12-15 hesperus D=30
+	REF_CPU=(1836 119.1 119.5 125.3 123.4 0 114 395 409 763.4 134.7 136.6 145.8 123.5 131.3 141.8 168.4 165.1 174.7 158.7 0 156.9 161.1 208 0 0.9531 48.01 15.28 10.25 4.332 41.89) #2026-12-15 hesperus D=30
+	REF_CPU_TT=(826.4 35.65 36.32 33.77 34.5 0 32.48 51.21 63.84 161.5 24.35 27.53 30.57 11.4 3.029 7.859 11.31 25.14 36.95 17.1 0 16.38 19.79 57.39 0 0.4362 27.78 4.264 3.335 0.5852 0.3312) #2026-12-15 hesperus D=30
+	REF_CPU_SR=(0.003 0.700 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.761 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-15 hesperus D=30
+	REF_GPU_SR=(0.003 0.701 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.761 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-15 hesperus D=30
 	;;
     *)
 	REF_GPU=()
@@ -120,18 +120,20 @@ echo $(date) > $fnerr
 ans=0 #result code
 ii=0
 s_start0=`date +%s`
-#Columns: total WFE (Res) and its difference in % from the reference of this
-#ARCH and of the other (CPU or GPU, to see whether they diverge), tip/tilt WFE
-#(TT) and its differences, Strehl ratio of the time averaged PSF at the first
-#wavelength (SR, closed loop of the first direction with evl.psf, or open loop
-#with sim.evlol; printed by maos as "PSF Strehl CL:" or "OL:"; - without a reference) and its
-#differences, number of warnings, time, and flags: F: failed (difference >10%
-#or maos failed), ?: difference >3% (check), L: memory leak >64 kB (fails),
-#l: smaller memory leak (reported only; a few kB from worker threads is common).
-#Only the reference of this ARCH sets the flags. The tip/tilt and Strehl ratio
-#are not compared when there is no reference for them.
+#Columns: total WFE (Res, nm, 4 significant digits) and its difference in %
+#from the reference of this ARCH and of the other (CPU or GPU, to see whether
+#they diverge), tip/tilt WFE (TT) and its differences, number of warnings, time,
+#and flags: F: failed (difference >10% or maos failed), ?: difference >3%
+#(check), L: memory leak >64 kB (fails), l: smaller memory leak (reported only;
+#a few kB from worker threads is common). The cases with evl.psfmean have a
+#second line with the Strehl ratio of the time averaged PSF at the first
+#wavelength (closed loop of the first direction with evl.psf, or open loop with
+#sim.evlol; printed by maos as "PSF Strehl CL:" or "OL:") and its differences,
+#which also set the flags of the case. Only the reference of this ARCH sets the
+#flags. The tip/tilt and Strehl ratio are not compared when there is no
+#reference for them.
 if [ "$ARCH" = GPU ];then ARCH2=CPU; else ARCH2=GPU; fi
-printf "%-20s     Res     %%  %%$ARCH2      TT     %%  %%$ARCH2        SR     %%  %%$ARCH2  Warn  time  total\n" "D=${D}m" | tee $fnres
+printf "%-17s %6s %4s %4s %6s %4s %4s %4s %4s %5s\n" "D=${D}m" Res % %$ARCH2 TT % %$ARCH2 Warn time total | tee $fnres
 #Relative difference in % (integer) between $1 and $2.
 function reldiff(){
 	echo "200*($1-$2)/($1+$2+10)" | bc
@@ -158,15 +160,15 @@ function run_maos(){
 	#whose slower updates take a fraction of the simulation to converge, set
 	#evl.isim=0.9 (a later key on the command line wins).
     if ../bin/maos sim.end=200 evl.isim=50 $* $args >$fnlog 2>$fnerr 9>&-;then
-		a=`printf %.2f $(grep 'Mean:' $fnlog |tail -n1 |cut -d ' ' -f 2)`
-		t=`printf %.2f $(grep 'Mean:' $fnlog |tail -n1 |cut -d ' ' -f 3)`
+		a=`printf %.4g $(grep 'Mean:' $fnlog |tail -n1 |cut -d ' ' -f 2)` #4 significant digits
+		t=`printf %.4g $(grep 'Mean:' $fnlog |tail -n1 |cut -d ' ' -f 3)`
 		sr=$(sed -n 's/^PSF Strehl \([CO]L\): *\([0-9.e+-]*\).*/\1 \2/p' $fnlog | sort | head -n1 | cut -d ' ' -f 2) #closed loop (CL) if printed
 	else
 		echo Failed to run maos sim.end=200 $* $args
 	fi
 	if [ x$a = x ];then
-		a=000.0
-		t=000.0
+		a=0
+		t=0
 		flag+=F
 	fi
 	sr=${sr:-0}
@@ -227,24 +229,22 @@ function run_maos(){
 	rm $fnlog
 	rm $fnerr
 	rm -rf $fnout
-	if [ "$bs" != 0 -o "$bs2" != 0 ];then
-		srcol=$(printf "%9.4g %5.0f %5.0f" "$sr" "$diffs_sr" "$diffs_sr2")
-	else
-		srcol=$(printf "%9s %5s %5s" - - -)
-	fi
 	#- against the reference of the other device if it has none (a case skipped there)
 	if iszero $b2;then diff2=-; fi
 	if iszero $bt2;then difft2=-; fi
-	printf "%-20s %7.2f %5.0f %5s %7.2f %5.0f %5s %s %5d %5d %6d %s\n" "$aotype" "$a" "$diff" "$diff2" "$t" "$difft" "$difft2" "$srcol" "$nwarn" "$s_diff" "$s_diff2" "$flag"| tee -a $fnres
+	printf "%-17s %6s %4s %4s %6s %4s %4s %4d %4d %5d %s\n" "$(echo $aotype)" "$a" "$diff" "$diff2" "$t" "$difft" "$difft2" "$nwarn" "$s_diff" "$s_diff2" "$flag"| tee -a $fnres
+	if [ "$bs" != 0 -o "$bs2" != 0 -o "$sr" != 0 ];then #the Strehl ratio of the cases that have it, in its own line
+		printf "%-17s %6s %4s %4s\n" "  PSF Strehl:" "$sr" "$diffs_sr" "$diffs_sr2" | tee -a $fnres
+	fi
 	ii=$((ii+1))
 }
 function run_maos_gpu(){
 	if [ "$ARCH" = GPU ];then
 		run_maos "$@"
 	else
-		printf "%-20s   skipped in CPU mode.\n" "$1" | tee -a $fnres
-		RMS[ii]=000.0
-		RMS_TT[ii]=000.0
+		printf "%-17s skipped in CPU mode.\n" "$(echo $1)" | tee -a $fnres
+		RMS[ii]=0
+		RMS_TT[ii]=0
 		RMS_SR[ii]=0
 		ii=$((ii+1))
 	fi
@@ -272,9 +272,9 @@ fi
 
 run_maos "NGS PWFS (modal):" -cscao_pywfs.conf recon.modal=kl powfs.dx=[1/16] sim.end=500 powfs.dither_pllskip=[20] powfs.dither_pllrat=[40] evl.isim=200 powfs.nwvl=[2] powfs.wvl=[0.6e-6 0.8e-6] powfs.wvlwts=[0.5 0.5]
 
-run_maos "LGS SCAO (inte): " -cscao_lgs.conf recon.split=0 evl.split=0 #also evl.split=0
+run_maos "LGS SCAO (inte): " -cscao_lgs.conf recon.split=0 evl.split=0 powfs0.bkgrnd=20 powfs0.bkgrndc=0.5 powfs0.sigmatch=global #also evl.split=0, and the matched filter with the residual of an uncalibrated background removed and global normalization
 
-run_maos "LGS SCAO (ahst): " -cscao_lgs.conf recon.split=1
+run_maos "LGS SCAO (ahst): " -cscao_lgs.conf recon.split=1 powfs0.bkgrnd=20 powfs0.bkgrndc=0.5 #also the matched filter with the residual of an uncalibrated background removed (per subaperture normalization)
 
 #GLAO with averaged gradients (recon.glao=1) and on axis fitting; glao.conf uses minimum variance tomography and wide field fitting
 run_maos "LGS GLAO (ahst): " -ctmt_glao.conf fit_oa.conf recon.glao=1 recon.split=1 evl.psfmean=0 tomo.ahst_idealngs=2 sim.fuseint=0 #also ideal NGS mode correction
@@ -291,25 +291,25 @@ run_maos "LGS MCAO (fit):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] sim.idea
 
 run_maos "LGS MCAO (OL):   " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] sim.closeloop=0 recon.split=0 powfs.noisy=[0] powfs.phystep=[-1] #open loop correction without servo lag (DM commands applied in the same step) with noise free geometric WFS: tomography and fitting error, as in ErrorBudget
 
-run_maos "LGS MCAO (inte): " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] recon.split=0 tomo.assemble=1 fit.assemble=1 powfs.dtrat=[2 2 2] #the same as tomo with the science evaluated with the DM
+run_maos "LGS MCAO (inte): " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] recon.split=0 tomo.assemble=1 fit.assemble=1 powfs.dtrat=[2 2 2] tomo.cxxalg=fractal cn2.pair=[0 1 2 3] cn2.step=50 cn2.tomo=1 #the same as tomo with the science evaluated with the DM; also fractal regularization updated by the Cn2 estimation (CPU tomography)
 
-run_maos "LGS MCAO (CG):   " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] tomo.precond=0 tomo.assemble=1 fit.assemble=1 powfs.dtrat=[1 4 2] recon.psd=1 evl.psfmean=1 evl.psfisim=50 evl.psf=[1 0 0 0 0 0 0 0 1] evl.wvl=[1.65e-6] evl.psfsize=[256] -o $fnout #also test assembled matrices, servo gain update, and the science PSF in 2 directions, cut to 256 pixels
+run_maos "LGS MCAO (CG):   " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] tomo.precond=0 tomo.assemble=1 fit.assemble=1 powfs.dtrat=[1 4 2] recon.psd=1 evl.psfmean=1 evl.psfisim=50 evl.psf=[1 0 0 0 0 0 0 0 1] evl.wvl=[1.65e-6] evl.psfsize=[256] -o $fnout tomo.cxxalg=invpsd #also test assembled matrices, servo gain update, and the science PSF in 2 directions, cut to 256 pixels; also inverse PSD regularization (CPU tomography)
 
 run_maos "LGS MCAO (FDPCG):" -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] tomo.precond=1 sim.fuseint=0 powfs.dtrat=[1 4 2] powfs.phytype_sim=[2 2 2] powfs.phystep=[0 0 0] #also thresholded CoG (default cogthres) for all WFS with physical optics
 
 run_maos "LGS MCAO (CBS):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] tomo.alg=0 fit.alg=0 atmr.os=[2 2 1 1 1 1 1] save.extra=1 #split=0 CBS does not work well in GPU.
 
 if [ ${D%.*} -le 10 ];then
-run_maos "LGS MCAO (SVD):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] tomo.alg=2 fit.alg=2 atmr.os=[2 2 1 1 1 1 1]
-run_maos "LGS MCAO (MVM):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] fit.alg=0 recon.mvm=1
+run_maos "LGS MCAO (SVD):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] tomo.alg=2 fit.alg=2 atmr.os=[2 2 1 1 1 1 1] powfs0.neaextra=10 powfs0.neamin=20 #also NEA added and limited in the reconstruction
+run_maos "LGS MCAO (MVM):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] fit.alg=0 recon.mvm=1 tomo.predict=1 #also predictive tomography, with the MVM rebuilt for the wind of the seed
 run_maos "LGS MCAO (MVST): " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] recon.split=2 sim.mffocus=0 powfs.dtrat=[1 2 2] #MVST does not support sim.mffocus. Also multi-rate.
 else
-run_maos_gpu "LGS MCAO (MVM):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] fit.alg=0 recon.mvm=1
+run_maos_gpu "LGS MCAO (MVM):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] fit.alg=0 recon.mvm=1 tomo.predict=1 #also predictive tomography, as above
 fi
-run_maos "LGS MCAO PCCD:  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] powfs.radpix=[16,0,0] powfs.pixpsa=[6,6,6]
+run_maos "LGS MCAO PCCD:  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] powfs.radpix=[16,0,0] powfs.pixpsa=[6,6,6] powfs0.saspherical=50 powfs0.safocuspv=50 #also lenslet spherical aberration and defocus
 
 
-run_maos "SLGS MCAO (ahst):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] powfs.fnllt=['llt_SL.conf',,] powfs.pixpsa=[16,6,6] recon.split=1 tomo.splitlrt=2
+run_maos "SLGS MCAO (ahst):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] powfs.fnllt=['llt_SL.conf',,] powfs.pixpsa=[16,6,6] recon.split=1 tomo.splitlrt=2 powfs0.sigrecon=500 #also the NEA at a lower signal level (powfs.sigrecon)
 if [ "$D" = 30 ];then
 run_maos "NFIRAOS LGS:    " -cnfiraos_lgs.conf
 run_maos_gpu "NFIRAOS PYWFS:" -cnfiraos_ngs.conf

@@ -264,7 +264,8 @@ void mtch_simple(dmat** mtche, dmat** nea, const dmat* i0, const dmat* gx, const
    images), read out noise, pixel size, and pixel rotation (srot) of the subapertures.
    @param[in] radgx Leave gradients at radial direction.
    @param[in] mtchcr Constraint. -1: auto. See mtch() for other values.
-   @param[in] sigratio Scale signal level to increase NEA. 0 is treated as 1.
+   @param[in] sigratio Signal level of the NEA relative to i0 (e.g., to limit the weight of a bright guide star): the NEA is that of
+   the images scaled by it, while the filter is that of i0. 0 is treated as 1.
 */
 void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, const dcell* i0s, const dcell* gxs,
 	const dcell* gys, const shwfs_det_t *det, int radgx, int mtchcr, real sigratio){
@@ -299,7 +300,6 @@ void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, 
 		dcellfree(*pmtche);
 		*pmtche=dcellnew_same(nsa, ni0, 3, npix);
 	}
-	real sigratior=1./sigratio;
 	for(int ii0=0; ii0<ni0; ii0++){
 		real i0sumsum=0;
 		int ncrdisable=0;
@@ -322,21 +322,15 @@ void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, 
 				gxs?P(gxs, isa, ii0):0, gys?P(gys, isa, ii0):0, qe,
 				bkgrnd2i, bkgrnd, rne, det->excess, pixthetax, pixthetay,
 				pixrot, radgx, cr);
-			if(fabs(sigratio-1)>1e-5){
-				if(1){//new simplified scaling
-					dcellscale(nea2, 1./sigratio);
-				}else{
-					dscale(P(i0s, isa, ii0), sigratio);
-					if(gxs) dscale(P(gxs, isa, ii0), sigratio);
-					if(gys) dscale(P(gys, isa, ii0), sigratio);
-					mtch(NULL, &nea2, P(i0s, isa, ii0),
-						gxs?P(gxs, isa, ii0):0, gys?P(gys, isa, ii0):0,
-						qe, bkgrnd2i, bkgrnd, rne, det->excess, pixthetax, pixthetay,
-						pixrot, radgx, cr);
-					dscale(P(i0s, isa, ii0), sigratior);
-					if(gxs) dscale(P(gxs, isa, ii0), sigratior);
-					if(gys) dscale(P(gys, isa, ii0), sigratior);
-				}
+			if(fabs(sigratio-1)>1e-5){//NEA at the signal level scaled by sigratio: the read noise and background do not
+				//scale with the signal, so the NEA is made from the scaled images (the filter of the actual signal is kept).
+				dmat *i0t=NULL, *gxt=NULL, *gyt=NULL;
+				dadd(&i0t, 0, P(i0s, isa, ii0), sigratio);
+				if(gxs) dadd(&gxt, 0, P(gxs, isa, ii0), sigratio);
+				if(gys) dadd(&gyt, 0, P(gys, isa, ii0), sigratio);
+				mtch(NULL, &nea2, i0t, gxt, gyt, qe, bkgrnd2i, bkgrnd, rne, det->excess, pixthetax, pixthetay,
+					pixrot, radgx, cr);
+				dfree(i0t); dfree(gxt); dfree(gyt);
 			}
 
 			i0sumsum+=P(i0sum, isa, ii0);

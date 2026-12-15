@@ -40,7 +40,7 @@ typedef struct muv_t{
     dcell  *U;     /**<low rank terms U*/
     dcell  *V;     /**<low rank terms V*/
     exfun_t exfun;   /**<Optionally attach an extra function that applies extra data*/
-    void *extra;   /**<Data used by fun to apply: (*exfun)(y,extra,x,alpha) to compute*/
+    void *extra;   /**<Data used by fun to apply: (*exfun)(y,extra,x,alpha) to compute. Borrowed: not freed by muv_free()*/
     /*And the following are the inversion of above */
     spchol_t *C;     /**<Cholesky factor.*/
     dmat  *Up;     /**<\f$M^{-1}U\f$*/

@@ -108,8 +108,6 @@ public:
 		cuccell *wvfout, curcell *pistatout, const curmat *gradref, int pistat_corner);
 	int grad(curmat &grad, const curcell &ints, int type, int sigmatch, Real siglev, Real cogthres, Real cogoff,
 		Real saat, Real saasum, int withbkgrnd=0);
-	/**Whether grad() computes the gradients of pixel processing type (enum PTYPE); others are done in CPU.*/
-	static int GradOnGpu(int type){ return type==0||type==PTYPE_MF||type==PTYPE_COG||type==PTYPE_CORR; }
 };
 void cuztilt(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, const int nx, Real* imcc,
 	const Real(*orig)[2], const Real* restrict amp, Real alpha, cudaStream_t stream);

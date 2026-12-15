@@ -1521,6 +1521,7 @@ public:
 	Real vx, vy;
 	Real dratio;/**<M1 to DM demagnification ratio (>1 for shrinking beam)*/
 	Real aoi;   /**<Angle of incidence in radian for ray tracing input */
+	double iac; /**<Inter-actuator coupling of cubic_cc (double as in map_t to compare)*/
 	curmat cubic_cc; /*coefficients for cubic influence function. */
 	//use default copy assignment operator and copy constructor
 
@@ -1543,7 +1544,10 @@ public:
 			vy=in->vy;
 			dratio=in->dratio;
 			aoi=in->aoi;
-			cubic_cc=iac2cc(in->iac);
+			if(iac!=in->iac||(in->iac!=0)!=(bool)cubic_cc){//only when changed: called for each DM command copied to GPU
+				iac=in->iac;
+				cubic_cc=iac2cc(iac);
+			}
 		}
 		return *this;
 	}
@@ -1552,7 +1556,7 @@ public:
 
 	   @param[in] in CPU map. Default values are used if NULL.
 	*/
-	cugrid_t(const map_t* in=NULL):nx(0), ny(0), ox(0), oy(0), dx(0), dy(0), ht(0), vx(0), vy(0),dratio(1),aoi(0){
+	cugrid_t(const map_t* in=NULL):nx(0), ny(0), ox(0), oy(0), dx(0), dy(0), ht(0), vx(0), vy(0),dratio(1),aoi(0),iac(0){
 		if(in){
 			(*this).operator=(in);
 		}

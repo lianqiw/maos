@@ -25,7 +25,9 @@
    applied to the OPD of each layer on its grid xloc: by the inverse of the
    turbulence PSD in the Fourier domain (invpsd_t), or by the fractal operator
    (fractal_t). invpsd_apply() and fractal_apply() are the functions of a
-   muv_t (exfun) for its diagonal blocks.
+   muv_t (exfun) for its diagonal blocks. Both remove the piston/tip/tilt of
+   each layer from the input and the result, which the biharmonic
+   regularization leaves free as well (see the Tomography section of the manual).
 
    Each struct keeps work arrays, used by one caller at a time (locked);
    concurrent callers use temporary arrays, so a struct can be used by several
@@ -35,6 +37,7 @@
    Locked work arrays of invpsd_t and fractal_t.
 */
 typedef struct turbreg_work_t turbreg_work_t;
+#define TURBREG_NALIAS 6 /**<Aliases summed on each side by invpsd_layers().*/
 /**
    The inverse turbulence PSD. Made by invpsd_new(), freed by invpsd_free().
 */
@@ -43,6 +46,7 @@ typedef struct invpsd_t{
 	turbreg_work_t *work;/**<Work arrays: the OPD of each layer embedded for the FFT.*/
 	loccell *xloc;/**<The grid of each layer.*/
 	int square;         /**<Each xloc is the full square grid of its map.*/
+	dcell *imcc;        /**<Inverse of the piston/tip/tilt mode covariance of each layer, to remove them.*/
 }invpsd_t;
 /**
    The fractal operator. Made by fractal_new(), freed by fractal_free().
@@ -55,6 +59,7 @@ typedef struct fractal_t{
 	real L0;            /**<Outer scale (m).*/
 	real scale;         /**<Scaling of the result.*/
 	long ninit;         /**<Size of the initial screen made from the covariance. At least 2.*/
+	dcell *imcc;        /**<Inverse of the piston/tip/tilt mode covariance of each layer, to remove them.*/
 }fractal_t;
 dcell *invpsd_layers(loccell *xloc, real r0, real L0, const dmat *wt);
 invpsd_t *invpsd_new(loccell *xloc, const dcell *invpsd, int square);

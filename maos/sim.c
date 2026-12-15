@@ -83,11 +83,15 @@ sim_t* maos_iseed(int iseed){
 	if(parms->gpu.evl||parms->gpu.wfs){
 		/*Put here for the initial transfer to avoid messing up timing due to transfering. */
 		gpu_atm2gpu(simu->atm, simu->atmscale, parms, iseed, parms->sim.start);/*takes 0.4s for NFIRAOS. */
-		if(parms->tomo.predict){
-			gpu_update_recon_cn2(parms, recon);
-		}
+	}
+	if(parms->tomo.predict&&parms->gpu.tomo&&!parms->recon.mvm){
+		gpu_update_recon_cn2(parms, recon);//the wind velocity of the seed for prediction
 	}
 #endif
+	if(parms->tomo.predict&&parms->recon.mvm&&parms->atm.frozenflow){
+		//The MVM, assembled with the tomography, predicts with the wind velocity of the seed (genatm()).
+		setup_recon_mvm_update(parms, recon, powfs);
+	}
 	return simu;
 }
 /**
@@ -404,7 +408,7 @@ void maos_sim(){
 
 	info3("Mean: ");
 	for(long imod=0; imod<parms->evl.nmod; imod++){
-		info3("%.2f ", sqrt(P(restot, imod)/rescount)*1e9);
+		info3("%.4g ", sqrt(P(restot, imod)/rescount)*1e9);//4 significant digits
 	}
 	info3(" nm (%ld points).\n", rescount);
 	dfree(restot);

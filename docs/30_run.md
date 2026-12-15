@@ -40,7 +40,7 @@ and low order residual. The last columns are the time per step and the
 estimated remaining time. The first steps of a closed loop simulation are not
 representative, as the loop is still converging. At the end, maos prints the
 `Mean:` of the field averaged wavefront error (piston removed, tip/tilt, and
-piston/tip/tilt removed, in nm) from step `evl.isim` to the end (a value below 1
+piston/tip/tilt removed, in nm, to 4 significant digits) from step `evl.isim` to the end (a value below 1
 is a fraction of `sim.end`; the default 0.2 skips the convergence of the loop,
 0 or less starts at `sim.end/2`). With `evl.psfmean`, it also prints, in
 columns for each wavelength in `evl.wvl` (the `Wavelength (um):` row), the
