@@ -17,9 +17,7 @@
 */
 #include "skyc.h"
 #include "aster.h"
-#include "photon.h"
 #include "physim.h"
-#include "mtch.h"
 #include "utils.h"
 #include "star.h"
 /**

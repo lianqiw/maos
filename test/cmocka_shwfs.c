@@ -569,6 +569,36 @@ static void shwfs_det_new_test(void **state){
 	dfree(pixoffx); dfree(wvl); ptsfree(pts); locfree(saloc);
 }
 
+/** Lenslet aberrations: spherical with the given RMS, without piston and focus; defocus with the given P/V. */
+static void shwfs_lenslet_aberration_test(void **state){
+	(void)state;
+	loc_t *saloc=NULL, *loc=NULL;
+	dcell *amp=NULL, *saa=NULL;
+	shwfs_lenslet_cfg_t cfg={.order=4, .D=2, .dx=0.5/16, .saat=0.3};
+	shwfs_lenslet_t *lenslet=shwfs_lenslet_new(&saloc, &loc, &amp, &saa, &cfg);
+	const long nx=lenslet->pts->nxsa;
+	const real nx2=(nx-1)*0.5;
+	dmat *sph=shwfs_lenslet_spherical(lenslet, 1, 100e-9);
+	assert_int_equal(NX(sph), nx);
+	real sum=0, sum2=0, sumr2=0;
+	for(long iy=0; iy<nx; iy++){
+		for(long ix=0; ix<nx; ix++){
+			const real v=P(sph, ix, iy);
+			sum+=v; sum2+=v*v;
+			sumr2+=v*((ix-nx2)*(ix-nx2)+(iy-nx2)*(iy-nx2));
+		}
+	}
+	assert_float_equal(sqrt(sum2/(nx*nx)), 100e-9, 1e3*TEPS*100e-9);
+	assert_float_equal(sum, 0, 1e3*TEPS*100e-9*nx*nx);//piston removed
+	assert_float_equal(sumr2, 0, 1e3*TEPS*100e-9*nx*nx*nx*nx);//focus removed
+	dmat *foc=shwfs_lenslet_focus(lenslet, 50e-9);
+	//0 at the center of the subaperture (between pixels for even nxsa) and the P/V at the corners
+	assert_float_equal(P(foc, 0, 0), 50e-9, 1e3*TEPS*50e-9);
+	assert_float_equal(dmax(foc), 50e-9, 1e3*TEPS*50e-9);
+	assert_true(dmin(foc)>=0);
+	dfree(sph); dfree(foc);
+	shwfs_lenslet_free(lenslet); locfree(saloc); locfree(loc); dcellfree(amp); dcellfree(saa);
+}
 /** Lenslet array: made from order, D, and din, as the same steps by hand, with and without dropping subapertures. */
 static void shwfs_lenslet_new_test(void **state){
 	(void)state;
@@ -861,6 +891,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(shwfs_notf_pixoff_test),
 	cmocka_unit_test(shwfs_det_new_test),
 	cmocka_unit_test(shwfs_lenslet_new_test),
+	cmocka_unit_test(shwfs_lenslet_aberration_test),
 	cmocka_unit_test(shwfs_lgs_new_test),
 	cmocka_unit_test(shwfs_cog_sum_noise_test),
 	cmocka_unit_test(shwfs_frames_test),

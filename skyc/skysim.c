@@ -79,12 +79,10 @@
 #include "powfs.h"
 #include "aster.h"
 #include "physim.h"
-#include "mtch.h"
 #include "genstars.h"
 #include "genpistat.h"
 #include "star.h"
 #include "utils.h"
-#include "nafocus.h"
 /**
    Fill the results of a star field with the open loop or estimated error when no physical optics result is available.
 

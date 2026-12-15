@@ -1190,7 +1190,67 @@ static void recon_dmfit(void **state){
 	dcellfree(x); cellfree(xloc); cellfree(aloc);
 	dspfree(W0); dfree(W1); locfree(floc);
 }
+/**
+   ngsmod: the modes of ad hoc split tomography. The inner products of the OPD
+   of a mode vector (ngsmod_opd()) with the modes (ngsmod_dot()) equal the cross
+   coupling (ngsmod_mcc()) times the vector, and the modes on the DMs
+   (ngsmod_mode()) have no piston.
+*/
+static void recon_ngsmod(void **state){
+	(void)state;
+	const long nx=32;
+	const real dx=1./nx;
+	loc_t *loc=mksqloc(nx, nx, dx, dx, -(nx-1)*0.5*dx, -(nx-1)*0.5*dx);//centered
+	dmat *amp=dnew(loc->nloc, 1); dset(amp, 1./loc->nloc);
+	dmat *mcc=loc_mcc_ptt(loc, P(amp));
+	const real ipcc=1./P(mcc, 0);
+	dmat *imcc=dinvspd(mcc);
+	const real fcp=(P(mcc, 1, 1)+P(mcc, 2, 2))*ipcc;
+	for(int ahst_focus=0; ahst_focus<3; ahst_focus++){
+		ngsmod_cfg_t cfg={.hs=90e3, .hdm=12e3, .fcp=fcp, .ahst_focus=ahst_focus, .ps=1, .focus=1};
+		ngsmod_t *ngsmod=ngsmod_new(&cfg);
+		assert_int_equal(ngsmod->nmod, 6);
+		assert_int_equal(ngsmod->indps, 2);
+		assert_int_equal(ngsmod->indfocus, 5);
+		assert_int_equal(ngsmod->indastig, 0);
+		dmat *thx=dnew(1, 1), *thy=dnew(1, 1);
+		P(thx, 0)=10*AS2RAD; P(thy, 0)=-5*AS2RAD;
+		dcell *mccp=ngsmod_mcc(ngsmod, loc, amp, mcc, thx, thy);
+		dmat *m=dnew(ngsmod->nmod, 1);
+		for(int i=0; i<ngsmod->nmod; i++) P(m, i)=(i+1)*1e-7*(i%2?-1:1);
+		dmat *opd=dnew(loc->nloc, 1);
+		ngsmod_opd(opd, loc, ngsmod, P(thx, 0), P(thy, 0), P(m), 1);
+		dmat *out=dnew(ngsmod->nmod, 1);
+		ngsmod_dot(NULL, NULL, P(out), ngsmod, loc, amp, ipcc, imcc, P(opd), P(thx, 0), P(thy, 0));
+		dmat *ref=NULL;
+		dmm(&ref, 0, P(mccp, 0), m, "nn", 1);
+		assert_dmat_near(out, ref, 1e-6*dabsmax(ref));
+		dfree(out); dfree(ref); dfree(opd); dfree(m); dcellfree(mccp); dfree(thx); dfree(thy);
+		/*the modes on 2 DMs have no piston*/
+		loccell *aloc=loccellnew(2, 1);
+		P(aloc, 0)=mksqloc(9, 9, 0.125, 0.125, -0.5, -0.5);
+		P(aloc, 1)=mksqloc(11, 11, 0.125, 0.125, -0.625, -0.625);
+		dcell *modes=ngsmod_mode(ngsmod, aloc);
+		assert_int_equal(NY(P(modes, 0)), ngsmod->nmod);
+		for(int idm=0; idm<2; idm++){
+			for(int imod=0; imod<ngsmod->nmod; imod++){
+				real sum=0;
+				for(long i=0; i<NX(P(modes, idm)); i++) sum+=P(P(modes, idm), i, imod);
+				assert_float_equal(sum, 0, 1e3*TEPS);
+			}
+		}
+		/*tip/tilt are only on the ground DM; the plate scale modes are on both*/
+		dmat *tt1=drefcols(P(modes, 1), 0, 2), *ps1=drefcols(P(modes, 1), 2, 1);
+		assert_float_equal(dabsmax(tt1), 0, 0);
+		assert_true(dabsmax(ps1)>0);
+		dfree(tt1); dfree(ps1);
+		dcellfree(modes); cellfree(aloc);
+		ngsmod_free(ngsmod);
+	}
+	dfree(mcc); dfree(imcc); dfree(amp); locfree(loc);
+}
 UNITTEST_MAIN(
+	cmocka_unit_test(recon_ngsmod),
 	cmocka_unit_test(recon_muv_apply),
 	cmocka_unit_test(recon_muv_fun),
 	cmocka_unit_test(recon_pcg),

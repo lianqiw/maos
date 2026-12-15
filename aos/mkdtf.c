@@ -263,6 +263,25 @@ void dtf_otf2i0g(dmat* i0, dmat* gx, dmat* gy, const dtf_t* dtf, long isa, long 
 	}
 }
 /**
+   Pixel intensity i0, and its derivatives gx, gy along x and y, from a PSF
+   with the nominal transfer function of the detector (dtf_otf2i0g()). The
+   results are accumulated into i0, gx, and gy.
+
+   @param[in,out] i0 Pixel intensity, accumulated.
+   @param[in,out] gx Derivative of the pixel intensity along x, accumulated. NULL to skip gx and gy.
+   @param[in,out] gy Derivative of the pixel intensity along y, accumulated.
+   @param[in] dtf Detector transfer function (mkdtf()).
+   @param[in] psf PSF with peak in the corner.
+*/
+void dtf_psf2i0g(dmat* i0, dmat* gx, dmat* gy, const dtf_t* dtf, const dmat* psf){
+	cmat* otf=NULL;
+	ccp_real(&otf, psf);//peak in corner
+	cfft2i(otf, -1);//turn to OTF, peak in corner.
+	ccwmd(otf, P(dtf->nominal, 0));//apply pixel transfer function
+	dtf_otf2i0g(i0, gx, gx?gy:NULL, dtf, 0, 0, otf, 0, 1);
+	cfree(otf);
+}
+/**
    mkdtf() computes the parameters used to sample PSFs onto detectors in the
    Fourier domain. It incorporates size of the detector pixels, and charge
    diffusion. For polar coordinate detectors, it also rotates the pixels and

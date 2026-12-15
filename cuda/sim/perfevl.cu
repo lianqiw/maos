@@ -64,7 +64,7 @@ extern "C"{
 	coeff[2]=ccb[3]; coeff[3]=ccb[4];				\
 	coeff[4]=ccb[5]; coeff[5]=ccb[6];				\
 	ans=ngsmod_dot_post(nmod==3?pclep:0, nmod==3?pclmp:0,		\
-			 pcleNGSmp,ccb[0],coeff,recon->ngsmod, aper,thetax,thetay); \
+			 pcleNGSmp,ccb[0],coeff,recon->ngsmod, aper->ipcc, aper->imcc, thetax,thetay); \
     }else if(nmod==3){								\
 	ans=cuglobal->perf.evl[ievl]->ptt_post(pclep, pclmp, ccb);	\
 	if(ans) warning("PTT variance is negative\n");	\

@@ -18,7 +18,6 @@
 #include "skyc.h"
 #include "genstars.h"
 #include "types.h"
-#include "photon.h"
 /**
    \file genstars.c Generate random stars from besancon star counting model. The
    data file contains J and H magnitudes of all stars within 5 square degree

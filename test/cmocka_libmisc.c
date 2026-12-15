@@ -937,6 +937,35 @@ static void misc_psf_photometry(void **state){
 	assert_string_equal(wvl2band(2.2), "K");
 	assert_string_equal(wvl2band(550), "V");
 }
+/** photon_flux(): signal and background photons from the magnitude, and the quadcell SNR. */
+static void misc_photon_flux(void **state){
+	(void)state;
+	photon_zb_t zb={.wvl=dnew(2, 1), .Z=dnew(2, 1), .B=dnew(2, 1), .qe=dnew(2, 1), .thruput=dnew(2, 1), .excessbkgrnd=dnew(2, 1)};
+	P(zb.wvl, 0)=1.25e-6; P(zb.wvl, 1)=1.65e-6;
+	P(zb.Z, 0)=1e10; P(zb.Z, 1)=2e10;
+	dset(zb.B, 20); dset(zb.qe, 0.8); dset(zb.thruput, 0.5);
+	P(zb.excessbkgrnd, 1)=1;
+	dmat *wvl=dnew(1, 1); P(wvl, 0)=1.65e-6;
+	dmat *mag=dnew(1, 1); P(mag, 0)=5;
+	photon_flux_cfg_t cfg={.zb=&zb, .wvl=wvl, .mag=mag, .dxsa=1, .pixtheta=AS2RAD, .dt=0.1, .rne=2};
+	dmat *Np=NULL;
+	real Nptot, Nbtot, snr, nea;
+	photon_flux(&Np, &Nptot, &Nbtot, &snr, &nea, &cfg);
+	const real np=0.1*1e-2*2e10*0.4;//dt*area*10^(-mag/2.5)*Z*thruput*qe
+	const real nb=0.1*1e-8*2e10*0.4*2;//per arcsec^2 pixel, doubled by the excess background
+	assert_float_equal(P(Np, 0), np, np*1e3*TEPS);
+	assert_float_equal(Nptot, np, np*1e3*TEPS);
+	assert_float_equal(Nbtot, nb, nb*1e3*TEPS);
+	assert_float_equal(snr, np/sqrt(np+4*nb+16), snr*1e3*TEPS);
+	assert_float_equal(nea, 3.*M_PI*1.65e-6/16./snr, nea*1e3*TEPS);
+	/*circular subaperture and Strehl ratio*/
+	dmat *strehl=dnew(1, 1); P(strehl, 0)=0.5;
+	cfg.iscircle=1; cfg.strehl=strehl;
+	photon_flux(&Np, NULL, NULL, NULL, NULL, &cfg);
+	assert_float_equal(P(Np, 0), np*M_PI/4*0.5, np*1e3*TEPS);
+	dfree(strehl); dfree(Np); dfree(wvl); dfree(mag);
+	dfree(zb.wvl); dfree(zb.Z); dfree(zb.B); dfree(zb.qe); dfree(zb.thruput); dfree(zb.excessbkgrnd);
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(misc_addnoise),
 	cmocka_unit_test(misc_addnoise_grad),
@@ -949,6 +978,7 @@ UNITTEST_MAIN(
 	cmocka_unit_test(misc_loc_calib),
 	cmocka_unit_test(misc_hyst),
 	cmocka_unit_test(misc_comb),
+	cmocka_unit_test(misc_photon_flux),
 	cmocka_unit_test(misc_cn2est),
 	cmocka_unit_test(turb_calc),
 	cmocka_unit_test(turb_genscreen)

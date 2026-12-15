@@ -111,35 +111,6 @@ typedef struct powfs_t{
     dmfit_t **fit;      /**<Fit turbulence to lenslet grid of each WFS. For aliasing computation.*/
 }powfs_t;
 
-/**
-   NGS mode and reconstructors in ad hoc split tomography. Only useful with 1 or 2 DMs.
- */
-typedef struct ngsmod_t{
-    real hs;      /**<height of LGS*/
-    real hdm;      /**<height of upper DM.*/
-    real scale;   /**<(1-ht/hs)^-2*/
-    real aper_fcp;/**<piston term in focus in plocs.*/
-    dcell *MCCP;    /**<cross coupling of the NGS modes for each direction. Hm'*W*Hm*/
-    dmat *MCC;      /**<cross coupling of the NGS modes. 2x2 for 1 dm. 5x5 for 2 dms*/
-    dmat *IMCC_TT;  /**<inv of cross coupling of tip/tilt modes only.*/
-    dmat *IMCC;     /**<inv of MCC.*/
-    dmat *IMCC_F;   /**<inv of MCC only including focus mode*/
-    dmat *MCCu;     /**<MCCu'*MCCu=MCC*/
-    dcell *GM;      /**<ngsmod vector to gradient operator*/
-    dccell *Rngs;    /**<NGS reconstructor from NGS grad to NGS mod vec. pinv of GM*/
-    dcell *Pngs;    /**<Reconstruct DM command to NGS modes with weighting specified by tomo.ahst_wt*/
-    dcell *Modes;   /**<DM vector for the modes*/
-	dcell *Pngs2;   /**<Reconstruct DM command to Modes2*/
-	dcell *Modes2;   /**<DM vector for the modes (only for Pngs)*/
-    dspcell *Wa;    /**<Aperture weighting. Ha'*W*Ha. It has zeros in diagonal. Add tikholnov*/
-    lmat *modvalid; /**<Flag of valid modes that has multi-rate control*/
-    lmat *Mbias;/**<Set to 1 for modes that blends both LGS and NGS results*/
-    int nmod;       /**<nmod: 5 for 2 dm, 2 for 1 dm.*/
-    int ahst_focus;  /**<records parms->tomo.ahst_focus*/
-    int indfocus;  /**<Include focus in NGS controlled modes. Records the index*/
-    int indps;     /**<Include plate scale in NGS controlled modes. Records the index*/
-    int indastig;  /**<Include astigmatism mode in NGS controlled modes. Records the index*/
-}ngsmod_t;
 
 /**
    contains MOAO related data

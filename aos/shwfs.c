@@ -1537,6 +1537,95 @@ void shwfs_model_mtch(shwfs_model_t *model, dcell **psanea, const shwfs_model_mt
 	if(i0!=model->i0) dcellfree(i0);
 }
 /**
+   The OPD of one subaperture of the lenslet array with spherical aberration
+   of the lenslets, with focus and piston removed (as by focusing the
+   lenslet), scaled to the given RMS.
+
+   The OPD is Phi=f(r)-a*r^2-b, where r^2=x^2+y^2 and f(r)=r^4 for spherical
+   aberration. a and b minimize the integral of Phi^2. For a circular lenslet,
+   the result is the same as Z11. Let R2, R4, Rf, Rf2 be the integrals of r^2,
+   r^4, f(r), and f(r)*r^2, and N the area. Then b=(R2*Rf2-R4*Rf)/(R2*R2-R4*N)
+   and a=(Rf-b*N)/R2.
+
+   @param[in] lenslet The lenslet array (its sampling, pts->nxsa).
+   @param[in] fill2d Fill factor of the lenslet in two dimensions, which sets the radius r=1.
+   @param[in] rms RMS of the OPD (m).
+   @return The OPD (nxsa*nxsa). Newly allocated; the caller frees it.
+*/
+dmat *shwfs_lenslet_spherical(const shwfs_lenslet_t *lenslet, real fill2d, real rms){
+	if(!lenslet||!lenslet->pts||!(fill2d>0)){
+		error("Invalid input: lenslet and fill2d>0 are required.\n");
+		return NULL;
+	}
+	const long nxsa=lenslet->pts->nxsa;
+	//Can be upgraded to actual amplitude for fill factor, but need to use a full subaperture.
+	dmat* ampw=dnew(nxsa, nxsa);
+	for(int ix=0; ix<nxsa*nxsa; ix++){
+		P(ampw, ix)=1;
+	}
+	dnormalize_sumabs(ampw, 1);
+
+	real nx2=(nxsa-1)*0.5;
+	real fill1d=sqrt(fill2d);
+	//normalize x,y from -1 to 1 in clear aperture
+	real Rx2=pow(fill1d*nxsa/2, -2);
+	dmat* opdi=dnew(nxsa, nxsa);
+	real R2=0, R4=0, RfR2=0, Rf=0, RN=0;
+	for(int iy=0; iy<nxsa; iy++){
+		for(int ix=0; ix<nxsa; ix++){
+			real rr=((iy-nx2)*(iy-nx2)+(ix-nx2)*(ix-nx2))*Rx2;
+			P(opdi, ix, iy)=rr*rr;//f(r) can be replaced by a measured lenslet aberration
+			real amp=P(ampw, ix, iy);
+			R2+=rr*amp;
+			R4+=rr*rr*amp;
+			Rf+=P(opdi, ix, iy)*amp;
+			RfR2+=P(opdi, ix, iy)*rr*amp;
+			RN+=amp;
+		}
+	}
+	real b=(R2*RfR2-R4*Rf)/(R2*R2-R4*RN);//fixed in 8/27/2019
+	real a=(Rf-b*RN)/R2;
+	real var=0;
+	for(int iy=0; iy<nxsa; iy++){
+		for(int ix=0; ix<nxsa; ix++){
+			real rr=((iy-nx2)*(iy-nx2)+(ix-nx2)*(ix-nx2))*Rx2;
+			P(opdi, ix, iy)-=a*rr+b;
+			var+=P(opdi, ix, iy)*P(opdi, ix, iy)*P(ampw, ix, iy);
+		}
+	}
+	dfree(ampw);
+	dscale(opdi, rms/sqrt(var));
+	return opdi;
+}
+/**
+   The OPD of one subaperture of the lenslet array with defocus of the given
+   peak to valley over the subaperture (to the corners), e.g., caused by the
+   misregistration of the detector along the axis.
+
+   @param[in] lenslet The lenslet array (its sampling, pts->nxsa).
+   @param[in] pv Peak to valley of the OPD (m).
+   @return The OPD (nxsa*nxsa). Newly allocated; the caller frees it.
+*/
+dmat *shwfs_lenslet_focus(const shwfs_lenslet_t *lenslet, real pv){
+	if(!lenslet||!lenslet->pts){
+		error("Invalid input: lenslet is required.\n");
+		return NULL;
+	}
+	const long nxsa=lenslet->pts->nxsa;
+	real nx2=(nxsa-1)*0.5;
+	real Rx2=pow(nx2, -2);//do not use fill2d here as defocus is caused by misregistration.
+	real rmax2=2*nx2*nx2*Rx2;
+	real scale=pv/rmax2;
+	dmat *opdi=dnew(nxsa, nxsa);
+	for(int iy=0; iy<nxsa; iy++){
+		for(int ix=0; ix<nxsa; ix++){
+			real rr=((iy-nx2)*(iy-nx2)+(ix-nx2)*(ix-nx2))*Rx2;
+			P(opdi, ix, iy)=rr*scale;
+		}
+	}
+	return opdi;
+}
+/**
    Free the lenslet array data and the struct.
 
    @param[in] lenslet The lenslet array. May be NULL.

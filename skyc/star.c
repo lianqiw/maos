@@ -24,8 +24,6 @@
 #include "parms.h"
 #include "types.h"
 #include "star.h"
-#include "photon.h"
-#include "mtch.h"
 /**
    Create "star" data array from star information. Stars within skyc.minrad of the center or within skyc.keepout of
    an already kept star are dropped; in the latter case, the kept star takes the position and magnitudes of the
@@ -240,6 +238,7 @@ static void setup_star_siglev(const parms_s* parms, star_s* star, int nstar){
 	const long nwvl=parms->maos.nwvl;
 	const real r2=pow(parms->skyc.patfov*AS2RAD/2., 2);
 	dmat* rnefs=parms->skyc.rnefs;
+	dmat *wvl=dnew_do(parms->maos.nwvl, 1, parms->maos.wvl, NULL);//references parms->maos.wvl
 	for(int istar=0; istar<nstar; istar++){
 		star[istar].siglev=dcellnew(npowfs, 1);
 		star[istar].bkgrnd=dnew(npowfs, 1);
@@ -251,21 +250,14 @@ static void setup_star_siglev(const parms_s* parms, star_s* star, int nstar){
 		for(long ipowfs=0; ipowfs<npowfs; ipowfs++){
 			P(star[istar].siglev,ipowfs)=dnew(nwvl, 1);
 			int iscircle=parms->maos.nsa[ipowfs]<=4?1:0;
-			photon_flux(&parms->skyc.zb, P(P(star[istar].siglev,ipowfs)),
-				&P(star[istar].siglevtot,ipowfs),
-				&P(star[istar].bkgrnd,ipowfs),
-				NULL, NULL,
-				parms->maos.nwvl,
-				parms->maos.wvl,
-				P(star[istar].mags),
-				parms->maos.dxsa[ipowfs], iscircle,
-				parms->skyc.pixtheta[ipowfs],
-				parms->maos.dt, parms->maos.za,
-				NULL,
-				imperrnm,
-				P(rnefs, parms->skyc.ndtrat-1, ipowfs));
+			const photon_flux_cfg_t pcfg={.zb=&parms->skyc.zb, .wvl=wvl, .mag=star[istar].mags,
+				.dxsa=parms->maos.dxsa[ipowfs], .iscircle=iscircle, .pixtheta=parms->skyc.pixtheta[ipowfs],
+				.dt=parms->maos.dt, .za=parms->maos.za, .imperrnm=imperrnm, .rne=P(rnefs, parms->skyc.ndtrat-1, ipowfs)};
+			photon_flux(&P(star[istar].siglev,ipowfs), &P(star[istar].siglevtot,ipowfs), &P(star[istar].bkgrnd,ipowfs),
+				NULL, NULL, &pcfg);
 		}
 	}
+	dfree(wvl);
 }
 
 /**
@@ -317,8 +309,8 @@ static void setup_star_mtch(const parms_s* parms, powfs_s* powfs, star_s* star, 
 						P(gx, isa, iwvl)=dnew(pixpsa, pixpsa);
 						P(gy, isa, iwvl)=dnew(pixpsa, pixpsa);
 					}
-					psf2i0gxgy(P(i0, isa, iwvl), P(gx, isa, iwvl), P(gy, isa, iwvl),
-						P(psf, isa, iwvl), powfs[ipowfs].dtf+iwvl, !parms->skyc.mtchfft);
+					dtf_psf2i0g(P(i0, isa, iwvl), parms->skyc.mtchfft?NULL:P(gx, isa, iwvl), P(gy, isa, iwvl),
+						powfs[ipowfs].dtf+iwvl, P(psf, isa, iwvl));
 					if(parms->skyc.mtchfft){
 						info_once("Using derivative by FFT\n");
 						P(gx, isa, iwvl)=dfft_derivative(P(i0, isa, iwvl), 0);

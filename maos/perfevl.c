@@ -204,10 +204,12 @@ if(parms->evl.split){/*for split tomography */	\
 	/*compute the dot product of wavefront with NGS mode for that direction */ \
 	if(nmod==3){							\
 	    ngsmod_dot(PCOL(pclep,isim),PCOL(pclmp,isim), PCOL(pcleNGSmp,isim), \
-			    parms,recon->ngsmod,aper, P(iopdevl),ievl);	\
+			    recon->ngsmod, aper->locs, aper->amp, aper->ipcc, aper->imcc, P(iopdevl), \
+			    P(parms->evl.thetax,ievl), P(parms->evl.thetay,ievl));	\
 	}else{/*more modes are wanted. */				\
 	    ngsmod_dot(NULL,NULL, PCOL(pcleNGSmp,isim),		\
-			    parms,recon->ngsmod,aper, P(iopdevl),ievl);	\
+			    recon->ngsmod, aper->locs, aper->amp, aper->ipcc, aper->imcc, P(iopdevl), \
+			    P(parms->evl.thetax,ievl), P(parms->evl.thetay,ievl));	\
 	    perfevl_calc_mod(PCOL(pclep,isim),PCOL(pclmp,isim), aper, nmod, P(iopdevl)); \
 	}								\
 }else{/*for integrated tomography. */				\

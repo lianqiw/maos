@@ -34,7 +34,6 @@ typedef struct GENPISTAT_S{
 	const parms_s* parms;
 	powfs_s* powfs;
 	real ngsgrid;
-	dcell* unwrap;/*matrix that does unwraping. */
 }GENPISTAT_S;
 
 /**
@@ -267,7 +266,6 @@ void genpistat(const parms_s* parms, powfs_s* powfs){
 	data->cases=myrealloc(data->cases, data->ncase, long4);
 	CALL(calc_pistat, data, parms->skyc.nthread, 0);
 	toc2("done");
-	dcellfree(data->unwrap);
 	free(data->cases);
 	free(data);
 }
@@ -340,7 +338,6 @@ void prep_bspstrehl(sim_s* simu){
 	dfree(ynew);
 	dfree(gg);
 }
-#include "mtch.h"
 /**
    Determine WFS nonlinearity for each powfs and NGS grid point. For each signal
    level, build the matched filter from the averaged pistat and compute the mean NEA
@@ -432,7 +429,7 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 					for(int isa=0; isa<nsa; isa++){
 					/*Assume each WVL has same weighting*/
 						for(long iwvl=0; iwvl<nwvl; iwvl++){
-							psf2i0gxgy(P(i0,isa), P(gx,isa), P(gy,isa), P(pavgpi, isa, iwvl), powfs[ipowfs].dtf+iwvl, 1);
+							dtf_psf2i0g(P(i0,isa), P(gx,isa), P(gy,isa), powfs[ipowfs].dtf+iwvl, P(pavgpi, isa, iwvl));
 							ccp_real(&P(otf1,isa,iwvl), P(pavgpi, isa, iwvl));
 							cfft2(P(otf1,isa,iwvl), -1);//turn to otf, peak in corner
 						}

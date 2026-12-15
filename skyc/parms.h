@@ -17,7 +17,7 @@
 */
 #ifndef AOS_SKYC_PARMS_H
 #define AOS_SKYC_PARMS_H
-#include "photon.h"
+#include "../aos/photon.h"
 /**
    \file skyc/parms.h
    Parameters for simulation.
@@ -76,7 +76,7 @@ typedef struct maos_s{
    Contains parameters for skycoverage.
 */
 typedef struct skyc_s{
-    ZB_S zb;         /**<Sky background and zero magnitude flux*/
+    photon_zb_t zb;  /**<Sky background and zero magnitude flux*/
     int verbose;     /**<be verbose at output.*/
     //int reest;       /**<reestimate the error after gain estimation.*/
     int dbg;         /**<save intermediate information for debugging.*/

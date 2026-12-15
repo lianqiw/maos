@@ -86,6 +86,7 @@ dtf_t* mkdtf(const dmat* wvls, /**<List of wavelength*/
 void dtf_sample(dmat* ints, const dtf_t* dtf, long isa, long icol, const cmat* psf, real alpha);
 void dtf_otf2ints(dmat* ints, const dtf_t* dtf, long isa, long icol, cmat* otf, real alpha);
 void dtf_otf2i0g(dmat* i0, dmat* gx, dmat* gy, const dtf_t* dtf, long isa, long icol, cmat* otf, real angle, real alpha);
+void dtf_psf2i0g(dmat* i0, dmat* gx, dmat* gy, const dtf_t* dtf, const dmat* psf);
 etf_t* mketf(const dtf_t* dtfs,  /**<The dtfs*/
     const_anyarray sodium, /**<The sodium profile. First column is coordinate.*/
     int icol,     /**<Which sodium profile to use*/

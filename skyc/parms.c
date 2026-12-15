@@ -19,7 +19,6 @@
 
 #include "skyc.h"
 #include "parms.h"
-#include "nafocus.h"
 #define READ_INT(A) parms->A = readcfg_int(#A) /*read a key with int value. */
 #define READ_DBL(A) parms->A = readcfg_dbl(#A) /*read a key with real value */
 #define READ_STR(A) parms->A = readcfg_str(#A) /*read a key with string value. */

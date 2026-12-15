@@ -49,6 +49,8 @@
 #include "locfft.h"
 #include "zernike.h"
 #include "libmisc.h"
+#include "photon.h"
+#include "ngsmod.h"
 #include "cure.h"
 #include "petal.h"
 #include "phase.h"

@@ -70,6 +70,8 @@ typedef struct shwfs_lenslet_cfg_t{
 	real fieldstop;        /**<Size (radian) of the field stop. 0: none.*/
 }shwfs_lenslet_cfg_t;
 shwfs_lenslet_t *shwfs_lenslet_new(loc_t **psaloc, loc_t **ploc, dcell **pamp, dcell **psaa, const shwfs_lenslet_cfg_t *cfg);
+dmat *shwfs_lenslet_spherical(const shwfs_lenslet_t *lenslet, real fill2d, real rms);
+dmat *shwfs_lenslet_focus(const shwfs_lenslet_t *lenslet, real pv);
 /**
    Configuration of shwfs_sepsf().
 */

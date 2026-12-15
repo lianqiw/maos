@@ -81,7 +81,7 @@ documentation.
         - setup_powfs_calib(): NCPA calibration.
         - setup_recon_GA(), setup_recon_GF(), twfs_setup_GR(): actuator,
           focus, and radial mode to gradient operators.
-        - ngsmod_prep(): low order NGS mode geometry for split tomography.
+        - ngsmod_prep(): low order NGS mode geometry for split tomography (the modes themselves in `aos/ngsmod.c`).
         - setup_recon_saneai(): noise covariance.
         - setup_recon_dither_dm(): DM dithering.
         - setup_recon_control(): tomography, DM fitting, or least squares

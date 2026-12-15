@@ -443,7 +443,7 @@ static void setup_recon_HAncpa(recon_t* recon, const parms_t* parms){
 }
 /**
    Add lenslet spherical aberration (powfs.saspherical, RMS in nm) with focus and piston removed to
-   powfs[ipowfs].opdbias for every subaperture.
+   powfs[ipowfs].opdbias for every subaperture (shwfs_lenslet_spherical()).
 
    @param[in] parms Simulation parameters.
    @param[in,out] powfs WFS configuration; opdbias is accumulated.
@@ -455,76 +455,8 @@ static void lenslet_saspherical(const parms_t* parms, powfs_t* powfs, int ipowfs
 			error("powfs%d: saspherical=%g should be in nm.\n",
 				ipowfs, parms->powfs[ipowfs].saspherical);
 		}
-		real err=parms->powfs[ipowfs].saspherical*1e-9;
-
-		/*
-			The OPD is
-			Phi=f(r)-a*r^2-b;
-			which r^2=x^2+y^2.
-			f(r) is r^4 for spherical aberration, or custom formula based on measurement (2013-05-16)
-
-			To simulate focusing the lenslet, we optimize a and b to minimum
-			\Int phi^2. For circular lenslet, the end result will be the same as Z11.
-
-			let
-			R2=\Int r^2
-			R4=\Int r^4
-			Rf=\Int f(r)
-			Rf2=\Int f(r)*r^2.
-
-			We have
-			#b=(R4Rf-R2R6)/(R4-R2R2);
-			b=(R2*Rf2-R4*Rf)/(R2*R2-R4*N)
-			a=(R4-b*N)/R2;
-
-		*/
 		const long nxsa=powfs[ipowfs].lenslet->pts->nxsa;
-		//Can be upgraded to actual amplitude for fill factor, but need to use a full subaperture.
-		dmat* ampw=dnew(nxsa, nxsa);
-		for(int ix=0; ix<nxsa*nxsa; ix++){
-			P(ampw, ix)=1;
-		}
-		dnormalize_sumabs(ampw, 1);
-
-		real nx2=(nxsa-1)*0.5;
-		real fill1d=sqrt(parms->powfs[ipowfs].safill2d);
-		//normalize x,y from -1 to 1 in clear aperture
-		real Rx2=pow(fill1d*nxsa/2, -2);
-		dmat* opdi=dnew(nxsa, nxsa);
-		real R2=0, R4=0, RfR2=0, Rf=0, RN=0;
-		for(int iy=0; iy<nxsa; iy++){
-			for(int ix=0; ix<nxsa; ix++){
-#define MEASURED_LENSLET 0
-				real rr=((iy-nx2)*(iy-nx2)+(ix-nx2)*(ix-nx2))*Rx2;
-#if MEASURED_LENSLET
-				real xx=(iy-nx2)*(iy-nx2)*Rx2;
-				real yy=(ix-nx2)*(ix-nx2)*Rx2;
-				P(opdi, ix, iy)=-50.8+49.2*yy+316.6*xx+77.0*yy*yy-309*yy*xx-260.4*xx*xx;
-#else
-				P(opdi, ix, iy)=rr*rr;
-#endif
-				real amp=P(ampw, ix, iy);
-				R2+=rr*amp;
-				R4+=rr*rr*amp;
-				Rf+=P(opdi, ix, iy)*amp;
-				RfR2+=P(opdi, ix, iy)*rr*amp;
-				RN+=amp;
-			}
-		}
-		//real b=(R2*Rf2-R4*R4)/(R2*R2-R4);
-		//real a=(R4-b)/R2;
-		real b=(R2*RfR2-R4*Rf)/(R2*R2-R4*RN);//fixed in 8/27/2019
-		real a=(Rf-b*RN)/R2;
-		real var=0;
-		for(int iy=0; iy<nxsa; iy++){
-			for(int ix=0; ix<nxsa; ix++){
-				real rr=((iy-nx2)*(iy-nx2)+(ix-nx2)*(ix-nx2))*Rx2;
-				P(opdi, ix, iy)-=a*rr+b;
-				var+=P(opdi, ix, iy)*P(opdi, ix, iy)*P(ampw, ix, iy);
-			}
-		}
-		dfree(ampw);
-		dscale(opdi, err/sqrt(var));
+		dmat* opdi=shwfs_lenslet_spherical(powfs[ipowfs].lenslet, parms->powfs[ipowfs].safill2d, parms->powfs[ipowfs].saspherical*1e-9);
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 			for(int isa=0; isa<powfs[ipowfs].saloc->nloc; isa++){
 				for(int i=0; i<nxsa*nxsa; i++){
@@ -537,7 +469,7 @@ static void lenslet_saspherical(const parms_t* parms, powfs_t* powfs, int ipowfs
 }
 /**
    Add lenslet defocus specified as P/V (powfs.safocuspv in nm) to powfs[ipowfs].opdbias for every
-   subaperture.
+   subaperture (shwfs_lenslet_focus()).
 
    @param[in] parms Simulation parameters.
    @param[in,out] powfs WFS configuration; opdbias is accumulated.
@@ -552,20 +484,15 @@ static void lenslet_safocuspv(const parms_t* parms, powfs_t* powfs, int ipowfs){
 		info2("powfs %d: Put in focus p/v value of %g to subaperture\n", ipowfs, pv*1e9);
 		const long nxsa=powfs[ipowfs].lenslet->pts->nxsa;
 		const long npsa=nxsa*nxsa;
+		dmat* opdi=shwfs_lenslet_focus(powfs[ipowfs].lenslet, pv);
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
-			real nx2=(nxsa-1)*0.5;
-			real Rx2=pow(nx2, -2);//do not use fill2d here as defocus is caused by misregistration.
-			real rmax2=2*nx2*nx2*Rx2;
-			real scale=pv/rmax2;
 			for(int isa=0; isa<powfs[ipowfs].saloc->nloc; isa++){
-				for(int iy=0; iy<nxsa; iy++){
-					for(int ix=0; ix<nxsa; ix++){
-						real rr=((iy-nx2)*(iy-nx2)+(ix-nx2)*(ix-nx2))*Rx2;
-						P(P(powfs[ipowfs].opdbias, jwfs), isa*npsa+ix+iy*nxsa)+=rr*scale;
-					}
+				for(long i=0; i<npsa; i++){
+					P(P(powfs[ipowfs].opdbias, jwfs), isa*npsa+i)+=P(opdi, i);
 				}
 			}
 		}
+		dfree(opdi);
 	}
 }
 /**
