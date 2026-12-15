@@ -95,6 +95,7 @@ public:
 	curmat qe;            /**<Quantum efficiency of each pixel (noise). May be empty.*/
 	curmat bkgrnd2;       /**<Background image (noise). May be empty.*/
 	curmat bkgrnd2c;      /**<Background image removed by calibration (noise). May be empty.*/
+	Real rbsum;           /**<Sum of the residual background (bkgrnd-bkgrndc, bkgrnd2-bkgrnd2c) of all pixels (grad() with bkgrnd)*/
 	cushwfs_t(const shwfs_lenslet_t *lenslet, const shwfs_det_t *det, const beam_t *uplink,
 		int nwvl, int psfout, int pistat, stream_t *stream);
 	~cushwfs_t();
@@ -106,7 +107,7 @@ public:
 	void ints(curcell &ints, const Real *opd, const curmat *uplink_opd, real etf2wt, Real siglev, const dmat *wvlwts,
 		cuccell *wvfout, curcell *pistatout, const curmat *gradref, int pistat_corner);
 	int grad(curmat &grad, const curcell &ints, int type, int sigmatch, Real siglev, Real cogthres, Real cogoff,
-		Real saat, Real saasum);
+		Real saat, Real saasum, int withbkgrnd=0);
 	/**Whether grad() computes the gradients of pixel processing type (enum PTYPE); others are done in CPU.*/
 	static int GradOnGpu(int type){ return type==0||type==PTYPE_MF||type==PTYPE_COG||type==PTYPE_CORR; }
 };

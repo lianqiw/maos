@@ -181,6 +181,7 @@ gpu_shwfs_t* gpu_shwfs_new(const shwfs_lenslet_t* lenslet, const shwfs_det_t* de
 	if(det->qe) cp2gpu(cu->qe, det->qe);
 	if(det->bkgrnd2) dcell_col2gpu(cu->bkgrnd2, det->bkgrnd2, icol);
 	if(det->bkgrnd2c) dcell_col2gpu(cu->bkgrnd2c, det->bkgrnd2c, icol);
+	cu->rbsum=shwfs_det_bkgrnd_sum(det, nsa, det->pixpsax*det->pixpsay, icol);//residual background removed by the matched filter
 	return cu;
 }
 void gpu_shwfs_set_etf(gpu_shwfs_t* cushwfs, const etf_t* etf, const etf_t* etf2, int illt){
@@ -388,7 +389,7 @@ void gpu_shwfs_grad_dev(void* grad, gpu_shwfs_t* cushwfs, const void* ints, long
 	for(long iframe=0; iframe<nframe; iframe++){
 		curcell intsi(nsa, 1, cushwfs->Pixpsax(), cushwfs->Pixpsay(), pints+iframe*nsa*npix);
 		curmat gradi(nsa*2, 1, cugrad, iframe*nsa*2);
-		if(cushwfs->grad(gradi, intsi, cfg->type, cfg->sigmatch, cfg->siglev, cfg->cogthres, cfg->cogoff, cfg->saat, saasum)){
+		if(cushwfs->grad(gradi, intsi, cfg->type, cfg->sigmatch, cfg->siglev, cfg->cogthres, cfg->cogoff, cfg->saat, saasum, cfg->bkgrnd)){
 			error("Pixel processing type %d is not supported in GPU\n", cfg->type);
 		}
 	}

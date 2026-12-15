@@ -204,6 +204,7 @@ class SHWFS:
                 aos.gpu_shwfs_noise(self._cu, int(seed))
         elif seed is not None: #noise on CPU as maos adds it (shwfs_det_noise())
             self._rand=aos.rand_new(int(seed))
+        self._noisy=seed is not None #the images of ints() contain the residual background (bkgrnd-bkgrndc, ...)
 
     def set_sodium(self, sodium=None, col=0, model=False, sim=True, gpu=True):
         '''Set the sodium profile of the laser guide star (the ETF), e.g., as it evolves or as fitted.
@@ -352,9 +353,11 @@ class SHWFS:
             self._mtch(0, mi0, mgx, mgy)
         return np.array(sodium), np.array(grad[0]).ravel()
 
-    def grad(self, ints, algo='cog', sigmatch=1, cogthres=0, cogoff=0, out=None):
+    def grad(self, ints, algo='cog', sigmatch=1, cogthres=0, cogoff=0, out=None, bkgrnd=None):
         '''Gradients (radian, x then y) from images (nsa, pixpsa, pixpsa) or (nframe, nsa, pixpsa, pixpsa)
         with algo='cog', 'mf' (matched filter), or 'corr' (correlation with the model image i0, peak first).
+        bkgrnd: whether the images contain the residual background (bkgrnd-bkgrndc, bkgrnd2-bkgrnd2c), which the
+        matched filter removes. None: as ints() makes them (with noise if seed is given).
         Returns (nframe, 2*nsa), or (2*nsa,) for one frame.
         With gpu, ints may be a GPU array; the gradients are then a GPU array (out if given).'''
         dev=_is_dev(ints)
@@ -369,7 +372,8 @@ class SHWFS:
         if algo in ('mf', 'corr'):
             self._make_model()
         cfg={'type':types[algo], 'icol':self.illt, 'saa':self.saa, 'det':self._det, 'model':self._model,
-             'sigmatch':sigmatch, 'siglev':self.siglev, 'cogthres':cogthres, 'cogoff':cogoff}
+             'sigmatch':sigmatch, 'siglev':self.siglev, 'cogthres':cogthres, 'cogoff':cogoff,
+             'bkgrnd':int(self._noisy if bkgrnd is None else bool(bkgrnd))}
         if dev:
             if not self._cu:
                 raise ValueError('GPU arrays need gpu')

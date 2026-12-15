@@ -301,8 +301,9 @@ void shwfs_model_update(const parms_t* parms, powfs_t* powfs, int ipowfs, int up
    @param[in] powfs WFS configuration.
    @param[in] iwfs Index of the WFS.
    @param[in] phytype The gradient algorithm (PTYPE_*).
+   @param[in] bkgrnd 1: the images contain the residual background of the detector (noisy images from shwfs_det_noise()). 0: noise free or model images.
 */
-void shwfs_grad_wrap(dmat** pgrad, const dcell* ints, const parms_t* parms, const powfs_t* powfs, const int iwfs, const int phytype){
+void shwfs_grad_wrap(dmat** pgrad, const dcell* ints, const parms_t* parms, const powfs_t* powfs, const int iwfs, const int phytype, int bkgrnd){
 	const int ipowfs=parms->wfs[iwfs].powfs;
 	const int wfsind=(int)P(parms->powfs[ipowfs].wfsind,iwfs);
 	const shwfs_grad_cfg_t cfg={
@@ -316,6 +317,7 @@ void shwfs_grad_wrap(dmat** pgrad, const dcell* ints, const parms_t* parms, cons
 		.siglev=parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat,
 		.cogthres=parms->powfs[ipowfs].cogthres,
 		.cogoff=parms->powfs[ipowfs].cogoff,
+		.bkgrnd=bkgrnd,
 	};
 	shwfs_grad(pgrad, ints, &cfg);
 }
@@ -513,6 +515,7 @@ shwfs_model_t* powfs_model_rt(powfs_t* p){
 			out->i0sum=ddup(in->i0sum);
 			out->i0sumsum=ddup(in->i0sumsum);
 			out->cogsum=ddup(in->cogsum);
+			out->bkgrnd=in->bkgrnd;
 		}
 	}
 	p->rt.modified=1;

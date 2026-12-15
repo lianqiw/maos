@@ -527,7 +527,7 @@ void* wfsgrad_iwfs(thread_t* info){
 				if(noisy){/*add noise */
 					if(P(parms->save.gradnf, iwfs)){//save noise free gradients
 						if(parms->powfs[ipowfs].type==WFS_SH){
-							shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, powfs[ipowfs].rt.phytype_sim);
+							shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, powfs[ipowfs].rt.phytype_sim, 0);//noise free
 						} else{
 							pywfs_grad(gradout, powfs[ipowfs].pywfs, P(ints, 0));
 						}
@@ -554,7 +554,7 @@ void* wfsgrad_iwfs(thread_t* info){
 				}
 
 				if(parms->powfs[ipowfs].type==WFS_SH){
-					shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, powfs[ipowfs].rt.phytype_sim);
+					shwfs_grad_wrap(gradout, ints, parms, powfs, iwfs, powfs[ipowfs].rt.phytype_sim, noisy&&powfs[ipowfs].det);
 				} else{
 					pywfs_grad(gradout, powfs[ipowfs].pywfs, P(ints, 0));
 				}

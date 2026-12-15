@@ -525,7 +525,7 @@ __global__ static void sa_add_otf_tilt_corner_do(Comp* restrict otf, int nx, int
 cushwfs_t::cushwfs_t(const shwfs_lenslet_t* lenslet, const shwfs_det_t* det, const beam_t* uplink,
 	int nwvl, int psfout_, int pistat, stream_t* stream_)
 	:igpu(0), stream_own(NULL), pstream(stream_), nlx(0), nlwvf(0), lltdx(0),
-	plan_wvf(0), plan_psf(0), lltplan_wvf(0), lltplan_lotfc(0), lltplan_lotfc2(0), i0sumsum(0), rne(0), bkgrnd(0), bkgrndc(0){
+	plan_wvf(0), plan_psf(0), lltplan_wvf(0), lltplan_lotfc(0), lltplan_lotfc2(0), i0sumsum(0), rne(0), bkgrnd(0), bkgrndc(0), rbsum(0){
 	DO(cudaGetDevice(&igpu));
 	if(!pstream){
 		stream_own=new stream_t;
@@ -824,10 +824,14 @@ void cushwfs_t::ints(curcell& ints, const Real* phiout, const curmat* uplink_opd
    @param[in] scale Global scaling factor. Used if sigmatch is 2.
    @param[in] pixpsa Number of pixels per subaperture.
    @param[in] nsa Total number of subapertures (stride between x and y).
+   @param[in] rb 1: remove the residual background, bres plus b2 minus b2c, from the images (see mtch()).
+   @param[in] bres Residual of the global background per pixel.
+   @param[in] b2 Background image, pixpsa per subaperture. May be NULL.
+   @param[in] b2c Background image removed by calibration, pixpsa per subaperture. May be NULL.
 */
 __global__ static void
 mtche_do(Real* restrict grad, Real(*mtches)[3], const Real* restrict ints,
-	int sigmatch, Real scale, int pixpsa, int nsa){
+	int sigmatch, Real scale, int pixpsa, int nsa, int rb, Real bres, const Real* b2, const Real* b2c){
 	extern __shared__ Real g0[];
 	Real* g[3];
 	for(int i=0; i<3; i++){
@@ -836,12 +840,18 @@ mtche_do(Real* restrict grad, Real(*mtches)[3], const Real* restrict ints,
 	}
 	int isa=blockIdx.x;
 	ints+=isa*pixpsa;
+	if(b2) b2+=isa*pixpsa;
+	if(b2c) b2c+=isa*pixpsa;
 	const Real(* const restrict mtche)[3]=mtches+pixpsa*isa;
 
 	for(int ipix=threadIdx.x; ipix<pixpsa; ipix+=blockDim.x){
-		g[0][threadIdx.x]+=mtche[ipix][0]*ints[ipix];
-		g[1][threadIdx.x]+=mtche[ipix][1]*ints[ipix];
-		g[2][threadIdx.x]+=mtche[ipix][2]*ints[ipix];
+		Real im=ints[ipix];
+		if(rb){
+			im-=bres+(b2?b2[ipix]:0)-(b2c?b2c[ipix]:0);
+		}
+		g[0][threadIdx.x]+=mtche[ipix][0]*im;
+		g[1][threadIdx.x]+=mtche[ipix][1]*im;
+		g[2][threadIdx.x]+=mtche[ipix][2]*im;
 	}
 	for(int step=(blockDim.x)>>1;step>0;step>>=1){
 		__syncthreads();
@@ -875,15 +885,20 @@ mtche_do(Real* restrict grad, Real(*mtches)[3], const Real* restrict ints,
    @param[in] pixpsa Number of pixels per subaperture.
    @param[in] nsa Total number of subapertures (stride between x and y).
    @param[in] msa Maximum number of subapertures per kernel launch.
+   @param[in] rb 1: remove the residual background from the images (see mtche_do()).
+   @param[in] bres Residual of the global background per pixel.
+   @param[in] b2 Background image, pixpsa per subaperture. May be NULL.
+   @param[in] b2c Background image removed by calibration. May be NULL.
    @param[in] stream CUDA stream.
 */
 static void
 sa_mtche(Real* restrict grad, Real(*mtches)[3], const Real* restrict ints, int sigmatch,
-	Real scale, int pixpsa, int nsa, int msa, cudaStream_t stream){
+	Real scale, int pixpsa, int nsa, int msa, int rb, Real bres, const Real* b2, const Real* b2c, cudaStream_t stream){
 	for(int isa=0; isa<nsa; isa+=msa){
 		int ksa=MIN(msa, nsa-isa);
 		mtche_do<<<ksa, 16, 16*3*sizeof(Real), stream>>>
-			(grad+isa, mtches+pixpsa*isa, ints+pixpsa*isa, sigmatch, scale, pixpsa, nsa);
+			(grad+isa, mtches+pixpsa*isa, ints+pixpsa*isa, sigmatch, scale, pixpsa, nsa,
+				rb, bres, b2?b2+pixpsa*isa:NULL, b2c?b2c+pixpsa*isa:NULL);
 	}
 }
 /**
@@ -1202,10 +1217,12 @@ static real sum_fixed(const curcell& ints, int nsa, int pixpsax, int pixpsay, co
    @param[in] cogoff CoG offset (background) removed.
    @param[in] saat Subapertures with saa below it are not measured.
    @param[in] saasum Sum of saa.
+   @param[in] withbkgrnd 1: the images contain the residual background (bkgrnd-bkgrndc, bkgrnd2-bkgrnd2c, and rbsum, set by the
+   caller), which the matched filter removes (see shwfs_grad_cfg_t.bkgrnd).
    @return 0 if done, 1 if type is not supported in GPU.
 */
 int cushwfs_t::grad(curmat& grad, const curcell& ints, int type, int sigmatch, Real siglev, Real cogthres, Real cogoff,
-	Real saat, Real saasum){
+	Real saat, Real saasum, int withbkgrnd){
 	stream_t& stream=*pstream;
 	const int totpix=pixpsax*pixpsay;
 	switch(type){
@@ -1213,10 +1230,11 @@ int cushwfs_t::grad(curmat& grad, const curcell& ints, int type, int sigmatch, R
 		break; //no-op
 	case PTYPE_MF://Matched filter
 	{
-		Real sigratio=sigmatch==SIGMATCH_GLOBAL?(i0sumsum/sum_fixed(ints, nsa, pixpsax, pixpsay, NULL, -INFINITY, 0, stream)):0;
+		const int rb=withbkgrnd&&(bkgrnd!=bkgrndc||bkgrnd2||bkgrnd2c);
+		Real sigratio=sigmatch==SIGMATCH_GLOBAL?(i0sumsum/(sum_fixed(ints, nsa, pixpsax, pixpsay, NULL, -INFINITY, 0, stream)-(rb?rbsum:0))):0;
 		sa_mtche(grad, (Real(*)[3])(mtche()), ints.M(),
 			sigmatch, sigratio,
-			totpix, nsa, msa, stream);
+			totpix, nsa, msa, rb, bkgrnd-bkgrndc, bkgrnd2?bkgrnd2():NULL, bkgrnd2c?bkgrnd2c():NULL, stream);
 	}
 	break;
 	case PTYPE_COG:

@@ -82,9 +82,14 @@ void addvec(real* restrict out, real alpha, const real* restrict in, long N, rea
    Generating matched filter from averaged short exposure images.
 
    The image is linearized as I=i0+gx*tx+gy*ty+c*i0 (plus optional shifted
-   copies of i0 by +/-1 pixel for the constraint). The model matrix
-   i0g=[gx gy i0 (shifted i0)] is inverted with noise weighting
-   1/(rne^2+bkgrnd+i0) (QE aware) by weighted pseudo inverse, and i0m selects
+   copies of i0 by +/-1 pixel for the constraint). i0 does not contain the
+   background: the residual background left by the calibration (the mean of
+   bkgrnd-bkgrndc and bkgrnd2-bkgrnd2c, see shwfs_det_bkgrnd()), which does not
+   scale with the signal, is removed from the image before the filter is applied
+   (shwfs_grad() with cfg->bkgrnd). The model matrix i0g=[gx gy i0 (shifted
+   i0)] is inverted with the inverse of the noise variance
+   excess*(i0+bkgrnd+bkgrnd2)/qe+rne^2/qe^2 (the photon noise of the whole
+   background, calibrated or not) as weighting by weighted pseudo inverse, and i0m selects
    (and for the constraint, combines) the rows that give tx and ty. The NEA is
    mtche*diag(noise variance)*mtche' of these two rows. If radgx and pixrot
    are set, the filter and NEA are rotated from r/a to x/y.
@@ -103,11 +108,10 @@ void addvec(real* restrict out, real alpha, const real* restrict in, long N, rea
    @param[in] gx Derivative of i0 along x (r). If NULL, gx and gy are computed by FFT.
    @param[in] gy Derivative of i0 along y (a).
    @param[in] qe Non uniform quantum efficiency (optional).
-   @param[in] dbkgrnd2 Background image (optional).
-   @param[in] dbkgrnd2c Background calibration image (optional).
-   @param[in] bkgrnd Global background per pixel.
-   @param[in] bkgrndc Global background calibration per pixel.
+   @param[in] dbkgrnd2 Background image (optional), for the noise.
+   @param[in] bkgrnd Global background per pixel, for the noise.
    @param[in] rne Detector read noise.
+   @param[in] excess Excess factor of the photon noise variance (see addnoise()). Below 1: 1.
    @param[in] pixthetax Size of pixel along x (radian).
    @param[in] pixthetay Size of pixel along y (radian).
    @param[in] pixrot Rotation (CCW, radian) of pixel island. 0 for cartesian.
@@ -115,11 +119,10 @@ void addvec(real* restrict out, real alpha, const real* restrict in, long N, rea
    @param[in] cr Constraint flag 0: disable, 1: both axis, 2: x only, 3: y only.
 */
 void mtch(dmat** mtche, dmat** neaout, const dmat* i0, const dmat* gx, const dmat* gy, const dmat* qe,
-	const dmat* dbkgrnd2, const dmat* dbkgrnd2c, real bkgrnd, real bkgrndc, real rne, real pixthetax, real pixthetay,
+	const dmat* dbkgrnd2, real bkgrnd, real rne, real excess, real pixthetax, real pixthetay,
 	real pixrot, int radgx, int cr){
 	const real* bkgrnd2=dbkgrnd2?P(dbkgrnd2):0;
-	const real* bkgrnd2c=dbkgrnd2c?P(dbkgrnd2c):0;
-	const real bkgrnd_res=bkgrnd-bkgrndc;
+	if(excess<1) excess=1;
 	const real kpx=1./pixthetax;
 	const real kpy=1./pixthetay;
 	int nmod=3;
@@ -162,38 +165,28 @@ void mtch(dmat** mtche, dmat** neaout, const dmat* i0, const dmat* gx, const dma
 	}
 	addvec(PCOL(i0g, 0), 1, P(gx), i0n, 1, 0);
 	addvec(PCOL(i0g, 1), 1, P(gy), i0n, 1, 0);
-	/*The image and residual background are scaled together by kpx (or kpy).*/
+	/*The image is scaled by kpx (or kpy) to keep the coefficients in range. The
+	  residual background is not in the model: it is removed from the images.*/
 	addvec(PCOL(i0g, 2), 1, P(i0), i0n, kpx, 0);
-	addvec(PCOL(i0g, 2), 1, bkgrnd2, i0n, kpx, bkgrnd_res*kpx);
-	addvec(PCOL(i0g, 2), 1, bkgrnd2c, i0n, -kpx, 0);/*subtract calibration */
 	if(mtchcrx){
 		mki0sh(PCOL(i0g, mtchcrx), PCOL(i0g, mtchcrx+1), i0, kpx, 1, 0);
-		addvec(PCOL(i0g, mtchcrx), 1, bkgrnd2, i0n, kpx, bkgrnd_res*kpx);
-		addvec(PCOL(i0g, mtchcrx), 1, bkgrnd2c, i0n, -kpx, 0);
-		addvec(PCOL(i0g, mtchcrx+1), 1, bkgrnd2, i0n, kpx, bkgrnd_res*kpx);
-		addvec(PCOL(i0g, mtchcrx+1), 1, bkgrnd2c, i0n, -kpx, 0);
 	}
 	if(mtchcry){
 		mki0sh(PCOL(i0g, mtchcry), PCOL(i0g, mtchcry+1), i0, kpy, 0, 1);
-		addvec(PCOL(i0g, mtchcry), 1, bkgrnd2, i0n, kpy, bkgrnd_res*kpy);
-		addvec(PCOL(i0g, mtchcry), 1, bkgrnd2c, i0n, -kpy, 0);
-		addvec(PCOL(i0g, mtchcry+1), 1, bkgrnd2, i0n, kpy, bkgrnd_res*kpy);
-		addvec(PCOL(i0g, mtchcry+1), 1, bkgrnd2c, i0n, -kpy, 0);
 	}
 
-	/*adding rayleigh backscatter poisson noise. */
+	/*noise weighting: photon noise of the signal and the whole background (including rayleigh backscatter) and read noise.*/
 	real rne2=rne*rne;
-	for(long i=0; i<i0n; i++){/*noise weighting. */
-		real var;//noise variance (divided by qe)
-		if(P(i0,i)<0){//ignore negative pixels.
-			var=rne2;
-		} else if(qe){
-			var=rne2/(P(qe,i))+bkgrnd+P(i0,i)+(bkgrnd2?bkgrnd2[i]:0);
-		} else{
-			var=rne2+bkgrnd+P(i0,i)+(bkgrnd2?bkgrnd2[i]:0);
+	for(long i=0; i<i0n; i++){
+		const real i0i=P(i0,i)>0?P(i0,i):0;//negative pixels have no photon noise of the signal.
+		real var;//noise variance times qe
+		if(excess==1){
+			var=(qe?rne2/P(qe,i):rne2)+bkgrnd+i0i+(bkgrnd2?bkgrnd2[i]:0);
+		}else{
+			var=(qe?rne2/P(qe,i):rne2)+excess*(bkgrnd+i0i+(bkgrnd2?bkgrnd2[i]:0));
 		}
 		if(!(var>0)) var=1;//zero variance (rne=0 without signal) is replaced by 1 to avoid infinite weight.
-		P(wt,i)=(qe&&P(i0,i)>=0)?P(qe,i)/var:1./var;
+		P(wt,i)=qe?P(qe,i)/var:1./var;
 	}
 
 	dmat* tmp=dpinv(i0g, wt);
@@ -252,7 +245,7 @@ void mtch(dmat** mtche, dmat** neaout, const dmat* i0, const dmat* gx, const dma
    @param[in] cr Constraint flag 0: disable, 1: both axis, 2: x only, 3: y only.
 */
 void mtch_simple(dmat** mtche, dmat** nea, const dmat* i0, const dmat* gx, const dmat* gy, int cr){
-	mtch(mtche, nea, i0, gx, gy, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, cr);
+	mtch(mtche, nea, i0, gx, gy, 0, 0, 0, 1, 1, 1, 1, 0, 0, cr);
 }
 
 /**
@@ -278,9 +271,7 @@ void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, 
 	if(!det) error("det is required.\n");
 	const dmat* qe=det->qe;
 	const dcell* bkgrnd2=det->bkgrnd2;
-	const dcell* bkgrnd2c=det->bkgrnd2c;
 	const real bkgrnd=det->bkgrnd;
-	const real bkgrndc=det->bkgrndc;
 	const real rne=det->rne;
 	const real pixthetax=det->pixthetax;
 	const real pixthetay=det->pixthetay;
@@ -326,11 +317,10 @@ void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, 
 				}
 			}
 			dmat* bkgrnd2i=bkgrnd2?PR(bkgrnd2, isa, ii0):NULL;
-			dmat* bkgrnd2ci=bkgrnd2c?PR(bkgrnd2c, isa, ii0):NULL;
 
 			mtch(pmtche?&P(*pmtche, isa, ii0):NULL, &nea2, P(i0s, isa, ii0),
 				gxs?P(gxs, isa, ii0):0, gys?P(gys, isa, ii0):0, qe,
-				bkgrnd2i, bkgrnd2ci, bkgrnd, bkgrndc, rne, pixthetax, pixthetay,
+				bkgrnd2i, bkgrnd, rne, det->excess, pixthetax, pixthetay,
 				pixrot, radgx, cr);
 			if(fabs(sigratio-1)>1e-5){
 				if(1){//new simplified scaling
@@ -341,7 +331,7 @@ void mtch_cell(dcell** pmtche, dcell** psanea, dmat** pi0sum, dmat** pi0sumsum, 
 					if(gys) dscale(P(gys, isa, ii0), sigratio);
 					mtch(NULL, &nea2, P(i0s, isa, ii0),
 						gxs?P(gxs, isa, ii0):0, gys?P(gys, isa, ii0):0,
-						qe, bkgrnd2i, bkgrnd2ci, bkgrnd, bkgrndc, rne, pixthetax, pixthetay,
+						qe, bkgrnd2i, bkgrnd, rne, det->excess, pixthetax, pixthetay,
 						pixrot, radgx, cr);
 					dscale(P(i0s, isa, ii0), sigratior);
 					if(gxs) dscale(P(gxs, isa, ii0), sigratior);

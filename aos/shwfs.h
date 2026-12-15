@@ -109,8 +109,11 @@ typedef struct shwfs_det_t{
 	real bkgrndc;          /**<Background (photon) per pixel per frame removed by calibration.*/
 	dcell *bkgrnd2;        /**<Background image of each subaperture (nsa*1 or nsa*nwfs) per frame. May be NULL.*/
 	dcell *bkgrnd2c;       /**<Background image removed by calibration of each subaperture. May be NULL.*/
+	real excess;           /**<Excess factor of the photon noise variance, e.g., 1.2 for APD (see addnoise()). Below 1 (default 0): 1.*/
 }shwfs_det_t;
 void shwfs_det_free(shwfs_det_t *det);
+void shwfs_det_bkgrnd(dcell *ints, const shwfs_det_t *det, int icol, real alpha);
+real shwfs_det_bkgrnd_sum(const shwfs_det_t *det, long nsa, long npix, int icol);
 /**
    Configuration of shwfs_det_new(). The arrays are referenced (not copied) by
    the detector.
@@ -152,6 +155,8 @@ typedef struct shwfs_model_t{
 	                          intensity relative to i0 (see mtch()).*/
 	dcell *cogmask;        /**<Weight of each pixel in CoG (from shwfs_cog_mask()).*/
 	dmat *cogsum;          /**<Sum of the pixels of i0 included in CoG (threshold or mask) of each subaperture (from shwfs_cog_sum()).*/
+	int bkgrnd;            /**<1: i0 is averaged from noisy images (e.g., by dithering) and contains the residual background of the
+	                          detector (see shwfs_det_bkgrnd()), which shwfs_model_mtch() removes. 0: model images.*/
 }shwfs_model_t;
 void shwfs_model_free(shwfs_model_t *model);
 shwfs_model_t *shwfs_model_new(const shwfs_sepsf_cfg_t *cfg);
@@ -296,6 +301,8 @@ typedef struct shwfs_grad_cfg_t{
 	real siglev;           /**<Photons of a fully illuminated subaperture. For CoG with sigmatch=0 without i0sum or cogsum.*/
 	real cogthres;         /**<Threshold (photon) of the pixels included in CoG. Not used with model->cogmask.*/
 	real cogoff;           /**<Offset (photon) to remove from the pixels in CoG.*/
+	int bkgrnd;            /**<1: the images contain the residual background of det (bkgrnd-bkgrndc and bkgrnd2-bkgrnd2c, as added by
+	                          shwfs_det_noise()), which the matched filter, modeling i0 only, removes. 0 (default): noise free images.*/
 }shwfs_grad_cfg_t;
 void shwfs_grad(dmat **pgrad, const dcell *ints, const shwfs_grad_cfg_t *cfg);
 void shwfs_grad_frames(dmat **pgrad, const dmat *ints, const shwfs_grad_cfg_t *cfg);

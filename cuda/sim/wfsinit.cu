@@ -431,6 +431,14 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 						cuwfs[iwfs].bkgrnd2c=cuwfs[iwfs0].bkgrnd2c;
 					}
 				}
+				{//the residual background that the matched filter removes from the noisy images (cushwfs_t::grad())
+					const shwfs_det_t *det=powfs[ipowfs].det;
+					shwfs->bkgrnd=det->bkgrnd;
+					shwfs->bkgrndc=det->bkgrndc;
+					shwfs->bkgrnd2=cuwfs[iwfs].bkgrnd2;
+					shwfs->bkgrnd2c=cuwfs[iwfs].bkgrnd2c;
+					shwfs->rbsum=shwfs_det_bkgrnd_sum(det, nsa, det->pixpsax*det->pixpsay, wfsind);
+				}
 				if(parms->powfs[ipowfs].radpix){
 					shwfs->srot=cuwfs[iwfs].srot;
 				}

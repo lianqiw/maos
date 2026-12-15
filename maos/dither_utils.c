@@ -137,7 +137,7 @@ static void wfsgrad_sa_drift(sim_t* simu, int ipowfs){
 		//Compute CoG of i0 + goff and drive it toward gradoff with low gain (0.1)
 		if(1){
 			dzero(goff);
-			shwfs_grad_wrap(&goff, model->i0, parms, powfs, iwfs, PTYPE_COG);//force cog
+			shwfs_grad_wrap(&goff, model->i0, parms, powfs, iwfs, PTYPE_COG, 0);//force cog
 			dadd(&goff, 1, P(simu->gradoff, iwfs), 1);
 			if(simu->gradoffdrift&&P(simu->gradoffdrift, iwfs)){//cog boot strapped
 				dadd(&goff, 1, P(simu->gradoffdrift, iwfs), -1);
@@ -453,6 +453,8 @@ void dither_post(sim_t* simu){
 					int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
 					//The averaged images (and derivatives) of the cycles, low pass filtered into the model.
 					const real g2=dither_i0(simu->dither[iwfs], model->i0, model->gx, model->gy, jwfs);
+					//averaged from the noisy images, i0 contains the residual background (removed for the matched filter)
+					model->bkgrnd=parms->powfs[ipowfs].noisy&&powfs[ipowfs].det;
 					if(jwfs==0&&g2<1){
 						info("Applying LPF with gain %.2f to i0/gx/gy update at update cycle %d\n", g2, ogout);
 					}
@@ -463,7 +465,7 @@ void dither_post(sim_t* simu){
 							/*Compute the gradient of i0 using old gradient
 							algorithm and subtract from the gradient offset to
 							prevent sudden jump of gradient measurement.*/
-							shwfs_grad_wrap(&goff, model->i0, parms, powfs, iwfs, powfs[ipowfs].rt.phytype_sim);
+							shwfs_grad_wrap(&goff, model->i0, parms, powfs, iwfs, powfs[ipowfs].rt.phytype_sim, model->bkgrnd);
 							dadd(&P(simu->gradoff, iwfs), 1, goff, -1);
 							dfree(goff);
 							if(parms->powfs[ipowfs].dither_glpf!=1){
@@ -488,7 +490,7 @@ void dither_post(sim_t* simu){
 					dmat *i0grad=0;
 					for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-						shwfs_grad_wrap(&i0grad, model->i0, parms, powfs, iwfs, PTYPE_COG);
+						shwfs_grad_wrap(&i0grad, model->i0, parms, powfs, iwfs, PTYPE_COG, 0);
 						if(parms->save.dither){
 							writebin(i0grad, "extra/wfs%d_i0grad_%d", iwfs, isim);
 						}
@@ -507,6 +509,7 @@ void dither_post(sim_t* simu){
 				  it: absorbing the change of the focus of the gradient alone added
 				  the focus of gradoff as an error.*/
 				dcell* i0avg=NULL;//averaged images of each WFS before they are replaced.
+				const int i0avg_bkgrnd=model->bkgrnd;//whether they contain the residual background
 				dmat* focus_old=NULL;
 				if(focus_absorb){
 					i0avg=dcelldup(model->i0);
@@ -515,7 +518,7 @@ void dither_post(sim_t* simu){
 					dmat* focus=NULL;
 					for(int jwfs=0; jwfs<nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-						shwfs_grad_wrap(&grad, i0avg, parms, powfs, iwfs, ptype_old);
+						shwfs_grad_wrap(&grad, i0avg, parms, powfs, iwfs, ptype_old, i0avg_bkgrnd);
 						if(gradoff_old) dadd(&grad, 1, P(gradoff_old, jwfs), -1);
 						dmm(&focus, 0, P(recon->RFlgsg, iwfs, iwfs), grad, "nn", 1);
 						P(focus_old, jwfs)=P(focus, 0);
@@ -539,8 +542,17 @@ void dither_post(sim_t* simu){
 						if(parms->save.dither){
 							writebin(model->i0, "extra/powfs%d_i0i_%d", ipowfs, isim);
 						}
-						sodium_fit_wrap(&sodium, pgrad, pi0, pgx, pgy, model->i0, parms, powfs, ipowfs,
+						dcell *i0in=model->i0;//the model images of the fit do not contain the residual background
+						if(model->bkgrnd){
+							i0in=dcelldup(model->i0);
+							for(int jwfs=0; jwfs<nwfs; jwfs++){
+								shwfs_det_bkgrnd(i0in, powfs[ipowfs].det, jwfs, -1);
+							}
+						}
+						sodium_fit_wrap(&sodium, pgrad, pi0, pgx, pgy, i0in, parms, powfs, ipowfs,
 							recon->r0, recon->L0, niter, 1, isim);
+						if(i0in!=model->i0) dcellfree(i0in);
+						if(pi0) model->bkgrnd=0;//replaced by the model images of the fit
 						if(parms->save.extra){
 							writebin(sodium, "extra/powfs%d_fit_sodium_%d", ipowfs, isim);
 							if(grad) writebin(grad, "extra/powfs%d_fit_grad_%d", ipowfs, isim);
@@ -617,7 +629,7 @@ void dither_post(sim_t* simu){
 					}
 					for(int jwfs=0; jwfs<nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-						shwfs_grad_wrap(&P(simu->gradoffdrift, iwfs), powfs_model(&powfs[ipowfs])->i0, parms, powfs, iwfs, PTYPE_COG);
+						shwfs_grad_wrap(&P(simu->gradoffdrift, iwfs), powfs_model(&powfs[ipowfs])->i0, parms, powfs, iwfs, PTYPE_COG, 0);
 						if(powfs[ipowfs].rt.phytype_sim!=PTYPE_MF){
 							dadd(&P(simu->gradoffdrift, iwfs), 1, P(simu->gradoff, iwfs), 1);//added on 2021-08-11
 						}
@@ -647,7 +659,7 @@ void dither_post(sim_t* simu){
 					dmat* focus=NULL;
 					for(int jwfs=0; jwfs<nwfs; jwfs++){
 						int iwfs=(int)P(parms->powfs[ipowfs].wfs, jwfs);
-						shwfs_grad_wrap(&grad, i0avg, parms, powfs, iwfs, PTYPE_MF);
+						shwfs_grad_wrap(&grad, i0avg, parms, powfs, iwfs, PTYPE_MF, i0avg_bkgrnd);
 						if(simu->gradoff) dadd(&grad, 1, P(simu->gradoff, iwfs), -1);
 						dmm(&focus, 0, P(recon->RFlgsg, iwfs, iwfs), grad, "nn", 1);
 						const real dfocus=P(focus, 0)-P(focus_old, jwfs);

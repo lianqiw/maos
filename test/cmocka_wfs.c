@@ -1277,6 +1277,27 @@ static void wfs_shwfs_grad(void **state){
 			assert_float_equal(P(grad1, isa), sx[isa]*pixtheta, 0.2*pixtheta);
 			assert_float_equal(P(grad1, isa+nsa), sy[isa]*pixtheta, 0.2*pixtheta);
 		}
+		/*images with a residual background (bkgrnd-bkgrndc and bkgrnd2-bkgrnd2c), removed by the
+		  matched filter with cfg.bkgrnd: the same gradients, per subaperture and global normalization*/
+		shwfs_det_t bdet=det;
+		bdet.bkgrnd=5; bdet.bkgrndc=2;
+		bdet.bkgrnd2=dcellnew(nsa, 1);
+		for(long isa=0; isa<nsa; isa++){
+			P(bdet.bkgrnd2, isa)=dnew(nx, nx);
+			for(long i=0; i<nx*nx; i++) P(P(bdet.bkgrnd2, isa), i)=0.1*(i%nx)+isa;
+		}
+		dcell *intsb=dcelldup(ints);
+		shwfs_det_bkgrnd(intsb, &bdet, 0, 1);
+		for(int sm=1; sm<=2; sm++){
+			shwfs_grad_cfg_t bcfg=mcfg;
+			bcfg.sigmatch=sm;
+			shwfs_grad(&grad1, ints, &bcfg);
+			bcfg.det=&bdet;
+			bcfg.bkgrnd=1;
+			shwfs_grad(&grad2, intsb, &bcfg);
+			assert_dmat_near(grad2, grad1, 1e3*TEPS*pixtheta);
+		}
+		dcellfree(intsb); dcellfree(bdet.bkgrnd2);
 		dcellfree(mi0); dcellfree(mgx); dcellfree(mgy);
 		dcellfree(mmodel.mtche); dfree(mmodel.i0sum); dfree(mmodel.i0sumsum);
 	}
@@ -1285,10 +1306,11 @@ static void wfs_shwfs_grad(void **state){
 }
 /**
    mtch(): the matched filter maps gx, gy to unit x/y responses and i0 (plus
-   background) to zero; it estimates small shifts; NEA equals the inverse
-   Fisher matrix block; constraint columns map shifted images to +/-1 pixel;
-   the third row gives the intensity relative to i0; qe, background, rotation,
-   FFT derivative and negative pixels.
+   background, which is removed from the images) to zero; it estimates small
+   shifts; NEA equals the inverse Fisher matrix block (photon noise of the whole
+   background, with the excess factor); constraint columns map shifted images
+   to +/-1 pixel; the third row gives the intensity relative to i0; qe,
+   background, rotation, FFT derivative and negative pixels.
 */
 static void wfs_mtch(void **state){
 	(void)state;
@@ -1297,9 +1319,9 @@ static void wfs_mtch(void **state){
 	const real sigma=1.3, flux=500;
 	dmat *i0=NULL, *gx=NULL, *gy=NULL;
 	mkspot(&i0, &gx, &gy, nx, sigma, 0.2, -0.1, flux, pixtheta);
-	const real rne=3, bkgrnd=10, bkgrndc=9;
+	const real rne=3, bkgrnd=10;
 	dmat *mt=NULL, *nea=NULL;
-	mtch(&mt, &nea, i0, gx, gy, NULL, NULL, NULL, bkgrnd, bkgrndc, rne, pixtheta, pixtheta, 0, 0, 0);
+	mtch(&mt, &nea, i0, gx, gy, NULL, NULL, bkgrnd, rne, 1, pixtheta, pixtheta, 0, 0, 0);
 	assert_int_equal(NX(mt), 3);
 	assert_int_equal(NY(mt), nx*nx);
 	real g[2];
@@ -1307,22 +1329,22 @@ static void wfs_mtch(void **state){
 	assert_float_equal(g[0], 1, 10*TEPS); assert_float_equal(g[1], 0, 10*TEPS);
 	mtch_apply(g, mt, gy);
 	assert_float_equal(g[0], 0, 10*TEPS); assert_float_equal(g[1], 1, 10*TEPS);
-	/*The measured image at zero shift, i0 plus the residual background, gives zero.*/
-	dmat *ib=ddup(i0); dadds(ib, bkgrnd-bkgrndc);
+	/*The image at zero shift (the measured image without the residual background) gives zero.*/
+	dmat *ib=ddup(i0);
 	mtch_apply(g, mt, ib);
 	assert_float_equal(g[0], 0, 10*TEPS); assert_float_equal(g[1], 0, 10*TEPS);
 	/*The third row: relative intensity 1 for the image at zero shift, scaling with
-	  the image (with the residual background), and 0 for the derivatives.*/
+	  the image, and 0 for the derivatives.*/
 	assert_float_equal(mtch_intensity(mt, ib), 1, 1e3*TEPS);
 	dscale(ib, 2);
 	assert_float_equal(mtch_intensity(mt, ib), 2, 2e3*TEPS);
 	assert_float_equal(mtch_intensity(mt, gx)*pixtheta, 0, 1e3*TEPS);
 	assert_float_equal(mtch_intensity(mt, gy)*pixtheta, 0, 1e3*TEPS);
 	dfree(ib);
-	/*small shift is measured (no residual background)*/
+	/*small shift is measured*/
 	{
 		dmat *mt0=NULL;
-		mtch(&mt0, NULL, i0, gx, gy, NULL, NULL, NULL, bkgrnd, bkgrnd, rne, pixtheta, pixtheta, 0, 0, 0);
+		mtch(&mt0, NULL, i0, gx, gy, NULL, NULL, bkgrnd, rne, 1, pixtheta, pixtheta, 0, 0, 0);
 		mtch_apply(g, mt0, i0);
 		assert_float_equal(g[0], 0, 10*TEPS*pixtheta); assert_float_equal(g[1], 0, 10*TEPS*pixtheta);
 		const real s=0.05;
@@ -1340,7 +1362,7 @@ static void wfs_mtch(void **state){
 		for(long i=0; i<n; i++){
 			P(G, i, 0)=P(gx, i);
 			P(G, i, 1)=P(gy, i);
-			P(G, i, 2)=(P(i0, i)+(bkgrnd-bkgrndc))/pixtheta;
+			P(G, i, 2)=P(i0, i)/pixtheta;
 			P(W, i)=1./(rne*rne+bkgrnd+P(i0, i));
 		}
 		dmat *GW=ddup(G);
@@ -1363,33 +1385,36 @@ static void wfs_mtch(void **state){
 	/*higher read noise increases NEA*/
 	{
 		dmat *nea2=NULL;
-		mtch(NULL, &nea2, i0, gx, gy, NULL, NULL, NULL, bkgrnd, bkgrndc, 3*rne, pixtheta, pixtheta, 0, 0, 0);
+		mtch(NULL, &nea2, i0, gx, gy, NULL, NULL, bkgrnd, 3*rne, 1, pixtheta, pixtheta, 0, 0, 0);
 		assert_true(P(nea2, 0, 0)>P(nea, 0, 0));
 		/*qe of 1 gives the same NEA*/
 		dmat *qe=dnew(nx*nx, 1); dset(qe, 1);
-		mtch(NULL, &nea2, i0, gx, gy, qe, NULL, NULL, bkgrnd, bkgrndc, rne, pixtheta, pixtheta, 0, 0, 0);
+		mtch(NULL, &nea2, i0, gx, gy, qe, NULL, bkgrnd, rne, 1, pixtheta, pixtheta, 0, 0, 0);
 		assert_dmat_near(nea2, nea, 1e-6*P(nea, 0, 0));
 		/*lower qe increases NEA*/
 		dset(qe, 0.5);
-		mtch(NULL, &nea2, i0, gx, gy, qe, NULL, NULL, bkgrnd, bkgrndc, rne, pixtheta, pixtheta, 0, 0, 0);
+		mtch(NULL, &nea2, i0, gx, gy, qe, NULL, bkgrnd, rne, 1, pixtheta, pixtheta, 0, 0, 0);
 		assert_true(P(nea2, 0, 0)>P(nea, 0, 0));
-		dfree(qe); dfree(nea2);
+		/*without read noise, the NEA scales with the excess factor of the photon noise*/
+		dmat *nea1=NULL;
+		mtch(NULL, &nea1, i0, gx, gy, NULL, NULL, bkgrnd, 0, 1, pixtheta, pixtheta, 0, 0, 0);
+		mtch(NULL, &nea2, i0, gx, gy, NULL, NULL, bkgrnd, 0, 2, pixtheta, pixtheta, 0, 0, 0);
+		dscale(nea1, 2);
+		assert_dmat_near(nea2, nea1, 1e-10*P(nea1, 0, 0));
+		dfree(qe); dfree(nea1); dfree(nea2);
 	}
-	/*background images*/
+	/*background images only add noise: identities hold, NEA increases*/
 	{
-		dmat *b2=dnew(nx, nx), *b2c=dnew(nx, nx);
-		for(long i=0; i<nx*nx; i++){P(b2, i)=1+0.1*i; P(b2c, i)=0.9+0.1*i;}
-		dmat *mt2=NULL;
-		mtch(&mt2, NULL, i0, gx, gy, NULL, b2, b2c, bkgrnd, bkgrndc, rne, pixtheta, pixtheta, 0, 0, 0);
-		dmat *ib2=ddup(i0);
-		dadds(ib2, bkgrnd-bkgrndc);
-		dadd(&ib2, 1, b2, 1);
-		dadd(&ib2, 1, b2c, -1);
-		mtch_apply(g, mt2, ib2);
+		dmat *b2=dnew(nx, nx);
+		for(long i=0; i<nx*nx; i++){P(b2, i)=1+0.1*i;}
+		dmat *mt2=NULL, *nea2=NULL;
+		mtch(&mt2, &nea2, i0, gx, gy, NULL, b2, bkgrnd, rne, 1, pixtheta, pixtheta, 0, 0, 0);
+		mtch_apply(g, mt2, i0);
 		assert_float_equal(g[0], 0, 1e-8); assert_float_equal(g[1], 0, 1e-8);
 		mtch_apply(g, mt2, gx);
 		assert_float_equal(g[0], 1, 1e-8);
-		dfree(ib2); dfree(mt2); dfree(b2); dfree(b2c);
+		assert_true(P(nea2, 0, 0)>P(nea, 0, 0));
+		dfree(mt2); dfree(nea2); dfree(b2);
 	}
 	/*constraints: shifted images by one pixel map to +/- one pixel (mtch_simple uses unit pixel size)*/
 	dmat *i0p=NULL, *gxp=NULL, *gyp=NULL;
@@ -1418,14 +1443,12 @@ static void wfs_mtch(void **state){
 		dfree(mt2);
 	}
 	dfree(i0p); dfree(gxp); dfree(gyp);
-	/*constraint with residual background and physical pixel size: the shifted
-	  image plus the residual background maps to one pixel.*/
+	/*constraint with background and physical pixel size: the shifted image maps to one pixel.*/
 	{
 		dmat *mt2=NULL;
-		mtch(&mt2, NULL, i0, gx, gy, NULL, NULL, NULL, bkgrnd, bkgrndc, rne, pixtheta, pixtheta, 0, 0, 1);
+		mtch(&mt2, NULL, i0, gx, gy, NULL, NULL, bkgrnd, rne, 1, pixtheta, pixtheta, 0, 0, 1);
 		dmat *sh=dnew(nx, nx);
 		for(long iy=0; iy<nx; iy++) for(long ix=1; ix<nx; ix++) P(sh, ix, iy)=P(i0, ix-1, iy);
-		dadds(sh, bkgrnd-bkgrndc);
 		mtch_apply(g, mt2, sh);
 		assert_float_equal(g[0], pixtheta, 1000*TEPS*pixtheta); assert_float_equal(g[1], 0, 1000*TEPS*pixtheta);
 		/*the shifted copies of i0 also carry the intensity*/
@@ -1436,7 +1459,7 @@ static void wfs_mtch(void **state){
 	{
 		const real th=0.4;
 		dmat *mt2=NULL, *nea2=NULL;
-		mtch(&mt2, &nea2, i0, gx, gy, NULL, NULL, NULL, bkgrnd, bkgrndc, rne, pixtheta, pixtheta, th, 1, 0);
+		mtch(&mt2, &nea2, i0, gx, gy, NULL, NULL, bkgrnd, rne, 1, pixtheta, pixtheta, th, 1, 0);
 		mtch_apply(g, mt2, gx);
 		assert_float_equal(g[0], cos(th), 10*TEPS); assert_float_equal(g[1], sin(th), 10*TEPS);
 		mtch_apply(g, mt2, gy);
@@ -1445,15 +1468,21 @@ static void wfs_mtch(void **state){
 		assert_float_equal(P(nea2, 0, 0)+P(nea2, 1, 1), P(nea, 0, 0)+P(nea, 1, 1), 10*TEPS*P(nea, 0, 0));
 		dfree(mt2); dfree(nea2);
 	}
-	/*negative pixels are weighted by read noise only; identities still hold*/
+	/*negative pixels have no photon noise of the signal, but that of the background; identities still hold*/
 	{
 		dmat *in=ddup(i0);
 		P(in, 0)=-1;
-		dmat *mt2=NULL;
+		dmat *mt2=NULL, *nean=NULL, *nea0=NULL;
 		mtch_simple(&mt2, NULL, in, gx, gy, 0);
 		mtch_apply(g, mt2, gy);
 		assert_float_equal(g[1], 1, 10*TEPS);
-		dfree(mt2); dfree(in);
+		//dim pixels slightly negative instead of 0: the same weight (read noise and background), so the same NEA
+		for(long i=0; i<PN(in); i++) if(P(i0, i)<1) P(in, i)=0;
+		mtch(NULL, &nea0, in, gx, gy, NULL, NULL, bkgrnd, rne, 1, pixtheta, pixtheta, 0, 0, 0);
+		for(long i=0; i<PN(in); i++) if(P(i0, i)<1) P(in, i)=-1e-9;
+		mtch(NULL, &nean, in, gx, gy, NULL, NULL, bkgrnd, rne, 1, pixtheta, pixtheta, 0, 0, 0);
+		assert_dmat_near(nean, nea0, 1e-6*P(nea0, 0, 0));
+		dfree(mt2); dfree(in); dfree(nean); dfree(nea0);
 	}
 	dfree(mt); dfree(nea);
 	dfree(i0); dfree(gx); dfree(gy);
@@ -1527,7 +1556,7 @@ static void wfs_mtch_cell(void **state){
 		mtch_apply(g, P(mtche, isa), P(gxs, isa));
 		assert_float_equal(g[0], 1, 1e-8);
 		dmat *nea=NULL;
-		mtch(NULL, &nea, P(i0s, isa), P(gxs, isa), P(gys, isa), NULL, NULL, NULL, 0, 0, 1, pixtheta, pixtheta, 0, 0, 0);
+		mtch(NULL, &nea, P(i0s, isa), P(gxs, isa), P(gys, isa), NULL, NULL, 0, 1, 1, pixtheta, pixtheta, 0, 0, 0);
 		assert_float_equal(P(P(sanea, 0), isa, 0), P(nea, 0, 0), 1e-10*P(nea, 0, 0));
 		assert_float_equal(P(P(sanea, 0), isa, 1), P(nea, 1, 1), 1e-10*P(nea, 0, 0));
 		assert_float_equal(P(P(sanea, 0), isa, 2), P(nea, 1, 0), 1e-10*P(nea, 0, 0));
@@ -1541,7 +1570,7 @@ static void wfs_mtch_cell(void **state){
 	{
 		dmat *z0=dnew(nx, nx), *zx=dnew(nx, nx), *zy=dnew(nx, nx);
 		dmat *zmt=NULL, *znea=NULL;
-		mtch(&zmt, &znea, z0, zx, zy, NULL, NULL, NULL, 0, 0, 1, pixtheta, pixtheta, 0, 0, 0);
+		mtch(&zmt, &znea, z0, zx, zy, NULL, NULL, 0, 1, 1, pixtheta, pixtheta, 0, 0, 0);
 		assert_float_equal(dabsmax(zmt), 0, 0);
 		assert_float_equal(dabsmax(znea), 0, 0);
 		dfree(z0); dfree(zx); dfree(zy); dfree(zmt); dfree(znea);

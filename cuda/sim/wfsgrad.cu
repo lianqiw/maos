@@ -141,18 +141,19 @@ void Dither_t::acc_i0(dither_t *dither, curcell &ints, int npll, cudaStream_t st
    @param[in,out] simu Simulation data. ints and gradcl are updated for the CPU version.
    @param[in] iwfs WFS index.
    @param[in] ipowfs WFS type index.
+   @param[in] bkgrnd 1: the images are noisy and contain the residual background, which the matched filter removes.
 */
 static void shwfs_grad_gpu(curmat& gradcalc, const curcell& ints, Array<cuwfs_t>& cuwfs,
-	const parms_t* parms, const powfs_t* powfs, sim_t* simu, int iwfs, int ipowfs){
+	const parms_t* parms, const powfs_t* powfs, sim_t* simu, int iwfs, int ipowfs, int bkgrnd){
 	const int wfsind=parms->powfs[ipowfs].wfsind->p[iwfs];
 	const int phytype=powfs[ipowfs].rt.phytype_sim;
 	CUDA_CHECK_ERROR;
 	if(cuwfs[iwfs].shwfs->grad(gradcalc, ints, phytype, parms->powfs[ipowfs].sigmatch,
 		parms->wfs[iwfs].siglev*parms->powfs[ipowfs].dtrat, parms->powfs[ipowfs].cogthres, parms->powfs[ipowfs].cogoff,
-		parms->powfs[ipowfs].saat, PR(powfs[ipowfs].saasum, wfsind))){//Use CPU version
+		parms->powfs[ipowfs].saat, PR(powfs[ipowfs].saasum, wfsind), bkgrnd)){//Use CPU version
 		cp2cpu(&simu->ints->p[iwfs], ints, cuwfs[iwfs].stream);//this already syncs stream.
 		info_once("Calling shwfs_grad CPU version for phytype %d\n", phytype);
-		shwfs_grad_wrap(&simu->gradcl->p[iwfs], simu->ints->p[iwfs], parms, powfs, iwfs, phytype);
+		shwfs_grad_wrap(&simu->gradcl->p[iwfs], simu->ints->p[iwfs], parms, powfs, iwfs, phytype, bkgrnd);
 	}
 }
 /**
@@ -389,7 +390,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 							if(parms->powfs[ipowfs].type==WFS_PY){//PWFS
 								cuwfs[iwfs].pywfs->grad(gradcalc, cuwfs[iwfs].ints[0]);
 							} else{
-								shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, parms, powfs, simu, iwfs, ipowfs);
+								shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, parms, powfs, simu, iwfs, ipowfs, 0);//noise free
 							}
 							if(cushwfs_t::GradOnGpu(powfs[ipowfs].rt.phytype_sim)){
 								zfarr_push_scale(simu->save->gradnf[iwfs], isim, gradcalc, 1, stream);
@@ -428,7 +429,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 						cuwfs[iwfs].pywfs->grad(gradcalc, cuwfs[iwfs].ints[0]);
 						//cuwrite(gradcalc, stream, "gradcalc"); exit(0);
 					} else{
-						shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, parms, powfs, simu, iwfs, ipowfs);
+						shwfs_grad_gpu(gradcalc, cuwfs[iwfs].ints, cuwfs, parms, powfs, simu, iwfs, ipowfs, noisy);
 					}
 					ctoc("grad");
 

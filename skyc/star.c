@@ -351,7 +351,7 @@ static void setup_star_mtch(const parms_s* parms, powfs_s* powfs, star_s* star, 
 				dcelladd(&gys, 0, pistat->gys, dtrat);
 				const real bkgrnd=P(star[istar].bkgrnd,ipowfs)*dtrat;
 				const shwfs_det_t det={.pixthetax=pixtheta, .pixthetay=pixtheta, .rne=P(rnefs, idtrat, ipowfs),
-					.bkgrnd=bkgrnd, .bkgrndc=bkgrnd};
+					.bkgrnd=bkgrnd, .bkgrndc=bkgrnd, .excess=parms->skyc.excess};//the noise as addnoise() in physim
 				dcell *sanea=NULL;//NEA covariance (nsa x 3: xx, yy, xy)
 				mtch_cell(&pistat->mtche[idtrat], &sanea, NULL, NULL, i0s, gxs, gys, &det, 0, parms->skyc.mtchcr, 1);
 				dmat *nea=P(pistat->sanea, idtrat)=dref(P(sanea, 0));

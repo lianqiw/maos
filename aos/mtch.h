@@ -30,11 +30,10 @@ void mtch(dmat **mtche,   /**<[out] the matched filter (3*npix: gradient x, y, a
 	  const dmat *gx, /**<[in] derivative of i0 along x (r)*/
 	  const dmat *gy, /**<[in] derivative of i0 along y (a)*/
 	  const dmat *qe, /**<[in] non uniform quantum efficiency (optional)*/
-	  const dmat *dbkgrnd2,  /**<[in] background*/
-	  const dmat *dbkgrnd2c, /**<[in] background calibration*/
-	  real bkgrnd,    /**<[in] global background*/
-	  real bkgrndc,   /**<[in] global background calibration*/
+	  const dmat *dbkgrnd2,  /**<[in] background image, for the noise*/
+	  real bkgrnd,    /**<[in] global background, for the noise*/
 	  real rne,       /**<[in] Detector read noise*/
+	  real excess,    /**<[in] Excess factor of the photon noise variance. Below 1: 1*/
 	  real pixthetax, /**<[in] Size of pixel along x*/
 	  real pixthetay, /**<[in] Size of pixel along y*/
 	  real pixrot,    /**<[in] Rotation (CCW, radian) of pixel island 0 for cartesian*/

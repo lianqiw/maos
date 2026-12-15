@@ -256,6 +256,36 @@ static int test_shwfs(void){
 		}
 		dfree(grad_gpu);
 	}
+	/*matched filter of images with a residual background (bkgrnd-bkgrndc), removed on GPU with cfg.bkgrnd: the
+	  gradients of the images without it (CPU), per subaperture and global normalization*/
+	{
+		shwfs_det_t detb=*det;//shallow copy with background levels
+		detb.bkgrnd=5; detb.bkgrndc=2;
+		gpu_shwfs_t *cub=gpu_shwfs_new(&lenslet, &detb, NULL, amp, 0, 0);
+		dmat *intsb=ddup(ints_gpu);
+		dadds(intsb, detb.bkgrnd-detb.bkgrndc);
+		for(int sm=1; sm<=2; sm++){
+			shwfs_grad_cfg_t gcfg={.type=PTYPE_MF, .saa=saa, .det=det, .model=&model, .sigmatch=sm, .siglev=siglev};
+			shwfs_grad_cfg_t gcfgb=gcfg;
+			gcfgb.det=&detb;
+			gcfgb.bkgrnd=1;
+			dmat *grad_gpu=NULL;
+			gpu_shwfs_grad(&grad_gpu, cub, intsb, &gcfgb);
+			for(int iframe=0; iframe<2; iframe++){
+				dcell *gpui=ints_frame(ints_gpu, iframe, nsa, 8, 8);
+				dmat *grad=NULL;
+				shwfs_grad(&grad, gpui, &gcfg);
+				dmat *gradi=drefcols(grad_gpu, iframe, 1);
+				const real egrad=reldiff(grad, gradi);
+				info("shwfs mtche with background sigmatch=%d frame %d: grad error %.2e\n", sm, iframe, egrad);
+				if(!(egrad<tol)) nfail++;
+				dfree(grad); dfree(gradi); dcellfree(gpui);
+			}
+			dfree(grad_gpu);
+		}
+		dfree(intsb);
+		gpu_shwfs_free(cub);
+	}
 	/*noise: the mean of 100 noisy frames of a flat wavefront equals the noise free image within 5 sigma,
 	  and the same seed gives the same noise*/
 	{

@@ -685,7 +685,11 @@ typedef struct{
 	dmat *const *i0;       /**<Model image of each subaperture.*/
 	const real *i0sum;     /**<Sum of the model image (or of its pixels in CoG) of each subaperture.*/
 	real cogthres;         /**<Threshold of CoG (0 with cogmask).*/
-	real i1sum;            /**<sigmatch=2: total intensity of the images of all the subapertures.*/
+	int rb;                /**<The images contain a residual background (cfg->bkgrnd), removed for the matched filter.*/
+	real bres;             /**<Residual of the global background (bkgrnd-bkgrndc).*/
+	dmat *const *b2;       /**<Background image of each subaperture. May be NULL.*/
+	dmat *const *b2c;      /**<Background image removed by calibration of each subaperture. May be NULL.*/
+	real i1sum;            /**<sigmatch=2: total intensity of the images of all the subapertures (without the residual background).*/
 	real sigtot;           /**<Expected total signal level of a fully illuminated subaperture.*/
 }shwfs_grad_prep_t;
 /**
@@ -709,6 +713,35 @@ static void shwfs_grad_prep(shwfs_grad_prep_t *g, const shwfs_grad_cfg_t *cfg){
 	g->i0sum=i0sumc?PCOLR(i0sumc, icol):NULL;
 	g->cogthres=g->cogmask?0:cfg->cogthres;
 	g->sigtot=NAN;
+	if(cfg->bkgrnd&&type==PTYPE_MF){
+		const shwfs_det_t *det=cfg->det;
+		g->bres=det->bkgrnd-det->bkgrndc;
+		g->b2=det->bkgrnd2?PCOLR(det->bkgrnd2, icol):NULL;
+		g->b2c=det->bkgrnd2c?PCOLR(det->bkgrnd2c, icol):NULL;
+		g->rb=(g->bres||g->b2||g->b2c);
+	}
+}
+/**
+   The response of the three rows of the matched filter to the residual
+   background of a subaperture, which is removed from the result of the filter
+   applied to the image (see mtch()).
+
+   @param[out] off The response (gradient x, y, and the relative intensity).
+   @param[in] g The prepared data.
+   @param[in] mtche The matched filter of the subaperture.
+   @param[in] isa The subaperture.
+*/
+static void shwfs_grad_rb(real off[3], const shwfs_grad_prep_t *g, const dmat *mtche, long isa){
+	const long npix=NY(mtche);
+	for(int k=0; k<3; k++){
+		real sum=0, sum2=0;
+		for(long ip=0; ip<npix; ip++){
+			sum+=P(mtche, k, ip);
+			if(g->b2) sum2+=P(mtche, k, ip)*P(g->b2[isa], ip);
+			if(g->b2c) sum2-=P(mtche, k, ip)*P(g->b2c[isa], ip);
+		}
+		off[k]=g->bres*sum+sum2;
+	}
 }
 /**
    Set the total intensity of the images of all the subapertures, which
@@ -730,6 +763,9 @@ static void shwfs_grad_prep_sum(shwfs_grad_prep_t *g, dmat *const *ints){
 			}else{
 				i1sum+=dsum(ints[isa]);
 			}
+		}
+		if(g->rb){//the model (i0sumsum) does not contain the residual background
+			i1sum-=shwfs_det_bkgrnd_sum(cfg->det, nsa, PN(ints[0]), cfg->icol);
 		}
 	}
 	g->i1sum=i1sum;
@@ -760,17 +796,19 @@ static void shwfs_grad_sa(real geach[2], const shwfs_grad_prep_t *g, const dmat 
 	real gtmp[3]={0,0,1};
 	switch(type){
 	case PTYPE_MF:{//matched filter
+		const dmat *mtche=g->mtche[isa];
+		real off[3]={0,0,0};//response to the residual background, removed
+		if(g->rb) shwfs_grad_rb(off, g, mtche, isa);
 		real scale=1.;
 		switch(cfg->sigmatch){
 		case 0://no normalization
 			break;
 		case 1:{//match per subaperture by the intensity relative to i0 estimated by the third row (see mtch())
-			const dmat *mtche=g->mtche[isa];
 			real intensity=0;
 			for(long ip=0; ip<PN(ints); ip++){
 				intensity+=P(mtche, 2, ip)*P(ints, ip);
 			}
-			scale=1./intensity;
+			scale=1./(intensity-off[2]);
 			//limit maximum scaling (randomly extremely low signal level)
 			if(scale<=0||scale>10||!isfinite(scale)) scale=1;
 		}
@@ -779,7 +817,11 @@ static void shwfs_grad_sa(real geach[2], const shwfs_grad_prep_t *g, const dmat 
 			scale=PR(cfg->model->i0sumsum, icol)/g->i1sum;
 			break;
 		}
-		dmulvec(gtmp, g->mtche[isa], P(ints), scale);
+		dmulvec(gtmp, mtche, P(ints), scale);
+		if(g->rb){
+			gtmp[0]-=off[0]*scale;
+			gtmp[1]-=off[1]*scale;
+		}
 	}
 		break;
 	case PTYPE_COG:{//CoG
@@ -1215,7 +1257,53 @@ void shwfs_ints_noise(dcell *ints, rand_t *rstat, real bkgrnd, real bkgrndc, dma
 void shwfs_det_noise(dcell *ints, rand_t *rstat, const shwfs_det_t *det, int icol){
 	if(!det) error("det is required.\n");
 	shwfs_ints_noise(ints, rstat, det->bkgrnd, det->bkgrndc, det->bkgrnd2?PCOLR(det->bkgrnd2, icol):NULL,
-		det->bkgrnd2c?PCOLR(det->bkgrnd2c, icol):NULL, det->qe, det->rne, 1);
+		det->bkgrnd2c?PCOLR(det->bkgrnd2c, icol):NULL, det->qe, det->rne, det->excess);
+}
+/**
+   Add alpha times the residual background of the detector, the mean that
+   shwfs_det_noise() leaves in the images (bkgrnd-bkgrndc plus
+   bkgrnd2-bkgrnd2c), to the image of each subaperture, e.g., alpha=-1 to
+   remove it from images averaged from noisy frames before they are used as
+   model images (which do not contain it, see mtch()).
+
+   @param[in,out] ints The image of each subaperture, nsa*ncol: column icol is changed (column 0 if there is only one).
+   @param[in] det The detector.
+   @param[in] icol Column of ints and of the background images (det->bkgrnd2) to use.
+   @param[in] alpha The scaling factor.
+*/
+void shwfs_det_bkgrnd(dcell *ints, const shwfs_det_t *det, int icol, real alpha){
+	if(!ints||!det) return;
+	const real bres=det->bkgrnd-det->bkgrndc;
+	dmat *const *pints=PCOLR(ints, icol);
+	dmat *const *b2=det->bkgrnd2?PCOLR(det->bkgrnd2, icol):NULL;
+	dmat *const *b2c=det->bkgrnd2c?PCOLR(det->bkgrnd2c, icol):NULL;
+	for(long isa=0; isa<NX(ints); isa++){
+		dmat *im=pints[isa];
+		if(bres) dadds(im, alpha*bres);
+		if(b2) dadd(&im, 1, b2[isa], alpha);
+		if(b2c) dadd(&im, 1, b2c[isa], -alpha);
+	}
+}
+/**
+   Sum over all the pixels of the residual background of the detector (see
+   shwfs_det_bkgrnd()).
+
+   @param[in] det The detector.
+   @param[in] nsa Number of subapertures.
+   @param[in] npix Number of pixels of each subaperture.
+   @param[in] icol Column of the background images (det->bkgrnd2) to use.
+   @return The sum (photon).
+*/
+real shwfs_det_bkgrnd_sum(const shwfs_det_t *det, long nsa, long npix, int icol){
+	if(!det) return 0;
+	real sum=(det->bkgrnd-det->bkgrndc)*nsa*npix;
+	dmat *const *b2=det->bkgrnd2?PCOLR(det->bkgrnd2, icol):NULL;
+	dmat *const *b2c=det->bkgrnd2c?PCOLR(det->bkgrnd2c, icol):NULL;
+	for(long isa=0; isa<nsa; isa++){
+		if(b2) sum+=dsum(b2[isa]);
+		if(b2c) sum-=dsum(b2c[isa]);
+	}
+	return sum;
 }
 /**
    Make the lenslet array of a Shack-Hartmann WFS: the subapertures (pts), the
@@ -1437,8 +1525,16 @@ void shwfs_model_mtch(shwfs_model_t *model, dcell **psanea, const shwfs_model_mt
 			sigrecon=cfg->siglev;
 		}
 	}
-	mtch_cell(&model->mtche, psanea, &model->i0sum, &model->i0sumsum, model->i0,
+	dcell *i0=model->i0;
+	if(model->bkgrnd){//the matched filter models the images without the residual background (see mtch())
+		i0=dcelldup(model->i0);
+		for(int icol=0; icol<NY(i0); icol++){
+			shwfs_det_bkgrnd(i0, cfg->det, icol, -1);
+		}
+	}
+	mtch_cell(&model->mtche, psanea, &model->i0sum, &model->i0sumsum, i0,
 		cfg->mtchfft?NULL:model->gx, cfg->mtchfft?NULL:model->gy, cfg->det, cfg->radgx, cfg->mtchcr, sigrecon/cfg->siglev);
+	if(i0!=model->i0) dcellfree(i0);
 }
 /**
    Free the lenslet array data and the struct.

@@ -243,7 +243,7 @@ Attributes: `loc` (`(2, nopd)` OPD coordinates), `nopd`, `nsa`, `saloc`
   frames are shared by the threads (`shwfs_ints_frames()`; the number of
   threads is set by `OMP_NUM_THREADS` when `aolib.so` is loaded), and on GPU
   they are computed in one call.
-- `grad(ints, algo='cog', sigmatch=1, cogthres=0, cogoff=0)`: gradients
+- `grad(ints, algo='cog', sigmatch=1, cogthres=0, cogoff=0, bkgrnd=None)`: gradients
   (radian), `(2*nsa,)` or `(nframe, 2*nsa)`, x of all subapertures then y.
   `algo='cog'` is the center of gravity; `algo='mf'` the matched filter;
   `algo='corr'` the correlation with the model image (peak first). The
@@ -254,8 +254,12 @@ Attributes: `loc` (`(2, nopd)` OPD coordinates), `nopd`, `nsa`, `saloc`
   center, as `powfs.mtchstc=0`), and the matched filter
   (`shwfs_model_mtch()`). `sigmatch`
   normalizes by: 0: the model, 1: each subaperture (for the matched filter,
-  its noise weighted estimate of the intensity), 2: all the subapertures. All three run on GPU with `gpu`; on CPU, the frames are
-  shared by the threads (`shwfs_grad_frames()`).
+  its noise weighted estimate of the intensity), 2: all the subapertures. The
+  matched filter models the images without the residual background
+  (`bkgrnd-bkgrndc` and `bkgrnd2-bkgrnd2c`), which it removes from images that
+  contain it: `bkgrnd`, by default those of `ints()` with noise (`seed`). All
+  three run on GPU with `gpu`; on CPU, the frames are shared by the threads
+  (`shwfs_grad_frames()`).
 - `set_sodium(sodium=None, col=0, model=False)` (with `llt`): sets the sodium
   profile (as the `llt` keys `sodium` and `col`), e.g., as it evolves, for
   `ints()`, and with `model=True` also for the model images, which are remade
