@@ -83,7 +83,7 @@ void cuatm_t::init_window(const mapcell* atmc, long nx0, long ny0){
 void cuatm_t::set_window(long ips, const Real* data, real ox, real oy){
 	atm[ips].ox=ox;
 	atm[ips].oy=oy;
-	DO(cudaMemcpy(atm[ips](), data, atm[ips].nx*atm[ips].ny*sizeof(Real), H2D));
+	cu_h2d(atm[ips](), data, (size_t)atm[ips].nx*atm[ips].ny);
 }
 /**
    Set the scaling of the layers in time.
@@ -127,6 +127,9 @@ void cuatm_t::prop(Real* phiout, const culoc_t& loc, Real hs, Real hc, Real thet
 	}
 	const int nl=dtrat?nps:atm.N();
 	real wt=1;
+	map2loc_layers_t layers;//all the layers are ray traced in one kernel (in order, as one kernel per layer).
+	layers.n=0;
+	const int nloc=loc.Nloc();
 	for(int jps=0; jps<nl; jps++){
 		int ips;
 		if(dtrat){
@@ -147,26 +150,34 @@ void cuatm_t::prop(Real* phiout, const culoc_t& loc, Real hs, Real hc, Real thet
 			dispx-=map.nx*floor(dispx/map.nx);
 			dispy-=map.ny*floor(dispy/map.ny);
 		}
-		const int nloc=loc.Nloc();
-
-#define COMM loc(),loc.Nloc(),scale/dx,scale/dy, dispx, dispy, alpha*wt
+		map2loc_layer_t& L=layers.l[layers.n++];
+		L.loc=loc();
+		L.map=map();
+		L.cc=NULL;
+		L.nx=map.nx;
+		L.ny=map.ny;
+		L.dxi=scale/dx;
+		L.dyi=scale/dy;
+		L.dispx=dispx;
+		L.dispy=dispy;
+		L.alpha=alpha*wt;
 		if(full){
-			map2loc_linear_wrap<<<DIM(nloc, 256), 0, stream>>>
-				(phiout, map(), map.nx, map.ny, COMM);
+			L.mode=0;
 		} else{/*the caller keeps the window covering loc*/
 			if(loc.xmin/dx*scale+dispx>=0&&loc.ymin/dy*scale+dispy>=0
 				&&loc.xmax/dx*scale+dispx+1<map.nx&&loc.ymax/dy*scale+dispy+1<map.ny){
-				map2loc_linear_nocheck<<<DIM(nloc, 256), 0, stream>>>
-					(phiout, map(), map.nx, map.ny, COMM);
+				L.mode=1;
 			} else{
 				warning("Unexpected: need to check boundary. min=(%g, %g), max=(%g, %g), map: (%ld, %ld)\n",
 					loc.xmin/dx+dispx, loc.ymin/dx+dispy,
 					loc.xmax/dx+dispx+1, loc.ymax/dx+dispy+1, map.nx, map.ny);
 				print_backtrace();
-				map2loc_linear<<<DIM(nloc, 256), 0, stream>>>
-					(phiout, map(), map.nx, map.ny, COMM);
+				L.mode=2;
 			}
 		}
-#undef COMM
+		if(layers.n==MAP2LOC_NLAYER){
+			map2loc_layers_done(layers, phiout, nloc, stream);
+		}
 	}
+	map2loc_layers_done(layers, phiout, nloc, stream);
 }

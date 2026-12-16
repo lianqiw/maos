@@ -260,8 +260,8 @@ scale, focus, etc. depending on the configuration).
 
 ## PSF
 
-PSFs are computed when `evl.psfmean` or `evl.psfhist` is set, starting from
-time step `evl.psfisim`, for directions with `evl.psf` set. Each PSF has
+PSFs are computed when `evl.psfmean` or `evl.psfhist` is set, starting
+`evl.psfisim` steps after `sim.start`, for directions with `evl.psf` set. Each PSF has
 FITS keywords that describe the field location, zenith angle, \f$r_0\f$,
 \f$L_0\f$, wavelength, OPD sampling, FFT grid size, PSF sampling (`dp` in
 arcsec), total intensity, and exposure time. The PSF sampling is

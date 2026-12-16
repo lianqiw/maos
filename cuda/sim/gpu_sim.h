@@ -30,7 +30,7 @@ extern "C"{
 	extern global_t *global;
 	void gpu_dbg(void);
 	void gpu_cleanup(void);
-	int  gpu_init(const parms_t* parms, int* gpus, int ngpu);
+	int  gpu_init(const parms_t* parms, int* gpus, int ngpu, int required);
 	
 	void gpu_atm2gpu(const mapcell* atm, const dmat* atmscale, const parms_t* parms, int iseed, int isim);
 	void gpu_dmreal2gpu(mapcell* dmreal);

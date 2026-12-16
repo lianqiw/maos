@@ -15,7 +15,6 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#include <curand_kernel.h>
 #include "../math/cumath.h"
 #include "accphi.h"
 #include "wfs.h"
@@ -313,8 +312,7 @@ void gpu_wfsgrad_init(const parms_t* parms, const powfs_t* powfs){
 		}
 		cuwfs[iwfs].phiout=curmat(powfs[ipowfs].loc->nloc, 1);
 		if(cupowfs[ipowfs].nembed){
-			DO(cufftPlan2d(&cuwfs[iwfs].plan_fs, cupowfs[ipowfs].nembed[0], cupowfs[ipowfs].nembed[0], FFT_T_C2C));
-			DO(cufftSetStream(cuwfs[iwfs].plan_fs, cuwfs[iwfs].stream));
+			cuwfs[iwfs].plan_fs=cu_fft_plan2d(cupowfs[ipowfs].nembed[0], cupowfs[ipowfs].nembed[0], cuwfs[iwfs].stream);
 		}
 		if(powfs[ipowfs].lenslet&&powfs[ipowfs].lenslet->saimcc){
 			if(powfs[ipowfs].lenslet->saimcc->nx>1||wfsind==0||wfsgpu[iwfs]!=wfsgpu[iwfs0]){

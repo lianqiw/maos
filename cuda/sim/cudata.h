@@ -136,7 +136,7 @@ static inline void gpu_set(int igpu){
     if(igpu>=NGPU){
 	    error("Invalid igpu=%d", igpu);
     }
-    cudaSetDevice(GPUS[igpu]);
+    cu_set_device(GPUS[igpu]);
 #ifdef __APPLE__
     pthread_setspecific(cudata_key, cudata_all[igpu]);
 #else

@@ -67,6 +67,12 @@ public:
     void set_graph(int flag){
         cgtmp.use_graph=flag;
     }
+    /*Drop the captured graph: call when the operators change (not only the
+      values in their arrays), e.g., replaced arrays or kernel arguments.*/
+    void graph_reset(){
+        pcg_graph_free(cgtmp.graph);
+        cgtmp.graph=0;
+    }
     void Pre(curcell &xout, const curcell &xin, stream_t &stream){
 	    if(precond){
 	        (*precond)(xout, xin, stream);

@@ -139,8 +139,8 @@ __device__ static inline Real CABS2(Comp r){
 */
 template <typename T>
 __global__ void set_do(T *a, T alpha, int n){
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		a[i]=alpha;
 	}
 }
@@ -153,8 +153,8 @@ __global__ void set_do(T *a, T alpha, int n){
 */
 template <typename T, typename S>
 __global__ void scale_do(T *restrict in, int n, S alpha){
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		in[i]*=alpha;
 	}
 }
@@ -175,8 +175,8 @@ __global__ void add_do(T *restrict a, T *alpha1, T alpha2,
 	const T *restrict b, T *beta1, T beta2, int n){
 	T alpha=alpha1?(*alpha1*alpha2):alpha2;
 	T beta=beta1?(*beta1*beta2):beta2;
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		a[i]=a[i]*alpha+b[i]*beta;
 	}
 }
@@ -192,8 +192,8 @@ __global__ void add_do(T *restrict a, T *alpha1, T alpha2,
 template <typename T>
 __global__ void add_do(T *restrict a, const T *restrict b, T *beta1, T beta2, int n){
 	T beta=beta1?(*beta1*beta2):beta2;
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		a[i]+=b[i]*beta;
 	}
 }
@@ -209,8 +209,8 @@ __global__ void add_do(T *restrict a, const T *restrict b, T *beta1, T beta2, in
 template <typename T>
 __global__ void add_do(T *restrict a, T *alpha1, T alpha2, const T *restrict b, int n){
 	T alpha=alpha1?(*alpha1*alpha2):alpha2;
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		a[i]=a[i]*alpha+b[i];
 	}
 }
@@ -224,8 +224,8 @@ __global__ void add_do(T *restrict a, T *alpha1, T alpha2, const T *restrict b, 
 */
 template <typename T>
 __global__ void add_do(T *vec, T beta, int n){
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		vec[i]+=beta;
 	}
 }
@@ -246,10 +246,10 @@ __global__ void addcabs2_do(Real *restrict a, Real alpha, const Comp *restrict b
 __global__ void addcabs2_do(Real *restrict a, const Comp *restrict b, Real beta, int n);
 __global__ void max_do(Real* restrict res, const Real* a, const int n);
 __global__ void maxabs_do(Real* restrict res, const Real* a, const int n);
-__global__ void sum_do(double* restrict part, const Real* a, const int n);
-__global__ void sum2_do(double* restrict part, const Real* a, const int n);
-__global__ void inn_do(double* part, const Real* a, const Real* b, const int n);
-__global__ void reduce_add_do(Real* res, const double* part, int npart);
+__global__ void sum_do(Acc* restrict part, const Real* a, const int n);
+__global__ void sum2_do(Acc* restrict part, const Real* a, const int n);
+__global__ void inn_do(Acc* part, const Real* a, const Real* b, const int n);
+__global__ void reduce_add_do(Real* res, const Acc* part, int npart);
 /**
    Number of blocks of a reduction over n elements (the grid size of REDUCE(n)).
 */
@@ -257,59 +257,26 @@ static inline int reduce_nblock(long n){
 	return (int)MIN((n+DIM_REDUCE-1)/DIM_REDUCE, NREDUCE);
 }
 /**
-   Whether the stream ordered allocator (cudaMallocAsync(), CUDA 11.2) is
-   available in the toolkit and supported by the current device.
-
-   @return 1 if available.
-*/
-static inline int stream_ordered_alloc(){
-#if CUDART_VERSION >= 11020
-	int dev=0, supported=0;
-	if(cudaGetDevice(&dev)==cudaSuccess
-		&&cudaDeviceGetAttribute(&supported, cudaDevAttrMemoryPoolsSupported, dev)==cudaSuccess){
-		return supported;
-	}
-#endif
-	return 0;
-}
-/**
    Device memory for the partial sums of the deterministic reductions,
-   allocated in the stream order if available, otherwise with cudaMalloc()
-   (freed by reduce_part_free()).
+   allocated in the stream (freed by reduce_part_free()).
 
    @param[in] n Number of partial sums.
    @param[in] stream Stream to run in.
    @return The device memory.
 */
-static inline double* reduce_part_new(long n, cudaStream_t stream){
-	double* part=NULL;
-#if CUDART_VERSION >= 11020
-	if(stream_ordered_alloc()){
-		DO(cudaMallocAsync((void**)&part, n*sizeof(double), stream));
-		return part;
-	}
-#else
-	(void)stream;
-#endif
-	DO(cudaMalloc((void**)&part, n*sizeof(double)));
+static inline Acc* reduce_part_new(long n, cudaStream_t stream){
+	Acc* part=NULL;
+	DO(cu_malloc((void**)&part, n*sizeof(Acc), stream));
 	return part;
 }
 /**
-   Free the memory of reduce_part_new() in the stream order, or after the work
-   queued in the stream is done if the stream ordered allocator is not available.
+   Free the memory of reduce_part_new() after the work queued in the stream.
 
    @param[in] part The device memory.
    @param[in] stream Stream to run in.
 */
-static inline void reduce_part_free(double* part, cudaStream_t stream){
-#if CUDART_VERSION >= 11020
-	if(stream_ordered_alloc()){
-		DO(cudaFreeAsync(part, stream));
-		return;
-	}
-#endif
-	DO(cudaStreamSynchronize(stream));//the kernels queued in stream may still use part
-	DO(cudaFree(part));
+static inline void reduce_part_free(Acc* part, cudaStream_t stream){
+	DO(cu_free(part, stream));
 }
 /**
    Add the nv sets of npart partial sums in part to res[0..nv-1] in a fixed
@@ -321,9 +288,67 @@ static inline void reduce_part_free(double* part, cudaStream_t stream){
    @param[in] nv Number of results.
    @param[in] stream Stream to run in.
 */
-static inline void reduce_part_add(Real* res, double* part, int npart, int nv, cudaStream_t stream){
-	reduce_add_do<<<nv, DIM_REDUCE, DIM_REDUCE*sizeof(double), stream>>>(res, part, npart);
+static inline void reduce_part_add(Real* res, Acc* part, int npart, int nv, cudaStream_t stream){
+	reduce_add_do<<<nv, DIM_REDUCE, DIM_REDUCE*sizeof(Acc), stream>>>(res, part, npart);
 	reduce_part_free(part, stream);
+}
+/**
+   Persistent device memory for the partial sums of the deterministic
+   reductions of one object, so that they do not allocate and free memory at
+   each call (each one an API call, expensive under WSL). Kept by the object
+   whose reductions use it, which must run them one after another in the stream
+   order (in one stream, or in streams ordered by events, as the CUDA graph of
+   pcg()). It grows on demand, which must not happen while a stream is captured
+   in a CUDA graph (the graph would keep the old memory): the first call of
+   pcg() runs directly. Copying gives an empty buffer.
+*/
+class cupart_t{
+	Acc* p;
+	long n;
+public:
+	cupart_t():p(NULL), n(0){}
+	cupart_t(const cupart_t&):p(NULL), n(0){}
+	cupart_t& operator=(const cupart_t&){ return *this; }
+	~cupart_t(){
+		if(p) cu_free(p);//in the legacy stream, after the work queued in the blocking streams
+	}
+	/**
+	   Get memory for at least nneed partial sums.
+
+	   @param[in] nneed Number of partial sums.
+	   @param[in] stream Stream of the reduction, in which the old memory is freed when it grows.
+	   @return The device memory, owned by this object.
+	*/
+	Acc* get(long nneed, cudaStream_t stream){
+		if(nneed>n){
+#if CUDART_VERSION >= 11020
+			cudaStreamCaptureStatus status=cudaStreamCaptureStatusNone;
+			DO(cudaStreamIsCapturing(stream, &status));
+			if(status!=cudaStreamCaptureStatusNone){
+				error("cupart_t grows during the capture of a CUDA graph\n");
+			}
+#endif
+			if(p) reduce_part_free(p, stream);
+			p=reduce_part_new(nneed, stream);
+			n=nneed;
+		}
+		return p;
+	}
+};
+/**
+   Get the memory for the partial sums: from the persistent buffer if given,
+   otherwise newly allocated (freed by reduce_part_done()).
+*/
+static inline Acc* reduce_part_get(cupart_t* buf, long n, cudaStream_t stream){
+	return buf?buf->get(n, stream):reduce_part_new(n, stream);
+}
+/**
+   Add the nv sets of npart partial sums in part to res[0..nv-1] in a fixed
+   order, and free part unless it is from the persistent buffer buf.
+*/
+static inline void reduce_part_done(Real* res, Acc* part, int npart, int nv, cupart_t* buf, cudaStream_t stream){
+	reduce_add_do<<<nv, DIM_REDUCE, DIM_REDUCE*sizeof(Acc), stream>>>(res, part, npart);
+	if(!buf) reduce_part_free(part, stream);
 }
 
 /**
@@ -336,13 +361,14 @@ static inline void reduce_part_add(Real* res, double* part, int npart, int nv, c
    @param[in] b Second array of length n.
    @param[in] n Number of elements.
    @param[in] stream Stream to run in.
+   @param[in,out] buf Persistent memory for the partial sums (cupart_t), or NULL to allocate.
 */
-static inline void inn_wrap(Real* res_add, const Real* a, const Real* b, const int n, cudaStream_t stream){
+static inline void inn_wrap(Real* res_add, const Real* a, const Real* b, const int n, cudaStream_t stream, cupart_t* buf=NULL){
 	if(n<=0) return;
 	const int nb=reduce_nblock(n);
-	double* part=reduce_part_new(nb, stream);
-	inn_do<<<nb, DIM_REDUCE, DIM_REDUCE*sizeof(double), stream>>>(part, a, b, n);
-	reduce_part_add(res_add, part, nb, 1, stream);
+	Acc* part=reduce_part_get(buf, nb, stream);
+	inn_do<<<nb, DIM_REDUCE, DIM_REDUCE*sizeof(Acc), stream>>>(part, a, b, n);
+	reduce_part_done(res_add, part, nb, 1, buf, stream);
 }
 /**
    Accumulate the inner product of each of the acol columns of a (each of
@@ -354,15 +380,16 @@ static inline void inn_wrap(Real* res_add, const Real* a, const Real* b, const i
    @param[in] b Array of length n.
    @param[in] n Number of rows of a and length of b.
    @param[in] stream Stream to run in.
+   @param[in,out] buf Persistent memory for the partial sums (cupart_t), or NULL to allocate.
 */
-static inline void inn_multi_wrap(Real* res_add, const Real* a, const int acol, const Real* b, const int n, cudaStream_t stream){
+static inline void inn_multi_wrap(Real* res_add, const Real* a, const int acol, const Real* b, const int n, cudaStream_t stream, cupart_t* buf=NULL){
 	if(n<=0||acol<=0) return;
 	const int nb=reduce_nblock(n);
-	double* part=reduce_part_new((long)nb*acol, stream);
+	Acc* part=reduce_part_get(buf, (long)nb*acol, stream);
 	for(int icol=0; icol<acol; icol++){
-		inn_do<<<nb, DIM_REDUCE, DIM_REDUCE*sizeof(double), stream>>>(part+icol*nb, a+icol*n, b, n);
+		inn_do<<<nb, DIM_REDUCE, DIM_REDUCE*sizeof(Acc), stream>>>(part+icol*nb, a+icol*n, b, n);
 	}
-	reduce_part_add(res_add, part, nb, acol, stream);
+	reduce_part_done(res_add, part, nb, acol, buf, stream);
 }
 /**
    Accumulate the sum of a into *res (device memory); *res must be initialized.
@@ -375,8 +402,8 @@ static inline void inn_multi_wrap(Real* res_add, const Real* a, const int acol, 
 static inline void sum_wrap(Real* res, const Real* a, const int n, cudaStream_t stream){
 	if(n<=0) return;
 	const int nb=reduce_nblock(n);
-	double* part=reduce_part_new(nb, stream);
-	sum_do<<<nb, DIM_REDUCE, DIM_REDUCE*sizeof(double), stream>>>(part, a, n);
+	Acc* part=reduce_part_new(nb, stream);
+	sum_do<<<nb, DIM_REDUCE, DIM_REDUCE*sizeof(Acc), stream>>>(part, a, n);
 	reduce_part_add(res, part, nb, 1, stream);
 }
 /**
@@ -392,7 +419,7 @@ static inline void sum_wrap(Real* res, const Real* a, const int n, cudaStream_t 
 static inline void sum2_wrap(Real* res, const Real* a, const int n, cudaStream_t stream){
 	if(n<=0) return;
 	const int nb=reduce_nblock(n);
-	double* part=reduce_part_new(nb, stream);
+	Acc* part=reduce_part_new(nb, stream);
 	sum2_do<<<nb, DIM_REDUCE, 0, stream>>>(part, a, n);
 	reduce_part_add(res, part, nb, 1, stream);
 }
@@ -442,7 +469,7 @@ __global__ void add_tilt_do(Real* opd, int nx, int ny, Real ox, Real oy, Real dx
 */
 template<typename D, typename F>
 __global__ void cwm_do(D *dest, const F *from, long n){
-	for(long i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+	for(long i=tid_x()+bid_x()*bdim_x(); i<n; i+=bdim_x()*gdim_x()){
 		dest[i]*=from[i];
 	}
 }
@@ -455,7 +482,7 @@ __global__ void cwm_do(D *dest, const F *from, long n){
 */
 template<typename D, typename F>
 __global__ void copy_do(D *dest, const F *from, long n){
-	for(long i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+	for(long i=tid_x()+bid_x()*bdim_x(); i<n; i+=bdim_x()*gdim_x()){
 		//dest[i]=(D)from[i];
 		type_convert(dest[i], from[i]);
 	}
@@ -477,10 +504,10 @@ __global__ void multimv_do(const Real* restrict mvm, Real* restrict a, const Rea
 */
 template<typename T>
 __global__ void singular_pow(T *restrict S, int n, T power, const int *nstop){
-	/*if(threadIdx.x==0 && blockIdx.x==0){
+	/*if(tid_x()==0 && bid_x()==0){
 		printf("gpu: crop at %d out of %d\n", nstop, n);
 	}*/
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=bdim_x()*gdim_x()){
 		if(i<*nstop){
 			S[i]=pow(S[i], power);
 		} else{
@@ -490,8 +517,8 @@ __global__ void singular_pow(T *restrict S, int n, T power, const int *nstop){
 }
 /**
    Determine the index to stop compute: the first index i>0 where
-   S[i]<thres1*S[0] or S[i]<S[i-1]*thres2. Needs blockDim.x*sizeof(int)
-   dynamic shared memory with blockDim.x a power of 2.
+   S[i]<thres1*S[0] or S[i]<S[i-1]*thres2. Needs bdim_x()*sizeof(int)
+   dynamic shared memory with bdim_x() a power of 2.
 
    @param[in] S Singular values of length n in descending order.
    @param[in] n Number of singular values.
@@ -503,31 +530,31 @@ __global__ void singular_pow(T *restrict S, int n, T power, const int *nstop){
 template<typename T>
 __global__ void singular_gap(T *restrict S, int n, int *nstop, T thres1, T thres2){
 	extern __shared__ int nb[];//index 
-	nb[threadIdx.x]=n;
+	nb[tid_x()]=n;
 	thres1*=S[0];
 	//First, find the index where S[i]>S[i-1]*thres2 is no longer true
 	//First, use shared memory to process for each element
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=bdim_x()*gdim_x()){
 		if(i>0 && (S[i]<thres1 || S[i]<S[i-1]*thres2)){
-			if(nb[threadIdx.x]>i){
-				nb[threadIdx.x]=i;
+			if(nb[tid_x()]>i){
+				nb[tid_x()]=i;
 			}
-			//printf("nb[%d]=%d, i=%ld\n", threadIdx.x, nb[threadIdx.x], i);
+			//printf("nb[%d]=%d, i=%ld\n", tid_x(), nb[tid_x()], i);
 			break;
 		}
 	}
 	//Then reduce all threads within each block
-	for(int step=(blockDim.x>>1);step>0;step>>=1){
+	for(int step=(bdim_x()>>1);step>0;step>>=1){
 		__syncthreads();
-		if(threadIdx.x<step){
-			if(nb[threadIdx.x]>nb[threadIdx.x+step]){
-				nb[threadIdx.x]=nb[threadIdx.x+step];
-				//printf("nb[%d]=%d\n", threadIdx.x, nb[threadIdx.x]);
+		if(tid_x()<step){
+			if(nb[tid_x()]>nb[tid_x()+step]){
+				nb[tid_x()]=nb[tid_x()+step];
+				//printf("nb[%d]=%d\n", tid_x(), nb[tid_x()]);
 			}
 		}
 	}
-	if(threadIdx.x==0){
-		atomicMin(nstop, nb[threadIdx.x]);
+	if(tid_x()==0){
+		atomicMin(nstop, nb[tid_x()]);
 	}
 }
 
@@ -542,10 +569,10 @@ __global__ void singular_gap(T *restrict S, int n, int *nstop, T thres1, T thres
 */
 template <typename T>
 __global__ void transpose(T *restrict out, const T *restrict in, int nx, int ny){
-	const int stepx=blockDim.x*gridDim.x;
-	const int stepy=blockDim.y*gridDim.y;
-	const int ix0=threadIdx.x+blockDim.x*blockIdx.x;
-	const int iy0=threadIdx.y+blockDim.y*blockIdx.y;
+	const int stepx=bdim_x()*gdim_x();
+	const int stepy=bdim_y()*gdim_y();
+	const int ix0=tid_x()+bdim_x()*bid_x();
+	const int iy0=tid_y()+bdim_y()*bid_y();
 	for(int iy=iy0; iy<ny; iy+=stepy){
 		for(int ix=ix0; ix<nx; ix+=stepx){
 			out[iy+ix*ny]=in[ix+iy*nx];

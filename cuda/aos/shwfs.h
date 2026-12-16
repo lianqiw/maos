@@ -72,7 +72,7 @@ private:
 	cucmat lltwvf;        /**<Work array: uplink wavefront*/
 	cucmat lltotfc;       /**<Work array: uplink OTF sampled as the downlink OTF*/
 	cucmat lltotfc2;      /**<Work array: uplink OTF sampled as the downlink wavefront*/
-	cufftHandle plan_wvf, plan_psf, lltplan_wvf, lltplan_lotfc, lltplan_lotfc2;
+	cuplan_t plan_wvf, plan_psf, lltplan_wvf, lltplan_lotfc, lltplan_lotfc2;
 	cushwfs_t(const cushwfs_t&)=delete;
 	cushwfs_t& operator=(const cushwfs_t&)=delete;
 public:
@@ -110,7 +110,7 @@ public:
 		Real saat, Real saasum, int withbkgrnd=0);
 };
 void cuztilt(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, const int nx, Real* imcc,
-	const Real(*orig)[2], const Real* restrict amp, Real alpha, cudaStream_t stream);
-void cu_fieldstop(curmat& opd, curmat& amp, int* embed, int nembed, curmat& fieldstop, Real wvl, cufftHandle fftplan,
+	const Real(*orig)[2], const Real* restrict amp, Real alpha, cudaStream_t stream, cupart_t* buf=NULL);
+void cu_fieldstop(curmat& opd, curmat& amp, int* embed, int nembed, curmat& fieldstop, Real wvl, cuplan_t fftplan,
 	cudaStream_t stream);
 #endif

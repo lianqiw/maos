@@ -141,6 +141,7 @@ AC_ARG_ENABLE(binary, AS_HELP_STRING([--disable-binary], [Compile libomp (macOS)
 AC_ARG_ENABLE(download, AS_HELP_STRING([--disable-download], [Disable downloading library. --enable-download=force compiles the libraries from source (or downloads MKL) instead of using the system ones, e.g., to test them]))
 AC_ARG_ENABLE(threadlib, AS_HELP_STRING([--disable-threadlib], [Do not use the threaded BLAS and FFTW libraries]))
 AC_ARG_ENABLE(vector-math, AS_HELP_STRING([--enable-vector-math], [Vectorize the loops with sin and cos using the vector math library of glibc (libmvec). Faster, but the results differ by a few ulp]))
+AC_ARG_ENABLE(native, AS_HELP_STRING([--disable-native], [Do not optimize for the CPU of this machine (-march=native, or -mcpu=native, which use its instruction set, e.g., AVX2 and FMA). Enabled by default except with --enable-release or when cross compiling: the binaries may not run on other CPUs, and the results differ slightly from those of a portable build]))
 AC_ARG_ENABLE(werror, AS_HELP_STRING([--enable-werror], [Treat compiler warnings as errors (used by CI)]))
 
 #Check for inconsistent options
@@ -235,6 +236,29 @@ for(int i=0; i<64; i++) y[i]=cos(x[i]);]])], [
 fi
 #Set optimize flags for different compilers
 OPTIM_ALL="-g -O3 -mtune=native "
+#Optimize for the CPU of this machine (--enable-native, the default except for release builds or cross compilation)
+if test -z "$enable_native" ;then
+	if test "$enable_release" = "yes" -o "$cross_compiling" = "yes" ;then
+		enable_native=no
+	else
+		enable_native=yes
+	fi
+fi
+if test "$enable_native" = "yes" ;then
+	native_flags=
+	save_CFLAGS="$CFLAGS"
+	for flag in -march=native -mcpu=native ;do
+		CFLAGS="$save_CFLAGS $flag -Werror"
+		AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[]], [[]])], [native_flags="$flag"; break])
+	done
+	CFLAGS="$save_CFLAGS"
+	if test -n "$native_flags" ;then
+		OPTIM_ALL+=" $native_flags"
+		AC_MSG_NOTICE([Optimize for the CPU of this machine with $native_flags])
+	else
+		AC_MSG_WARN([The compiler accepts neither -march=native nor -mcpu=native. --enable-native is ignored.])
+	fi
+fi
 
 if test "$INTEL" = "1" ;then
 	OPTIM_CLANG+=" -fp-model=precise"

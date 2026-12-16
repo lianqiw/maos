@@ -112,8 +112,12 @@ AC_DEFUN([MY_CHECK_CUDA],[
 			else #CUDA 12.9 and 13.x support up to 12.1 (DGX Spark)
 				cuarchmax=121
 			fi
-			if command -v nvidia-smi >/dev/null 2>&1 ;then
-				devarch=`nvidia-smi  --query-gpu=compute_cap --format=csv,noheader,nounits 2>/dev/null`
+			nvsmi=`command -v nvidia-smi`
+			if test -z "$nvsmi" && test -x /usr/lib/wsl/lib/nvidia-smi ;then
+				nvsmi=/usr/lib/wsl/lib/nvidia-smi #WSL: not in the PATH of non-interactive shells
+			fi
+			if test -n "$nvsmi" ;then
+				devarch=`$nvsmi  --query-gpu=compute_cap --format=csv,noheader,nounits 2>/dev/null`
 			else
 				false
 			fi

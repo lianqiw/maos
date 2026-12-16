@@ -121,23 +121,14 @@ cufdpcg_t::cufdpcg_t(fdpcg_t* fdpcg, int npsr_, const long* xnx_, const long* xn
 		ncomp[0]=xny[start[ic]];
 		ncomp[1]=xnx[start[ic]];
 
-		int nembed[2];
-		nembed[0]=xnx[start[ic]]*xny[start[ic]];
-		nembed[1]=xnx[start[ic]];
-		DO(cufftPlanMany(&fft[ic], 2, ncomp,
-			nembed, 1, ncomp[0]*ncomp[1],
-			nembed, 1, ncomp[0]*ncomp[1],
-			FFT_T_R2C, fftips[ic+1]-fftips[ic]));
-		DO(cufftPlanMany(&ffti[ic], 2, ncomp,
-			nembed, 1, ncomp[0]*ncomp[1],
-			nembed, 1, ncomp[0]*ncomp[1],
-			FFT_T_C2R, fftips[ic+1]-fftips[ic]));
+		fft[ic]=cu_fft_plan_real(ncomp, fftips[ic+1]-fftips[ic], 1);
+		ffti[ic]=cu_fft_plan_real(ncomp, fftips[ic+1]-fftips[ic], 0);
 	}
 	xhat1=cuccell(npsr, 1, xnx(), xny());
 	xhat2=cuccell(npsr, 1, xnx(), xny());
 	{
-	/*nby is blockDim.y: number of FD blocks in each threading block*/
-	/*nbz is gridDim.x: number of threading blocks to launch*/
+	/*nby is bdim_y(): number of FD blocks in each threading block*/
+	/*nbz is gdim_x(): number of threading blocks to launch*/
 		nby=256/bs;//number of blocks in each grid
 		nbz=(nb+nby-1)/nby;//number of grids to launch.
 		assert(nby>0&&nbz>0);
@@ -156,13 +147,13 @@ cufdpcg_t::cufdpcg_t(fdpcg_t* fdpcg, int npsr_, const long* xnx_, const long* xn
 		}
 	}
 	fddata.init(nps, 1);
-	DO(cudaMemcpy(fddata(), FDDATA, sizeof(cufdpcg_data_t)*nps, H2D));
+	cu_h2d(fddata(), FDDATA, nps);
 	CUDA_CHECK_ERROR;
 	delete[] FDDATA;
 }
 /**
    Multiply the permuted frequency domain vector by the block diagonal matrix.
-   Each thread block row (threadIdx.y) handles one bs*bs block. Negative
+   Each thread block row (tid_y()) handles one bs*bs block. Negative
    permutation index means the input is conjugated before and the output after
    the multiplication.
 
@@ -182,15 +173,15 @@ cufdpcg_t::cufdpcg_t(fdpcg_t* fdpcg, int npsr_, const long* xnx_, const long* xn
 */
 __global__ static void fdpcg_mul_block_sync_half(Comp* xout, const Comp* xin, Comp* Mi, int* restrict perm, int nbb){
 	extern __shared__ Comp v[];
-	int bs=blockDim.x;//size of each block
-	Comp* vin=v+threadIdx.y*2*bs;//stores reordered input
+	int bs=bdim_x();//size of each block
+	Comp* vin=v+tid_y()*2*bs;//stores reordered input
 	Comp* vout=vin+bs;//stores output before reorder again
-	int nstep=blockDim.y*gridDim.x;
-	const int ix=threadIdx.x;
+	int nstep=bdim_y()*gdim_x();
+	const int ix=tid_x();
 	/*The loop trip count must be the same for all threads in the block so
 	  that __syncthreads() is not divergent. Threads with ib>=nbb idle.*/
-	for(int ib0=blockIdx.x*blockDim.y; ib0<nbb; ib0+=nstep){
-		const int ib=ib0+threadIdx.y;
+	for(int ib0=bid_x()*bdim_y(); ib0<nbb; ib0+=nstep){
+		const int ib=ib0+tid_y();
 		const int active=ib<nbb;
 		int pm=0, pm2=0;
 		if(active){
@@ -238,19 +229,19 @@ __device__ static inline void do_scale(Comp& a, Real b){
 	a.y*=b;
 }
 /**
-   Scale each layer by its FFT normalization factor. Layer index is blockIdx.z.
+   Scale each layer by its FFT normalization factor. Layer index is bid_z().
 
    @param[in] fddata Per layer dimension and scaling factor.
    @param[in,out] xall Array of per layer data pointers, scaled in place.
 */
 template<typename T> __global__ static void
 fdpcg_scale(cufdpcg_data_t* fddata, T* const* xall){
-	int ips=blockIdx.z;
+	int ips=bid_z();
 	int nx=fddata[ips].nx*fddata[ips].ny;
-	const int step=blockDim.x*gridDim.x;
+	const int step=bdim_x()*gdim_x();
 	Real scale=fddata[ips].scale;
 	T* restrict x=xall[ips];
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<nx; i+=step){
+	for(int i=bid_x()*bdim_x()+tid_x(); i<nx; i+=step){
 		do_scale(x[i], scale);
 	}
 }
@@ -278,12 +269,12 @@ fdpcg_scale(cufdpcg_data_t* fddata, T* const* xall){
 */
 void cufdpcg_t::Pre(curcell& xout, const curcell& xin, stream_t& stream){
 	ctoc_init(30);
-	if(!xin.M()){
+	if(!xin.HasM()){
 		error("xin is not continuous");
 	}
 	if(!xout){
 		xout=curcell(npsr, 1, xnx(), xny());
-	} else if(!(xout).M()){
+	} else if(!xout.HasM()){
 		error("xout is not continuous");
 	}
 	CUDA_CHECK_ERROR;
@@ -293,14 +284,14 @@ void cufdpcg_t::Pre(curcell& xout, const curcell& xin, stream_t& stream){
 	/*2012-07-11: Use real to complex fft*/
 	for(int ic=0; ic<fftnc; ic++){
 		int ips=fftips[ic];
-		DO(cufftSetStream(fft[ic], stream));
+		cu_fft_stream(fft[ic], stream);
 		CUFFTR2C(fft[ic], xin[ips](), xhat1[ips]());
 	}
 	CUDA_CHECK_ERROR;
 	ctoc("FFT");
 	if(scale){
 		fdpcg_scale<<<dim3(9, 1, npsr), dim3(256, 1), 0, stream>>>
-			(fddata(), xhat1.pm());
+			(fddata(), xhat1.pm(stream));
 	}
 	CUDA_CHECK_ERROR;
 #if DBG_FD
@@ -316,13 +307,13 @@ void cufdpcg_t::Pre(curcell& xout, const curcell& xin, stream_t& stream){
 #endif
 	for(int ic=0; ic<fftnc; ic++){
 		int ips=fftips[ic];
-		DO(cufftSetStream(ffti[ic], stream));
+		cu_fft_stream(ffti[ic], stream);
 		CUFFTC2R(ffti[ic], xhat2[ips](), xout[ips]());
 	}
 	CUDA_CHECK_ERROR;
 	if(scale){
 		fdpcg_scale<<<dim3(9, 1, npsr), dim3(256, 1), 0, stream>>>
-			(fddata(), xout.pm());
+			(fddata(), xout.pm(stream));
 		CUDA_CHECK_ERROR;
 	}
 #if DBG_FD

@@ -40,11 +40,11 @@ and low order residual. The last columns are the time per step and the
 estimated remaining time. The first steps of a closed loop simulation are not
 representative, as the loop is still converging. At the end, maos prints the
 `Mean:` of the field averaged wavefront error (piston removed, tip/tilt, and
-piston/tip/tilt removed, in nm, to 4 significant digits) from step `evl.isim` to the end (a value below 1
-is a fraction of `sim.end`; the default 0.2 skips the convergence of the loop,
-0 or less starts at `sim.end/2`). With `evl.psfmean`, it also prints, in
+piston/tip/tilt removed, in nm, to 4 significant digits) from `evl.isim` steps after `sim.start` to
+the end (a value below 1 is a fraction of the steps simulated; the default 0.2 skips the convergence
+of the loop). With `evl.psfmean`, it also prints, in
 columns for each wavelength in `evl.wvl` (the `Wavelength (um):` row), the
-Strehl ratio of the time averaged PSF (from `evl.psfisim`): `PSF Strehl OL:` of
+Strehl ratio of the time averaged PSF (from `evl.psfisim` steps after `sim.start`): `PSF Strehl OL:` of
 the open loop PSF and `PSF Strehl CL:` of the closed loop PSF of the first
 direction with `evl.psf`. It is the value at the center of the PSF, which is 1
 for the diffraction limited PSF.
@@ -92,7 +92,7 @@ maos -c scao_ngs.conf sim.seeds=[1 10] -d -o scao_ngs override.conf
 | `-o DIR`, `--output=DIR` | Save results to `DIR` (created if needed). maos changes into `DIR` before running. Without `-o`, nothing is saved, and options that require saving (`save.setup`, `save.all`, `sim.skysim`, `evl.psfmean`, `evl.psfhist`) cause an error. |
 | `-n N`, `--nthread=N` | Use `N` threads. The default is the number of physical CPU cores (hyperthreads are not counted), or `OMP_NUM_THREADS` if it is set and smaller than the number of online processors. The best value depends on the configuration: more threads than needed add synchronization overhead. |
 | `-g i`, `--gpu=i` | Use GPU `i` (in `nvidia-smi` order). Repeat to use several GPUs, e.g. `-g0 -g2`. `-g-1` disables the GPU. Default: automatic. |
-| `-G N`, `--ngpu=N` | Use `N` GPUs, chosen automatically. When both `-g` and `-G` are given, `-g` takes priority. |
+| `-G N`, `--ngpu=N` | Use `N` GPUs, chosen automatically. When both `-g` and `-G` are given, `-g` takes priority. With `-g` (not `-g-1`) or `-G`, it is an error if the GPUs cannot be used. |
 | `-d`, `--detach` | Detach from the terminal and run in the background. Requires `-o`. |
 | `-f`, `--force` | Start immediately without waiting for the scheduler to allocate CPUs. Jobs running in the foreground always start immediately. |
 | `-O`, `--override` | Rerun seeds that are already finished (have a `Res_<seed>.done` file). See \ref sect-run-seeds. |
@@ -539,6 +539,10 @@ When maos is compiled with CUDA, it uses the GPUs by default. Without `-g` or
 `-G`, maos uses all usable GPUs that have enough free memory, the least busy
 ones first. Use `-g i` (repeatable) to select GPUs by their `nvidia-smi` index,
 `-G N` to use `N` automatically selected GPUs, or `-g-1` to run on CPU only.
+Without them, maos runs on the CPU if no GPU can be used; with `-g i` or `-G
+N`, that is an error (as is a GPU of `-g` that does not exist or cannot be
+used, or a maos compiled without CUDA), and `-G N` warns if fewer than `N` GPUs
+can be used.
 Setting the environment variable `MAOS_GPU_DISABLE_<i>=1` excludes GPU `i` from
 use.
 
@@ -836,7 +840,7 @@ evl.thetax , \c evl.thetay , and \c evl.wt to modify evaluation directions and
 relative weighting for field averaging. Notice that this will significantly slow
 down the simulation. Use the following parameters to enable PSF computation.
 ```
-maos evl.psfisim=20 evl.psfmean=1 # start averaging from step 20, save averaged PSF once in the end.
+maos evl.psfisim=20 evl.psfmean=1 # start averaging 20 steps after sim.start, save averaged PSF once in the end.
 maos evl.psfmean=100            # also save the averaged PSF every 100 steps.
 maos evl.psfmean=1 evl.psfol=1  # also include open loop PSF
 maos evl.psfmean=1 evl.psfsize=[1024]     # only save center part 1024x1024 of the PSF

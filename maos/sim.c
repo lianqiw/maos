@@ -270,34 +270,45 @@ void maos_isim(int isim){
 		  Launch perfevl_pre and wfsgrad_pre to allow gpu code to execute in advance.
 		*/
 
-		if(parms->gpu.evl&&!NO_EVL){
-			//Queue tasks on GPU, no stream sync is done
-			QUEUE_THREAD(&group, simu->perfevl_pre, 0);
-		}
-		if(parms->tomo.ahst_idealngs!=1&&parms->gpu.wfs&&!NO_WFS){
-			//task for each wfs
-			QUEUE_THREAD(&group, simu->wfsgrad_pre, 0);
-		}
 		//With tomo.ahst_idealngs=2, perfevl sets simu->Merr_lo used by reconstruct, so it runs first (as with PARALLEL=0).
 		const int evl_first=parms->tomo.ahst_idealngs==2;
+		if(!NO_RECON&&!evl_first){
+			/*It uses the gradients of the last step, so it runs concurrently
+			  with the WFS and evaluation of this step. Queued before them,
+			  as the wait for their GPU queueing below waits for all the
+			  tasks queued before (OpenMP taskwait).*/
+			QUEUE(&group, reconstruct_job, simu, 1, 0);
+		}
+		{//Queue the GPU work of perfevl and wfsgrad (no stream sync). Wait for these tasks only before calling sync.
+			tp_counter_t group_pre={0};
+#if _OPENMP >= 201511
+#pragma omp taskgroup
+#endif
+			{
+				if(parms->gpu.evl&&!NO_EVL){
+					QUEUE_THREAD(&group_pre, simu->perfevl_pre, 0);
+				}
+				if(parms->tomo.ahst_idealngs!=1&&parms->gpu.wfs&&!NO_WFS){
+					QUEUE_THREAD(&group_pre, simu->wfsgrad_pre, 0);//task for each wfs
+				}
+			}
+#if !(_OPENMP >= 201511)
+			WAIT(&group_pre, 0);
+#endif
+			(void)group_pre;
+		}
 		if(!NO_EVL&&evl_first){
-			WAIT(&group, 0);//wait for GPU tasks to be queued before calling sync
 			QUEUE(&group, perfevl_job, simu, 1, 0);
 			WAIT(&group, 0);
 		}
-		if(!NO_RECON){
-			//don't put this first. It has cpu overhead in computing gradol
+		if(!NO_RECON&&evl_first){
 			QUEUE(&group, reconstruct_job, simu, 1, 0);
 		}
 		if(!NO_EVL&&!evl_first){
-			if(parms->gpu.evl){
-				//wait for GPU tasks to be queued before calling sync
-				WAIT(&group, 0);
-			}
 			QUEUE(&group, perfevl_job, simu, 1, 0);
 		}
 		if(!NO_WFS){
-			if(parms->tomo.ahst_idealngs==1||(parms->gpu.wfs&&!parms->gpu.evl)){
+			if(parms->tomo.ahst_idealngs==1){
 				/*when we want to apply idealngs correction, wfsgrad need to wait for perfevl. */
 				WAIT(&group, 0);
 			}
@@ -373,13 +384,13 @@ void maos_sim(){
 			}
 		}/*isim */
 		const long nsim=simu->perfisim+1;//number of steps evaluated (less than sim.end if the run stopped early)
-		/*The mean is averaged from evl.isim (0.2 of sim.end by default), or over
+		/*The mean is averaged from evl.isim (after 0.2 of the steps by default), or over
 		  all steps in open loop. A fixed starting point keeps the number of
 		  steps averaged, and therefore the reported mean, independent of
 		  rounding differences (e.g., GPU vs CPU or the number of threads),
 		  which moved a starting point detected from the convergence of the
 		  error.*/
-		long isim0=parms->sim.evlol?simstart:(long)parms->evl.isim;//at least sim.start: steps before it are not simulated (NAN)
+		long isim0=parms->sim.evlol?simstart:parms->evl.isim;//at least sim.start: steps before it are not simulated (NAN)
 		if(isim0>=nsim) isim0=(simstart+nsim)/2;//the run stopped early
 		if(isim0>nsim) isim0=nsim;//nothing evaluated
 		/*Compute average performance*/

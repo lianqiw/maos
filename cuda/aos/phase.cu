@@ -22,7 +22,7 @@
 */
 __global__ static void gs_embed_do(Comp *wvf, int nx, const Real *phi, const Real *amp, int nx1, int ny1, int ox, int oy){
 	const int n=nx1*ny1;
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<n; i+=bdim_x()*gdim_x()){
 		const int ix=i%nx1;
 		const int iy=i/nx1;
 		Comp *out=wvf+(ix+ox)+(long)(iy+oy)*nx;
@@ -44,7 +44,7 @@ __global__ static void gs_embed_do(Comp *wvf, int nx, const Real *phi, const Rea
 */
 __global__ static void gs_setamp_do(Comp *wvf, const Real *amp, int nx, int ny, int nx1, int ny1, int ox, int oy){
 	const int n=nx*ny;
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<n; i+=bdim_x()*gdim_x()){
 		Real ampi;
 		if(nx1==nx&&ny1==ny){
 			ampi=amp[i];
@@ -69,7 +69,7 @@ __global__ static void gs_setamp_do(Comp *wvf, const Real *amp, int nx, int ny, 
 */
 __global__ static void gs_arg_do(Real *phi, const Comp *wvf, int nx, int nx1, int ny1, int ox, int oy){
 	const int n=nx1*ny1;
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<n; i+=bdim_x()*gdim_x()){
 		const Comp v=wvf[(i%nx1+ox)+(long)(i/nx1+oy)*nx];
 		phi[i]=Z(atan2)(v.y, v.x);
 	}
@@ -78,7 +78,7 @@ __global__ static void gs_arg_do(Real *phi, const Comp *wvf, int nx, int nx1, in
    a+=alpha*b.
 */
 __global__ static void gs_add_do(Real *a, const Real *b, Real alpha, int n){
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<n; i+=bdim_x()*gdim_x()){
 		a[i]+=alpha*b[i];
 	}
 }
@@ -93,7 +93,7 @@ __global__ static void gs_add_do(Real *a, const Real *b, Real alpha, int n){
 */
 cugs_t::cugs_t(const dmat *amp1_, const dmat *mode_, const dmat *rmod_, real fembed)
 	:igpu(0), nx1(0), ny1(0), nx(0), ny(0), ox(0), oy(0), plan(0){
-	DO(cudaGetDevice(&igpu));
+	igpu=cu_device();
 	if(!amp1_||(mode_&&(!rmod_||NX(mode_)!=PN(amp1_)||NY(rmod_)!=PN(amp1_)||NX(rmod_)!=NY(mode_)))){
 		error("Invalid input: amp1=%p, mode=%p, rmod=%p\n", amp1_, mode_, rmod_);
 	}
@@ -112,14 +112,13 @@ cugs_t::cugs_t(const dmat *amp1_, const dmat *mode_, const dmat *rmod_, real fem
 	amp2=curmat(nx, ny);
 	wvf=cucmat(nx, ny);
 	phi=curmat(nx1*ny1, 1);
-	DO(cufftPlan2d(&plan, ny, nx, FFT_T_C2C));//row major: x (fastest) is last
-	DO(cufftSetStream(plan, stream));
+	plan=cu_fft_plan2d(ny, nx, stream);//row major: x (fastest) is last
 }
 /**
    Destroy the FFT plan. Call with the device of the data current.
 */
 cugs_t::~cugs_t(){
-	if(plan) cufftDestroy(plan);
+	if(plan) cu_fft_free(plan);
 }
 /**
    Estimate the pupil phase from the focal plane amplitude, as
@@ -203,7 +202,7 @@ void cugs_t::solve(dmat **pphi1, dmat **mphi1, const dmat *amp2_, const dmat *ph
 */
 gpu_gs_t *gpu_gs_new(const dmat *amp1, const dmat *mode, const dmat *rmod, real fembed, int igpu){
 	int ngpu=0;
-	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess) ngpu=0;
+	ngpu=cu_device_count();
 	if(!amp1||igpu<0||igpu>=ngpu){
 		warning("Invalid input: amp1=%p, igpu=%d (%d GPUs available)\n", amp1, igpu, ngpu);
 		return NULL;

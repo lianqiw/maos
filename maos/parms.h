@@ -375,10 +375,11 @@ typedef struct evl_cfg_t{
     int opdmean;    /**<save science OPD time average every `evlopdmean` time steps*/
     lmat *pttr;     /**<remove p/t/t from psf. 1 number for each evl.*/
 
-    int psfisim;    /**<time step to start psfmean.*/
-    real isim;      /**<time step to start averaging the performance (the
-			reported mean). <=0: sim.end/2. <1: this fraction of
-			sim.end. Set to the time step in setup_parms().*/
+    int psfisim;    /**<time step to start psfmean. The key is steps after
+			sim.start: <1: this fraction of the steps.*/
+    int isim;       /**<time step to start averaging the performance (the
+			reported mean). The key is steps after sim.start: <1: this
+			fraction of the steps.*/
     lmat *psfsize;  /**<save this number of pixels of the center of the psf. 1
 			number for each wvl.*/
     real psfcrop;   /**<crop the saved time averaged PSF to the smallest centered

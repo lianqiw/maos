@@ -87,16 +87,16 @@ Real cumoao_t::moao_solve(curccell& xout, const curcell& xin, const curcell& ain
 		cuzero(opdfit.M(), stream);
 		//cuwrite(xin, stream, "xin_%d", idir);
 		//dbg("hxp[%d]\n", idir);
-		hxp[idir].forward(opdfit.pm, xin.pm, 1.f, NULL, stream);//tomography
+		hxp[idir].forward(opdfit.pm(stream), xin.pm(stream), 1.f, NULL, stream);//tomography
 		//cuwrite(opdfit, stream, "opdfit0_%d", idir);
 		//cuwrite(ain, stream, "ain_%d", idir);
 		//dbg("hap[%d]\n", idir);
-		hap[idir].forward(opdfit.pm, ain.pm, -1.f, NULL, stream);//minus common DM.
+		hap[idir].forward(opdfit.pm(stream), ain.pm(stream), -1.f, NULL, stream);//minus common DM.
 		//cuwrite(opdfit, stream, "opdfit1_%d", idir);
 		W01.apply(opdfit2, opdfit, stream);
 		//cuwrite(opdfit2, stream, "opdfit2_%d", idir);
 		cuzero(rhs.M(), stream);
-		ha.backward(opdfit2.pm, rhs.pm, 1, NULL, stream);
+		ha.backward(opdfit2.pm(stream), rhs.pm(stream), 1, NULL, stream);
 		//cuwrite(rhs, stream, "rhs_%d", idir);
 		solve(xout[idir], rhs, stream);
 		//cuwrite(xout[idir], stream, "xout_%d", idir);
@@ -129,9 +129,9 @@ void cumoao_t::L(curcell& xout, Real beta, const curcell& xin, Real alpha, strea
 		Scale(xout.M(), beta, stream);
 	}
 	cuzero(opdfit.M(), stream);
-	ha.forward(opdfit.pm, xin.pm, 1, NULL, stream);
+	ha.forward(opdfit.pm(stream), xin.pm(stream), 1, NULL, stream);
 	W01.apply(opdfit2, opdfit, stream);
-	ha.backward(opdfit2.pm, xout.pm, alpha, NULL, stream);
+	ha.backward(opdfit2.pm(stream), xout.pm(stream), alpha, NULL, stream);
 	if(NW){
 		curmv(dotNW(), 0, NW, xin.M()(), 't', 1, stream);
 		curmv(xout.M()(), 1, NW, dotNW(), 'n', alpha, stream);

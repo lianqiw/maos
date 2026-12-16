@@ -18,6 +18,7 @@
 #ifndef AOS_CUDA_LIB_FIT_H
 #define AOS_CUDA_LIB_FIT_H
 #include "solve.h"
+#include "prop_map.h"
 #include "atm.h"
 /**
    \file cuda/aos/fit.h
@@ -34,6 +35,7 @@ class w01_t{
 	Real   W0v;   /**< maximum Value of W0*/
 	int     nxx;  /**< First dimension of grid*/
 	mutable curmat pis;   /**< Temporary data*/
+	mutable cupart_t part;/**< Partial sums of the piston removal*/
 public:
 	w01_t(const dsp* R_W0, const dmat* R_W1, int R_nxx);
 	void apply(curcell& out, const curcell& in, stream_t& stream) const;

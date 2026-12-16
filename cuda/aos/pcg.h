@@ -32,6 +32,7 @@ public:
 	curcell Ap;
 	curmat store;
 	NumArray<Real, Pinned> diff;
+	cupart_t part;//partial sums of the inner products
 	int count_fail, count;
 	Real residual;//average residual
 	/*CUDA graph of one complete pcg() call, replayed when pcg() is called again

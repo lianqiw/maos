@@ -18,11 +18,12 @@
 /**
    \file cmocka_gpu_recon.c
 
-   Compare the GPU reconstruction of aos/recon_gpu.h (cuda/aos) with the CPU
-   versions: tomography, the Fourier domain preconditioner, DM fitting, MOAO
-   fitting, and the solvers of assembled matrices; and the phase retrieval of
-   aos/phase_gpu.h, which petal mode reconstruction uses. Built with CUDA; the tests
-   are skipped if no GPU is available.
+   Test the GPU reconstruction of aos/recon_gpu.h (cuda/aos): the ray tracing
+   between grids, whose transpose must be the adjoint, and, compared with the
+   CPU versions, tomography, the Fourier domain preconditioner, DM fitting,
+   MOAO fitting, and the solvers of assembled matrices; and the phase
+   retrieval of aos/phase_gpu.h, which petal mode reconstruction uses. Built
+   with CUDA; the tests are skipped if no GPU is available.
 */
 #include "../aos/aos.h"
 #include "unittest.h"
@@ -776,6 +777,59 @@ static int test_gs(void){
 	dfree(phi); dfree(m); dfree(amp);
 	return nfail;
 }
+/**
+   A centered grid of nx*nx points at the sampling dx and the height ht, filled with random numbers.
+*/
+static map_t *mkgrid_rand(long nx, real dx, real ht, real iac, rand_t *rstat){
+	map_t *m=mapnew(nx, nx, dx, dx);
+	m->ox=m->oy=-(nx/2)*dx;
+	m->ht=ht;
+	m->iac=iac;
+	drandn((dmat*)m, 1, rstat);
+	return m;
+}
+/**
+   Ray tracing between grids in GPU (gpu_prop_grid_map()), from a grid at a
+   height (like a DM or a layer) to a pupil grid along a direction, with linear
+   and cubic interpolation: the transpose ray tracing (a gather or, for matched
+   sampling, the reverse interpolation) must be the adjoint of the forward one,
+   <y, H x> = <H' y, x>. The cases cover an input that covers the output, one
+   that does not (points beyond its edge are clamped or the cubic stencil cut),
+   and matched sampling with and without clamped points.
+
+   @return Number of failures.
+*/
+static int test_prop(void){
+	rand_t rstat;
+	seed_rand(&rstat, 1);
+	int nfail=0;
+	const struct{
+		long nin; real dxin; long nout; real dxout; const char *name;
+	} cases[]={
+		{30, 0.5, 100, 0.1, "covered"},
+		{18, 0.5, 100, 0.1, "edge"},
+		{95, 0.1, 100, 0.1, "matched edge"},
+		{104, 0.1, 100, 0.1, "matched"},
+	};
+	const real iacs[]={0, 0.3, 0.223};//linear, cubic (0.223 has negative weights)
+	for(unsigned int ic=0; ic<sizeof(cases)/sizeof(cases[0]); ic++){
+		for(unsigned int ii=0; ii<sizeof(iacs)/sizeof(iacs[0]); ii++){
+			map_t *x=mkgrid_rand(cases[ic].nin, cases[ic].dxin, 1000, iacs[ii], &rstat);
+			map_t *y=mkgrid_rand(cases[ic].nout, cases[ic].dxout, 0, 0, &rstat);
+			map_t *hx=map_new_like(y);//zero, the grid of y
+			map_t *hty=map_new_like(x);
+			const real thetax=0.13/1000, thetay=-0.07/1000;//displacement of 0.13 m at the height of the grid
+			gpu_prop_grid_map(hx, x, thetax, thetay, INFINITY, 1, 0, 0);//hx=H*x
+			gpu_prop_grid_map(y, hty, thetax, thetay, INFINITY, 1, 1, 0);//hty=H'*y
+			const real a=ddot((dmat*)y, (dmat*)hx), b=ddot((dmat*)hty, (dmat*)x);
+			const real err=fabs(a-b)/fabs(a);
+			info("map2map %s iac=%g: <y,Hx>=%g <H'y,x>=%g, relative difference %.2e\n", cases[ic].name, iacs[ii], a, b, err);
+			if(!(err<1e-5)||a==0) nfail++;
+			mapfree(x); mapfree(y); mapfree(hx); mapfree(hty);
+		}
+	}
+	return nfail;
+}
 /** Tomography and FDPCG in GPU agree with the CPU. */
 static void gpu_tomo_test(void **state){
 	(void)state;
@@ -800,7 +854,14 @@ static void gpu_gs_test(void **state){
 	if(!gpu_count()) skip();
 	assert_int_equal(test_gs(), 0);
 }
+/** The transpose ray tracing between grids in GPU is the adjoint of the forward one. */
+static void gpu_prop_test(void **state){
+	(void)state;
+	if(!gpu_count()) skip();
+	assert_int_equal(test_prop(), 0);
+}
 UNITTEST_MAIN(
+	cmocka_unit_test(gpu_prop_test),
 	cmocka_unit_test(gpu_tomo_test),
 	cmocka_unit_test(gpu_fit_test),
 	cmocka_unit_test(gpu_muv_test),

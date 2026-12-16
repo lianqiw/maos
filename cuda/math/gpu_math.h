@@ -29,6 +29,11 @@ extern "C"{
 #endif
 #include "../../math/mathdef.h"
 int gpu_ext_enable(int enable);
+/**
+   Deduplicate the arrays copied into empty GPU arrays (cp2gpu()): on during
+   the setup of maos, off during the simulation. See cp2gpu_dedup().
+*/
+void gpu_dedup(int on);
 #if defined(__cplusplus) && !USE_CPP
 }
 #endif

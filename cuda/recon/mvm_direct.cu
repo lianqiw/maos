@@ -90,23 +90,19 @@ static void* mvm_direct_igpu(thread_t* info){
 	dmat* residualfit=data->residualfit;
 	{
 		Real eye2c[2]={0,1.};
-		cudaMemcpy(eye2(), eye2c, sizeof(Real)*2, H2D);
+		cu_h2d(eye2(), eye2c, 2);
 	}
 	curecon_t* curecon=data->curecons?data->curecons[info->ithread]:cudata->recon;
 	stream_t stream;
 	if(parms->load.mvmf){
-		cudaMemcpyAsync(mvm(), data->mvmc->p+info->start*ntotact,
-			ntotact*(info->end-info->start)*sizeof(Real),
-			H2D, stream);
+		cu_h2d(mvm(), data->mvmc->p+info->start*ntotact, ntotact*(info->end-info->start), stream);
 	}
 	curmat mvmi;
 	if(parms->load.mvmi||parms->save.mvmi){
 		dbg("Creating mvmi of size %ldx %ld\n", ntotxloc, info->end-info->start);
 		mvmi=curmat(ntotxloc, info->end-info->start);
 		if(parms->load.mvmi){
-			cudaMemcpyAsync(mvmi(), data->mvmi->p+info->start*ntotxloc,
-				ntotxloc*(info->end-info->start)*sizeof(Real),
-				H2D, stream);
+			cu_h2d(mvmi(), data->mvmi->p+info->start*ntotxloc, ntotxloc*(info->end-info->start), stream);
 		}
 	}
 	opdr=new_opdr(parms, recon, NULL);
@@ -123,31 +119,27 @@ static void* mvm_direct_igpu(thread_t* info){
 		info_progress(ig, ntotgrad);
 		//The unit gradient: zeroed each time as R() replaces grad by the weighted gradients.
 		grad.M().Zero(stream);
-		cudaMemcpyAsync(grad.M()()+ig, eye2()+1, sizeof(Real), D2D, stream);
+		cu_d2d(grad.M()()+ig, eye2()+1, 1, stream);
 		ctoc("copy");
 		if(mvmi){
-			cudaMemcpyAsync(opdr.M()(), mvmi()+(ig-info->start)*ntotxloc, ntotxloc*sizeof(Real), D2D, stream);
+			cu_d2d(opdr.M()(), mvmi()+(ig-info->start)*ntotxloc, ntotxloc, stream);
 		}
 		curecon->RR->R(tomo_rhs, 0, grad, 1, stream);
 		residual->p[ig]=curecon->RL->solve(opdr, tomo_rhs, stream);
 		if(mvmi){
-			cudaMemcpyAsync(mvmi()+(ig-info->start)*ntotxloc, opdr.M()(), ntotxloc*sizeof(Real), D2D, stream);
+			cu_d2d(mvmi()+(ig-info->start)*ntotxloc, opdr.M()(), ntotxloc, stream);
 		}
 		ctoc("Tomo");
-		cudaMemcpyAsync(fitr.M()(), mvm()+(ig-info->start)*ntotact, ntotact*sizeof(Real), D2D, stream);
+		cu_d2d(fitr.M()(), mvm()+(ig-info->start)*ntotact, ntotact, stream);
 		curecon->FR->R(fit_rhs, 0, opdr, 1, stream);
 		residualfit->p[ig]=curecon->FL->solve(fitr, fit_rhs, stream);
-		cudaMemcpyAsync(mvm()+(ig-info->start)*ntotact, fitr.M()(), ntotact*sizeof(Real), D2D, stream);
+		cu_d2d(mvm()+(ig-info->start)*ntotact, fitr.M()(), ntotact, stream);
 		ctoc("Fit");
 		ctoc_final("mvm_direct");
 	}
-	DO(cudaMemcpyAsync(data->mvmc->p+info->start*ntotact,
-		mvm(), ntotact*(info->end-info->start)*sizeof(Real),
-		D2H, stream));
+	cu_d2h(data->mvmc->p+info->start*ntotact, mvm(), ntotact*(info->end-info->start), stream);
 	if(parms->save.mvmi){
-		DO(cudaMemcpyAsync(data->mvmi->p+info->start*ntotxloc,
-			mvmi(), ntotxloc*(info->end-info->start)*sizeof(Real),
-			D2H, stream));
+		cu_d2h(data->mvmi->p+info->start*ntotxloc, mvmi(), ntotxloc*(info->end-info->start), stream);
 	}
 	stream.sync();
 	toc2("Thread %ld mvm", info->ithread);

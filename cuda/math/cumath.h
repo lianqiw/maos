@@ -17,7 +17,6 @@
 */
 #ifndef AOS_CUDA_CUMATH_H
 #define AOS_CUDA_CUMATH_H
-#include "utils.h"
+#include "copy.h"
 #include "curmat.h"
-#include "prop_map.h"
 #endif

@@ -110,21 +110,12 @@ typedef int Spint;
 #define EPS 1.e-6
 #endif
 typedef Real Real2[2];
-int mycudaFree(void* p);
-int mycudaMalloc(void** p, size_t size);
-int mycudaMemcpyD2D(void* dst, const void* src, size_t size, cudaStream_t stream);
-/*static int tot_mem=0; */
-#undef cudaMalloc
-#undef cudaFree
-#define DEBUG_MEM 0
-#if DEBUG_MEM
-#define cudaMalloc(p,size) ({dbg("%ld cudaMalloc for %s: %9lu Byte\n",pthread_self(),#p, size);mycudaMalloc((void**)(void*)p,size);})
-#define cudaFree(p)        ({dbg("%ld cudaFree   for %s\n", pthread_self(),#p);mycudaFree((void*)p);})
-#else
-#define cudaMalloc(p,size) mycudaMalloc((void**)(void*)p,size)
-#define cudaFree(p) mycudaFree((void*)p)
-#endif
 
+/**
+   Index of the current GPU in error messages: its CUDA index (a weak
+   placeholder in runtime.cu), or, when cuda/sim/cudata.cu is linked (maos), its
+   nvidia-smi index once maos has selected its GPUs.
+*/
 int current_gpu();
 #define TO_IMPLEMENT error("Please implement")
 /**
@@ -285,36 +276,36 @@ extern int NULL_STREAM;
 #define CUDA_CHECK_ERROR DO(cudaGetLastError())
 #define DO(A...) ({int _ans=(int)(A); if(_ans!=0&& _ans!=cudaErrorNotReady){print_backtrace(); error("GPU %d error %d, %s\n", current_gpu(), _ans, cudaGetErrorString((cudaError_t)_ans));}})
 #define DORELAX(A...) ({int _ans=(int)(A); static int _counter=0; if(_ans!=0&& _ans!=cudaErrorNotReady){_counter++; if(_counter>5) error("GPU %d error %d, %s\n", current_gpu(), _ans, cudaGetErrorString((cudaError_t)_ans));else warning("GPU %d error %d, %s\n", current_gpu(), _ans, cudaGetErrorString((cudaError_t)_ans));}})
-#define CUDA_SYNC_STREAM if(stream!=0){CUDA_CHECK_ERROR;DORELAX(cudaStreamSynchronize(stream));}
-#define CUDA_SYNC_DEVICE ({CUDA_CHECK_ERROR;DORELAX(cudaDeviceSynchronize());})
-//STREAM_NEW creates stream that does not synchronize with the legacy stream 0.
-#define STREAM_NEW(stream) if(NULL_STREAM) {stream=0; info("Warning NULL stream\n");} else DO(cudaStreamCreateWithFlags(&stream,cudaStreamDefault))
-#define STREAM_DONE(stream) if(!NULL_STREAM) DO(cudaStreamSynchronize(stream),cudaStreamDestroy(stream))
-#define HANDLE_NEW(handle,stream) ({DO(cublasCreate(&handle)); DO(cublasSetStream(handle, stream));})
-#define SPHANDLE_NEW(handle,stream) ({DO(cusparseCreate(&handle)); DO(cusparseSetStream(handle, stream));})
-#define HANDLE_DONE(handle) DO(cublasDestroy(handle))
-#define SPHANDLE_DONE(sphandle) DO(cusparseDestroy(sphandle))
 #define adpind(A,i) ((A)->nx>1?(A)->p[i]:(A)->p[0])
 
-#define DIM(nsa,nb) MIN((nsa+nb-1)/nb,NG1D),MIN((nsa),nb)
+/*Grid of an element-wise kernel (a grid-stride loop) over nsa elements with nb
+  threads per block: one thread per element. Not capped (as by NG1D before):
+  ray tracing of 10^6 points ran 2-5 times slower with 128 blocks. The result
+  does not depend on it, unlike the number of partial sums of REDUCE().*/
+#define DIM(nsa,nb) (int)(((long)(nsa)+(nb)-1)/(nb)),(int)MIN((nsa),(nb))
+/*
+  Indices of the thread in kernels: kernels use these instead of the CUDA
+  built-in variables (threadIdx, blockIdx, blockDim, gridDim), so that a port
+  to another GPU API replaces only these. Unsigned as the built-in ones.
+*/
+#ifdef __CUDACC__
+__device__ static __forceinline__ unsigned int tid_x(){ return threadIdx.x; }/**<Thread index in the block along x*/
+__device__ static __forceinline__ unsigned int tid_y(){ return threadIdx.y; }/**<Thread index in the block along y*/
+__device__ static __forceinline__ unsigned int tid_z(){ return threadIdx.z; }/**<Thread index in the block along z*/
+__device__ static __forceinline__ unsigned int bid_x(){ return blockIdx.x; }/**<Block index along x*/
+__device__ static __forceinline__ unsigned int bid_y(){ return blockIdx.y; }/**<Block index along y*/
+__device__ static __forceinline__ unsigned int bid_z(){ return blockIdx.z; }/**<Block index along z*/
+__device__ static __forceinline__ unsigned int bdim_x(){ return blockDim.x; }/**<Block size along x*/
+__device__ static __forceinline__ unsigned int bdim_y(){ return blockDim.y; }/**<Block size along y*/
+__device__ static __forceinline__ unsigned int bdim_z(){ return blockDim.z; }/**<Block size along z*/
+__device__ static __forceinline__ unsigned int gdim_x(){ return gridDim.x; }/**<Number of blocks along x*/
+__device__ static __forceinline__ unsigned int gdim_y(){ return gridDim.y; }/**<Number of blocks along y*/
+__device__ static __forceinline__ unsigned int gdim_z(){ return gridDim.z; }/**<Number of blocks along z*/
+#endif
 #define REDUCE(nsa) MIN((nsa+DIM_REDUCE-1)/DIM_REDUCE,NG1D), DIM_REDUCE
 //Launch kernel configured to handled nz nx*ny array indexing, 
 #define DIM3(nx,ny,nb,nz) dim3(MIN((nx+nb-1)/(nb),NG2D),MIN((ny+nb-1)/(nb),NG2D),nz),dim3(MIN(nx,nb),MIN(ny,nb))
 #define DIM2(nx,ny,nb) DIM3(nx,ny,nb,1)
-#define D2D cudaMemcpyDefault
-#define D2H cudaMemcpyDeviceToHost
-#define H2D cudaMemcpyHostToDevice
-/*
-  Notice that the CUDA FFT 4.0 is not thread safe!. Our FFT is a work around of
-  the problem by using mutex locking to makesure only 1 thread is calling FFT. */
-#if CUDA_VERSION < 4010
-extern pthread_mutex_t cufft_mutex;
-#define LOCK_CUFFT LOCK(cufft_mutex)
-#define UNLOCK_CUFFT UNLOCK(cufft_mutex)
-#else /*cufft>=4.1 is thread safe. no need lock.*/
-#define LOCK_CUFFT
-#define UNLOCK_CUFFT
-#endif
 
 #if TIMING == 1
 #define ctoc(A)						\
@@ -354,216 +345,14 @@ extern pthread_mutex_t cufft_mutex;
 #define ctoc_final(A...)
 #endif
 
-extern const char* cufft_str[];
 /**
-   Execute a complex to complex cufft plan from in to out in direction dir.
-   The call is serialized with LOCK_CUFFT. Errors out on failure.
-
-   @param[in] plan cufft plan.
-   @param[in] in Input array on device.
-   @param[out] out Output array on device. May equal in for in place transform.
-   @param[in] dir Direction: CUFFT_FORWARD (-1) or CUFFT_INVERSE (1).
+   Type of the partial sums and accumulations of the reductions (sum, inner
+   products, piston/tip/tilt): double, also in single precision, so that the
+   results do not depend on the order of the partial sums more than needed. A
+   GPU without double precision would make it float (with compensated
+   summation).
 */
-static inline void CUFFT2(cufftHandle plan, Comp* in, Comp* out, int dir){
-	LOCK_CUFFT;
-	int _ans=FFT_C2C(plan, in, out, dir);
-	UNLOCK_CUFFT;
-	if(_ans){
-		error("cufft failed: %s\n", cufft_str[_ans]);
-	}
-}
-/**
-   Execute a real to complex cufft plan. The call is serialized with
-   LOCK_CUFFT. Errors out on failure.
-
-   @param[in] plan cufft plan.
-   @param[in] in Real input array on device.
-   @param[out] out Complex output array on device.
-*/
-static inline void CUFFTR2C(cufftHandle plan, const Real* in, Comp* out){
-	LOCK_CUFFT;
-	int _ans=FFT_R2C(plan, (Real*)in, out);
-	UNLOCK_CUFFT;
-	if(_ans){
-		error("cufft failed: %s\n", cufft_str[_ans]);
-	}
-}
-/**
-   Execute a complex to real cufft plan. The call is serialized with
-   LOCK_CUFFT. Errors out on failure.
-
-   @param[in] plan cufft plan.
-   @param[in] in Complex input array on device.
-   @param[out] out Real output array on device.
-*/
-static inline void CUFFTC2R(cufftHandle plan, const Comp* in, Real* out){
-	LOCK_CUFFT;
-	int _ans=FFT_C2R(plan, (Comp*)in, out);
-	UNLOCK_CUFFT;
-	if(_ans){
-		error("cufft failed: %s\n", cufft_str[_ans]);
-	}
-}
-#define CUFFT(plan,in,dir) CUFFT2(plan,in,in,dir)
-class stream_t{
-	cudaStream_t stream;
-	cublasHandle_t handle;
-	cusparseHandle_t sphandle;
-	cusolverDnHandle_t dnhandle; 
-	int nonblocking;//the stream does not synchronize with the legacy stream 0.
-
-public:
-	/**
-	   Create the stream and its cublas, cusparse and cusolver handles.
-
-	   @param[in] _nonblocking Create the stream with cudaStreamNonBlocking, so
-	   that it does not synchronize with the legacy stream 0 (e.g., to capture a
-	   CUDA graph while other threads use the legacy stream).
-	*/
-	explicit stream_t(int _nonblocking=0):nonblocking(_nonblocking){
-		init();
-	}
-	/**
-	   Create the stream and the handles associated with it.
-	*/
-	void init(){
-		if(nonblocking&&!NULL_STREAM){
-			DO(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
-		}else{
-			STREAM_NEW(stream);//this takes a few seconds for each gpu for the first time.
-		}
-		HANDLE_NEW(handle, stream);
-		SPHANDLE_NEW(sphandle, stream);
-		DO(cusolverDnCreate(&dnhandle)); DO(cusolverDnSetStream(dnhandle, stream));
-	}
-	/**
-	   Destroy the handles and the stream.
-	*/
-	~stream_t(){
-		deinit();
-	}
-	/**
-	   Destroy the handles and the stream (synchronizing it first).
-	*/
-	void deinit(){
-		cusolverDnDestroy(dnhandle);
-		SPHANDLE_DONE(sphandle);
-		HANDLE_DONE(handle);
-		STREAM_DONE(stream);
-	}
-	/**
-	   Recreate the stream and handles, e.g., to place them on the current GPU.
-	*/
-	void reset(){
-		deinit();
-		init();
-	}
-	/**
-	   Block until all work in the stream is done.
-	*/
-	void sync(){
-		DO(cudaStreamSynchronize(stream));
-	}
-	/**
-	   Implicit conversion to the underlying stream.
-
-	   @return The cuda stream. Owned by this object.
-	*/
-	operator cudaStream_t(){
-		return stream;
-	}
-	/*
-		the handle_t are pointers. 
-	  	cuda 10.0 complains multiple conversion function to void * when multiple operators are defined.
-	}*/
-	/**
-	   @return The cublas handle bound to this stream. Owned by this object.
-	*/
-	cublasHandle_t blas(){
-		return handle;
-	}
-	/**
-	   @return The cusparse handle bound to this stream. Owned by this object.
-	*/
-	cusparseHandle_t sparse(){
-		return sphandle;
-	}
-	/**
-	   @return The cusolver dense handle bound to this stream. Owned by this object.
-	*/
-	cusolverDnHandle_t dn(){
-		return dnhandle;
-	}
-private://do not allow copy.
-	stream_t& operator=(const stream_t& in);
-/*
-	deinit();
-	stream=in.stream;
-	handle=in.handle;
-	sphandle=in.sphandle;
-	return *this;
-*/
-	stream_t(const stream_t&);
-
-};
-typedef struct event_t{
-	cudaEvent_t event;
-	/**
-	   Create a cuda event.
-
-	   @param[in] flag Event creation flags passed to cudaEventCreateWithFlags.
-	*/
-	event_t(unsigned int flag=cudaEventDefault){
-		DO(cudaEventCreateWithFlags(&event, flag));
-	}
-	~event_t(){
-		cudaEventDestroy(event);
-	}
-	/**
-	   Record the event in a stream.
-
-	   @param[in] stream Stream to record the event in.
-	*/
-	void record(cudaStream_t stream){
-		DO(cudaEventRecord(event, stream));
-	}
-	/**
-	   Implicit conversion to the underlying event.
-
-	   @return The cuda event. Owned by this object.
-	*/
-	operator cudaEvent_t(){
-	//assert(this);
-		return event;
-	}
-}event_t;
-/**
-   Page lock (pin) the host memory of a NULL terminated list of matrices to
-   speed up transfer to GPU.
-
-   @param[in] A First matrix, followed by more matrices and a terminating NULL.
-*/
-static inline void X(pagelock)(X(mat)* A, ...){
-	va_list ap;
-	va_start(ap, A);
-	do{
-		cudaHostRegister(A->p, A->nx*A->ny*sizeof(Real), cudaHostRegisterPortable);
-		A=va_arg(ap, X(mat)*);
-	} while(A);
-	va_end(ap);
-}
-/**
-   Undo X(pagelock) for a NULL terminated list of matrices.
-
-   @param[in] A First matrix, followed by more matrices and a terminating NULL.
-*/
-static inline void X(pageunlock)(X(mat)* A, ...){
-	va_list ap;
-	va_start(ap, A);
-	do{
-		cudaHostUnregister(A->p);
-		A=va_arg(ap, X(mat)*);
-	} while(A);
-	va_end(ap);
-}
+typedef double Acc;
+#include "runtime.h"
+#include "fft.h"
 #endif

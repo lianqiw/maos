@@ -16,7 +16,6 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 #define TIMING 0
-#include <curand_kernel.h>
 #include "../math/cumath.h"
 #include "accphi.h"
 #include "wfs.h"
@@ -33,7 +32,6 @@ extern "C"
 }
 #endif
 
-extern const char* dirskysim;
 
 
 
@@ -51,14 +49,14 @@ extern const char* dirskysim;
    @param[in] nsa Number of subapertures.
 */
 __global__ static void
-dither_acc_do(Real* restrict* imb, Real* restrict* imx, Real* restrict* imy,
+dither_acc_do(Real* restrict const* imb, Real* restrict const* imx, Real* restrict const* imy,
 	Real* restrict const* pints, Real cd, Real sd, int pixpsa, int nsa){
-	for(int isa=blockIdx.x; isa<nsa; isa+=gridDim.x){
+	for(int isa=bid_x(); isa<nsa; isa+=gdim_x()){
 		const Real* ints=pints[isa];
 		Real* restrict acc_ints=imb[isa];
 		Real* restrict acc_intsx=imx[isa];
 		Real* restrict acc_intsy=imy[isa];
-		for(int ipix=threadIdx.x; ipix<pixpsa; ipix+=blockDim.x){
+		for(int ipix=tid_x(); ipix<pixpsa; ipix+=bdim_x()){
 			acc_ints[ipix]+=ints[ipix];
 			acc_intsx[ipix]+=ints[ipix]*cd;
 			acc_intsy[ipix]+=ints[ipix]*sd;
@@ -97,7 +95,7 @@ void Dither_t::acc(dither_t* dither, curcell& ints, Real cs, Real ss, int npll, 
 	const int nsa=ints.N();
 	const int pixpsa=ints[0].N();
 	dither_acc_do<<<nsa, MIN(pixpsa, 256), 0, stream>>>
-		(imb.pm, imx.pm, imy.pm, ints.pm, cs, ss, pixpsa, nsa);
+		(imb.pm(stream), imx.pm(stream), imy.pm(stream), ints.pm(stream), cs, ss, pixpsa, nsa);
 	imc++;
 	if(imc%npll==0){
 		//dbg("Dither::acc: output imb, imx, imy\n");
@@ -331,7 +329,7 @@ void *gpu_wfsgrad_queue(thread_t* info){
 							cupowfs[ipowfs].pts.Nloc(),
 							cupowfs[ipowfs].pts.Dxsa(),
 							cupowfs[ipowfs].pts.Nxsa(), cuwfs[iwfs].imcc,
-							cupowfs[ipowfs].pts(), cuwfs[iwfs].amp, ratio, stream);
+							cupowfs[ipowfs].pts(), cuwfs[iwfs].amp, ratio, stream, &cuwfs[iwfs].ztpart);
 					} else{
 						cuspmul(gradref, cuwfs[iwfs].GS0, phiout, 1, 'n', ratio, stream);
 					}
@@ -437,6 +435,13 @@ void *gpu_wfsgrad_queue(thread_t* info){
 						}
 					}
 				}
+				/*Queue the copy of the output gradients to pinned memory, so
+				that gpu_wfsgrad_sync() only waits for the stream once.*/
+				const curmat& gradout=do_phy?gradcalc:gradacc;
+				if(cuwfs[iwfs].gradhost.N()!=gradout.N()){
+					cuwfs[iwfs].gradhost.init(gradout.N(), 1);
+				}
+				cu_d2h(cuwfs[iwfs].gradhost(), gradout(), gradout.N(), stream);
 			}/*dtrat_output */
 			ctoc_final("wfs %d", iwfs);
 			CUDA_CHECK_ERROR;
@@ -445,6 +450,28 @@ void *gpu_wfsgrad_queue(thread_t* info){
 	return NULL;
 }
 
+/**
+   Convert the output gradients copied to pinned memory by gpu_wfsgrad_queue()
+   to the CPU array, after the stream is synchronized.
+
+   @param[in,out] out CPU gradients. Allocated if NULL.
+   @param[in] grad The GPU gradients that were copied, for the dimension.
+   @param[in] host The copy in pinned memory.
+*/
+static void grad2cpu(dmat** out, const curmat& grad, const NumArray<Real, Pinned>& host){
+	if(host.N()!=grad.N()){
+		error("The gradients were not copied to CPU: %ld vs %ld\n", host.N(), grad.N());
+	}
+	if(!*out){
+		*out=dnew(grad.Nx(), grad.Ny());
+	} else if(PN(*out)!=grad.N()){
+		error("Dimension mismatch: %ld vs %ld\n", PN(*out), grad.N());
+	}
+	const Real* p=host();
+	for(long i=0; i<grad.N(); i++){
+		P(*out, i)=p[i];
+	}
+}
 /**
    Wait for the WFS iwfs stream to finish and, at the output step, copy
    gradients (and intensities when needed) to CPU (simu->gradcl, simu->ints).
@@ -466,7 +493,7 @@ void gpu_wfsgrad_sync(sim_t* simu, int iwfs){
 		const int save_gradgeom=parms->save.gradgeom->p[iwfs];
 		const int do_phy=(parms->powfs[ipowfs].usephy&&isim>=parms->powfs[ipowfs].phystep);
 		if(do_phy){
-			cp2cpu(&simu->gradcl->p[iwfs], cuwfs[iwfs].gradcalc, stream);
+			grad2cpu(&simu->gradcl->p[iwfs], cuwfs[iwfs].gradcalc, cuwfs[iwfs].gradhost);
 			if(save_gradgeom){//also do geom grad during phy grad sims
 				zfarr_push_scale(simu->save->gradgeom[iwfs], isim, cuwfs[iwfs].gradacc, 1, stream);
 			}
@@ -475,7 +502,7 @@ void gpu_wfsgrad_sync(sim_t* simu, int iwfs){
 				cp2cpu(&simu->ints->p[iwfs], cuwfs[iwfs].ints, stream);
 			}
 		} else{
-			cp2cpu(&simu->gradcl->p[iwfs], cuwfs[iwfs].gradacc, stream);
+			grad2cpu(&simu->gradcl->p[iwfs], cuwfs[iwfs].gradacc, cuwfs[iwfs].gradhost);
 		}
 	}
 }

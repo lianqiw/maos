@@ -77,7 +77,7 @@ static void* mvm_trans_igpu(thread_t* info){
 	curcell eyec;/* Only use eyec for CG.*/
 	Real eye2c[2]={0,1.};
 	curmat eye2(2, 1);
-	cudaMemcpy(eye2(), eye2c, sizeof(Real)*2, H2D);
+	cu_h2d(eye2(), eye2c, 2);
 	//const int nwfs=parms->nwfsr;
 	const int ndm=parms->ndm;
 	const lmat *anmod=parms->recon.modal?recon->anmod:recon->anloc;
@@ -122,11 +122,9 @@ static void* mvm_trans_igpu(thread_t* info){
 		info_progress(iact, ntotact);
 		if(eyec){
 			if(iact){
-				cudaMemcpyAsync(eyec.M()()+iact-1, eye2(), 2*sizeof(Real),
-					D2D, stream);
+				cu_d2d(eyec.M()()+iact-1, eye2(), 2, stream);
 			} else{
-				cudaMemcpyAsync(eyec.M()()+iact, eye2()+1, sizeof(Real),
-					D2D, stream);
+				cu_d2d(eyec.M()()+iact, eye2()+1, 1, stream);
 			}
 #if MVM_DEBUG == 1
 			cuwrite(eyec, stream, "mvm_eyec_%d", iact);
@@ -134,7 +132,7 @@ static void* mvm_trans_igpu(thread_t* info){
 		}
 		if(!recon->actcpl||recon->actcpl->p[curdm]->p[curact]>EPS){
 			if(mvmf&&load_mvmf){
-				cudaMemcpyAsync(opdx.M()(), mvmf()+(iact-info->start)*mvmf.Nx(), nxloc*sizeof(Real), D2D, stream);
+				cu_d2d(opdx.M()(), mvmf()+(iact-info->start)*mvmf.Nx(), nxloc, stream);
 			}
 			if(!load_mvmf){
 				if(eyec){ /*Fitting operator*/
@@ -144,14 +142,13 @@ static void* mvm_trans_igpu(thread_t* info){
 					cuwrite(dmrecon, stream, "mvm_dmrecon_%d", iact);
 #endif
 				} else{
-					cudaMemcpyAsync(dmrecon.M()(), FLI+iact*ntotact, sizeof(Real)*ntotact,
-						H2D, stream);
+					cu_h2d(dmrecon.M()(), FLI+iact*ntotact, ntotact, stream);
 				}
 				tk_fitL+=toc3; tic;
 			/*Transpose of fitting operator*/
 				curecon->FR->Rt(opdx, 0.f, dmrecon, 1.f, stream);
 				if(mvmf){
-					cudaMemcpyAsync(mvmf()+(iact-info->start)*mvmf.Nx(), opdx.M()(), nxloc*sizeof(Real), D2D, stream);
+					cu_d2d(mvmf()+(iact-info->start)*mvmf.Nx(), opdx.M()(), nxloc, stream);
 				}
 #if MVM_DEBUG == 1
 				cuwrite(opdx, stream, "mvm_opdx_%d", iact);
@@ -159,20 +156,20 @@ static void* mvm_trans_igpu(thread_t* info){
 			}
 			tk_fitR+=toc3; tic;
 			if(mvmi){
-				cudaMemcpyAsync(opdr.M()(), mvmi()+(iact-info->start)*mvmi.Nx(), nxloc*sizeof(Real), D2D, stream);
+				cu_d2d(opdr.M()(), mvmi()+(iact-info->start)*mvmi.Nx(), nxloc, stream);
 			} else{
 				cuzero(opdr.M(), stream);
 			}
 			residual->p[iact]=curecon->RL->solve(opdr, opdx, stream);
 			if(mvmi){
-				cudaMemcpyAsync(mvmi()+(iact-info->start)*mvmi.Nx(), opdr.M()(), nxloc*sizeof(Real), D2D, stream);
+				cu_d2d(mvmi()+(iact-info->start)*mvmi.Nx(), opdr.M()(), nxloc, stream);
 			}
 #if MVM_DEBUG == 1
 			cuwrite(opdx, stream, "mvm_opdr_%d", iact);
 #endif
 			tk_TomoL+=toc3; tic;
 			/*Right hand side. output directly to mvmt*/
-			grad.replace(mvmt()+(size_t)(iact-info->start)*ntotgrad, stream);
+			grad.replace(mvmt()+(size_t)(iact-info->start)*ntotgrad);
 			curecon->RR->Rt(grad, 0, opdr, 1, stream);
 #if MVM_DEBUG == 1
 			cuwrite(grad, stream, "mvm_grad_%d", iact);
@@ -183,9 +180,8 @@ static void* mvm_trans_igpu(thread_t* info){
 			tk_TomoR+=toc3; tic;
 		}
 	}//for iact
-	size_t nn=(size_t)ntotgrad*(info->end-info->start)*sizeof(Real);
 	Real* mvmtc=data->mvmt()+(size_t)info->start*ntotgrad;
-	DO(mycudaMemcpyD2D(mvmtc, mvmt(), nn, stream));//mvmtc may be in another GPU
+	cu_d2d(mvmtc, mvmt(), (size_t)ntotgrad*(info->end-info->start), stream);//mvmtc may be in another GPU
 	stream.sync();
 	tk_cp+=toc3;tic;
 	info("Thread %d GPU %d: Prep %.2f FitL %.2f FitR %.2f TomoL %.1f TomoR %.1f cp %.2f\n",
@@ -324,8 +320,7 @@ void gpu_setup_recon_mvm_trans(const parms_t* parms, recon_t* recon){
 				gpu_set(i%NGPU);
 				mvmig[i]=curmat(ntotxloc, thdata[i].end-thdata[i].start);
 				if(parms->load.mvmi){
-					cudaMemcpy(mvmig[i](), mvmi->p+thdata[i].start*ntotxloc,
-						sizeof(Real)*ntotxloc*(thdata[i].end-thdata[i].start), H2D);
+					cu_h2d(mvmig[i](), mvmi->p+thdata[i].start*ntotxloc, ntotxloc*(thdata[i].end-thdata[i].start));
 				}
 			}
 			if(parms->load.mvmi){
@@ -340,8 +335,7 @@ void gpu_setup_recon_mvm_trans(const parms_t* parms, recon_t* recon){
 				gpu_set(i%NGPU);
 				mvmfg[i]=curmat(ntotxloc, thdata[i].end-thdata[i].start);
 				if(parms->load.mvmf){
-					cudaMemcpy(mvmfg[i](), mvmf->p+thdata[i].start*ntotxloc,
-						sizeof(Real)*ntotxloc*(thdata[i].end-thdata[i].start), H2D);
+					cu_h2d(mvmfg[i](), mvmf->p+thdata[i].start*ntotxloc, ntotxloc*(thdata[i].end-thdata[i].start));
 				}
 			}
 			if(parms->load.mvmf){
@@ -361,16 +355,14 @@ void gpu_setup_recon_mvm_trans(const parms_t* parms, recon_t* recon){
 		if(parms->save.mvmi){
 			for(int i=0; i<nthread; i++){
 				gpu_set(i%NGPU);
-				cudaMemcpy(mvmi->p+thdata[i].start*ntotxloc, mvmig[i](),
-					sizeof(Real)*ntotxloc*(thdata[i].end-thdata[i].start), D2H);
+				cu_d2h(mvmi->p+thdata[i].start*ntotxloc, mvmig[i](), ntotxloc*(thdata[i].end-thdata[i].start));
 			}
 			writebin(mvmi, "MVM_Tomo.bin");
 		}
 		if(parms->save.mvmf){
 			for(int i=0; i<nthread; i++){
 				gpu_set(i%NGPU);
-				cudaMemcpy(mvmf->p+thdata[i].start*ntotxloc, mvmfg[i](),
-					sizeof(Real)*ntotxloc*(thdata[i].end-thdata[i].start), D2H);
+				cu_d2h(mvmf->p+thdata[i].start*ntotxloc, mvmfg[i](), ntotxloc*(thdata[i].end-thdata[i].start));
 			}
 			writebin(mvmf, "MVM_FitL.bin");
 		}

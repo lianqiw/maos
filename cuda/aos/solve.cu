@@ -250,7 +250,7 @@ Real cusolve_cbs::solve(curcell& xout, const curcell& xin, stream_t& stream){
 }
 /**
    Solve L*L'*y=y in place with a single thread block, where L is the lower
-   triangular Cholesky factor in CSC format. Shared memory of blockDim.x Real
+   triangular Cholesky factor in CSC format. Shared memory of bdim_x() Real
    is required.
 
    @param[in,out] y Right hand side on input, solution on output.
@@ -260,8 +260,8 @@ Real cusolve_cbs::solve(curcell& xout, const curcell& xin, stream_t& stream){
    @param[in] n Dimension of L.
 */
 static __global__ void cuchol_solve_lower_do(Real* restrict y, Real* Cx, Spint* Cp, Spint* Ci, int n){
-	int id=threadIdx.x;
-	int nd=blockDim.x;
+	int id=tid_x();
+	int nd=bdim_x();
 	extern __shared__ Real sb[];
 	__shared__ Real val;
 	/*first solve L\y*/
@@ -283,7 +283,7 @@ static __global__ void cuchol_solve_lower_do(Real* restrict y, Real* Cx, Spint* 
 		for(int irow=Cp[icol]+1+id; irow<Cp[icol+1]; irow+=nd){
 			sb[id]+=Cx[irow]*y[Ci[irow]];
 		}
-		for(int step=(blockDim.x>>1);step>0;step>>=1){
+		for(int step=(bdim_x()>>1);step>0;step>>=1){
 			__syncthreads();
 			if(id<step){
 				sb[id]+=sb[id+step];

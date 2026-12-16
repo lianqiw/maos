@@ -73,8 +73,9 @@ static const char *scsrmv_err[]={
    @param[in,out] y Output vector or matrix, accumulated into. Its dense
    descriptor is created and cached if not yet existing.
    @param[in] A Sparse matrix. It must store the CSR (SP_CSR) for 'n' or the
-   CSC (SP_CSC) for 't'. Its SpMV/SpMM work buffer is allocated or enlarged as
-   needed.
+   CSC (SP_CSC) for 't'. The SpMV/SpMM work buffer is the stream's
+   (stream_t::sparse_buffer()), so A can be used in several streams, also
+   concurrently.
    @param[in] x Input vector or matrix. Its dense descriptor is created and
    cached if not yet existing.
    @param[in] ncolvec Number of columns in x and y. 1 for vector.
@@ -89,14 +90,7 @@ void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncolvec, char trans
 		error("A does not store the %s needed for op=%c. Create it with %s.\n", 
 			istrans?"CSC":"CSR", istrans?'t':'n', istrans?"SP_CSC":"SP_CSR");
 	}
-	const int ia=istrans?1:0;//index of the descriptor and buffers
-	if(ref->stream[ia]!=(cudaStream_t)stream){
-		if(ref->stream[ia]){
-			//the work buffer is shared: results vary if the streams run concurrently.
-			warning_once("A %ldx%ld sparse matrix is multiplied in more than one stream. Make sure the streams do not run concurrently or use cuspmv_csr().\n", ref->nx, ref->ny);
-		}
-		ref->stream[ia]=(cudaStream_t)stream;
-	}
+	const int ia=istrans?1:0;//index of the descriptor
 	const long ny=istrans?ref->ny:ref->nx;//rows of op(A)
 	const long nx=istrans?ref->nx:ref->ny;//columns of op(A)
 	int status;
@@ -132,11 +126,9 @@ void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncolvec, char trans
 #else
 		cusparseSpMVAlg_t alg=CUSPARSE_CSRMV_ALG2;
 #endif
-		if(!ref->bspmv[ia]){
-			DO(status=cusparseSpMV_bufferSize(stream.sparse(), opr, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, &bsize));
-			DO(cudaMalloc(&ref->bspmv[ia], bsize));
-		}
-		DO(status=cusparseSpMV(stream.sparse(), opr, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, ref->bspmv[ia]));
+		//The work buffer is the stream's (stream_t::sparse_buffer()), shared by the matrices multiplied in it.
+		DO(status=cusparseSpMV_bufferSize(stream.sparse(), opr, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, &bsize));
+		DO(status=cusparseSpMV(stream.sparse(), opr, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, stream.sparse_buffer(bsize)));
 		DO(cusparseDestroyDnVec(xdesc));
 		DO(cusparseDestroyDnVec(ydesc));
 	} else{
@@ -149,13 +141,8 @@ void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncolvec, char trans
 #else
 		cusparseSpMMAlg_t alg=CUSPARSE_MM_ALG_DEFAULT;
 #endif
-		if(x.Ny()>ref->nbspmm[ia]){
-			DO(status=cusparseSpMM_bufferSize(stream.sparse(), opr, opB, &alpha,  ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, &bsize));
-			if(ref->nbspmm[ia]) DO(cudaFree(ref->bspmm[ia]));
-			DO(cudaMalloc(&ref->bspmm[ia], bsize));
-			ref->nbspmm[ia]=x.Ny();
-		}
-		DO(status=cusparseSpMM(stream.sparse(), opr, opB, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, ref->bspmm[ia]));
+		DO(status=cusparseSpMM_bufferSize(stream.sparse(), opr, opB, &alpha,  ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, &bsize));
+		DO(status=cusparseSpMM(stream.sparse(), opr, opB, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, stream.sparse_buffer(bsize)));
 		DO(cusparseDestroyDnMat(xdesc));
 		DO(cusparseDestroyDnMat(ydesc));
 	}
@@ -182,7 +169,7 @@ void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncolvec, char trans
 */
 __global__ static void cuspmv_csr_do(Real* restrict y, const Spint* restrict pt, const Spint* restrict it,
 	const Real* restrict xt, const Real* restrict x, Real alpha, long nrow){
-	for(long i=threadIdx.x+blockIdx.x*blockDim.x; i<nrow; i+=blockDim.x*gridDim.x){
+	for(long i=tid_x()+bid_x()*bdim_x(); i<nrow; i+=bdim_x()*gdim_x()){
 		Real sum=0;
 		for(Spint k=pt[i]; k<pt[i+1]; k++){
 			sum+=xt[k]*x[it[k]];
@@ -192,10 +179,8 @@ __global__ static void cuspmv_csr_do(Real* restrict y, const Spint* restrict pt,
 }
 /**
    Sparse matrix vector multiplication y+=alpha*A*x with a simple kernel, one
-   thread per row of the CSR of A (SP_CSR). Unlike cuspmul(), it uses no work
-   buffer or descriptor of A, so the same A can be used concurrently in several
-   streams (cuspmul() shares the work buffer of A between calls). Deterministic.
-   Suited to matrices with few nonzeros per row.
+   thread per row of the CSR of A (SP_CSR), without cusparse. Deterministic.
+   Faster than cuspmul() for matrices with few nonzeros per row.
 
    @param[in,out] y Output vector, accumulated into.
    @param[in] A Sparse matrix. It must store the CSR (SP_CSR).

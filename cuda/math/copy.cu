@@ -16,29 +16,47 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include <pthread.h>
-#include "utils.h"
+#include "copy.h"
 #include "curmat.h"
 
-const char* cufft_str[]={
-	"success",
-	"invalid plan",
-	"allocation failed",
-	"",
-	"invalid value",
-	"internal errlr",
-	"exec failed (error elsewhere caused cufft to fail)",
-	"setup failed",
-	"invalid size"
-};
-#ifndef I
-#define I (__extension__ 1.0iF)
-#endif
-#if CUDA_VERSION < 4010
-pthread_mutex_t cufft_mutex=PTHREAD_MUTEX_INITIALIZER;
-#endif
-/**1: allow memory deduplication. Useful during setup for const memory. Set to 1 during setup and 0 during simulation*/
-int cuda_dedup=0;
-cumemcache_t cumemcache;
+cuconvbuf_t cuconvbuf;
+/**
+   Pinned host memory of the calling thread to stage the copies from the GPU,
+   so that cudaMemcpyAsync() returns at once and the stream is synchronized once
+   for all the copies of a call. A copy to pageable memory is staged by the
+   driver and waits for the copy, which costs much more than the copy (e.g.,
+   hundreds of us under WSL). The memory is used only within one call (between
+   the copies and the reading after the synchronization), with no scheduling
+   point of OpenMP in between, so a thread can keep one buffer.
+
+   @param[in] size Number of bytes needed.
+   @return The pinned memory, owned by the thread, or NULL if size is too large
+   (64 MB) or pinned memory cannot be allocated.
+*/
+static void* host_stage(size_t size){
+	struct stage_t{
+		void* p=NULL;
+		size_t n=0;
+		~stage_t(){
+			if(p) cu_free_host(p);//no check: the CUDA runtime may already be finished at exit.
+		}
+	};
+	static thread_local stage_t stage;
+	if(size>((size_t)64<<20)) return NULL;
+	if(size>stage.n){
+		if(stage.p){
+			DO(cu_free_host(stage.p));//its last copy is done (synchronized by its call).
+			stage.p=NULL;
+			stage.n=0;
+		}
+		size_t n=MAX(size+size/2, (size_t)4096);
+		if(cu_malloc_host(&stage.p, n)){
+			return NULL;
+		}
+		stage.n=n;
+	}
+	return stage.p;
+}
 /*
 The generic one:
 template<typename T, template<typename> class Dev>
@@ -69,50 +87,6 @@ void cp2gpu(cumapcell& dest, const mapcell* source){
 	}
 }
 
-/**
-   Convert a host dsp array to GPU sparse array, in CSC (for y+=A'*x and
-   Pp()/Pi()/Px()), CSR (for y+=A*x), or both, optionally transposed. Index
-   and value arrays are deduplicated if cuda_dedup is set.
-
-   @param[in] src_csc Source dsp in CSC. Nothing is done if NULL.
-   @param[in] type What to store: TYPE_SP flags SP_CSC and/or SP_CSR.
-   @param[in] transp 1: store the transpose of src_csc.
-*/
-cusp::cusp(const dsp* src_csc, int type, int transp){
-	if(!src_csc) return;
-	if(!(type&(SP_CSC|SP_CSR))){
-		error("type=%d should have SP_CSC and/or SP_CSR\n", type);
-	}
-	dsp* src_trans=transp?dsptrans(src_csc):NULL;
-	const dsp* src=transp?src_trans:src_csc;//A in CSC
-	ref=new cusp_ref;
-	ref->nx=src->nx;
-	ref->ny=src->ny;
-	ref->nzmax=src->pp[src->ny];
-	ref->type=type;
-	ref->count=1;
-	if(type&SP_CSC){
-		cp2gpu_dedup(&ref->p, src->pp, src->ny+1, 1);
-		cp2gpu_dedup(&ref->i, src->pi, ref->nzmax, 1);
-		cp2gpu_dedup(&ref->x, src->px, ref->nzmax, 1);
-	}
-	if(type&SP_CSR){
-		dsp* srct=dsptrans(src);//The CSC of A' is the CSR of A
-		cp2gpu_dedup(&ref->pt, srct->pp, srct->ny+1, 1);
-		cp2gpu_dedup(&ref->it, srct->pi, ref->nzmax, 1);
-		cp2gpu_dedup(&ref->xt, srct->px, ref->nzmax, 1);
-		dspfree(srct);
-	}
-	dspfree(src_trans);
-#if CUDA_VERSION >= 10000
-	if(type&SP_CSR){//A in CSR: nx rows
-		DO(cusparseCreateCsr(&ref->desc[0], ref->nx, ref->ny, ref->nzmax, ref->pt, ref->it, ref->xt, CUSPARSE_INDEX, CUSPARSE_INDEX, CUSPARSE_INDEX_BASE_ZERO, CUDA_R));
-	}
-	if(type&SP_CSC){//A' in CSR: ny rows
-		DO(cusparseCreateCsr(&ref->desc[1], ref->ny, ref->nx, ref->nzmax, ref->p, ref->i, ref->x, CUSPARSE_INDEX, CUSPARSE_INDEX, CUSPARSE_INDEX_BASE_ZERO, CUDA_R));
-	}
-#endif
-}
 /**
    Concatenate a dspcell into a single sparse matrix and copy it to GPU.
 
@@ -180,17 +154,6 @@ void cp2gpu(cucmat &dest, const_anyarray src_, cudaStream_t stream){
 	}
 }
 
-/**
-   Return the index of the current CUDA device. Weak symbol; overridden by
-   cuda/sim/cudata.cu when linked.
-
-   @return Index of the current CUDA device.
-*/
-__attribute__((weak)) int current_gpu(){
-	int igpu;
-	cudaGetDevice(&igpu);
-	return igpu;
-}
 /**
    Scale and add host arrays: p1=p1*alpha+p2*beta. p1 is not read if alpha is
    0. Specialized below for complex arrays of different precision.
@@ -274,20 +237,19 @@ void scale_add<float2, float, double2>(float2* p1, float alpha, const double2* p
 template <typename R, typename T, typename S>
 static void add2cpu(T* restrict* dest, R alpha, const S* src, R beta, long n,
 	cudaStream_t stream, pthread_mutex_t* mutex){
-	S* tmp=0;
-	tmp=(S*)malloc(n*sizeof(S));
-	//For transfers from device memory to pageable host memory, the function
-	//will return only once the copy has completed.
-	DO(cudaMemcpyAsync(tmp, src, n*sizeof(S), D2H, stream));
+	S* tmp=(S*)host_stage(n*sizeof(S));
+	S* tmp_own=NULL;
+	if(!tmp) tmp=tmp_own=(S*)malloc(n*sizeof(S));
+	cu_d2h(tmp, src, n, stream);
 	if(!*dest){
 		*dest=(T*)calloc(n, sizeof(T));//zeroed as it is read unless alpha is 0
 	}
 	T* restrict p=*dest;
-	CUDA_SYNC_STREAM;//just in case.
+	cu_sync(stream);//the copy to pinned memory is asynchronous, also in stream 0.
 	if(mutex) LOCK(*mutex);
 	scale_add(p, alpha, tmp, beta, n);
 	if(mutex) UNLOCK(*mutex);
-	free(tmp);
+	free(tmp_own);
 }
 /**
    Copy GPU array to CPU and accumulate: *out=*out*alpha+in*beta. *out is
@@ -317,9 +279,10 @@ add2cpu_mat(c, real, Comp)
 add2cpu_mat(s, float, Real)
 add2cpu_mat(z, float, Comp)
 /**
-   Cell version of add2cpu: *out=*out*alpha+in*beta for each block.
+   Cell version of add2cpu: *out=*out*alpha+in*beta for each block. The blocks
+   are copied first, then the stream is synchronized once.
 */
-#define add2cpu_cell(D, T, C)				    \
+#define add2cpu_cell(D, T, C, E)				    \
     void add2cpu(D##cell **out, T alpha, const C &in, T beta,	\
 		 cudaStream_t stream, pthread_mutex_t *mutex){		\
 	if(!in){							\
@@ -332,16 +295,44 @@ add2cpu_mat(z, float, Comp)
 	}else{								\
 	    assert((*out)->nx*(*out)->ny==in.N());			\
 	}								\
+	long ntot=0;							\
+	for(int i=0; i<in.N(); i++) ntot+=in[i].N();			\
+	E* tmp=(E*)host_stage(ntot*sizeof(E));				\
+	E* tmp_own=NULL;						\
+	if(!tmp) tmp=tmp_own=(E*)malloc(ntot*sizeof(E));		\
+	long off=0;							\
 	for(int i=0; i<in.N(); i++){					\
-	    add2cpu((*out)->p+i, alpha, in[i], beta, stream, mutex);	\
+		if(!in[i]) continue;					\
+		cu_d2h(tmp+off, in[i](), in[i].N(), stream); \
+		off+=in[i].N();						\
 	}								\
+	cu_sync(stream);				\
+	off=0;								\
+	for(int i=0; i<in.N(); i++){					\
+		D##mat** pout=(*out)->p+i;				\
+		if(!in[i]){						\
+			if(*pout) D##scale(*pout, alpha);		\
+			continue;					\
+		}							\
+		if(!*pout){						\
+			*pout=D##new(in[i].Nx(), in[i].Ny());		\
+			if(in[i].keywords.length()) (*pout)->keywords=strdup(in[i].keywords.c_str());\
+		}else{							\
+			assert((*pout)->nx*(*pout)->ny==in[i].N());	\
+		}							\
+		if(mutex) LOCK(*mutex);					\
+		scale_add((*pout)->p, alpha, tmp+off, beta, in[i].N());	\
+		if(mutex) UNLOCK(*mutex);				\
+		off+=in[i].N();						\
+	}								\
+	free(tmp_own);							\
     }
 
-add2cpu_cell(d, real, curcell)
-add2cpu_cell(c, real, cuccell)
+add2cpu_cell(d, real, curcell, Real)
+add2cpu_cell(c, real, cuccell, Comp)
 
-add2cpu_cell(s, float, curcell)
-add2cpu_cell(z, float, cuccell)
+add2cpu_cell(s, float, curcell, Real)
+add2cpu_cell(z, float, cuccell, Comp)
 
 /**
    Copy GPU array to CPU of the same precision. *out is allocated if NULL,
@@ -363,8 +354,10 @@ void cp2cpu(dmat **out, const NumArray<T, Gpu> &in, cudaStream_t stream){ \
 		}\
 	}\
 	dmat *pout=*out;						\
-	DO(cudaMemcpyAsync(P(pout), in(), in.N()*sizeof(T),D2H, stream));	\
-	CUDA_SYNC_STREAM;\
+	T* tmp=(T*)host_stage(in.N()*sizeof(T));/*pinned: asynchronous copy*/ \
+	cu_d2h(tmp?tmp:P(pout), in(), in.N(), stream);	\
+	cu_sync(stream);\
+	if(tmp) memcpy(P(pout), tmp, in.N()*sizeof(T));\
 	if(pout->keywords) free(pout->keywords);				\
 	if(in.keywords.length()) pout->keywords=strdup(in.keywords.c_str());	\
 }
@@ -530,90 +523,3 @@ void zfarr_push_scale(struct zfarr *ca, int i, const cuccell &A, Real scale, cud
 	XC(cellfree)(tmp);
 }
 
-#undef cudaFree
-/**
-   Unreference deduplicated memory. Free data if not deduplicated or the
-   reference count drops to 0.
-
-   @param[in] pp Device memory. Nothing is done if NULL.
-   @return CUDA error code of cudaFree, or 0 if not freed.
-*/
-int mycudaFree(void* pp){
-	if(!pp) return 0;
-	int tofree=1;
-	{
-		lock_t tmp(cumemcache.mutex_hash);
-		std::map<void*, cumemref_t>::iterator it=cumemcache.memcount.find(pp);
-		if(it!=cumemcache.memcount.end()){
-			it->second.count--;
-			if((tofree=!(it->second.count))){
-				std::map<uint64_t, void*>::iterator ih=cumemcache.memhash.find(it->second.key);
-				if(ih!=cumemcache.memhash.end()&&ih->second==pp){//the key may be of another copy
-					cumemcache.memhash.erase(ih);
-				}
-				cumemcache.memcount.erase(it);
-			}
-		}
-	}
-	if(!tofree) return 0;
-#if CUDART_VERSION >= 11020
-	if(stream_ordered_alloc()){//from mycudaMalloc()
-		cudaPointerAttributes attr;
-		int dev=-1;
-		if(cudaPointerGetAttributes(&attr, pp)==cudaSuccess&&attr.type==cudaMemoryTypeDevice){
-			cudaGetDevice(&dev);
-			if(dev==attr.device) dev=-1;//already current
-			else cudaSetDevice(attr.device);
-		}else{
-			cudaGetLastError();//clear the error
-		}
-		//In the legacy default stream: after the work queued in the (blocking) streams, without waiting.
-		int ans=cudaFreeAsync(pp, 0);
-		if(dev!=-1) cudaSetDevice(dev);
-		return ans;
-	}
-#endif
-	return cudaFree(pp);//waits for the device
-}
-/**
-   Copy device memory asynchronously, also between devices: memory allocated in
-   the stream order (mycudaMalloc()) is not accessible from another device
-   without peer access, so the copy between devices that cudaMemcpyAsync()
-   rejects is done with cudaMemcpyPeerAsync().
-
-   @param[out] dst Destination.
-   @param[in] src Source.
-   @param[in] size Number of bytes.
-   @param[in] stream Stream to run in.
-   @return CUDA error code.
-*/
-int mycudaMemcpyD2D(void* dst, const void* src, size_t size, cudaStream_t stream){
-	cudaError_t ans=cudaMemcpyAsync(dst, src, size, cudaMemcpyDefault, stream);
-	if(ans==cudaErrorInvalidValue){
-		cudaPointerAttributes adst, asrc;
-		if(cudaPointerGetAttributes(&adst, dst)==cudaSuccess&&cudaPointerGetAttributes(&asrc, src)==cudaSuccess
-			&&adst.type==cudaMemoryTypeDevice&&asrc.type==cudaMemoryTypeDevice&&adst.device!=asrc.device){
-			cudaGetLastError();//clear the error
-			ans=cudaMemcpyPeerAsync(dst, adst.device, src, asrc.device, size, stream);
-		}
-	}
-	return ans;
-}
-#undef cudaMalloc
-/**
-   Wrapper of cudaMalloc.
-
-   @param[out] p Allocated device memory. The caller frees it with cudaFree.
-   @param[in] size Number of bytes.
-   @return CUDA error code.
-*/
-int mycudaMalloc(void** p, size_t size){
-#if CUDART_VERSION >= 11020
-	if(stream_ordered_alloc()){
-		//In the legacy default stream: the work queued later in the (blocking) streams waits for it,
-		//and the host does not. Freed by mycudaFree() in the same way.
-		return cudaMallocAsync(p, size, 0);
-	}
-#endif
-	return cudaMalloc(p, size);
-}

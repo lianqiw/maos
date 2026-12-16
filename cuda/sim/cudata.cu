@@ -46,18 +46,20 @@ static __attribute((constructor)) void init(){
    Print properties (name, memory, registers, warp size) of GPU 0.
 */
 void gpu_dbg(){
-	struct cudaDeviceProp prop;
-	cudaGetDeviceProperties(&prop, 0);
+	cu_device_t prop;
+	if(cu_device_query(0, &prop)) return;
+	size_t fr=0, tot=0;
+	cu_mem_info(&fr, &tot);
 	dbg("name=%s\n"
-		"TotalGlobalMem=%d\n"
+		"TotalGlobalMem=%ld\n"
 		"SharedMemPerBlock=%d\n"
 		"regsPerBlock=%d\n"
 		"warpSize=%d",
 		prop.name,
-		(int)prop.totalGlobalMem,
-		(int)prop.sharedMemPerBlock,
-		prop.regsPerBlock,
-		prop.warpSize);
+		(long)tot,
+		(int)prop.shared_per_block,
+		prop.regs_per_block,
+		prop.warp_size);
 }
 /**
    Return the index of the current GPU, from cudata if set, otherwise from CUDA.
@@ -69,7 +71,7 @@ int current_gpu(){
 	if(cudata){
 		igpu=cudata->igpu;
 	}else{
-		cudaGetDevice(&igpu);
+		igpu=cu_device();
 	}
 	return igpu;
 }
@@ -80,8 +82,8 @@ int current_gpu(){
 */
 void gpu_print_mem(const char* msg){
 	size_t fr, tot;
-	cudaDeviceSynchronize();
-	DO(cudaMemGetInfo(&fr, &tot));
+	cu_sync_device();
+	DO(cu_mem_info(&fr, &tot));
 	dbg("GPU %d: mem used %ld MB (%s)\n", current_gpu(), (long)(tot-fr)/1024/1024, msg);
 }
 /**
@@ -91,7 +93,7 @@ void gpu_print_mem(const char* msg){
 */
 long gpu_get_free_mem(void){
 	size_t fr, tot;
-	DO(cudaMemGetInfo(&fr, &tot));
+	DO(cu_mem_info(&fr, &tot));
 	return (long)fr;
 }
 /**
@@ -105,29 +107,22 @@ long gpu_get_free_mem(void){
 */
 static long gpu_get_usage_percentage(int igpu, long minimum){
 	size_t fr=0, tot=0;
-	cudaDeviceProp prop;
+	cu_device_t prop;
 	int ans;
-	if((ans=cudaSetDevice(igpu))){
-		info("GPU%2d cudaSetDevice failed with error %d: %s\n", igpu, ans, cudaGetErrorString((cudaError_t)ans));
+	if((ans=cu_set_device(igpu))){
+		info("GPU%2d setting the device failed with error %d: %s\n", igpu, ans, cu_error_string(ans));
 		return 100;
-	}else if((ans=cudaMemGetInfo(&fr, &tot))){
-		info("GPU%2d cudaMemGetInfo failed with error %d: %s\n", igpu, ans, cudaGetErrorString((cudaError_t)ans));
+	}else if((ans=cu_mem_info(&fr, &tot))){
+		info("GPU%2d getting the memory failed with error %d: %s\n", igpu, ans, cu_error_string(ans));
 		return 100;
-	}else if((ans=cudaGetDeviceProperties(&prop, igpu))){
-		info("GPU%2d cudaGetDeviceProperties failed with error %d: %s\n", igpu, ans, cudaGetErrorString((cudaError_t)ans));
+	}else if((ans=cu_device_query(igpu, &prop))){
+		info("GPU%2d getting the properties failed with error %d: %s\n", igpu, ans, cu_error_string(ans));
 		return 100;
 	}else{
-#if CUDA_VERSION >= 8000
-		int pageableMemoryAccess=prop.pageableMemoryAccess;
-		int concurrentManagedAccess=prop.concurrentManagedAccess;
-		int managedMemory=prop.managedMemory;
-		int unifiedAddressing=prop.unifiedAddressing;
-#else
-		int pageableMemoryAccess=0;
-		int concurrentManagedAccess=0;
-		int managedMemory=0;
-		int unifiedAddressing=0;
-#endif
+		int pageableMemoryAccess=prop.pageable;
+		int concurrentManagedAccess=prop.concurrent_managed;
+		int managedMemory=prop.managed;
+		int unifiedAddressing=prop.unified;
 		long usage=100;
 		if((long)fr>minimum){
 			usage=(long)((tot-fr)*100./tot);
@@ -250,9 +245,7 @@ int check_cuda_version(){
 	int driverVersion = 0;
 	int runtimeVersion = 0;
 
-	cudaDriverGetVersion(&driverVersion);
-	cudaRuntimeGetVersion(&runtimeVersion);
-	if(driverVersion < runtimeVersion){
+	if(cu_driver_too_old(&driverVersion, &runtimeVersion)){
 		error("CUDA Driver version %d is older than CUDA Runtime version %d. Please update your GPU driver.\n", driverVersion, runtimeVersion);
 		return 1;
 	}
@@ -272,17 +265,24 @@ int check_cuda_version(){
    entries. Deduplicated in place.
    @param[in] ngpu If gpus is NULL, number of GPUs to use, all if 0. Negative
    disables GPU.
+   @param[in] required The GPUs are required (-g or -G): it is an error if
+   none can be used or a GPU of gpus does not exist or cannot be used, and a
+   warning if fewer than ngpu are found.
    @return Number of GPUs used (NGPU). 0 if GPU is not available or not needed.
 */
-int gpu_init(const parms_t* parms, int* gpus, int ngpu){
+int gpu_init(const parms_t* parms, int* gpus, int ngpu, int required){
 	//Set the CUDA CACHE size big enough if user didn't set it.
 	setenv("CUDA_CACHE_MAXSIZE", "1000000000", 0);
 
-	int ans;//total number of GPUs.
-	if((ans=cudaGetDeviceCount(&MAXGPU))||MAXGPU==0){//no GPUs available.
-		info2("No GPUs available. ans=%d (%s)\n", ans, cudaGetErrorString((cudaError_t)ans));
+	MAXGPU=cu_device_count();
+	if(MAXGPU==0){//no GPUs available.
+		if(required){
+			error("GPU is requested (-g or -G) but no GPU is available.\n");
+		}
+		info2("No GPUs available.\n");
 		return 0;
 	}
+	const int ngpu_req=gpus?0:ngpu;//number of GPUs requested by -G
 	if(gpus && !ngpu){
 		warning("gpus is set, but ngpu=0. set gpus to NULL.\n");
 		gpus=NULL;
@@ -359,13 +359,13 @@ int gpu_init(const parms_t* parms, int* gpus, int ngpu){
 	NumArray<long>gpu_info(4, MAXGPU);//cuda index, and nvidia-smi index, and memory usage
 	int gpu_valid_count=0;
 	for(int ic=0; ic<MAXGPU; ic++){
-		cudaDeviceProp properties;
+		cu_device_t properties;
 		gpu_info(0,ic)=ic;//cuda-index
 		gpu_info(1,ic)=0;//nvidia-smi reported index (order of pci bus id)
 		gpu_info(2,ic)=100;//preset to 100%
 		gpu_info(3,ic)=0;//flag 0: unknown or not usable or disabled, 1: usable. 2: being used.
-		if(!cudaSetDevice(ic) &&!cudaGetDeviceProperties(&properties, ic)){
-			gpu_info(1,ic)=properties.pciBusID;//nvidia-smi order (pci index)
+		if(!cu_set_device(ic) &&!cu_device_query(ic, &properties)){
+			gpu_info(1,ic)=properties.pci_bus;//nvidia-smi order (pci index)
 			gpu_info(3,ic)=1;//mark usable
 			gpu_valid_count++;
 		}else{
@@ -408,9 +408,9 @@ int gpu_init(const parms_t* parms, int* gpus, int ngpu){
 		for(int ii=0; ii<ngpu; ii++){
 			int ig=gpus[ii];//user uses nvidia-smi ordering
 			if(ig>=MAXGPU){
-				warning("GPU %d does not exist\n", ig);
+				error("GPU %d is requested (-g) but does not exist: %d GPUs are available.\n", ig, MAXGPU);
 			}else if(gpu_info(3,ig)==0){
-				info("GPU %d is not usable.\n", ig);
+				error("GPU %d is requested (-g) but is not usable.\n", ig);
 			} else{
 				GPUS(NGPU, 0)=gpu_info(0,ig);
 				GPUS(NGPU, 1)=gpu_info(1,ig);
@@ -439,9 +439,14 @@ int gpu_init(const parms_t* parms, int* gpus, int ngpu){
 	for(int ig=0; ig<MAXGPU; ig++){
 		if(gpu_info(3,ig)==1){
 			dbg("GPU %ld is not used; reset its context.\n", gpu_info(1,ig));
-			cudaSetDevice(gpu_info(0,ig));
-			cudaDeviceReset();//releases context, frees memory.
+			cu_set_device(gpu_info(0,ig));
+			cu_device_reset();//releases context, frees memory.
 		}
+	}
+	if(required&&!NGPU){
+		error("GPU is requested (-g or -G) but none can be used (busy or without enough memory).\n");
+	}else if(required&&ngpu_req>0&&NGPU<ngpu_req){
+		warning("%d GPUs are requested (-G) but only %d can be used.\n", ngpu_req, NGPU);
 	}
 	if(NGPU){
 		cuglobal=new cuglobal_t;
@@ -450,7 +455,7 @@ int gpu_init(const parms_t* parms, int* gpus, int ngpu){
 		info2("Using GPU");
 		for(int i=0; i<NGPU; i++){
 			//cudaInitDevice(GPUS(i, 0), 0, 0);//Does not seem to be necessary. cudaSetDevice does the same thing and more.
-			cudaSetDevice(GPUS(i,0));
+			cu_set_device(GPUS(i,0));
 			cudata_all[i]=new cudata_t;//make sure allocation on the right gpu.
 			gpu_set(i);//set cudata
 			cudata->igpu=GPUS(i,1);//nvidia-smi index

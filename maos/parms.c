@@ -1764,6 +1764,30 @@ static real readcfg_nstep(real dt, const char *key, int *insec){
 	return val;
 }
 /**
+   Read a key that counts steps after the first simulated step and return the
+   time step: a value below 1 is a fraction of the steps simulated, 0 is the
+   first step. A value not before the last step is replaced by half of the
+   steps with a warning.
+
+   @param[in] start The first time step (sim.start).
+   @param[in] end The last time step, exclusive (sim.end).
+   @param[in] key The key.
+   @return The time step.
+*/
+static int readcfg_step(int start, int end, const char *key){
+	const real val=readcfg_dbl("%s", key);
+	const int nstep=end-start;//number of steps simulated
+	if(val<0){
+		error("%s=%g must not be negative.\n", key, val);
+	}
+	int istep=(val<1)?(int)round(nstep*val):(int)round(val);
+	if(nstep>0&&istep>=nstep){
+		warning("%s=%g is not before the last step. Changed to %d.\n", key, val, nstep/2);
+		istep=nstep/2;
+	}
+	return start+MAX(istep, 0);
+}
+/**
    Read in performance evaluation science point parameters.
 
    @param[in,out] parms The parameter struct. Its evl member is filled.
@@ -1822,8 +1846,8 @@ static void readcfg_evl(parms_t *parms){
 		parms->evl.rmax=1;
 	}
 	READ_INT(evl.psfol);
-	READ_INT(evl.psfisim);
-	READ_DBL(evl.isim);
+	parms->evl.psfisim=readcfg_step(parms->sim.start, parms->sim.end, "evl.psfisim");
+	parms->evl.isim=readcfg_step(parms->sim.start, parms->sim.end, "evl.isim");
 
 	READ_INT(evl.psfmean);
 	READ_INT(evl.psfhist);
@@ -4059,26 +4083,9 @@ static void setup_parms_postproc_misc(parms_t *parms){
 	if(parms->sim.end>parms->sim.start&&parms->save.gcovp>parms->sim.end){
 		parms->save.gcovp=parms->sim.end;
 	}
-	if(!parms->atm.frozenflow){
+	if(!parms->atm.frozenflow&&parms->evl.psfisim>parms->sim.start){
 		info("psfisim is set from %d to %d in openloop mode\n",parms->evl.psfisim,parms->sim.start);
 		parms->evl.psfisim=parms->sim.start;
-	}
-	if(parms->evl.psfisim<parms->sim.start){
-		parms->evl.psfisim=parms->sim.start;
-	}
-	if(parms->evl.isim<=0){
-		parms->evl.isim=parms->sim.end/2;
-	}else if(parms->evl.isim<1){
-		parms->evl.isim=round(parms->sim.end*parms->evl.isim);
-	}else{
-		parms->evl.isim=round(parms->evl.isim);
-	}
-	if(parms->sim.end>parms->sim.start&&parms->evl.isim>=parms->sim.end){
-		warning("evl.isim=%g is not before sim.end=%d. Changed to %d.\n", parms->evl.isim, parms->sim.end, parms->sim.end/2);
-		parms->evl.isim=parms->sim.end/2;
-	}
-	if(parms->evl.isim<=parms->sim.start){//also avoids -0 when sim.end<0
-		parms->evl.isim=parms->sim.start;
 	}
 
 	if(parms->evl.psfmean||parms->evl.psfhist){
@@ -4541,6 +4548,15 @@ static void tomo_square(parms_t *parms, int maxit, const char *reason){
    @param[in] ngpu Number of GPUs to use.
 */
 void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
+	/*The GPUs are required if requested by -g n (n>=0, the last negative
+	  entry disables the earlier ones) or -G N (N>0): it is then an error if
+	  they cannot be used, instead of running in CPU.*/
+	int required=0;
+	if(gpus){
+		for(int ig=0; ig<ngpu; ig++) required=gpus[ig]>=0;
+	}else{
+		required=ngpu>0;
+	}
 #if USE_CUDA
 	if(parms->sim.end==0){
 		use_cuda=0;
@@ -4598,9 +4614,12 @@ void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
 	}
 	/*use a max of one gpu if there is only 1 wfs.*/
 	if(parms->nwfs==1&&ngpu==0) ngpu=1;
-	if(use_cuda) use_cuda=gpu_init(parms,gpus,ngpu);
+	if(use_cuda) use_cuda=gpu_init(parms,gpus,ngpu,required);
 #else
 	use_cuda=0; (void)gpus; (void)ngpu;
+	if(required){
+		error("GPU is requested (-g or -G) but maos is not compiled with CUDA.\n");
+	}
 #endif
 	if(parms->dbg.cmpgpu&&parms->recon.alg==RECON_MVR){
 		tomo_square(parms, 1, "dbg.cmpgpu");

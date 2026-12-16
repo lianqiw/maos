@@ -49,8 +49,8 @@ private:
 	cucmat otf;           /**<Work array: truncated OTF*/
 	curmat psf;           /**<Work array: pupil image accumulated during modulation*/
 	curmat isum;          /**<Work array: total intensity*/
-	Array<cufftHandle> plan_wvf;/**<FFT plan for wvf, for each wavelength*/
-	cufftHandle plan_otf; /**<FFT plan for otf and psf*/
+	Array<cuplan_t> plan_wvf;/**<FFT plan for wvf, for each wavelength*/
+	cuplan_t plan_otf; /**<FFT plan for otf and psf*/
 	cupywfs_t(const cupywfs_t&)=delete;
 	cupywfs_t& operator=(const cupywfs_t&)=delete;
 public:

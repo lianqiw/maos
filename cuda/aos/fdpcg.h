@@ -30,8 +30,8 @@ class cufdpcg_t:public cusolve_cgpre,nonCopyable{
     Array<long> xny;   /**<size of the grid of each layer along y*/
     cuimat perm;   /**<permutation vector for fdpcg*/
     cuccell Mb;  /**<The main fdpcg block matrix*/
-    Array<cufftHandle> fft;
-    Array<cufftHandle> ffti;
+    Array<cuplan_t> fft;
+    Array<cuplan_t> ffti;
     int      fftnc;/*total number of ffts*/
     Array<int> fftips;/*starting ips for each fft.*/
     cuccell xhat1, xhat2;
@@ -40,6 +40,10 @@ class cufdpcg_t:public cusolve_cgpre,nonCopyable{
     Array<cufdpcg_data_t,Gpu> fddata;
 public:
     virtual ~cufdpcg_t(){
+        for(long ic=0; ic<fft.N(); ic++){
+            cu_fft_free(fft[ic]);
+            cu_fft_free(ffti[ic]);
+        }
     }
     cufdpcg_t(fdpcg_t *fdpcg, int npsr, const long *xnx, const long *xny);
     void update(fdpcg_t *fdpcg);

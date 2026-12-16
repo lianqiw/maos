@@ -17,7 +17,6 @@
 */
 #define TIMING 0
 
-#include <curand_kernel.h>
 #include "../math/cumath.h"
 #include "accphi.h"
 #include "wfs.h"
@@ -92,7 +91,7 @@ void wfsints(sim_t* simu, Real* phiout, curmat& gradref, int iwfs, int isim){
 			cuztilt(lltg, lltopd, 1,
 				cupowfs[ipowfs].llt.pts.Dxsa(),
 				cupowfs[ipowfs].llt.pts.Nxsa(), cuwfs[iwfs].lltimcc,
-				cupowfs[ipowfs].llt.pts(), cuwfs[iwfs].lltamp, 1.f, stream);
+				cupowfs[ipowfs].llt.pts(), cuwfs[iwfs].lltamp, 1.f, stream, &cuwfs[iwfs].ztpart);
 			CUDA_SYNC_STREAM;
 			ttx=simu->fsmreal->p[iwfs]->p[0]=-lltg[0];
 			tty=simu->fsmreal->p[iwfs]->p[1]=-lltg[1];

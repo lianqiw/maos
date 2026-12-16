@@ -15,9 +15,9 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_CUDA_PROP_MAP_H
-#define AOS_CUDA_PROP_MAP_H
-#include "types.h"
+#ifndef AOS_CUDA_LIB_PROP_MAP_H
+#define AOS_CUDA_LIB_PROP_MAP_H
+#include "../math/cumath.h"
 /**
    data to be used by kernel
 */
@@ -41,12 +41,12 @@ struct map2map_t{
 	void togpu(map2map_t* pgpu){
 		if(reverse){
 			map2map_t* gpureverse;
-			DO(cudaMalloc(&gpureverse, sizeof(map2map_t)));
+			DO(cu_malloc((void**)&gpureverse, sizeof(map2map_t)));
 			reverse->togpu(gpureverse);
 			delete reverse;
 			reverse=gpureverse;
 		}
-		DO(cudaMemcpy(pgpu, this, sizeof(map2map_t), cudaMemcpyHostToDevice));
+		cu_h2d(pgpu, this, 1);
 	}
 };
 #define WRAP_TX 32
@@ -95,14 +95,14 @@ class map2map:public nonCopyable{
 		if(hdata){
 			int np=(ndir==0?1:ndir)*nlayer;
 			map2map_t* pcpu=new map2map_t[np];
-			DO(cudaMemcpy(pcpu, hdata, sizeof(map2map_t), cudaMemcpyDeviceToHost));
+			cu_d2h(pcpu, hdata, np);//all np: the reverse of each is freed below
 			for(int i=0; i<np; i++){
 				if(pcpu[i].reverse){
-					cudaFree(pcpu[i].reverse);
+					cu_free(pcpu[i].reverse);
 				}
 			}
 			delete[] pcpu;
-			cudaFree(hdata);
+			cu_free(hdata);
 			hdata=0;
 			nlayer=0;
 			ndir=0;

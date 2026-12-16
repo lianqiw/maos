@@ -95,7 +95,7 @@ void prep_GP(Array<short2, Gpu>& GPp, Real* GPscale, cusp& GPf, const dsp* GP, c
 			partxys[i].y=(short)round(partxy[i][1]*pxscale);
 		}
 		GPp.init(np, nsa);
-		DO(cudaMemcpy(GPp(), partxys, sizeof(short2)*np*nsa, H2D));
+		cu_h2d(GPp(), partxys, (size_t)np*nsa);
 		*GPscale=1./pxscale;
 		myfree(partxy);//need to match myfree with mycalloc
 		myfree(partxys);
@@ -130,7 +130,7 @@ prep_saptr(cuimat& saptr_gpu, cuimat& saind_gpu, const loc_t* saloc, const map_t
 		saptr[isa][1]=(int)roundf((salocy[isa]-oy)*dy1);
 	}
 	saptr_gpu.init(2, nsa);
-	DO(cudaMemcpy(saptr_gpu, saptr, nsa*2*sizeof(int), H2D));
+	cu_h2d(saptr_gpu(), saptr[0], (size_t)nsa*2);
 	const long np=pmap->nx*pmap->ny;
 	int* saind=new int[np];
 	for(long ip=0; ip<np; ip++){
@@ -143,7 +143,7 @@ prep_saptr(cuimat& saptr_gpu, cuimat& saind_gpu, const loc_t* saloc, const map_t
 		saind[saptr[isa][0]+saptr[isa][1]*pmap->nx]=isa;
 	}
 	saind_gpu.init(pmap->nx, pmap->ny);
-	DO(cudaMemcpy(saind_gpu, saind, np*sizeof(int), H2D));
+	cu_h2d(saind_gpu(), saind, (size_t)np);
 	delete[] saind;
 	delete[] saptr;
 }
@@ -180,7 +180,7 @@ static curmat convert_neai(const dsp* nea){
 		}
 	}
 	curmat neai_gpu=curmat(3, nsa);
-	DO(cudaMemcpy(neai_gpu(), neai, 3*nsa*sizeof(Real), H2D));
+	cu_h2d(neai_gpu(), neai[0], (size_t)3*nsa);
 	free(neai);
 	return neai_gpu;
 }
@@ -194,6 +194,7 @@ static curmat convert_neai(const dsp* nea){
    @param[in] op The inputs of the tomography operators.
 */
 void cutomo_t::update(const tomo_op_t* op){
+	graph_reset();//the ray tracing is rebuilt
 	for(int ips=0; ips<npsr; ips++){
 		xmap[ips].vx=(op->delay&&op->vx)?P(op->vx, ips):0;
 		xmap[ips].vy=(op->delay&&op->vy)?P(op->vy, ips):0;
@@ -240,7 +241,7 @@ void cutomo_t::update(const tomo_op_t* op){
 		}
 	}
 	lap.init(npsr, 1);
-	DO(cudaMemcpy(lap(), lapc, sizeof(lap_t)*npsr, H2D));
+	cu_h2d(lap(), lapc(), npsr);
 }
 
 /**
@@ -368,7 +369,7 @@ cutomo_t::cutomo_t(const tomo_op_t* op, const loccell* saloc, int maxit_, int cg
 		}
 		dbg("GPU tomography: lhs_nttf=%d, rhs_nttf=%d\n", lhs_nttf, rhs_nttf);
 		gpdata.init(nwfs, 1);
-		DO(cudaMemcpy(gpdata(), GPDATA(), sizeof(gpu_gp_t)*nwfs, H2D));
+		cu_h2d(gpdata(), GPDATA(), nwfs);
 	}
 
 	{/**Initialize run time data*/
@@ -414,7 +415,7 @@ cutomo_t::cutomo_t(const tomo_op_t* op, const loccell* saloc, int maxit_, int cg
 /**
    Apply the laplacian regularization (biharmonic) with periodic boundary
    condition and optional piston constraint: out+=alpha*L2*in for each layer.
-   Layer index is blockIdx.z.
+   Layer index is bid_z().
 
    If merge the operation in to gpu_prop_grid_do, need to do atomic
    operation because previous retracing starts at offo, not 0.
@@ -426,7 +427,7 @@ cutomo_t::cutomo_t(const tomo_op_t* op, const loccell* saloc, int maxit_, int cg
    @param[in] alpha Scaling factor.
 */
 __global__ void gpu_laplacian_do(lap_t* datai, Real* const* outall, const Real* const* inall, int nwfs, Real alpha){
-	const int ips=blockIdx.z;
+	const int ips=bid_z();
 	const Real* in=inall[ips];
 	Real* out=outall[ips];
 	datai+=ips;
@@ -434,12 +435,12 @@ __global__ void gpu_laplacian_do(lap_t* datai, Real* const* outall, const Real* 
 	const int nx=datai->nxps;
 	const int ny=datai->nyps;
 	const Real alpha2=datai->l2c*alpha;
-	const int stepx=blockDim.x*gridDim.x;
-	const int stepy=blockDim.y*gridDim.y;
+	const int stepx=bdim_x()*gdim_x();
+	const int stepy=bdim_y()*gdim_y();
 	const int nx1=nx-1;
 	const int ny1=ny-1;
-	const int ix0=blockIdx.x*blockDim.x+threadIdx.x;
-	const int iy0=blockIdx.y*blockDim.y+threadIdx.y;
+	const int ix0=bid_x()*bdim_x()+tid_x();
+	const int iy0=bid_y()*bdim_y()+tid_y();
 	for(int iy=iy0; iy<ny; iy+=stepy){
 		int iy1=iy+1; if(iy1>ny1) iy1-=ny;
 		int iy2=iy+2; if(iy2>ny1) iy2-=ny;
@@ -471,7 +472,7 @@ __global__ void gpu_laplacian_do(lap_t* datai, Real* const* outall, const Real* 
    @param[in] data Per WFS GP data.
    @param[in,out] gout Per WFS gradients. Written if wfsopd is set (for
    matrix-free GP), otherwise read.
-   @param[out] ttfpart Partial tip/tilt/focus coefficients: gridDim.x for each
+   @param[out] ttfpart Partial tip/tilt/focus coefficients: gdim_x() for each
    of the nttf of each WFS, added in a fixed order by reduce_part_add(). Must
    be zeroed by the caller.
    @param[in] wfsopd Per WFS OPD, or NULL.
@@ -479,17 +480,17 @@ __global__ void gpu_laplacian_do(lap_t* datai, Real* const* outall, const Real* 
    2 or 3 for tip/tilt and optionally focus.
    @param[in] lhs If set, use the left hand side modes (PLHS) instead of PTTF.
 */
-__global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, double* ttfpart, Real* const* wfsopd, int nttf, int lhs){
+__global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, Acc* ttfpart, Real* const* wfsopd, int nttf, int lhs){
 	__shared__ Real ggf[3][DIM_GP];
 	//__shared__ Real gy[DIM_GP];
 	//__shared__ Real gf[DIM_GP];
-	const int iwfs=blockIdx.z;
-	//const int nwfs=gridDim.z;
+	const int iwfs=bid_z();
+	//const int nwfs=gdim_z();
 	gpu_gp_t* datai=data+iwfs;
 	const int pos=datai->pos;
 	if(!pos) return;
 	const int nsa=datai->nsa;
-	const int step=blockDim.x*gridDim.x;
+	const int step=bdim_x()*gdim_x();
 	int(*restrict saptr)[2]=datai->saptr;
 	Real* restrict g=gout[iwfs];
 	Real GPscale=datai->GPscale;
@@ -499,7 +500,7 @@ __global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, double* ttfp
 		int nx=datai->nxp;
 		/*GP operation.*/
 		if(pos==1){
-			for(int isa=blockIdx.x*blockDim.x+threadIdx.x; isa<nsa; isa+=step){
+			for(int isa=bid_x()*bdim_x()+tid_x(); isa<nsa; isa+=step){
 				int ix=saptr[isa][0];
 				int iy=saptr[isa][1];
 
@@ -517,7 +518,7 @@ __global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, double* ttfp
 					+map[(iy+1)*nx+ix+1]*pxy2[3].y);
 			}/*for isa */
 		} else{
-			for(int isa=blockIdx.x*blockDim.x+threadIdx.x; isa<nsa; isa+=step){
+			for(int isa=bid_x()*bdim_x()+tid_x(); isa<nsa; isa+=step){
 				int ix=saptr[isa][0];
 				int iy=saptr[isa][1];
 				const short2* restrict pxy2=pxy+isa*9;
@@ -549,24 +550,24 @@ __global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, double* ttfp
 	Real *PTTF=lhs?datai->PLHS:datai->PTTF;
 	if(PTTF&&nttf){//npttf has number of modes
 		for(int im=0; im<nttf; im++){
-			ggf[im][threadIdx.x]=0;
+			ggf[im][tid_x()]=0;
 		}
-		for(int isa=blockIdx.x*blockDim.x+threadIdx.x; isa<nsa; isa+=step){/*ng is nsa*2. */
+		for(int isa=bid_x()*bdim_x()+tid_x(); isa<nsa; isa+=step){/*ng is nsa*2. */
 			for (int im=0; im<nttf; im++){
-				ggf[im][threadIdx.x]+=PTTF[isa*nttf+im]*g[isa]+PTTF[(isa+nsa)*nttf+im]*g[isa+nsa];
+				ggf[im][tid_x()]+=PTTF[isa*nttf+im]*g[isa]+PTTF[(isa+nsa)*nttf+im]*g[isa+nsa];
 			}
 		}
 		for(int nstep=(DIM_GP>>1); nstep>0; nstep>>=1){
 			__syncthreads();
-			if(threadIdx.x<nstep){
+			if(tid_x()<nstep){
 				for(int im=0; im<nttf; im++){
-					ggf[im][threadIdx.x]+=ggf[im][threadIdx.x+nstep];
+					ggf[im][tid_x()]+=ggf[im][tid_x()+nstep];
 				}
 			}
 		}
-		if(threadIdx.x==0){
+		if(tid_x()==0){
 			for(int im=0; im<nttf; im++){
-				ttfpart[(iwfs*nttf+im)*gridDim.x+blockIdx.x]=-ggf[im][0];
+				ttfpart[(iwfs*nttf+im)*gdim_x()+bid_x()]=-ggf[im][0];
 			}
 		}
 	}
@@ -589,12 +590,12 @@ __global__ static void gpu_gp_do(gpu_gp_t* data, Real* const* gout, double* ttfp
    @param[in] nttf Number of modes in ttfin.
 */
 __global__ static void gpu_gpt_do(gpu_gp_t* data, Real* const* wfsopd, const Real* ttfin, Real* const* gin, int nttf){
-	const int iwfs=blockIdx.z;
-	//const int nwfs=gridDim.z;
+	const int iwfs=bid_z();
+	//const int nwfs=gdim_z();
 	gpu_gp_t* datai=data+iwfs;
 	const int pos=datai->pos;
 	if(!pos) return;
-	const int step=blockDim.x*gridDim.x;
+	const int step=bdim_x()*gdim_x();
 	const int nsa=datai->nsa;
 	int(* const saptr)[2]=datai->saptr;
 	const Real(*restrict neai)[3]=datai->neai;
@@ -619,7 +620,7 @@ __global__ static void gpu_gpt_do(gpu_gp_t* data, Real* const* wfsopd, const Rea
 	const short2* restrict pxy=datai->GPp;
 
 	if(!pxy||!map){//No GP' operation
-		for(int isa=blockIdx.x*blockDim.x+threadIdx.x; isa<nsa; isa+=step){
+		for(int isa=bid_x()*bdim_x()+tid_x(); isa<nsa; isa+=step){
 			int ix=saptr[isa][0];
 			int iy=saptr[isa][1];
 			Real cx=neai[isa][0];
@@ -631,7 +632,7 @@ __global__ static void gpu_gpt_do(gpu_gp_t* data, Real* const* wfsopd, const Rea
 			g[isa+nsa]=cxy*gx+cy*gy;
 		}
 	} else if(pos==1){//Both GP' and NEA operation
-		for(int isa=blockIdx.x*blockDim.x+threadIdx.x; isa<nsa; isa+=step){
+		for(int isa=bid_x()*bdim_x()+tid_x(); isa<nsa; isa+=step){
 			int ix=saptr[isa][0];
 			int iy=saptr[isa][1];
 			Real cx=neai[isa][0];
@@ -649,7 +650,7 @@ __global__ static void gpu_gpt_do(gpu_gp_t* data, Real* const* wfsopd, const Rea
 			atomicAdd(&map[(iy+1)*nx+ix+1], gx*pxy2[3].x+gy*pxy2[3].y);
 		}
 	} else if(pos==2){
-		for(int isa=blockIdx.x*blockDim.x+threadIdx.x; isa<nsa; isa+=step){
+		for(int isa=bid_x()*bdim_x()+tid_x(); isa<nsa; isa+=step){
 			int ix=saptr[isa][0];
 			int iy=saptr[isa][1];
 			Real cx=neai[isa][0];
@@ -679,15 +680,15 @@ __global__ static void gpu_gpt_do(gpu_gp_t* data, Real* const* wfsopd, const Rea
    the NEA to gin: each point of wfsopd sums, in a fixed order, the terms of
    the (up to 4) subapertures whose stencil covers it, found by saind, so that
    the result does not change between runs. Only for WFS with GPp (the others
-   use the sparse GP). WFS index is blockIdx.z.
+   use the sparse GP). WFS index is bid_z().
 
    @param[in] data Per WFS GP data.
    @param[in,out] wfsopd Per WFS OPD to accumulate into.
    @param[in] gin Per WFS gradients, after the NEA.
 */
 __global__ static void gpu_gpt_gather_do(gpu_gp_t* data, Real* const* wfsopd, const Real* const* gin){
-	const gpu_gp_t* datai=data+blockIdx.z;
-	Real* restrict map=wfsopd[blockIdx.z];
+	const gpu_gp_t* datai=data+bid_z();
+	Real* restrict map=wfsopd[bid_z()];
 	const short2* restrict pxy=datai->GPp;
 	if(!datai->pos||!pxy||!map) return;
 	const int pos=datai->pos;
@@ -696,9 +697,9 @@ __global__ static void gpu_gpt_gather_do(gpu_gp_t* data, Real* const* wfsopd, co
 	const int ny=datai->nyp;
 	const int nsa=datai->nsa;
 	const int* restrict saind=datai->saind;
-	const Real* restrict g=gin[blockIdx.z];
-	for(int iy=blockIdx.y*blockDim.y+threadIdx.y; iy<ny; iy+=blockDim.y*gridDim.y){
-		for(int ix=blockIdx.x*blockDim.x+threadIdx.x; ix<nx; ix+=blockDim.x*gridDim.x){
+	const Real* restrict g=gin[bid_z()];
+	for(int iy=bid_y()*bdim_y()+tid_y(); iy<ny; iy+=bdim_y()*gdim_y()){
+		for(int ix=bid_x()*bdim_x()+tid_x(); ix<nx; ix+=bdim_x()*gdim_x()){
 			Real sum=0;
 			for(int ky=0; ky<ns&&ky<=iy; ky++){
 				for(int kx=0; kx<ns&&kx<=ix; kx++){
@@ -735,15 +736,15 @@ void cutomo_t::do_gp(curcell& _grad, const curcell& _opdwfs, int ptt2, int lhs, 
 	}
 	cuzero(ttf, stream);
 	const int nblock=24;
-	double* ttfpart=NULL;
+	Acc* pttf=NULL;
 	if(ptt2){//partial sums of the blocks, added in a fixed order (deterministic, unlike atomicAdd)
-		ttfpart=reduce_part_new((long)nblock*nwfs*ptt2, stream);
-		DO(cudaMemsetAsync(ttfpart, 0, sizeof(double)*nblock*nwfs*ptt2, stream));
+		pttf=ttfpart.get((long)nblock*nwfs*ptt2, stream);
+		cu_zero(pttf, (size_t)nblock*nwfs*ptt2, stream);
 	}
 	gpu_gp_do<<<dim3(nblock, 1, nwfs), dim3(DIM_GP, 1), 0, stream>>> //_opdwfs is initialized in the kernel.
-		(gpdata(), _grad.pm(), ttfpart, _opdwfs?_opdwfs.pm():NULL, ptt2, lhs);
+		(gpdata(), _grad.pm(stream), pttf, _opdwfs?_opdwfs.pm(stream):NULL, ptt2, lhs);
 	if(ptt2){
-		reduce_part_add(ttf(), ttfpart, nblock, nwfs*ptt2, stream);
+		reduce_part_done(ttf(), pttf, nblock, nwfs*ptt2, &ttfpart, stream);
 	}
 }
 /**
@@ -762,13 +763,13 @@ void cutomo_t::do_gpt(curcell& _opdwfs, curcell& _grad, int ptt2, stream_t& stre
 	//Does  GP'*NEA*(1-TTDF) if _opdwfs!=0 and GPp!=0 or NEA*(1-TTDF)
 #if CUDA_ATOMIC_TRANSPOSE
 	gpu_gpt_do<<<dim3(24, 1, nwfs), dim3(DIM_GP, 1), 0, stream>>>
-		(gpdata(), _opdwfs?_opdwfs.pm():0, ttf(), _grad.pm(), ptt2);
+		(gpdata(), _opdwfs?_opdwfs.pm(stream):0, ttf(), _grad.pm(stream), ptt2);
 #else
 	gpu_gpt_do<<<dim3(24, 1, nwfs), dim3(DIM_GP, 1), 0, stream>>>
-		(gpdata(), 0, ttf(), _grad.pm(), ptt2);
+		(gpdata(), 0, ttf(), _grad.pm(stream), ptt2);
 	if(_opdwfs){
 		gpu_gpt_gather_do<<<dim3(8, 8, nwfs), dim3(16, 16), 0, stream>>>
-			(gpdata(), _opdwfs.pm(), _grad.pm());
+			(gpdata(), _opdwfs.pm(stream), _grad.pm(stream));
 	}
 #endif
 
@@ -792,11 +793,11 @@ void cutomo_t::do_gpt(curcell& _opdwfs, curcell& _grad, int ptt2, stream_t& stre
 void cutomo_t::HX(const curcell& xin, Real alpha, stream_t& stream){
 	if(wfsrot){
 		opdwfs2.M().Zero(stream);
-		hx.forward(opdwfs2.pm, xin.pm, alpha, NULL, stream);
+		hx.forward(opdwfs2.pm(stream), xin.pm(stream), alpha, NULL, stream);
 		map_rot(opdwfs, opdwfs2, wfsrot, -1, stream);
 	} else{
 		opdwfs.M().Zero(stream);
-		hx.forward(opdwfs.pm, xin.pm, alpha, NULL, stream);
+		hx.forward(opdwfs.pm(stream), xin.pm(stream), alpha, NULL, stream);
 	}
 }
 /**
@@ -809,9 +810,9 @@ void cutomo_t::HX(const curcell& xin, Real alpha, stream_t& stream){
 void cutomo_t::HXT(curcell& xout, Real alpha, stream_t& stream){
 	if(wfsrot){
 		map_rot(opdwfs2, opdwfs, wfsrot, 1, stream);//map_rot zeros the output array
-		hx.backward(opdwfs2.pm, xout.pm, alpha, NULL, stream);
+		hx.backward(opdwfs2.pm(stream), xout.pm(stream), alpha, NULL, stream);
 	} else{
-		hx.backward(opdwfs.pm, xout.pm, alpha, NULL, stream);
+		hx.backward(opdwfs.pm(stream), xout.pm(stream), alpha, NULL, stream);
 	}
 }
 /**
@@ -919,7 +920,7 @@ void cutomo_t::L(curcell& xout, Real beta, const curcell& xin, Real alpha, strea
 	ctoc("HxT");
 	/*This could be in parallel to hx->forward, do_gp, do_gpt*/
 	gpu_laplacian_do<<<dim3(3, 3, npsr), dim3(16, 16), 0, stream>>>
-		(lap(), xout.pm, xin.pm, nwfs, alpha);
+		(lap(), xout.pm(stream), xin.pm(stream), nwfs, alpha);
 #if SAVE_TOMO
 	cuwrite(xout, stream, "tomo_L_xout2_%d", count);
 #endif

@@ -44,6 +44,20 @@ Features
    to the new names in maos_recent.conf; the unused groups clutter maos_done.yaml and
    maos_recent.conf; rllt repeats about 12 hardware keys of llt.
 
+Portability
+*) Port the CUDA code to SYCL (AdaptiveCpp) for Apple GPUs (its Metal backend) and other vendors,
+   keeping one source. Proof of concept (2026-12-16, scratch): the fused ray tracing body compiled
+   by nvcc and AdaptiveCpp (generic target) is bit-identical on the RTX 5090 and 92 vs 85 us; a
+   fixed-order reduction gives identical sums on the GPU and the OpenMP host. Plan: macros in
+   cuda/math/common.h so that kernels stay CUDA-like (KERNEL, KARGS/KPASS hidden item parameter,
+   tid_x() etc., SYNC_THREADS(), SHARED_DYN(), LAUNCH(k,grid,block,shm,stream)(args) instead of
+   <<<>>>, 145 launches), the kernel called in a lambda (SYCL kernels cannot call function
+   pointers); kernel parameter tables indexed dynamically must be in device memory (30 times
+   slower captured by value); wrappers for static __shared__ (9), __shfl_down_sync (2), atomics
+   (~35), float2/complex types; FFT by VkFFT behind cuplan_t (cuFFT kept on NVIDIA). Metal has no
+   double: Acc would need float with compensated sums. Start with cuda/math, CUDA results
+   unchanged.
+
 Performance
 *) FFTW_ESTIMATE plans of power of two sizes from 256x256 are 8-15 times slower than measured
    plans (FFTW_MEASURE), but measured plans make the results depend on the timing of the

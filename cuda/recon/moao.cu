@@ -44,7 +44,7 @@ static void gpu_dm2gpu_embed(curmat& dmgpu, dmat* dmcpu, loc_t* loc, int nx, int
 			pout[i]=pin[iphi];
 		}
 	}
-	DO(cudaMemcpy(dmgpu(), pout, nx*ny*sizeof(Real), H2D));
+	cu_h2d(dmgpu(), pout, (size_t)nx*ny);
 	free(pout);
 }
 

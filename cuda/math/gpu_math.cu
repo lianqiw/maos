@@ -21,11 +21,16 @@
  * Wraps cuda routines for CPU data type.
  * */
 #include "cublas.h"
-#include "utils.h"
+#include "copy.h"
 #include "gpu_math.h"
 #include "../../math/gpu_ext.h"
-/*Whether the functions below are used by the math routines (gpu_ext_enable()).*/
+/*Whether the functions below are used by the math routines (gpu_ext_enable()).
+  Their GPU arrays are allocated before they are copied into, so that they are
+  never deduplicated (cp2gpu_dedup()) during setup: the functions change them.*/
 static int gpu_ext_on=0;
+void gpu_dedup(int on){
+	cu_dedup=on;
+}
 #if CUDA_VERSION>10000
 /**
  * Compute svd
@@ -33,8 +38,7 @@ static int gpu_ext_on=0;
 #define GPU_SVD(X,R,TG)\
 int gpu_##X##svd(X##mat **U_, R##mat **S_, X##mat **Vt_, const X##mat *A_){\
 	if(!gpu_ext_on) return -1;\
-	int cuda_dedup_save=cuda_dedup; cuda_dedup=0;\
-	NumArray<TG, Gpu> U, Vt, A;\
+	NumArray<TG, Gpu> U, Vt, A(A_->nx, A_->ny);\
 	NumArray<Real, Gpu> S;\
 	stream_t stream;\
 	cp2gpu(A, A_, stream);\
@@ -42,7 +46,6 @@ int gpu_##X##svd(X##mat **U_, R##mat **S_, X##mat **Vt_, const X##mat *A_){\
 	cp2cpu(U_, U, stream);\
 	cp2cpu(S_, S, stream);\
 	cp2cpu(Vt_, Vt, stream);\
-	cuda_dedup=cuda_dedup_save;\
 	return 0;\
 }
 GPU_SVD(d, d, Real);
@@ -56,13 +59,11 @@ GPU_SVD(z, s, Comp);
 #define GPU_SVD_POW(X,TG, RG)\
 int gpu_##X##svd_pow(X##mat *A_, real pow, real thres1, real thres2){\
 	if(!gpu_ext_on) return -1;\
-	int cuda_dedup_save=cuda_dedup; cuda_dedup=0;\
-	NumArray<TG, Gpu> A;\
+	NumArray<TG, Gpu> A(A_->nx, A_->ny);\
 	stream_t stream;\
 	cp2gpu(A, A_, stream);\
 	cusvd_pow(A, (RG)pow, (RG)thres1, (RG)thres2, stream);\
 	cp2cpu(&A_, A, stream);\
-	cuda_dedup=cuda_dedup_save;\
 	return 0;\
 }
 GPU_SVD_POW(d, Real, Real)
@@ -76,18 +77,16 @@ GPU_SVD_POW(z, Comp, Real)
 #define GPU_GEMM(X,TC,TG)\
 int gpu_##X##gemm(X##mat **C_, TC beta, const X##mat *A_, const X##mat *B_, const char trans[2], TC alpha){\
 	if(!gpu_ext_on) return -1;\
-	int cuda_dedup_save=cuda_dedup; cuda_dedup=0;\
-	NumArray<TG, Gpu>A, B, C;\
+	NumArray<TG, Gpu>A(A_->nx, A_->ny), B(B_->nx, B_->ny), C;\
 	stream_t stream;\
 	cp2gpu(A, A_, stream);\
 	cp2gpu(B, B_, stream);\
-	if(*C_) cp2gpu(C, *C_, stream);\
+	if(*C_){ C=NumArray<TG, Gpu>((*C_)->nx, (*C_)->ny); cp2gpu(C, *C_, stream); }\
 	TG beta2, alpha2;\
 	type_convert(&beta2, &beta, 1);\
 	type_convert(&alpha2, &alpha, 1);\
 	cugemm(C, beta2, A, B, trans, alpha2, stream);\
 	cp2cpu(C_, C, stream);\
-	cuda_dedup=cuda_dedup_save;\
 	return 0;\
 }
 GPU_GEMM(d, real, Real);
@@ -98,8 +97,7 @@ GPU_GEMM(z, fcomplex, Comp);
 #define GPU_FFT(X, TG, FFT_T)\
 int gpu_##X##fft2(X##mat *A_, int direction){\
 	if(!gpu_ext_on) return -1;\
-	int cuda_dedup_save=cuda_dedup; cuda_dedup=0;\
-	NumArray<TG, Gpu>A;\
+	NumArray<TG, Gpu>A(A_->nx, A_->ny);\
 	stream_t stream;\
 	cp2gpu(A, A_, stream);\
 	cufftHandle plan;\
@@ -107,7 +105,6 @@ int gpu_##X##fft2(X##mat *A_, int direction){\
 	CUFFT(plan, A(), direction==-1?CUFFT_FORWARD:CUFFT_INVERSE);/*as FFTW: -1 is forward*/\
 	cp2cpu(&A_, A, stream);\
 	cufftDestroy(plan);\
-	cuda_dedup=cuda_dedup_save;\
 	return 0;\
 }
 GPU_FFT(c, Comp, CUFFT_C2C);
@@ -125,8 +122,7 @@ GPU_FFT(z, Comp, CUFFT_C2C);
    @return Whether they are used: a GPU is available (and CUDA_VERSION>10000).
 */
 int gpu_ext_enable(int enable){
-	int ngpu=0;
-	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess) ngpu=0;
+	const int ngpu=cu_device_count();
 #if CUDA_ARCH >=600 && CUDA_VERSION>10000
 	gpu_ext_on=enable&&ngpu>0;
 	if(gpu_ext_on) dbg("Using GPU for fft2, svd, svd_pow and gemm of large arrays.\n");

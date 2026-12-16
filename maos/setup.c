@@ -90,8 +90,7 @@ void maos_setup(const parms_t* parms){
 		}
 	}
 #if USE_CUDA
-	extern int cuda_dedup;
-	cuda_dedup=1;
+	gpu_dedup(1);
 #endif
 	global->aper=aper=setup_aper(parms);
 	print_mem("After setup_aper");
@@ -232,7 +231,7 @@ void maos_setup(const parms_t* parms){
 		save_skyc(powfs, recon, parms);
 	}
 #if USE_CUDA
-	cuda_dedup=0;
+	gpu_dedup(0);
 #endif
 	toc2("setup");
 	print_mem("After setup");

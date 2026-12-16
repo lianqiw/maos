@@ -18,6 +18,7 @@
 #ifndef AOS_CUDA_LIB_TOMO_H
 #define AOS_CUDA_LIB_TOMO_H
 #include "solve.h"
+#include "prop_map.h"
 #include "fdpcg.h"
 /**
    \file cuda/aos/tomo.h
@@ -71,6 +72,7 @@ class cutomo_t:public cusolve_r, public cusolve_cg{
 	curcell opdwfs2;
 	curcell grad;
 	curmat ttf;
+	cupart_t ttfpart;//partial sums of ttf
 
 	/*Configuration data*/
 	curcell neai;
@@ -94,6 +96,7 @@ public:
 	cutomo_t(const tomo_op_t* op, const loccell* saloc, int maxit, int cgwarm);
 	void update(const tomo_op_t* op);
 	void update_fdpcg(fdpcg_t* fdpcg){
+		graph_reset();
 		dynamic_cast<cufdpcg_t*>(precond)->update(fdpcg);
 	}
 	int Npsr() const{ return npsr; }

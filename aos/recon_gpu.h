@@ -102,4 +102,13 @@ typedef struct gpu_muv_t gpu_muv_t;
 gpu_muv_t *gpu_muv_new(const muv_t *L, const muv_t *R, int maxit, int igpu);
 real gpu_muv_solve(dcell **x, gpu_muv_t *muv, const dcell *b);
 void gpu_muv_free(gpu_muv_t *muv);
+/**
+   Ray tracing between grids in GPU (map2map of cuda/aos/prop_map.h), as
+   prop_grid_map() in CPU: out+=alpha*H*in, from the grid of in at the height
+   in->ht to the grid of out at the pupil, along the direction (thetax, thetay)
+   of a source at the height hs (INFINITY for a natural guide star), with cubic
+   interpolation if in->iac is set. With trans, in+=alpha*H'*out instead, the
+   transpose, which is the adjoint of the forward ray tracing.
+*/
+void gpu_prop_grid_map(map_t *out, map_t *in, real thetax, real thetay, real hs, real alpha, int trans, int igpu);
 #endif

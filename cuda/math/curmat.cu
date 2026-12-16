@@ -16,7 +16,7 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "curmat.h"
-#include "utils.h"
+#include "copy.h"
 #include "cublas.h"
 #include "kernel.h"
 
@@ -179,7 +179,7 @@ void curcelladd(curcell& A, Real beta, const curcell& B, Real alpha, cudaStream_
 	} else{
 		assert(A.Nx()==B.Nx()&&A.Ny()==B.Ny());
 	}
-	if(A.M()&&B.M()){
+	if(A.HasM()&&B.HasM()){
 		Add(A.M(), beta, B.M(), alpha, stream);
 	} else{
 		for(int i=0; i<B.Nx()*B.Ny(); i++){
@@ -225,7 +225,7 @@ void curcelladd(curcell& A, const curcell& B, Real* alpha, Real alpha2, cudaStre
 	} else{
 		assert(A.Nx()==B.Nx()&&A.Ny()==B.Ny());
 	}
-	if(A.M()&&B.M()){
+	if(A.HasM()&&B.HasM()){
 		Add(A.M(), B.M(), alpha, alpha2, stream);
 	} else{
 		for(int i=0; i<B.N(); i++){
@@ -260,7 +260,7 @@ void curcelladd(curcell& A, Real* alpha1, const curcell& B, cudaStream_t stream)
 	} else{
 		assert(A.Nx()==B.Nx()&&A.Ny()==B.Ny());
 	}
-	if(A.M()&&B.M()){
+	if(A.HasM()&&B.HasM()){
 		Add(A.M(), alpha1, B.M(), stream);
 	} else{
 		for(int i=0; i<B.Nx()*B.Ny(); i++){
@@ -283,7 +283,7 @@ Real curinn(const curmat& a, const curmat& b, cudaStream_t stream){
 	curmat res(1, 1);
 	Real out;
 	inn_wrap(res(), a(), b(), a.Nx()*a.Ny(), stream);
-	DO(cudaMemcpyAsync(&out, res(), sizeof(Real), D2H, stream));
+	cu_d2h(&out, res(), 1, stream);
 	CUDA_SYNC_STREAM;
 	return out;
 }
@@ -296,7 +296,7 @@ Real curinn(const curmat& a, const curmat& b, cudaStream_t stream){
    @param[in] stream Stream to run in.
 */
 void cursum2(Real* restrict res, const curmat& a, cudaStream_t stream){
-	DO(cudaMemsetAsync(res, 0, sizeof(Real), stream));
+	cu_zero(res, 1, stream);
 	sum_wrap(res, a(), a.Nx()*a.Ny(), stream);
 }
 /**
@@ -310,7 +310,7 @@ Real cursum(const curmat& a, cudaStream_t stream){
 	Real out;//result in CPU.
 	curmat res(1, 1);
 	sum_wrap(res, a(), a.Nx()*a.Ny(), stream);
-	DO(cudaMemcpyAsync(&out, res(), sizeof(Real), D2H, stream));
+	cu_d2h(&out, res(), 1, stream);
 	CUDA_SYNC_STREAM;
 	return out;
 }
@@ -326,7 +326,7 @@ Real curmax(const curmat& a, cudaStream_t stream){
 	Real out;
 	curmat res(1, 1);
 	max_wrap(res, a(), a.N(), stream);
-	DO(cudaMemcpyAsync(&out, res(), sizeof(Real), D2H, stream));
+	cu_d2h(&out, res(), 1, stream);
 	CUDA_SYNC_STREAM;
 	return out;
 }
@@ -342,7 +342,7 @@ Real curmaxabs(const curmat& a, cudaStream_t stream){
 	Real out;
 	curmat res(1, 1);
 	maxabs_wrap(res, a(), a.N(), stream);
-	DO(cudaMemcpyAsync(&out, res(), sizeof(Real), D2H, stream));
+	cu_d2h(&out, res(), 1, stream);
 	CUDA_SYNC_STREAM;
 	return out;
 }
@@ -364,7 +364,7 @@ Real curcellmax(const curcell& a, cudaStream_t stream){
 	if(n>1){
 		max_wrap(&res[n], res, n, stream);
 	}
-	DO(cudaMemcpyAsync(&out, &res[n>1?n:0], sizeof(Real), D2H, stream));
+	cu_d2h(&out, &res[n>1?n:0], 1, stream);
 	CUDA_SYNC_STREAM;
 	return out;
 }
@@ -387,7 +387,7 @@ Real curcellmaxabs(const curcell& a, cudaStream_t stream){
 	if(n>1){
 		maxabs_wrap(&res[n], res, n, stream);
 	}
-	DO(cudaMemcpyAsync(&out, &res[n>1?n:0], sizeof(Real), D2H, stream));
+	cu_d2h(&out, &res[n>1?n:0], 1, stream);
 	CUDA_SYNC_STREAM;
 	return out;
 }
@@ -400,7 +400,7 @@ Real curcellmaxabs(const curcell& a, cudaStream_t stream){
 */
 void curcellscale(curcell& A, Real alpha, cudaStream_t stream){
 	if(!A) return;
-	if(A.M()){
+	if(A.HasM()){
 		Scale(A.M(), alpha, stream);
 	} else{
 		for(int i=0; i<A.Nx()*A.Ny(); i++){

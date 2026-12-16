@@ -19,6 +19,7 @@
 
 #include <float.h>
 #include <string.h>
+#include <vector>
 #include "solve.h"
 
 
@@ -67,17 +68,18 @@ __global__ static void div_assign_do(Real* dest, const Real* a, Real* b){
    @param[in] A First cell array.
    @param[in] B Second cell array, same layout as A.
    @param[in] stream CUDA stream.
+   @param[in,out] buf Persistent memory for the partial sums, or NULL to allocate.
 */
-void curcellinn_add(Real* restrict res, const curcell& A, const curcell& B, cudaStream_t stream){
+void curcellinn_add(Real* restrict res, const curcell& A, const curcell& B, cudaStream_t stream, cupart_t* buf=NULL){
 	//cudaMemsetAsync(res, 0,sizeof(Real), stream);
-	if(A.M()&&B.M()){
+	if(A.HasM()&&B.HasM()){
 		const int n=A.M().N();
-		inn_wrap(res, A.M()(), B.M()(), n, stream);
+		inn_wrap(res, A.M()(), B.M()(), n, stream, buf);
 	} else{
 		for(int i=0; i<A.N(); i++){
 			const curmat& a=A[i];
 			const curmat& b=B[i];
-			inn_wrap(res, a(), b(), a.N(), stream);
+			inn_wrap(res, a(), b(), a.N(), stream, buf);
 		}
 	}
 }
@@ -102,11 +104,12 @@ __global__ static void div_sqrt_do(Real* dest, const Real* a, const Real* b){
    @param[in] r0 Residual vector.
    @param[in] precond Whether preconditioner is used.
    @param[in] stream CUDA stream.
+   @param[in,out] buf Persistent memory for the partial sums.
 */
-static inline void pcg_residual(Real* r0r0, Real* rkzk, Real* rr0, curcell& r0, int precond, cudaStream_t stream){
+static inline void pcg_residual(Real* r0r0, Real* rkzk, Real* rr0, curcell& r0, int precond, cudaStream_t stream, cupart_t* buf){
 	if(precond){
 	/*r0r0=r0'*r0; */
-		curcellinn_add(r0r0, r0, r0, stream);
+		curcellinn_add(r0r0, r0, r0, stream, buf);
 		/*r0r0=sqrt(r0r0/rr0); */
 		div_sqrt_do<<<1, 1, 0, stream>>>(r0r0, r0r0, rr0);
 	} else{
@@ -137,7 +140,7 @@ static int pcg_do(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 	Real* bk=store; store++;
 	Real* rkzk=store; store+=maxiter+1;
 	Real* ak=store; store+=maxiter;
-	curcellinn_add(rr0, b, b, stream);//rr0=b*b; initial residual norm
+	curcellinn_add(rr0, b, b, stream, &cg_data.part);//rr0=b*b; initial residual norm
 	Real* diff=cg_data.diff;
 #if PRINT_RES == 2
 	info("GPU %sCG %d:", Mmul?"P":"", maxiter);
@@ -154,7 +157,7 @@ static int pcg_do(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 			k=0;//reset 
 			kover++;
 			cg_data.diff.Zero();
-			DO(cudaMemsetAsync(rr0+1, 0, (ntot-2)*sizeof(Real), stream));
+			cu_zero(rr0+1, ntot-2, stream);
 		}
 		if(k%500==0){/*initial or re-start every 500 steps*/
 			ctoc("prep");
@@ -174,14 +177,14 @@ static int pcg_do(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 			ctoc("Mmul");
 			Copy(p0, z0, stream);
 			ctoc("cp");
-			curcellinn_add(rkzk+0, r0, z0, stream);//9
+			curcellinn_add(rkzk+0, r0, z0, stream, &cg_data.part);//9
 			if(k==0&&!kover){
 				scale_do<<<1, 1, 0, stream>>>(rzmin, rkzk, sizeof(Real)==sizeof(float)?FLT_EPSILON:DBL_EPSILON);
 			}
 			ctoc("inn");
 		}
 		if(PRINT_RES){
-			pcg_residual(&diff[k], rkzk+k, rr0, r0, Mmul?1:0, stream);
+			pcg_residual(&diff[k], rkzk+k, rr0, r0, Mmul?1:0, stream, &cg_data.part);
 		}
 #if PRINT_RES == 2
 		info("%.5f ", diff[k]);
@@ -190,7 +193,7 @@ static int pcg_do(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 		(*Amul)(Ap, 0.f, p0, 1.f, stream);
 		ctoc("Amul");
 		/*ak[k]=rkzk[k]/(p0'*Ap); */
-		curcellinn_add(ak+k, p0, Ap, stream);
+		curcellinn_add(ak+k, p0, Ap, stream, &cg_data.part);
 		ctoc("inn");
 		div_do<<<1, 1, 0, stream>>>(ak+k, rkzk+k, rzmin);
 		/*x0=x0+ak[k]*p0 */
@@ -199,7 +202,7 @@ static int pcg_do(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 		/*Stop CG when 1)max iterations reached or 2)residual is below cgthres (>0), which ever is higher.*/
 		if(((kover||k+1==maxiter)&&(cgthres<=0||diff[k]<cgthres))||kover>=3){
 			curcelladd(r0, Ap, ak+k, -1, stream);
-			pcg_residual(&diff[k+1], NULL, rr0, r0, 1, stream);
+			pcg_residual(&diff[k+1], NULL, rr0, r0, 1, stream, &cg_data.part);
 			kres=k+1;
 			ctoc("add");
 			ctoc_final("CG final %d", k, maxiter);
@@ -214,7 +217,7 @@ static int pcg_do(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 		}
 		ctoc("Mul");
 		/*rkzk[k+1]=r0'*z0 for next step*/
-		curcellinn_add(rkzk+k+1, r0, z0, stream);
+		curcellinn_add(rkzk+k+1, r0, z0, stream, &cg_data.part);
 		ctoc("add");
 		/*bk=rkzk[k+1]/rkzk[k];*/
 		div_assign_do<<<1, 1, 0, stream>>>(bk, rkzk+k+1, rkzk+k);
@@ -239,29 +242,17 @@ static int pcg_do(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 */
 class pcg_graph_t{
 public:
-	const void* key[4];//pointers of x0, b, Amul, and Mmul.
-	int warm;
-	int maxiter;
+	std::vector<long> key;//arguments the graph was captured with (see pcg_graph_key())
 	int ncall;//number of calls with this key
 	int kres;//index of the final residual
 	stream_t stream;
-	cudaEvent_t fork;
-	cudaEvent_t join;
-	cudaGraphExec_t exec;
-	pcg_graph_t():key{0,0,0,0}, warm(0), maxiter(0), ncall(0), kres(0), stream(1), exec(0){
-		DO(cudaEventCreateWithFlags(&fork, cudaEventDisableTiming));
-		DO(cudaEventCreateWithFlags(&join, cudaEventDisableTiming));
+	cuevent_t fork;
+	cuevent_t join;
+	cugraph_t exec;
+	pcg_graph_t():ncall(0), kres(0), stream(1){
 	}
 	void reset(){
-		if(exec){
-			DO(cudaGraphExecDestroy(exec));
-			exec=0;
-		}
-	}
-	~pcg_graph_t(){
-		reset();
-		cudaEventDestroy(fork);
-		cudaEventDestroy(join);
+		exec.reset();
 	}
 };
 #endif
@@ -277,11 +268,18 @@ void pcg_graph_free(void* graph){
 }
 #if CUDART_VERSION >= 11040
 /**
-   First pointer of a curcell, to identify it.
+   Append to key what the kernels of a captured graph use of a curcell: the
+   device array of block pointers (pm(), updated first if a block changed) and
+   the pointer and size of each block.
 */
-static const void* curcell_ptr(const curcell& A){
-	if(A.M()) return A.M()();
-	return A.N()?(const void*)A[0]():(const void*)0;
+static void pcg_graph_key(std::vector<long>& key, const curcell& A, cudaStream_t stream){
+	key.push_back((long)A.pm(stream));
+	key.push_back(A.N());
+	for(long i=0; i<A.N(); i++){
+		key.push_back((long)A[i]());
+		key.push_back(A[i].Nx());
+		key.push_back(A[i].Ny());
+	}
 }
 /**
    Run pcg_do() through a CUDA graph: directly at the first call with a set of
@@ -291,34 +289,35 @@ static const void* curcell_ptr(const curcell& A){
 */
 static int pcg_graph_run(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 	const curcell& b, cgtmp_t& cg_data, int warm, int maxiter, stream_t& stream){
-	const void* key[4]={curcell_ptr(x0), curcell_ptr(b), (void*)Amul, (void*)Mmul};
+	//The caller stream: the graph shares its sparse work buffer, so it must stay the one ordered with the graph.
+	std::vector<long> key={(long)Amul, (long)Mmul, warm, maxiter, (long)(cudaStream_t)stream};
+	pcg_graph_key(key, x0, stream);
+	pcg_graph_key(key, b, stream);
 	pcg_graph_t* g=(pcg_graph_t*)cg_data.graph;
 	if(!g){
 		g=new pcg_graph_t;
 		cg_data.graph=g;
 	}
-	if(memcmp(key, g->key, sizeof(key))||warm!=g->warm||maxiter!=g->maxiter){
+	if(key!=g->key){
 		g->reset();
-		memcpy(g->key, key, sizeof(key));
-		g->warm=warm;
-		g->maxiter=maxiter;
+		g->key.swap(key);
 		g->ncall=0;
 	}
 	g->ncall++;
-	if(!g->exec&&g->ncall==1) return -1;//run directly to allocate the work arrays
-	DO(cudaEventRecord(g->fork, stream));
-	DO(cudaStreamWaitEvent(g->stream, g->fork, 0));
-	if(!g->exec){
-		cudaGraph_t graph;
-		DO(cudaStreamBeginCapture(g->stream, cudaStreamCaptureModeThreadLocal));
+	if(!g->exec.ready()&&g->ncall==1) return -1;//run directly to allocate the work arrays
+	g->fork.record(stream);
+	g->fork.wait(g->stream);
+	if(!g->exec.ready()){
+		//The direct call (same stream, as it is in the key) sized the buffer of the sparse products, which
+		//cannot grow during the capture. The graph runs ordered with stream by fork and join, never concurrently.
+		g->stream.sparse_share(stream);
+		g->exec.begin(g->stream);
 		g->kres=pcg_do(x0, Amul, Mmul, b, cg_data, warm, maxiter, g->stream, -1);
-		DO(cudaStreamEndCapture(g->stream, &graph));
-		DO(cudaGraphInstantiateWithFlags(&g->exec, graph, 0));
-		DO(cudaGraphDestroy(graph));
+		g->exec.end(g->stream);
 	}
-	DO(cudaGraphLaunch(g->exec, g->stream));
-	DO(cudaEventRecord(g->join, g->stream));
-	DO(cudaStreamWaitEvent(stream, g->join, 0));
+	g->exec.launch(g->stream);
+	g->join.record(g->stream);
+	g->join.wait(stream);
 	return g->kres;
 }
 #endif
@@ -349,10 +348,14 @@ static int pcg_graph_run(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
    When cg_data.use_graph is set and cgthres<=0, the first call with a set of
    arguments runs directly (allocating the work arrays of the operators), the
    second captures the call in a CUDA graph, and later calls with the same
-   arguments (pointers of x0 and b, operators, stream, warm, maxiter) replay
-   it, which removes the launch overhead of the many small kernels (e.g., in
-   MVM assembly). The operators must then keep their work arrays and only
-   use stream operations. The result is the same as without the graph.
+   arguments (operators, warm, maxiter, stream, and the block pointers and
+   sizes of x0 and b) replay
+   it, which removes the launch overhead of the many small kernels (in MVM
+   assembly and in tomography and DM fitting at each step, where it matters
+   most in WSL, whose kernel launches are slow). The operators must then keep
+   their work arrays and only use stream operations, and drop the graph
+   (cusolve_cg::graph_reset()) when they change otherwise than in the values
+   of their arrays. The result is the same as without the graph.
    @return Normalized residual after the last iteration.
 */
 Real pcg(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
@@ -372,7 +375,7 @@ Real pcg(curcell& x0, cusolve_cg* Amul, cusolve_cgpre* Mmul,
 	int kres=-1;
 #if CUDART_VERSION >= 11040
 	//The reductions allocate in the stream order (memory nodes in graphs since CUDA 11.4).
-	if(cg_data.use_graph&&cgthres<=0&&!NULL_STREAM&&stream_ordered_alloc()){
+	if(cg_data.use_graph&&cgthres<=0&&!NULL_STREAM&&has_stream_ordered_alloc()){
 		kres=pcg_graph_run(x0, Amul, Mmul, b, cg_data, warm, maxiter, stream);
 	}
 #endif

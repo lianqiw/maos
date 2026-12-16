@@ -182,6 +182,9 @@ void curecon_t::init_fit(const parms_t* parms, recon_t* recon){
 			break;
 		case ALG_CG:
 			FL=dynamic_cast<cusolve_l*>(FR);
+			if(cusolve_cg* FLcg=dynamic_cast<cusolve_cg*>(FR)){
+				FLcg->set_graph(1);//as for tomography
+			}
 			break;
 		case ALG_SVD:
 			FL=new cusolve_mvm(recon->fit->FL.MI);
@@ -225,6 +228,8 @@ void curecon_t::init_tomo(const parms_t*parms, recon_t*recon){
 			break;
 		case ALG_CG:
 			RL=dynamic_cast<cusolve_cg*>(RR);
+			//Replay the CG iterations as a CUDA graph (see pcg()): one launch instead of a few hundred small ones per step.
+			(dynamic_cast<cusolve_cg*>(RR))->set_graph(1);
 			if(parms->tomo.precond==PCG_FD){
 				if(parms->tomo.square){
 					(dynamic_cast<cusolve_cg*>(RR))->precond=new cufdpcg_t(recon->fdpcg, grid->npsr, grid->xnx, grid->xny);
@@ -379,7 +384,8 @@ void curecon_t::reset_runtime(){
    @return The CG residual.
 */
 Real curecon_t::tomo(dcell** _opdr, dcell** _gngsmvst, const dcell* _gradin, Real gngsscale){
-	cp2gpu(gradin, _gradin);
+	//in cgstream, not the legacy stream 0, which waits for the work queued in all the other streams (e.g., WFS of this step).
+	cp2gpu(gradin, _gradin, cgstream);
 
 	RR->R(tomo_rhs, 0, gradin, 1, cgstream);
 	Real cgres=RL->solve(opdr, tomo_rhs, cgstream);
@@ -418,7 +424,7 @@ void curecon_t::copy_opdr(){
 */
 Real curecon_t::fit(dcell** _dmrecon, dcell* _opdr){
 	if(_opdr){
-		cp2gpu(opdr_vec, _opdr);
+		cp2gpu(opdr_vec, _opdr, cgstream);
 	}
 
 	FR->R(fit_rhs, 0, opdr, 1, cgstream);
@@ -439,10 +445,10 @@ Real curecon_t::fit(dcell** _dmrecon, dcell* _opdr){
 */
 Real curecon_t::moao_recon(dcell* _dmrecon, dcell* _opdr){
 	if(_dmrecon){
-		cp2gpu(dmrecon_vec, _dmrecon);
+		cp2gpu(dmrecon_vec, _dmrecon, cgstream);
 	}
 	if(_opdr){
-		cp2gpu(opdr_vec, _opdr);
+		cp2gpu(opdr_vec, _opdr, cgstream);
 	}
 	curcell dmin=dmrecon;
 	if(amod){
@@ -519,7 +525,7 @@ void curecon_t::moao_filter(dcell* _dm_wfs, dcell* _dm_evl){
    @param[in] _gradin Gradients.
 */
 void curecon_t::mvm(dcell** _dmerr, dcell* _gradin){
-	cp2gpu(gradin, _gradin);
+	cp2gpu(gradin, _gradin, cgstream);
 	MVM->solve(dmrecon, gradin, cgstream);
 	cp2cpu(_dmerr, dmrecon_vec, cgstream);
 	cgstream.sync();

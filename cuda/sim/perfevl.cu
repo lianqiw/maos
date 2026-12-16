@@ -28,31 +28,29 @@ extern "C"{
 #if  defined(__cplusplus) && !USE_CPP
 }
 #endif
-#undef TIMING
-#define TIMING 0
-#if !TIMING
-#undef TIC
-#undef tic
-#undef toc
-#define TIC
-#define tic
-#define ctoc(A)
+#define TIMING_EVL 0 /*1: time the steps of the evaluation*/
+#if TIMING_EVL
+#define TIC_evl TIC
+#define tic_evl tic
+#define ctoc_evl(A) toc2(A)
 #else
-#define ctoc(A) toc2(A)
+#define TIC_evl
+#define tic_evl
+#define ctoc_evl(A)
 #endif
 /*Inner products: those of ptt_inn() (or ngsmod_inn() for split tomography with
   more NGS modes) in cc[0-6], followed by those of mod_inn() for evl.rmax>1 in cc[7-].*/
 #define PERFEVL_WFE_GPU(cc,ccb)						\
     if(!parms->evl.split || recon->ngsmod->nmod==2){			\
 	evl->ptt_inn(cc, iopdevl()); \
-	DO(cudaMemcpyAsync(ccb, cc, 4*sizeof(Real), D2H, stream)); \
+	cu_d2h(ccb, cc, 4, stream); \
     }else{					\
 	evl->ngsmod_inn(cc, iopdevl()); \
-	DO(cudaMemcpyAsync(ccb, cc, 7*sizeof(Real), D2H, stream)); \
+	cu_d2h(ccb, cc, 7, stream); \
     }\
     if(parms->evl.nmod!=3){\
 	evl->mod_inn((cc)+7, iopdevl());\
-	DO(cudaMemcpyAsync((ccb)+7, (cc)+7, (1+parms->evl.nmod)*sizeof(Real), D2H, stream)); \
+	cu_d2h((ccb)+7, (cc)+7, 1+parms->evl.nmod, stream); \
     }
 
 #define PERFEVL_WFE_CPU(ans, pclep, pclmp, cleNGSmp, ccb)		\
@@ -185,7 +183,7 @@ void gpu_perfevl_ol(sim_t* simu){
    @return Always NULL.
 */
 void* gpu_perfevl_queue(thread_t* info){
-	TIC;tic;
+	TIC_evl;tic_evl;
 	sim_t* simu=(sim_t*)info->data;
 	const parms_t* parms=simu->parms;
 	const aper_t* aper=simu->aper;
@@ -238,7 +236,7 @@ void* gpu_perfevl_queue(thread_t* info){
 			draw_opdamp_gpu("Evlol", aper->locs, iopdevl, stream, aper->amp1, 0,
 				"Science Open Loop OPD", "x (m)", "y (m)", "OL %d", ievl);
 		}
-		PERFEVL_WFE_GPU(cuglobal->perf.cc_ol[ievl](), cuglobal->perf.ccb_ol[ievl]);
+		PERFEVL_WFE_GPU(cuglobal->perf.cc_ol[ievl](), cuglobal->perf.ccb_ol[ievl]());
 		if((parms->evl.psfmean||parms->evl.cov||parms->evl.opdmean)
 			&&isim>=parms->evl.psfisim
 			&&((parms->evl.psfol==1&&ievl==parms->evl.indoa)
@@ -298,7 +296,7 @@ void* gpu_perfevl_queue(thread_t* info){
 			draw_opdamp_gpu("Evlcl", aper->locs, iopdevl, stream, aper->amp1, 0,
 				"Science Closed loop OPD", "x (m)", "y (m)", "CL %d", ievl);
 		}
-		PERFEVL_WFE_GPU(cuglobal->perf.cc_cl[ievl](), cuglobal->perf.ccb_cl[ievl]);
+		PERFEVL_WFE_GPU(cuglobal->perf.cc_cl[ievl](), cuglobal->perf.ccb_cl[ievl]());
 		if(do_psf_cov&&(parms->evl.psf->p[ievl]&1)){//also do normal psf
 			evl->ptt_coeff(cuglobal->perf.coeff[ievl](), cuglobal->perf.cc_cl[ievl]());
 			if(parms->evl.pttr->p[ievl]){
@@ -345,7 +343,7 @@ void* gpu_perfevl_queue(thread_t* info){
 			}
 		}
 		//info("thread %ld gpu %d ievl %d queued\n", thread_id(), cudata->igpu, ievl);
-		ctoc("queued");
+		ctoc_evl("queued");
 	}//for ievl
 	return NULL;
 }
@@ -358,7 +356,7 @@ void* gpu_perfevl_queue(thread_t* info){
    @return Always NULL.
 */
 void* gpu_perfevl_sync(thread_t* info){
-	TIC;tic;
+	TIC_evl;tic_evl;
 	sim_t* simu=(sim_t*)info->data;
 	const parms_t* parms=simu->parms;
 	const int isim=simu->perfisim;
@@ -377,8 +375,8 @@ void* gpu_perfevl_sync(thread_t* info){
 		real* pclep=PCOL(simu->clep->p[ievl], isim);
 		for(int iredo=0; ; iredo++){
 			CUDA_SYNC_STREAM;
-			PERFEVL_WFE_CPU(ans1, polep, polmp, simu->oleNGSmp, cuglobal->perf.ccb_ol[ievl]);
-			PERFEVL_WFE_CPU(ans2, pclep, pclmp, simu->cleNGSmp, cuglobal->perf.ccb_cl[ievl]);
+			PERFEVL_WFE_CPU(ans1, polep, polmp, simu->oleNGSmp, cuglobal->perf.ccb_ol[ievl]());
+			PERFEVL_WFE_CPU(ans2, pclep, pclmp, simu->cleNGSmp, cuglobal->perf.ccb_cl[ievl]());
 			if(!ans1&&!ans2) break;
 			if(iredo>2){
 				error("Step %5d: Perfevl fails, quit after %d redos\n", isim, iredo);
@@ -393,7 +391,7 @@ void* gpu_perfevl_sync(thread_t* info){
 		}
 		//info("thread %ld gpu %d ievl %d end\n", thread_id(), cudata->igpu, ievl);
 	}//for ievl
-	ctoc("gpu_perfevl_sync");
+	ctoc_evl("gpu_perfevl_sync");
 	return NULL;
 }
 
@@ -425,11 +423,10 @@ OMP_TASK_FOR(4)
 			}
 			if(parms->evl.pttr->p[ievl]){
 				evl->ptt_inn(cuglobal->perf.cc_cl[ievl](), iopdevl());
-				DO(cudaMemcpyAsync(cuglobal->perf.ccb_cl[ievl], cuglobal->perf.cc_cl[ievl](),
-					4*sizeof(Real), D2H, stream));
+				cu_d2h(cuglobal->perf.ccb_cl[ievl](), cuglobal->perf.cc_cl[ievl](), 4, stream);
 				CUDA_SYNC_STREAM;
 				real ptt[3]={0,0,0};
-				evl->ptt_post(NULL, ptt, cuglobal->perf.ccb_cl[ievl]);
+				evl->ptt_post(NULL, ptt, cuglobal->perf.ccb_cl[ievl]());
 				curaddptt(iopdevl, locs(), -ptt[0], -ptt[1], -ptt[2], stream);
 			}
 			if(parms->evl.cov || parms->evl.opdmean){
@@ -584,7 +581,7 @@ void gpu_perfevl_save(sim_t* simu){
 				for(int im=0; im<NGPU; im++){
 					gpu_set(im);
 					cp2cpu(&temp2, cudata->perf.opdcovol, 0);
-					cudaStreamSynchronize(0);
+					cu_sync(0);
 					X(add)(&temp, 1, temp2, scaleol);
 				}
 				zfarr_push(simu->save->evlopdcovol, isim, temp);
@@ -597,7 +594,7 @@ void gpu_perfevl_save(sim_t* simu){
 				for(int im=0; im<NGPU; im++){
 					gpu_set(im);
 					cp2cpu(&temp2, cudata->perf.opdmeanol, 0);
-					cudaStreamSynchronize(0);
+					cu_sync(0);
 					X(add)(&temp, 1, temp2, scaleol);
 				}
 				zfarr_push(simu->save->evlopdmeanol, isim, temp);

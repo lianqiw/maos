@@ -31,8 +31,8 @@
 */
 __global__ void add_ptt_do(Real* restrict opd, Real(*restrict loc)[2],
 	int n, Real pis, Real tx, Real ty){
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		opd[i]+=pis+loc[i][0]*tx+loc[i][1]*ty;
 	}
 }
@@ -53,8 +53,8 @@ __global__ void add_ptt_do(Real* restrict opd, Real(*restrict loc)[2],
 	pis*=ptt[0];
 	tx*=ptt[1];
 	ty*=ptt[2];
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		opd[i]+=pis+loc[i][0]*tx+loc[i][1]*ty;
 	}
 }
@@ -70,8 +70,8 @@ __global__ void add_ptt_do(Real* restrict opd, Real(*restrict loc)[2],
 */
 __global__ void add_focus_do(Real* restrict opd, Real(*restrict loc)[2],
 	int n, Real focus, Real ox, Real oy){
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		opd[i]+=((loc[i][0]-ox)*(loc[i][0]-ox)+(loc[i][1]-oy)*(loc[i][1]-oy))*focus;
 	}
 }
@@ -103,8 +103,8 @@ __global__ void add_ngsmod_do(Real* restrict opd, Real(*restrict loc)[2], int n,
 	Real astig1, Real astig2, Real focus,
 	Real thetax, Real thetay, Real scale, Real ht, Real alpha
 ){
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		Real x=loc[i][0];
 		Real y=loc[i][1];
 		Real xy=x*y;
@@ -133,8 +133,8 @@ __global__ void add_ngsmod_do(Real* restrict opd, Real(*restrict loc)[2], int n,
 */
 __global__ void addcabs2_do(Real* restrict a, Real alpha,
 	const Comp* restrict b, Real beta, int n){
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		a[i]=a[i]*alpha+CABS2(b[i])*beta;
 	}
 }
@@ -148,48 +148,49 @@ __global__ void addcabs2_do(Real* restrict a, Real alpha,
 */
 __global__ void addcabs2_do(Real *restrict a, 
 	const Comp *restrict b, Real beta, int n){
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		a[i]+=+CABS2(b[i])*beta;
 	}
 }
 /*reduction routines*/
 
 /**
-   Partial reduction: part[blockIdx.x]=sum of the elements of a handled by
-   the block, in double precision. reduce_add_do() adds the partials in a fixed
+   Partial reduction: part[bid_x()]=sum of the elements of a handled by
+   the block, in Acc precision. reduce_add_do() adds the partials in a fixed
    order, so that the result does not change between runs (unlike atomicAdd).
-   Needs blockDim.x*sizeof(double) dynamic shared memory with blockDim.x a
+   Needs bdim_x()*sizeof(Acc) dynamic shared memory with bdim_x() a
    power of 2; see sum_wrap().
 
    @param[out] part Partial sum of each block in device memory.
    @param[in] a Input array of length n.
    @param[in] n Number of elements.
 */
-__global__ void sum_do(double* restrict part, const Real* a, const int n){
-	extern __shared__ double sbd[];
-	sbd[threadIdx.x]=0;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
-		sbd[threadIdx.x]+=a[i];
+__global__ void sum_do(Acc* restrict part, const Real* a, const int n){
+	extern __shared__ Acc sbd[];
+	Acc s=0;//accumulate in a register
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=bdim_x()*gdim_x()){
+		s+=a[i];
 	}
+	sbd[tid_x()]=s;
 	/*
 	  Was using step for above loop. Some threads may proceed faster and
 	  replaces step with new value, thus corrfsming the computation.
 	 */
-	for(int step=(blockDim.x>>1);step>0;step>>=1){
+	for(int step=(bdim_x()>>1);step>0;step>>=1){
 		__syncthreads();
-		if(threadIdx.x<step){
-			sbd[threadIdx.x]+=sbd[threadIdx.x+step];
+		if(tid_x()<step){
+			sbd[tid_x()]+=sbd[tid_x()+step];
 		}
 	}
-	if(threadIdx.x==0){
-		part[blockIdx.x]=sbd[0];
+	if(tid_x()==0){
+		part[bid_x()]=sbd[0];
 	}
 }
 /**
-  Partial reduction as sum_do(), in double precision with warp shuffle: each
+  Partial reduction as sum_do(), in Acc precision with warp shuffle: each
   warp reduces with warp shuffle, then the first warp reduces the partial sums
-  of the warps. Requires blockDim.x to be a multiple of WRAP_SIZE and at most
+  of the warps. Requires bdim_x() to be a multiple of WRAP_SIZE and at most
   WRAP_SIZE*WRAP_SIZE (DIM_REDUCE is used by sum2_wrap()). Uses static shared
   memory.
 
@@ -197,16 +198,16 @@ __global__ void sum_do(double* restrict part, const Real* a, const int n){
   @param[in] a Input array of length n.
   @param[in] n Number of elements.
 */
-__global__ void sum2_do(double* restrict part, const Real* a, const int n){
-	typedef double sumtype;//use double to reduce truncation errors
+__global__ void sum2_do(Acc* restrict part, const Real* a, const int n){
+	typedef Acc sumtype;//use Acc to reduce truncation errors
 	__shared__ sumtype ssb[WRAP_SIZE];
-	const int idx=threadIdx.x;
+	const int idx=tid_x();
 	const int wrap=idx/WRAP_SIZE; //which wrap
 	const int jdx=(WRAP_SIZE-1)&idx;//index within this wrap
-	const int nwrap=blockDim.x/WRAP_SIZE;
+	const int nwrap=bdim_x()/WRAP_SIZE;
 	sumtype sum=0;
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+idx; i<n; i+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+idx; i<n; i+=step){
 		sum+=a[i];
 	}
 	//reduce within each wrap
@@ -223,7 +224,7 @@ __global__ void sum2_do(double* restrict part, const Real* a, const int n){
 			sum+=__shfl_down_sync(0xffffffffu, sum, offset);
 		}
 		if(jdx==0){
-			part[blockIdx.x]=sum;
+			part[bid_x()]=sum;
 		}
 	}
 }
@@ -231,7 +232,7 @@ __global__ void sum2_do(double* restrict part, const Real* a, const int n){
 /**
    Reduction: *res=max(*res, max(a)). Values below 0 are ignored since the
    per-thread maximum starts at 0. *res must be initialized by the caller.
-   Needs blockDim.x*sizeof(Real) dynamic shared memory with blockDim.x a power
+   Needs bdim_x()*sizeof(Real) dynamic shared memory with bdim_x() a power
    of 2; see max_wrap().
 
    @param[in,out] res Result in device memory, updated.
@@ -240,26 +241,26 @@ __global__ void sum2_do(double* restrict part, const Real* a, const int n){
 */
 __global__ void max_do(Real* restrict res, const Real* a, const int n){
 	extern __shared__ Real sb[];
-	sb[threadIdx.x]=0;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
-		if(sb[threadIdx.x]<a[i]) sb[threadIdx.x]=a[i];
+	sb[tid_x()]=0;
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=bdim_x()*gdim_x()){
+		if(sb[tid_x()]<a[i]) sb[tid_x()]=a[i];
 	}
-	for(int step=(blockDim.x>>1);step>0;step>>=1){
+	for(int step=(bdim_x()>>1);step>0;step>>=1){
 		__syncthreads();
-		if(threadIdx.x<step){
-			if(sb[threadIdx.x]<sb[threadIdx.x+step]){
-				sb[threadIdx.x]=sb[threadIdx.x+step];
+		if(tid_x()<step){
+			if(sb[tid_x()]<sb[tid_x()+step]){
+				sb[tid_x()]=sb[tid_x()+step];
 			}
 		}
 	}
-	if(threadIdx.x==0){
+	if(tid_x()==0){
 		atomicMax(res, sb[0]);
 	}
 }
 
 /**
    Reduction: *res=max(*res, max(abs(a))). *res must be initialized by the
-   caller. Needs blockDim.x*sizeof(Real) dynamic shared memory with blockDim.x a
+   caller. Needs bdim_x()*sizeof(Real) dynamic shared memory with bdim_x() a
    power of 2; see maxabs_wrap().
 
    @param[in,out] res Result in device memory, updated.
@@ -268,26 +269,26 @@ __global__ void max_do(Real* restrict res, const Real* a, const int n){
 */
 __global__ void maxabs_do(Real* restrict res, const Real* a, const int n){
 	extern __shared__ Real sb[];
-	sb[threadIdx.x]=0;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
-		if(sb[threadIdx.x]<Z(fabs)(a[i])) sb[threadIdx.x]=Z(fabs)(a[i]);
+	sb[tid_x()]=0;
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=bdim_x()*gdim_x()){
+		if(sb[tid_x()]<Z(fabs)(a[i])) sb[tid_x()]=Z(fabs)(a[i]);
 	}
-	for(int step=(blockDim.x>>1);step>0;step>>=1){
+	for(int step=(bdim_x()>>1);step>0;step>>=1){
 		__syncthreads();
-		if(threadIdx.x<step){
-			if(sb[threadIdx.x]<sb[threadIdx.x+step]){
-				sb[threadIdx.x]=sb[threadIdx.x+step];
+		if(tid_x()<step){
+			if(sb[tid_x()]<sb[tid_x()+step]){
+				sb[tid_x()]=sb[tid_x()+step];
 			}
 		}
 	}
-	if(threadIdx.x==0){
+	if(tid_x()==0){
 		atomicMax(res, sb[0]);
 	}
 }
 /**
-   Partial reduction: part[blockIdx.x]=sum of a.*b over the elements handled
-   by the block, in double precision; see sum_do() and inn_wrap(). Needs
-   blockDim.x*sizeof(double) dynamic shared memory with blockDim.x a power of
+   Partial reduction: part[bid_x()]=sum of a.*b over the elements handled
+   by the block, in Acc precision; see sum_do() and inn_wrap(). Needs
+   bdim_x()*sizeof(Acc) dynamic shared memory with bdim_x() a power of
    2.
 
    @param[out] part Partial sum of each block in device memory.
@@ -295,49 +296,50 @@ __global__ void maxabs_do(Real* restrict res, const Real* a, const int n){
    @param[in] b Second array of length n.
    @param[in] n Number of elements.
 */
-__global__ void inn_do(double* part, const Real* a, const Real* b, const int n){
-	extern __shared__ double sbd[];
-	sbd[threadIdx.x]=0;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
-		sbd[threadIdx.x]+=a[i]*b[i];
+__global__ void inn_do(Acc* part, const Real* a, const Real* b, const int n){
+	extern __shared__ Acc sbd[];
+	Acc s=0;//accumulate in a register
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=bdim_x()*gdim_x()){
+		s+=a[i]*b[i];
 	}
-	for(int step=(blockDim.x>>1);step>0;step>>=1){
+	sbd[tid_x()]=s;
+	for(int step=(bdim_x()>>1);step>0;step>>=1){
 		__syncthreads();
-		if(threadIdx.x<step){
-			sbd[threadIdx.x]+=sbd[threadIdx.x+step];
+		if(tid_x()<step){
+			sbd[tid_x()]+=sbd[tid_x()+step];
 		}
 	}
-	if(threadIdx.x==0){
-		part[blockIdx.x]=sbd[0];
+	if(tid_x()==0){
+		part[bid_x()]=sbd[0];
 	}
 }
 /**
    Add the partial sums of blocks in a fixed order: res[k]+=sum_j part[k*npart+j]
-   for k=blockIdx.x (nv blocks), in double precision. Each thread adds a fixed
+   for k=bid_x() (nv blocks), in Acc precision. Each thread adds a fixed
    subset in order, then a tree reduction combines the threads, so that the
-   result does not change between runs. Needs blockDim.x*sizeof(double) dynamic
-   shared memory with blockDim.x a power of 2.
+   result does not change between runs. Needs bdim_x()*sizeof(Acc) dynamic
+   shared memory with bdim_x() a power of 2.
 
    @param[in,out] res Results (nv elements) in device memory, accumulated into.
    @param[in] part Partial sums, npart for each result.
    @param[in] npart Number of partial sums of each result.
 */
-__global__ void reduce_add_do(Real* res, const double* part, int npart){
-	extern __shared__ double sbd[];
-	const double* p=part+blockIdx.x*npart;
-	double s=0;
-	for(int j=threadIdx.x; j<npart; j+=blockDim.x){
+__global__ void reduce_add_do(Real* res, const Acc* part, int npart){
+	extern __shared__ Acc sbd[];
+	const Acc* p=part+bid_x()*npart;
+	Acc s=0;
+	for(int j=tid_x(); j<npart; j+=bdim_x()){
 		s+=p[j];
 	}
-	sbd[threadIdx.x]=s;
-	for(int step=(blockDim.x>>1);step>0;step>>=1){
+	sbd[tid_x()]=s;
+	for(int step=(bdim_x()>>1);step>0;step>>=1){
 		__syncthreads();
-		if(threadIdx.x<step){
-			sbd[threadIdx.x]+=sbd[threadIdx.x+step];
+		if(tid_x()<step){
+			sbd[tid_x()]+=sbd[tid_x()+step];
 		}
 	}
-	if(threadIdx.x==0){
-		res[blockIdx.x]+=(Real)sbd[0];
+	if(tid_x()==0){
+		res[bid_x()]+=(Real)sbd[0];
 	}
 }
 /**
@@ -348,8 +350,8 @@ __global__ void reduce_add_do(Real* res, const double* part, int npart){
    @param[in] nx Number of elements.
 */
 __global__ void embed_do(Comp* out, Real* in, int nx){
-	const int step=blockDim.x*gridDim.x;
-	for(int ix=blockIdx.x*blockDim.x+threadIdx.x; ix<nx; ix+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int ix=bid_x()*bdim_x()+tid_x(); ix<nx; ix+=step){
 		out[ix].x=in[ix];
 		out[ix].y=0;
 	}
@@ -362,8 +364,8 @@ __global__ void embed_do(Comp* out, Real* in, int nx){
    @param[in] nx Number of elements.
 */
 __global__ void extract_do(Real* out, Comp* in, int nx){
-	const int step=blockDim.x*gridDim.x;
-	for(int ix=blockIdx.x*blockDim.x+threadIdx.x; ix<nx; ix+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int ix=bid_x()*bdim_x()+tid_x(); ix<nx; ix+=step){
 		out[ix]=Z(cuCreal)(in[ix]);
 	}
 }
@@ -376,8 +378,8 @@ __global__ void extract_do(Real* out, Comp* in, int nx){
    @param[in] nx Number of elements.
 */
 __global__ void perm_f_do(Comp* restrict out, const Comp* restrict in, int* restrict perm, int nx){
-	const int step=blockDim.x*gridDim.x;
-	for(int ix=blockIdx.x*blockDim.x+threadIdx.x; ix<nx; ix+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int ix=bid_x()*bdim_x()+tid_x(); ix<nx; ix+=step){
 		out[ix]=in[perm[ix]];
 	}
 }
@@ -390,8 +392,8 @@ __global__ void perm_f_do(Comp* restrict out, const Comp* restrict in, int* rest
    @param[in] nx Number of elements.
 */
 __global__ void perm_i_do(Comp* restrict out, const Comp* restrict in, int* restrict perm, int nx){
-	const int step=blockDim.x*gridDim.x;
-	for(int ix=blockIdx.x*blockDim.x+threadIdx.x; ix<nx; ix+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int ix=bid_x()*bdim_x()+tid_x(); ix<nx; ix+=step){
 		out[perm[ix]]=in[ix];
 	}
 }
@@ -404,8 +406,8 @@ __global__ void perm_i_do(Comp* restrict out, const Comp* restrict in, int* rest
    @param[in] nx Number of elements.
 */
 __global__ void perm_f_do(Real* restrict out, const Real* restrict in, int* restrict perm, int nx){
-	const int step=blockDim.x*gridDim.x;
-	for(int ix=blockIdx.x*blockDim.x+threadIdx.x; ix<nx; ix+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int ix=bid_x()*bdim_x()+tid_x(); ix<nx; ix+=step){
 		out[ix]=in[perm[ix]];
 	}
 }
@@ -418,8 +420,8 @@ __global__ void perm_f_do(Real* restrict out, const Real* restrict in, int* rest
    @param[in] nx Number of elements.
 */
 __global__ void perm_i_do(Real* restrict out, const Real* restrict in, int* restrict perm, int nx){
-	const int step=blockDim.x*gridDim.x;
-	for(int ix=blockIdx.x*blockDim.x+threadIdx.x; ix<nx; ix+=step){
+	const int step=bdim_x()*gdim_x();
+	for(int ix=bid_x()*bdim_x()+tid_x(); ix<nx; ix+=step){
 		out[perm[ix]]=in[ix];
 	}
 }
@@ -440,7 +442,7 @@ __global__ void embed_wvf_do(Comp* restrict wvf,
 	const Real* restrict opd, const Real* restrict amp,
 	const int* embed, const int nloc, const Real wvl){
 	const Real pi2l=2.f*M_PI/wvl;
-	for(int ix=threadIdx.x+blockDim.x*blockIdx.x; ix<nloc; ix+=blockDim.x*gridDim.x){
+	for(int ix=tid_x()+bdim_x()*bid_x(); ix<nloc; ix+=bdim_x()*gdim_x()){
 		Real s, c;
 		Z(sincos)(pi2l*opd[ix], &s, &c);
 		wvf[embed[ix]].x=amp[ix]*c;
@@ -466,8 +468,8 @@ __global__ void corner2center_do(Comp* restrict out, int noutx, int nouty,
 	nx=MIN(ninx, noutx)>>1;
 	int noutx2=noutx>>1;
 	int nouty2=nouty>>1;
-	for(int iy=threadIdx.y+blockDim.y*blockIdx.y; iy<ny; iy+=blockDim.y*gridDim.y){
-		for(int ix=threadIdx.x+blockDim.x*blockIdx.x; ix<nx; ix+=blockDim.x*gridDim.x){
+	for(int iy=tid_y()+bdim_y()*bid_y(); iy<ny; iy+=bdim_y()*gdim_y()){
+		for(int ix=tid_x()+bdim_x()*bid_x(); ix<nx; ix+=bdim_x()*gdim_x()){
 			out[(iy+nouty2)*noutx+(ix+noutx2)]=in[iy*ninx+ix];
 			out[(iy+nouty2)*noutx+(noutx2-1-ix)]=in[iy*ninx+(ninx-1-ix)];
 			out[(nouty2-1-iy)*noutx+(noutx2-1-ix)]=in[(niny-1-iy)*ninx+(ninx-1-ix)];
@@ -493,8 +495,8 @@ __global__ void corner2center_abs2_do(Real* restrict out, int noutx, int nouty,
 	nx=MIN(ninx, noutx)>>1;
 	int noutx2=noutx>>1;
 	int nouty2=nouty>>1;
-	for(int iy=threadIdx.y+blockDim.y*blockIdx.y; iy<ny; iy+=blockDim.y*gridDim.y){
-		for(int ix=threadIdx.x+blockDim.x*blockIdx.x; ix<nx; ix+=blockDim.x*gridDim.x){
+	for(int iy=tid_y()+bdim_y()*bid_y(); iy<ny; iy+=bdim_y()*gdim_y()){
+		for(int ix=tid_x()+bdim_x()*bid_x(); ix<nx; ix+=bdim_x()*gdim_x()){
 			out[(iy+nouty2)*noutx+(ix+noutx2)]+=CABS2(in[iy*ninx+ix]);
 			out[(iy+nouty2)*noutx+(noutx2-1-ix)]+=CABS2(in[iy*ninx+(ninx-1-ix)]);
 			out[(nouty2-1-iy)*noutx+(noutx2-1-ix)]+=CABS2(in[(niny-1-iy)*ninx+(ninx-1-ix)]);
@@ -514,8 +516,8 @@ __global__ void corner2center_abs2_do(Real* restrict out, int noutx, int nouty,
 __global__ void fftshift_do(Comp* wvf, const int nx, const int ny){
 	int nx2=nx>>1;
 	int ny2=ny>>1;
-	for(int iy=threadIdx.y+blockDim.y*blockIdx.y; iy<ny2; iy+=blockDim.y*gridDim.y){
-		for(int ix=threadIdx.x+blockDim.x*blockIdx.x; ix<nx2; ix+=blockDim.x*gridDim.x){
+	for(int iy=tid_y()+bdim_y()*bid_y(); iy<ny2; iy+=bdim_y()*gdim_y()){
+		for(int ix=tid_x()+bdim_x()*bid_x(); ix<nx2; ix+=bdim_x()*gdim_x()){
 			Comp tmp;
 			tmp=wvf[ix+iy*nx];
 			wvf[ix+iy*nx]=wvf[(ix+nx2)+(iy+ny2)*nx];
@@ -540,9 +542,9 @@ __global__ void fftshift_do(Comp* wvf, const int nx, const int ny){
    @param[in] tty Tilt (y tilt) coefficient.
 */
 __global__ void add_tilt_do(Real* opd, int nx, int ny, Real ox, Real oy, Real dx, Real ttx, Real tty){
-	for(int iy=threadIdx.y; iy<ny; iy+=blockDim.y){
+	for(int iy=tid_y(); iy<ny; iy+=bdim_y()){
 		Real vty=(oy+iy*dx)*tty;
-		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
+		for(int ix=tid_x(); ix<nx; ix+=bdim_x()){
 			opd[ix+iy*nx]+=vty+(ox+ix*dx)*ttx;
 		}
 	}
@@ -558,7 +560,7 @@ __global__ void add_tilt_do(Real* opd, int nx, int ny, Real ox, Real oy, Real dx
 */
 template <>
 __global__ void cwm_do(Comp* dest, const Real* from, long n){
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<n; i+=bdim_x()*gdim_x()){
 		dest[i].x*=from[i];
 		dest[i].y*=from[i];
 	}
@@ -575,8 +577,8 @@ __global__ void cwm_do(Comp* dest, const Real* from, long n){
    @param[in] ny Size along y to process.
 */
 __global__ void cwm_do(Comp* dest, Comp* from, int lda, int ldb, int nx, int ny){
-	for(int iy=threadIdx.y+blockIdx.y*blockDim.y; iy<ny; iy+=blockDim.y*gridDim.y){
-		for(int ix=threadIdx.x+blockIdx.x*blockDim.x; ix<nx; ix+=blockDim.x*gridDim.x){
+	for(int iy=tid_y()+bid_y()*bdim_y(); iy<ny; iy+=bdim_y()*gdim_y()){
+		for(int ix=tid_x()+bid_x()*bdim_x(); ix<nx; ix+=bdim_x()*gdim_x()){
 			dest[ix+iy*lda]*=from[ix+iy*ldb];
 		}
 	}
@@ -596,8 +598,8 @@ __global__ void cwm_do(Comp* dest, Comp* from, int lda, int ldb, int nx, int ny)
    @param[in] ny Size along y to process.
 */
 __global__ void cwm_do(Comp* dest, Comp* from1, Comp* from2, int lda, int ldb, int nx, int ny){
-	for(int iy=threadIdx.y+blockIdx.y*blockDim.y; iy<ny; iy+=blockDim.y*gridDim.y){
-		for(int ix=threadIdx.x+blockIdx.x*blockDim.x; ix<nx; ix+=blockDim.x*gridDim.x){
+	for(int iy=tid_y()+bid_y()*bdim_y(); iy<ny; iy+=bdim_y()*gdim_y()){
+		for(int ix=tid_x()+bid_x()*bdim_x(); ix<nx; ix+=bdim_x()*gdim_x()){
 			dest[ix+iy*lda]=from1[ix+iy*lda]*from2[ix+iy*ldb];
 		}
 	}
@@ -617,7 +619,7 @@ __global__ void cwm_do(Comp* dest, Comp* from1, Comp* from2, int lda, int ldb, i
 __global__ void unwrap_phase_do(Comp* wvf, Real* opd, int* embed, int n, Real wvl){
 	Real kki=wvl/(2*M_PI);
 	Real wvlh=wvl*0.5;
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<n; i+=bdim_x()*gdim_x()){
 		Real val=atan2(wvf[embed[i]].y, wvf[embed[i]].x)*kki;
 		Real diff=Z(fmod)(val-opd[i]+wvlh, wvl);
 		if(diff<0) diff+=wvl;
@@ -627,7 +629,7 @@ __global__ void unwrap_phase_do(Comp* wvf, Real* opd, int* embed, int n, Real wv
 /**
    Matrix vector multiply a+=mvm*g, one thread per actuator. The number of
    total threads should not be less than, ideally equal to, nact. The caller
-   should setup shared memory to contain blockDim.x*sizeof(Real).
+   should setup shared memory to contain bdim_x()*sizeof(Real).
 
    @param[in] mvm Matrix of size nact*ng.
    @param[in,out] a Vector of size nact*1, accumulated into.
@@ -637,15 +639,14 @@ __global__ void unwrap_phase_do(Comp* wvf, Real* opd, int* embed, int n, Real wv
 */
 __global__ void
 mvm_do(const Real* restrict mvm, Real* restrict a, const Real* restrict g, int nact, int ng){
-	extern __shared__ Real acc[];
-	int iact=threadIdx.x+blockIdx.x*blockDim.x;
+	int iact=tid_x()+bid_x()*bdim_x();
 	if(iact<nact){
-		acc[threadIdx.x]=0;
+		Real acc=0;//accumulate in a register
 		for(int ig=0; ig<ng; ig++){
 			Real mvmi=mvm[nact*ig+iact];
-			acc[threadIdx.x]+=mvmi*g[ig];
+			acc+=mvmi*g[ig];
 		}
-		a[iact]+=acc[threadIdx.x];
+		a[iact]+=acc;
 	}
 }
 /**
@@ -655,7 +656,7 @@ mvm_do(const Real* restrict mvm, Real* restrict a, const Real* restrict g, int n
    so that the result does not change between runs (unlike atomicAdd). The
    number of total threads should be multiple times of nact, to maximize
    occupancy. The caller should setup shared memory to contain
-   blockDim.x*sizeof(Real).
+   bdim_x()*sizeof(Real).
 
    @param[in] mvm Matrix of size nact*ng.
    @param[in,out] a Vector of size nact*1, accumulated into.
@@ -667,10 +668,10 @@ __global__ void
 multimv_do(const Real* restrict mvm, Real* restrict a, const Real* restrict g, int nact, int ng){
 	extern __shared__ Real acc[];
 	if(nact<=0) return;
-	const int nab=((nact+gridDim.x-1)/gridDim.x+31)/32*32;//actuators of this block, whole warps for coalesced access
-	if(nab>(int)blockDim.x){//fewer threads than actuators: each thread handles whole actuators.
-		for(int ia=threadIdx.x; ia<nab; ia+=blockDim.x){
-			const int iact=blockIdx.x*nab+ia;
+	const int nab=((nact+gdim_x()-1)/gdim_x()+31)/32*32;//actuators of this block, whole warps for coalesced access
+	if(nab>(int)bdim_x()){//fewer threads than actuators: each thread handles whole actuators.
+		for(int ia=tid_x(); ia<nab; ia+=bdim_x()){
+			const int iact=bid_x()*nab+ia;
 			if(iact<nact){
 				Real sum=0;
 				for(int ig=0; ig<ng; ig++){
@@ -681,10 +682,10 @@ multimv_do(const Real* restrict mvm, Real* restrict a, const Real* restrict g, i
 		}
 		return;
 	}
-	const int nset=blockDim.x/nab;//threads of each actuator, each for a range of gradients
-	const int ia=threadIdx.x%nab;
-	const int iset=threadIdx.x/nab;
-	const int iact=blockIdx.x*nab+ia;
+	const int nset=bdim_x()/nab;//threads of each actuator, each for a range of gradients
+	const int ia=tid_x()%nab;
+	const int iset=tid_x()/nab;
+	const int iact=bid_x()*nab+ia;
 	Real sum=0;
 	if(iset<nset&&iact<nact){
 		/*This thread handles grads from igi to ngi.*/
@@ -694,7 +695,7 @@ multimv_do(const Real* restrict mvm, Real* restrict a, const Real* restrict g, i
 			sum+=mvm[nact*ig+iact]*g[ig];
 		}
 	}
-	acc[threadIdx.x]=sum;
+	acc[tid_x()]=sum;
 	__syncthreads();
 	if(iset==0&&iact<nact){
 		for(int is=1; is<nset; is++){

@@ -19,6 +19,7 @@
 #define AOS_CUDA_LIB_ACCPHI_H
 #include "../math/cumath.h"
 #include "cpu.h"
+#include "prop_map.h"
 /**
    \file cuda/aos/accphi.h
    Ray tracing from maps to locations in GPU.
@@ -36,4 +37,33 @@ __global__ void map2loc_linear(Real* restrict out, const Real* restrict in, cons
 __global__ void map2loc_linear(Real* restrict out, const Comp* restrict in, const int nx, const int ny, KARG_COMMON);
 __global__ void map2loc_linear_nocheck(Real* restrict out, const Real* restrict in, const int nx, const int ny, KARG_COMMON);
 __global__ void map2loc_linear_wrap(Real* restrict out, const Real* restrict in, const int nx, const int ny, KARG_COMMON);
+/**
+   One layer of map2loc_layers(): the arguments of map2loc_linear_wrap(),
+   map2loc_linear_nocheck(), map2loc_linear() (real input), or map2loc_cubic(),
+   per mode.
+*/
+struct map2loc_layer_t{
+	const Real(*loc)[2];/**<Coordinates of output points*/
+	const Real* map;/**<Input map, nx*ny*/
+	int nx;         /**<Map size along x*/
+	int ny;         /**<Map size along y*/
+	Real dxi;       /**<Scaling of loc x to map grid index*/
+	Real dyi;       /**<Scaling of loc y to map grid index*/
+	Real dispx;     /**<Displacement along x in map grid index*/
+	Real dispy;     /**<Displacement along y in map grid index*/
+	Real alpha;     /**<Scaling factor*/
+	const Real* cc; /**<Cubic interpolation coefficients (5 elements) in device memory, for mode 3*/
+	int mode;       /**<0: periodic map (wrap), 1: no boundary check, 2: boundary check, 3: cubic with boundary check*/
+};
+#define MAP2LOC_NLAYER 16 /**<Maximum number of layers in one map2loc_layers()*/
+/**
+   The layers of map2loc_layers(), passed by value.
+*/
+struct map2loc_layers_t{
+	int n;          /**<Number of layers*/
+	map2loc_layer_t l[MAP2LOC_NLAYER];/**<The layers*/
+};
+map2loc_layer_t map2loc_layer(const cumap_t& map, const culoc_t& loc, Real alpha, Real dispx, Real dispy, Real scale);
+void map2loc_layers_add(map2loc_layers_t& layers, const map2loc_layer_t& layer, Real* phiout, int nloc, cudaStream_t stream);
+void map2loc_layers_done(map2loc_layers_t& layers, Real* phiout, int nloc, cudaStream_t stream);
 #endif

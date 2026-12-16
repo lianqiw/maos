@@ -19,14 +19,14 @@
 #include "config.h"
 #endif
 #include "../math/cumath.h"
-#include "../math/prop_map.h"
 
 /**
    \file gpu_test.cu
    Tests of the GPU math (cuda/math) without the CPU routines of aos: the
-   reduction (sum_wrap) and the ray tracing between maps (map2map_do), whose
-   transpose must be the adjoint of the forward operation. Returns 77
-   (skipped) if no GPU is available. "sum" or "prop" runs only that test.
+   reduction (sum_wrap) and the sparse products (cuspmul) with the work
+   buffer of each stream (the ray tracing between maps is tested in
+   test/cmocka_gpu_recon). Returns 77 (skipped) if no GPU is available. "sum"
+   or "spmul" runs only that test.
 */
 
 /**
@@ -41,32 +41,21 @@ static int test_sum(){
 	curmat Ap;
 	cp2gpu(Ap, As);
 	Real* res_gpu;
-	DO(cudaMalloc(&res_gpu, sizeof(Real)));
-	DO(cudaMemset(res_gpu, 0, sizeof(Real)));
+	DO(cu_malloc((void**)&res_gpu, sizeof(Real)));
+	cu_zero(res_gpu, 1, 0);
 	cudaStream_t stream;
 	STREAM_NEW(stream);
 	TIC;tic;
 	sum_wrap(res_gpu, Ap, N, stream);
 	Real res=0;
-	DO(cudaMemcpyAsync(&res, res_gpu, sizeof(Real), D2H, stream));
+	cu_d2h(&res, res_gpu, 1, stream);
 	CUDA_SYNC_STREAM;
 	real tim=toc3;
 	info("sum_wrap of %d ones: %g (%.2f GB/s)\n", N, (double)res, N*sizeof(Real)/tim/1e9);
-	cudaFree(res_gpu);
+	cu_free(res_gpu);
 	STREAM_DONE(stream);
 	sfree(As);
 	return fabs(res-N)<1e-6*N?0:1;
-}
-/**
-   A grid of nx*nx points at sampling dx, centered, at height ht.
-*/
-static cugrid_t mkgrid(long nx, Real dx, Real ht){
-	cugrid_t grid;
-	grid.nx=grid.ny=nx;
-	grid.dx=grid.dy=dx;
-	grid.ox=grid.oy=-(nx/2)*dx;
-	grid.ht=ht;
-	return grid;
 }
 /**
    Fill a GPU array with random numbers.
@@ -78,83 +67,107 @@ static void fill_random(curmat& out, rand_t* rstat){
 	sfree(tmp);
 }
 /**
-   Inner product of two GPU arrays of the same size, computed in CPU.
+   A random sparse matrix of nx*ny with nc nonzeros per column (CSC).
 */
-static real inner(const curmat& a, const curmat& b){
+static dsp* sprand(long nx, long ny, long nc, rand_t* rstat){
+	dsp* A=dspnew(nx, ny, ny*nc);
+	for(long iy=0; iy<=ny; iy++) A->pp[iy]=iy*nc;
+	for(long iy=0; iy<ny; iy++){
+		for(long ic=0; ic<nc; ic++){
+			A->pi[iy*nc+ic]=(spint)((ic*nx)/nc+(long)(randu(rstat)*(nx/nc)));//sorted, distinct
+			A->px[iy*nc+ic]=randn(rstat);
+		}
+	}
+	return A;
+}
+/**
+   Whether two GPU arrays are bitwise identical.
+*/
+static int same(const curmat& a, const curmat& b){
 	smat* ac=NULL, * bc=NULL;
 	cp2cpu(&ac, a);
 	cp2cpu(&bc, b);
-	real res=sdot(ac, bc);
+	int ans=ac->nx==bc->nx&&!memcmp(ac->p, bc->p, sizeof(float)*ac->nx);
 	sfree(ac); sfree(bc);
-	return res;
+	return ans;
 }
 /**
-   Ray tracing from a grid at a height (like a DM or a layer) to a pupil grid
-   along a direction (map2map), with linear and cubic interpolation: the
-   transpose ray tracing (backward(), a gather or, for matched sampling, the
-   reverse interpolation) must be the adjoint of the forward one,
-   <y, H x> = <H' y, x>. The cases cover an input that covers the output, one
-   that does not (points beyond its edge are clamped or the cubic stencil cut),
-   and matched sampling with and without clamped points.
+   Sparse products (cuspmul()) take their work buffer from the stream
+   (stream_t::sparse_buffer()): one matrix multiplied concurrently in two
+   streams, and two matrices interleaved in one stream (sharing its buffer),
+   forward and transposed, must give the results of products done one at a
+   time in their own stream.
 
    @return Number of failures.
 */
-static int test_prop(){
+static int test_spmul(){
 	rand_t rstat;
 	seed_rand(&rstat, 1);
-	int nfail=0;
-	stream_t stream;
-	const struct{
-		long nin; Real dxin; long nout; Real dxout; const char* name;
-	} cases[]={
-		{30, 0.5, 100, 0.1, "covered"},
-		{18, 0.5, 100, 0.1, "edge"},
-		{95, 0.1, 100, 0.1, "matched edge"},
-		{104, 0.1, 100, 0.1, "matched"},
-	};
-	for(unsigned int ic=0; ic<sizeof(cases)/sizeof(cases[0]); ic++){
-		for(int icubic=0; icubic<3; icubic++){//linear, cubic with iac 0.3 and 0.223 (negative weights)
-			cugridcell gin(1, 1);
-			gin[0]=mkgrid(cases[ic].nin, cases[ic].dxin, 1000);
-			if(icubic) gin[0].cubic_cc=iac2cc(icubic==1?0.3:0.223);
-			const cugrid_t gout=mkgrid(cases[ic].nout, cases[ic].dxout, 0);
-			dir_t dir;
-			dir.thetax=0.13/1000;//displacement of 0.13 m at the height of the grid
-			dir.thetay=-0.07/1000;
-			map2map h;
-			h.init_l2d(gout, &dir, 1, gin);
-			curcell x(1, 1, gin[0].nx, gin[0].ny), hty(1, 1, gin[0].nx, gin[0].ny);
-			curcell y(1, 1, gout.nx, gout.ny), hx(1, 1, gout.nx, gout.ny);
-			fill_random(x[0], &rstat);
-			fill_random(y[0], &rstat);
-			h.forward(hx.pm, x.pm, 1, NULL, stream);//hx=H*x
-			h.backward(y.pm, hty.pm, 1, NULL, stream);//hty=H'*y
-			CUDA_SYNC_STREAM;
-			const real a=inner(y[0], hx[0]), b=inner(hty[0], x[0]);
-			const real err=fabs(a-b)/fabs(a);
-			info("map2map %s %s: <y,Hx>=%g <H'y,x>=%g, relative difference %.2e\n", cases[ic].name,
-				icubic?(icubic==1?"cubic 0.3":"cubic 0.223"):"linear", a, b, err);
-			if(!(err<1e-5)||a==0) nfail++;
-		}
+	const long nx=7041, ny=5000, nc=40;
+	dsp* Ac=sprand(nx, ny, nc, &rstat);
+	dsp* Bc=sprand(nx, ny, nc/2, &rstat);
+	cusp A(Ac, SP_CSR|SP_CSC), B(Bc, SP_CSR|SP_CSC);
+	curmat x(ny, 1), xt(nx, 1);
+	fill_random(x, &rstat);
+	fill_random(xt, &rstat);
+	stream_t s0, s1, s2;
+	//references, one product at a time
+	curmat ra(nx, 1), rb(nx, 1), rat(ny, 1), rbt(ny, 1);
+	cuspmul(ra, A, x, 1, 'n', 1, s0); s0.sync();
+	cuspmul(rb, B, x, 1, 'n', 1, s0); s0.sync();
+	cuspmul(rat, A, xt, 1, 't', 1, s0); s0.sync();
+	cuspmul(rbt, B, xt, 1, 't', 1, s0); s0.sync();
+	curmat ref4(nx, 1), ref4t(ny, 1);//four products of a quarter, as below, in one stream
+	for(int k=0; k<4; k++){
+		cuspmul(ref4, A, x, 1, 'n', 0.25, s0);
+		cuspmul(ref4t, A, xt, 1, 't', 0.25, s0);
 	}
+	s0.sync();
+	int nfail=0;
+	const int nrep=200;
+	curmat y1(nx, 1), y2(nx, 1), y1t(ny, 1), y2t(ny, 1);
+	int nbad1=0, nbad2=0;
+	for(int irep=0; irep<nrep; irep++){
+		//A in s1 and s2 concurrently
+		y1.Zero(s1); y2.Zero(s2); y1t.Zero(s1); y2t.Zero(s2);
+		for(int k=0; k<4; k++){
+			cuspmul(y1, A, x, 1, 'n', 0.25, s1);
+			cuspmul(y2, A, x, 1, 'n', 0.25, s2);
+			cuspmul(y1t, A, xt, 1, 't', 0.25, s1);
+			cuspmul(y2t, A, xt, 1, 't', 0.25, s2);
+		}
+		s1.sync(); s2.sync();
+		if(!same(y1, ref4)||!same(y2, ref4)||!same(y1t, ref4t)||!same(y2t, ref4t)) nbad1++;
+		//A and B interleaved in s1
+		y1.Zero(s1); y2.Zero(s1); y1t.Zero(s1); y2t.Zero(s1);
+		cuspmul(y1, A, x, 1, 'n', 1, s1);
+		cuspmul(y2, B, x, 1, 'n', 1, s1);
+		cuspmul(y1t, A, xt, 1, 't', 1, s1);
+		cuspmul(y2t, B, xt, 1, 't', 1, s1);
+		s1.sync();
+		if(!same(y1, ra)||!same(y2, rb)||!same(y1t, rat)||!same(y2t, rbt)) nbad2++;
+	}
+	info("cuspmul: %d of %d differ with one matrix in two streams, %d of %d with two matrices in one stream\n",
+		nbad1, nrep, nbad2, nrep);
+	nfail=(nbad1>0)+(nbad2>0);
+	dspfree(Ac); dspfree(Bc);
 	return nfail;
 }
 /**
    Run the tests.
 
    @param[in] argc Number of command line arguments.
-   @param[in] argv Command line arguments: optional test name ("sum" or "prop").
+   @param[in] argv Command line arguments: optional test name ("sum" or "spmul").
    @return 0 if all passed, 77 if no GPU is available, otherwise 1.
 */
 int main(int argc, char** argv){
-	int ngpu=0;
-	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess||ngpu==0){
+	if(!cu_device_count()){
 		info("No GPU is available. Skipped.\n");
 		return 77;
 	}
 	const char* cmd=argc>1?argv[1]:NULL;
 	int nfail=0;
 	if(!cmd||!strcmp(cmd, "sum")) nfail+=test_sum();
-	if(!cmd||!strcmp(cmd, "prop")) nfail+=test_prop();
+	if(!cmd||!strcmp(cmd, "spmul")) nfail+=test_spmul();
 	return nfail?1:0;
 }

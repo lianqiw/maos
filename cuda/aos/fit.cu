@@ -80,9 +80,9 @@ w01_t::w01_t(const dsp* R_W0, const dmat* R_W1, int R_nxx){
 	}
 }
 /**
-   Partial sums of res_vec[i]=sum_j(as[i][j]*b[j]); i is blockIdx.y:
-   part[i*gridDim.x+blockIdx.x], added in a fixed order by reduce_part_add().
-   Shared memory of blockDim.x Real is required.
+   Partial sums of res_vec[i]=sum_j(as[i][j]*b[j]); i is bid_y():
+   part[i*gdim_x()+bid_x()], added in a fixed order by reduce_part_add().
+   Shared memory of bdim_x() Real is required.
 
    @param[out] part Partial sums of each block.
    @param[in] as Input vectors, each of length n, stored consecutively.
@@ -90,25 +90,26 @@ w01_t::w01_t(const dsp* R_W0, const dmat* R_W1, int R_nxx){
    @param[in] n Length of each vector.
 */
 __global__ void
-inn_multi_do(double* part, const Real* as, const Real* b, const int n){
+inn_multi_do(Acc* part, const Real* as, const Real* b, const int n){
 	extern __shared__ Real sb[];
-	sb[threadIdx.x]=0;
-	const Real* a=as+n*blockIdx.y;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=blockDim.x*gridDim.x){
-		sb[threadIdx.x]+=a[i]*b[i];
+	const Real* a=as+n*bid_y();
+	Real s=0;//accumulate in a register
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=bdim_x()*gdim_x()){
+		s+=a[i]*b[i];
 	}
-	for(int step=(blockDim.x>>1);step>0;step>>=1){
+	sb[tid_x()]=s;
+	for(int step=(bdim_x()>>1);step>0;step>>=1){
 		__syncthreads();
-		if(threadIdx.x<step){
-			sb[threadIdx.x]+=sb[threadIdx.x+step];
+		if(tid_x()<step){
+			sb[tid_x()]+=sb[tid_x()+step];
 		}
 	}
-	if(threadIdx.x==0){
-		part[blockIdx.y*gridDim.x+blockIdx.x]=sb[0];
+	if(tid_x()==0){
+		part[bid_y()*gdim_x()+bid_x()]=sb[0];
 	}
 }
 /**
-   a[i][j]=b[j]*beta1[i]*beta2; i is blockIdx.y.
+   a[i][j]=b[j]*beta1[i]*beta2; i is bid_y().
 
    @param[out] as Output vectors, each of length n, stored consecutively.
    @param[in] b Input vector of length n.
@@ -118,10 +119,10 @@ inn_multi_do(double* part, const Real* as, const Real* b, const int n){
 */
 __global__ void
 assign_multi_do(Real* as, const Real* b, Real* beta1, Real beta2, int n){
-	Real* a=as+blockIdx.y*n;
-	Real beta=beta1[blockIdx.y]*beta2;
-	const int step=blockDim.x*gridDim.x;
-	for(int i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=step){
+	Real* a=as+bid_y()*n;
+	Real beta=beta1[bid_y()]*beta2;
+	const int step=bdim_x()*gdim_x();
+	for(int i=bid_x()*bdim_x()+tid_x(); i<n; i+=step){
 		a[i]=b[i]*beta;
 	}
 }
@@ -129,7 +130,7 @@ assign_multi_do(Real* as, const Real* b, Real* beta1, Real beta2, int n){
    Apply W0 for fully illuminated points: out+=W0v*(bilinear weighted
    neighborhood of in). Fully illuminated points are surrounded by partially
    illuminated points. So unexpected wrapover won't happen. Direction index is
-   blockIdx.y.
+   bid_y().
 
    @param[in,out] outs Output, ntot per direction, accumulated into.
    @param[in] ins Input, ntot per direction.
@@ -141,10 +142,10 @@ assign_multi_do(Real* as, const Real* b, Real* beta1, Real beta2, int n){
 */
 __global__ void
 apply_W0_do(Real* outs, const Real* ins, const int* W0f, Real W0v, int nx, int ntot, int nW0f){
-	Real* out=outs+blockIdx.y*ntot;
-	const Real* in=ins+blockIdx.y*ntot;
-	const int step=blockDim.x*gridDim.x;
-	for(int k=blockIdx.x*blockDim.x+threadIdx.x; k<nW0f; k+=step){
+	Real* out=outs+bid_y()*ntot;
+	const Real* in=ins+bid_y()*ntot;
+	const int step=bdim_x()*gdim_x();
+	for(int k=bid_x()*bdim_x()+tid_x(); k<nW0f; k+=step){
 		int i=W0f[k];
 		out[i]+=W0v*(in[i]
 			+0.25f*(in[i-1]+in[i+1]+in[i-nx]+in[i+nx])
@@ -169,10 +170,10 @@ void w01_t::apply(curcell& xout, const curcell& xin, stream_t& stream) const{
 	//Apply W1: Piston removal
 	{//deterministic: the partial sums of the blocks are added in a fixed order
 		const int nblock=32;
-		double* part=reduce_part_new((long)nblock*ndir, stream);
+		Acc* ppart=part.get((long)nblock*ndir, stream);
 		inn_multi_do<<<dim3(nblock, ndir), dim3(DIM_REDUCE), DIM_REDUCE*sizeof(Real), stream>>>
-			(part, xin.M()(), W1(), W1.Nx());
-		reduce_part_add(pis(), part, nblock, ndir, stream);
+			(ppart, xin.M()(), W1(), W1.Nx());
+		reduce_part_done(pis(), ppart, nblock, ndir, &part, stream);
 	}
 	assign_multi_do<<<dim3(32, ndir), dim3(256), 0, stream>>>
 		(xout.M()(), W1(), pis(), -1, W1.Nx());
@@ -335,10 +336,10 @@ void cufit_t::do_hxp(const curcell& xin, stream_t& stream){
 	} else{
 		if(xcache){//caching
 			cuzero(xcache.M(), stream);
-			hxp0.forward(xcache.pm, xin.pm, 1, NULL, stream);
-			hxp1.forward(opdfit.pm, xcache.pm, 1, NULL, stream);
+			hxp0.forward(xcache.pm(stream), xin.pm(stream), 1, NULL, stream);
+			hxp1.forward(opdfit.pm(stream), xcache.pm(stream), 1, NULL, stream);
 		} else{
-			hxp.forward(opdfit.pm, xin.pm, 1, NULL, stream);
+			hxp.forward(opdfit.pm(stream), xin.pm(stream), 1, NULL, stream);
 		}
 	}
 }
@@ -354,10 +355,10 @@ void cufit_t::do_hxp(const curcell& xin, stream_t& stream){
 void cufit_t::do_hxpt(const curcell& xout, Real alpha, stream_t& stream){
 	if(xcache){
 		cuzero(xcache.M(), stream);
-		hxp1.backward(opdfit2.pm, xcache.pm, alpha, fitwt(), stream);
-		hxp0.backward(xcache.pm, xout.pm, 1, NULL, stream);
+		hxp1.backward(opdfit2.pm(stream), xcache.pm(stream), alpha, fitwt(), stream);
+		hxp0.backward(xcache.pm(stream), xout.pm(stream), 1, NULL, stream);
 	} else{
-		hxp.backward(opdfit2.pm, xout.pm, alpha, fitwt(), stream);
+		hxp.backward(opdfit2.pm(stream), xout.pm(stream), alpha, fitwt(), stream);
 	}
 }
 
@@ -381,12 +382,12 @@ void cufit_t::do_ha(const curcell& xin0, stream_t& stream){
 	if(dmcache){
 	/*xout->dmcache*/
 		cuzero(dmcache.M(), stream);
-		ha0.forward(dmcache.pm, xin.pm, 1.f, NULL, stream);
+		ha0.forward(dmcache.pm(stream), xin.pm(stream), 1.f, NULL, stream);
 		/*dmcache->opdfit*/
-		ha1.forward(opdfit.pm, dmcache.pm, 1.f, NULL, stream);
+		ha1.forward(opdfit.pm(stream), dmcache.pm(stream), 1.f, NULL, stream);
 	} else{
 	/*xout->opfit*/
-		ha.forward(opdfit.pm, xin.pm, 1.f, NULL, stream);
+		ha.forward(opdfit.pm(stream), xin.pm(stream), 1.f, NULL, stream);
 	}
 }
 
@@ -404,12 +405,12 @@ void cufit_t::do_hat(curcell& xout0, Real alpha, stream_t& stream){
 	if(dmcache){
 		/*opdfit2->dmcache*/
 		cuzero(dmcache.M(), stream);
-		ha1.backward(opdfit2.pm, dmcache.pm, alpha, fitwt(), stream);
+		ha1.backward(opdfit2.pm(stream), dmcache.pm(stream), alpha, fitwt(), stream);
 		/*dmcache->xout*/
-		ha0.backward(dmcache.pm, xout.pm, 1, NULL, stream);
+		ha0.backward(dmcache.pm(stream), xout.pm(stream), 1, NULL, stream);
 	} else{
 		/*opfit2->xout	*/
-		ha.backward(opdfit2.pm, xout.pm, alpha, fitwt(), stream);
+		ha.backward(opdfit2.pm(stream), xout.pm(stream), alpha, fitwt(), stream);
 	}
 	if(actT){
 		cuspmul(xout0.M(), actT, dmact.M(), 1, 't', 1, stream);
@@ -441,7 +442,7 @@ void cufit_t::R(curcell& xout, Real beta, curcell& xin, Real alpha, stream_t& st
 		CUDA_SYNC_STREAM;
 		Real one=1e-7; 
 		long nx=opdfit2[0].Nx();
-		DO(cudaMemcpy(opdfit2.M()()+opdfit2.M().N()-1, &one, sizeof(Real), H2D));
+		cu_h2d(opdfit2.M()()+opdfit2.M().N()-1, &one, 1);
 		CUDA_SYNC_STREAM;
 	}*/
 	do_hat(xout, alpha, stream);//opdfit2->xout. 390 us

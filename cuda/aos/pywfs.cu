@@ -49,7 +49,7 @@
 __global__ static void
 pywfs4_grad_0_do(Real* grad, const Real* ints, const Real* saa, const Real siglev, const Real* goff, Real gain, int nsa){
 	const Real alpha0=gain/siglev;
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<nsa; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<nsa; i+=bdim_x()*gdim_x()){
 		const Real alpha=alpha0/saa[i];
 		PYWFS4_GRAD_CALC;
 	}
@@ -67,7 +67,7 @@ pywfs4_grad_0_do(Real* grad, const Real* ints, const Real* saa, const Real sigle
 */
 __global__ static void
 pywfs4_grad_1_do(Real* grad, const Real* ints, const Real* saa, const Real* goff, Real gain, int nsa){
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<nsa; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<nsa; i+=bdim_x()*gdim_x()){
 		const Real alpha=gain/(ints[i]+ints[i+nsa]+ints[nsa*2+i]+ints[nsa*3+i]);
 		PYWFS4_GRAD_CALC;
 	}
@@ -87,7 +87,7 @@ pywfs4_grad_1_do(Real* grad, const Real* ints, const Real* saa, const Real* goff
 __global__ static void
 pywfs4_grad_2_do(Real* grad, const Real* ints, const Real* saa, const Real* isum, const Real* goff, Real gain, int nsa){
 	const Real alpha0=gain*nsa/(*isum);
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<nsa; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<nsa; i+=bdim_x()*gdim_x()){
 		const Real alpha=alpha0/saa[i];
 		PYWFS4_GRAD_CALC;
 	}
@@ -108,7 +108,7 @@ pywfs4_grad_2_do(Real* grad, const Real* ints, const Real* saa, const Real* isum
 __global__ static void
 pywfs3_grad_0_do(Real* grad, const Real* ints, const Real* saa, const Real siglev, const Real* goff, Real gain, int nsa){
 	const Real alpha0=gain/siglev;
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<nsa; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<nsa; i+=bdim_x()*gdim_x()){
 		const Real alpha=alpha0/saa[i];
 		PYWFS3_GRAD_CALC;
 	}
@@ -126,7 +126,7 @@ pywfs3_grad_0_do(Real* grad, const Real* ints, const Real* saa, const Real sigle
 */
 __global__ static void
 pywfs3_grad_1_do(Real* grad, const Real* ints, const Real* saa, const Real* goff, Real gain, int nsa){
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<nsa; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<nsa; i+=bdim_x()*gdim_x()){
 		const Real alpha=gain/(ints[i]+ints[i+nsa]+ints[nsa*2+i]);
 		PYWFS3_GRAD_CALC;
 	}
@@ -146,7 +146,7 @@ pywfs3_grad_1_do(Real* grad, const Real* ints, const Real* saa, const Real* goff
 __global__ static void
 pywfs3_grad_2_do(Real* grad, const Real* ints, const Real* saa, const Real* isum, const Real* goff, Real gain, int nsa){
 	const Real alpha0=gain*nsa/(*isum);
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<nsa; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<nsa; i+=bdim_x()*gdim_x()){
 		const Real alpha=alpha0/saa[i];
 		PYWFS3_GRAD_CALC;
 	}
@@ -168,7 +168,7 @@ pywfs3_grad_2_do(Real* grad, const Real* ints, const Real* saa, const Real* isum
 __global__ static void
 pywfsr_grad_do(Real *grad, const Real *ints, const Real *saa, const Real siglev, const Real *goff, Real gain, int nsa,int ng){
 	const Real alpha=gain/siglev;
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<nsa; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<nsa; i+=bdim_x()*gdim_x()){
 		PYWFSR_GRAD_CALC;
 	}
 }
@@ -185,7 +185,7 @@ pywfsr_grad_do(Real *grad, const Real *ints, const Real *saa, const Real siglev,
 */
 cupywfs_t::cupywfs_t(const pywfs_t* pywfs_, const dmat* amp_, const dmat* saa_, stream_t* stream_)
 	:pywfs(pywfs_), igpu(0), stream_own(NULL), pstream(stream_), plan_otf(0), plot(0), rne(0), bkgrnd(0){
-	DO(cudaGetDevice(&igpu));
+	igpu=cu_device();
 	if(!pstream){
 		stream_own=new stream_t;
 		pstream=stream_own;
@@ -210,8 +210,7 @@ cupywfs_t::cupywfs_t(const pywfs_t* pywfs_, const dmat* amp_, const dmat* saa_, 
 		cp2gpu(embed[iwvl], P(P(locfft->embed, iwvl)), locfft->loc->nloc, 1);
 		nembed[iwvl]=P(locfft->nembed, iwvl);
 		wvf[iwvl]=cucmat(nembed[iwvl], nembed[iwvl]);
-		DO(cufftPlan2d(&plan_wvf[iwvl], nembed[iwvl], nembed[iwvl], FFT_T_C2C));
-		DO(cufftSetStream(plan_wvf[iwvl], *pstream));
+		plan_wvf[iwvl]=cu_fft_plan2d(nembed[iwvl], nembed[iwvl], *pstream);
 	}
 	cp2gpu(pyramid, pywfs->pyramid);
 	cp2gpu(nominal, pywfs->nominal);
@@ -219,8 +218,7 @@ cupywfs_t::cupywfs_t(const pywfs_t* pywfs_, const dmat* amp_, const dmat* saa_, 
 	const int nyotf=pyramid[0].Ny();
 	otf=cucmat(nxotf, nyotf);
 	psf=curmat(nxotf, nyotf);
-	DO(cufftPlan2d(&plan_otf, nyotf, nxotf, FFT_T_C2C));
-	DO(cufftSetStream(plan_otf, *pstream));
+	plan_otf=cu_fft_plan2d(nyotf, nxotf, *pstream);
 	isum=curmat(1, 1);
 }
 /**
@@ -229,9 +227,9 @@ cupywfs_t::cupywfs_t(const pywfs_t* pywfs_, const dmat* amp_, const dmat* saa_, 
 */
 cupywfs_t::~cupywfs_t(){
 	for(int iwvl=0; iwvl<plan_wvf.N(); iwvl++){
-		cufftDestroy(plan_wvf[iwvl]);
+		cu_fft_free(plan_wvf[iwvl]);
 	}
-	if(plan_otf) cufftDestroy(plan_otf);
+	if(plan_otf) cu_fft_free(plan_otf);
 	delete stream_own;
 }
 /**
@@ -421,7 +419,7 @@ void cupywfs_t::ints(curmat& ints, const curmat& phiout, Real siglev){
    grid nearby), as prop_nongrid() and prop_nongrid_cubic() do.
 */
 __global__ static void pywfs_mkg_wtinv_do(Real* wt, int n){
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<n; i+=bdim_x()*gdim_x()){
 		wt[i]=wt[i]>EPS?(wt[i]+EPS<1?1./wt[i]:1):0;
 	}
 }
@@ -430,7 +428,7 @@ __global__ static void pywfs_mkg_wtinv_do(Real* wt, int n){
    of the input grid and add the unpoked OPD.
 */
 __global__ static void pywfs_mkg_norm_do(Real* out, const Real* out0, const Real* wtinv, int n){
-	for(int i=threadIdx.x+blockIdx.x*blockDim.x; i<n; i+=blockDim.x*gridDim.x){
+	for(int i=tid_x()+bid_x()*bdim_x(); i<n; i+=bdim_x()*gdim_x()){
 		out[i]=out[i]*wtinv[i]+out0[i];
 	}
 }

@@ -235,8 +235,8 @@ void gpu_petal_cmd2gpu(const dmat* petal_cmd){
 }
 /**
    Add the OPD of the modes of time step isim, scaled by alpha. It uses
-   cuspmv_csr(), as hmode is shared by the concurrent streams of the WFS or the
-   directions (the work buffer of cuspmul() is not, making results vary).
+   cuspmv_csr(), which is faster than cuspmul() for the few nonzeros per row of
+   hmode.
 
    @param[in,out] opd The OPD to add to.
    @param[in] hmode Mapping from the modes to OPD on the grid of opd.

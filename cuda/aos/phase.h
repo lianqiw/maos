@@ -43,7 +43,7 @@ private:
 	curmat phi;      /**<Work array: the pupil phase (nx1*ny1)*/
 	curmat phib;     /**<Work array: the initial pupil phase (nx1*ny1)*/
 	curmat mv;       /**<Work array: the modal estimate (nmod)*/
-	cufftHandle plan;/**<FFT plan of wvf*/
+	cuplan_t plan;/**<FFT plan of wvf*/
 	cugs_t(const cugs_t&)=delete;
 	cugs_t& operator=(const cugs_t&)=delete;
 public:

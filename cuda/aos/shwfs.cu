@@ -31,7 +31,7 @@
 
 /**
    Embed amp*exp(2*pi*i*opd). input is nxin*nxin, output is nxout*nxout;
-   One thread block per subaperture (blockIdx.x).
+   One thread block per subaperture (bid_x()).
 
    @param[out] wvf Complex wavefront, nxout*nxout per subaperture. Only the
    center nxin*nxin region is written; the caller zeroes the rest.
@@ -43,15 +43,15 @@
 */
 __global__ static void sa_embed_wvf_do(Comp* restrict wvf, const Real* restrict opd, const Real* restrict amp,
 	const Real wvl, const int nxin, const int nxout){
-	const int isa=blockIdx.x;
+	const int isa=bid_x();
 	const int pad=(nxout-nxin)>>1;
 	const int skipin=isa*nxin*nxin;
 	const int skipout=isa*nxout*nxout+pad;
 	const Real pi2l=2.f*M_PI/wvl;
-	for(int iy=threadIdx.y; iy<nxin; iy+=blockDim.y){
+	for(int iy=tid_y(); iy<nxin; iy+=bdim_y()){
 		const int skipin2=skipin+iy*nxin;
 		const int skipout2=skipout+(iy+pad)*nxout;
-		for(int ix=threadIdx.x; ix<nxin; ix+=blockDim.x){
+		for(int ix=tid_x(); ix<nxin; ix+=bdim_x()){
 			/*test sinpi later */
 			Real s, c;
 			Z(sincos)(pi2l*opd[skipin2+ix], &s, &c);
@@ -77,11 +77,11 @@ __global__ static void sa_cpcorner_do(Comp* restrict out, int noutx, int nouty,
 	int nx, ny;
 	ny=MIN(niny, nouty)>>1;
 	nx=MIN(ninx, noutx)>>1;
-	const int isa=blockIdx.x;
+	const int isa=bid_x();
 	out+=isa*noutx*nouty;
 	in+=isa*ninx*niny;
-	for(int iy=threadIdx.y; iy<ny; iy+=blockDim.y){
-		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
+	for(int iy=tid_y(); iy<ny; iy+=bdim_y()){
+		for(int ix=tid_x(); ix<nx; ix+=bdim_x()){
 			out[iy*noutx+ix]=in[iy*ninx+ix];
 			out[iy*noutx+(noutx-1-ix)]=in[iy*ninx+(ninx-1-ix)];
 			out[(nouty-1-iy)*noutx+(noutx-1-ix)]=in[(niny-1-iy)*ninx+(ninx-1-ix)];
@@ -123,11 +123,11 @@ __global__ void sa_cpcenter_do(Comp* restrict out, int noutx, int nouty,
 		nskipouty=(nouty-niny)>>1;
 		nskipiny=0;
 	}
-	const int isa=blockIdx.x;
+	const int isa=bid_x();
 	out+=isa*noutx*nouty+nskipouty*(noutx)+nskipoutx;
 	in+=isa*ninx*niny+nskipiny*(ninx)+nskipinx;
-	for(int iy=threadIdx.y; iy<ny; iy+=blockDim.y){
-		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
+	for(int iy=tid_y(); iy<ny; iy+=bdim_y()){
+		for(int ix=tid_x(); ix<nx; ix+=bdim_x()){
 			out[iy*noutx+ix].x=scale*Z(cuCreal)(in[iy*ninx+ix]);
 			out[iy*noutx+ix].y=scale*Z(cuCimag)(in[iy*ninx+ix]);
 		}
@@ -142,10 +142,10 @@ __global__ void sa_cpcenter_do(Comp* restrict out, int noutx, int nouty,
    @param[in] alpha Scaling factor.
 */
 __global__ static void sa_abs2real_do(Comp* wvf, const int nx, const int ny,Real alpha){
-	const int isa=blockIdx.x;
+	const int isa=bid_x();
 	wvf+=nx*ny*isa;
-	for(int iy=threadIdx.y; iy<ny; iy+=blockDim.y){
-		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
+	for(int iy=tid_y(); iy<ny; iy+=bdim_y()){
+		for(int ix=tid_x(); ix<nx; ix+=bdim_x()){
 			Real r=Z(cuCreal)(wvf[iy*nx+ix]);
 			Real i=Z(cuCimag)(wvf[iy*nx+ix]);
 			wvf[iy*nx+ix].x=(r*r+i*i)*alpha;
@@ -165,13 +165,13 @@ __global__ static void sa_abs2real_do(Comp* wvf, const int nx, const int ny,Real
 */
 __global__ static void sa_acc_real_fftshift_do(Real* restrict out, const Comp* restrict wvf,
 	int nx, int ny, Real alpha){
-	const int isa=blockIdx.x;
+	const int isa=bid_x();
 	wvf+=nx*ny*isa;
 	out+=nx*ny*isa;
 	int nx2=nx>>1;
 	int ny2=ny>>1;
-	for(int iy=threadIdx.y; iy<ny2; iy+=blockDim.y){
-		for(int ix=threadIdx.x; ix<nx2; ix+=blockDim.x){
+	for(int iy=tid_y(); iy<ny2; iy+=bdim_y()){
+		for(int ix=tid_x(); ix<nx2; ix+=bdim_x()){
 			out[ix+iy*nx]+=alpha*Z(cuCreal)(wvf[(ix+nx2)+(iy+ny2)*nx]);
 			out[(ix+nx2)+(iy+ny2)*nx]+=alpha*Z(cuCreal)(wvf[ix+iy*nx]);
 			out[ix+(iy+ny2)*nx]+=alpha*Z(cuCreal)(wvf[(ix+nx2)+iy*nx]);
@@ -190,11 +190,11 @@ __global__ static void sa_acc_real_fftshift_do(Real* restrict out, const Comp* r
 */
 template <typename T, typename P>
 __global__ static void sa_ccwm_do(T* otfs, const int notf, const P* dtfs, int repeat){
-	const int isa=blockIdx.x;
+	const int isa=bid_x();
 	int offset=notf*isa;
 	T* restrict otf=otfs+offset;
 	const P* dtf=repeat?dtfs:(dtfs+offset);
-	for(int ix=threadIdx.x; ix<notf; ix+=blockDim.x){
+	for(int ix=tid_x(); ix<notf; ix+=bdim_x()){
 		otf[ix]*=dtf[ix];
 	}
 }
@@ -212,15 +212,15 @@ __global__ static void sa_ccwm_do(T* otfs, const int notf, const P* dtfs, int re
 */
 __global__ static void sa_ccwm2_do(Comp* otfs, const int notfx, const int notfy,
 	const Comp* dtfs1, Real wt1, const Comp* dtfs2, Real wt2, int repeat){
-	const int isa=blockIdx.x;
+	const int isa=bid_x();
 	int offset=notfx*notfy*isa;
 	Comp* restrict otf=otfs+offset;
 	const Comp* dtf1=repeat?dtfs1:(dtfs1+offset);
 	const Comp* dtf2=repeat?dtfs2:(dtfs2+offset);
 	Comp temp;
-	for(int iy=threadIdx.y; iy<notfy; iy+=blockDim.y){
+	for(int iy=tid_y(); iy<notfy; iy+=bdim_y()){
 		const int skip=iy*notfx;
-		for(int ix=threadIdx.x; ix<notfx; ix+=blockDim.x){
+		for(int ix=tid_x(); ix<notfx; ix+=bdim_x()){
 			temp.x=Z(cuCreal)(dtf1[ix+skip])*wt1+Z(cuCreal)(dtf2[ix+skip])*wt2;
 			temp.y=Z(cuCimag)(dtf1[ix+skip])*wt1+Z(cuCimag)(dtf2[ix+skip])*wt2;
 			otf[ix+skip]*=temp;
@@ -237,11 +237,11 @@ __global__ static void sa_ccwm2_do(Comp* otfs, const int notfx, const int notfy,
    @param[in] alpha Scaling factor.
 */
 __global__ static void sa_acc_real_do(Real* out, const Comp* restrict in, int ninx, int niny, Real alpha){
-	const int isa=blockIdx.x;
+	const int isa=bid_x();
 	in+=isa*ninx*niny;
 	out+=isa*ninx*niny;
-	for(int iy=threadIdx.y; iy<niny; iy+=blockDim.y){
-		for(int ix=threadIdx.x; ix<ninx; ix+=blockDim.x){
+	for(int iy=tid_y(); iy<niny; iy+=bdim_y()){
+		for(int ix=tid_x(); ix<ninx; ix+=bdim_x()){
 			out[ix+iy*ninx]+=Z(cuCreal)(in[ix+iy*ninx])*alpha;
 		}
 	}
@@ -269,7 +269,7 @@ __global__ static void sa_acc_real_do(Real* out, const Comp* restrict in, int ni
 __global__ static void sa_si_rot_do(Real* restrict ints, int pixpsax, int pixpsay, const Real* pixoffx,
 	const Real* pixoffy, Real pixthetax, Real pixthetay, const Comp* restrict otf, Real dtheta, int notfx, int notfy,
 	const Real* restrict srot, Real alpha){
-	int isa=blockIdx.x;
+	int isa=bid_x();
 	Real pxo=-(pixpsax*0.5-0.5+(pixoffx?pixoffx[isa]:0))*pixthetax;
 	Real pyo=-(pixpsay*0.5-0.5+(pixoffy?pixoffy[isa]:0))*pixthetay;
 
@@ -282,9 +282,9 @@ __global__ static void sa_si_rot_do(Real* restrict ints, int pixpsax, int pixpsa
 	}
 	ints+=isa*pixpsax*pixpsay;
 	otf+=isa*notfx*notfy;
-	for(int iy=threadIdx.y; iy<pixpsay; iy+=blockDim.y){
+	for(int iy=tid_y(); iy<pixpsay; iy+=bdim_y()){
 		Real y0=iy*pixthetay+pyo;
-		for(int ix=threadIdx.x; ix<pixpsax; ix+=blockDim.x){
+		for(int ix=tid_x(); ix<pixpsax; ix+=bdim_x()){
 			Real x0=ix*pixthetax+pxo;
 			Real x=(cx*x0-sx*y0)*dtheta1+dispx;
 			Real y=(sx*x0+cx*y0)*dtheta1+dispy;
@@ -356,13 +356,13 @@ __global__ static void sa_si_exact_do(Real* restrict ints, int pixpsax, int pixp
 	Real* tmp=sa_si_shm;//pixpsax*nch
 	Real* wx=tab?tmp+pixpsax*nch:NULL;//pixpsax*notfx
 	Real* wy=tab?wx+pixpsax*notfx:NULL;//pixpsay*notfy
-	const int isa=blockIdx.x;
+	const int isa=bid_x();
 	const Real dx=pixthetax/dtheta;
 	const Real dy=pixthetay/dtheta;
 	const Real x0=notfx/2-(pixpsax*0.5-0.5+(pixoffx?pixoffx[isa]:0))*dx;
 	const Real y0=notfy/2-(pixpsay*0.5-0.5+(pixoffy?pixoffy[isa]:0))*dy;
-	const int nth=blockDim.x*blockDim.y;
-	const int ith=threadIdx.x+threadIdx.y*blockDim.x;
+	const int nth=bdim_x()*bdim_y();
+	const int ith=tid_x()+tid_y()*bdim_x();
 	ints+=isa*pixpsax*pixpsay;
 	otf+=isa*notfx*notfy;
 	if(tab){
@@ -432,13 +432,13 @@ __global__ static void sa_otf2ints_do(Real* restrict ints, int pixpsax, int pixp
 	Comp* tmp=sa_dft_shm;//pixpsax*nch
 	Comp* wx=tab?tmp+pixpsax*nch:NULL;//pixpsax*notfx
 	Comp* wy=tab?wx+pixpsax*notfx:NULL;//pixpsay*nky
-	const int isa=blockIdx.x;
+	const int isa=bid_x();
 	const Real dx=pixthetax/dtheta;
 	const Real dy=pixthetay/dtheta;
 	const Real x0=notfx/2-(pixpsax*0.5-0.5+(pixoffx?pixoffx[isa]:0))*dx;
 	const Real y0=notfy/2-(pixpsay*0.5-0.5+(pixoffy?pixoffy[isa]:0))*dy;
-	const int nth=blockDim.x*blockDim.y;
-	const int ith=threadIdx.x+threadIdx.y*blockDim.x;
+	const int nth=bdim_x()*bdim_y();
+	const int ith=tid_x()+tid_y()*bdim_x();
 	ints+=isa*pixpsax*pixpsay;
 	otf+=isa*notfx*notfy;
 	if(tab){
@@ -494,12 +494,12 @@ __global__ static void sa_otf2ints_do(Real* restrict ints, int pixpsax, int pixp
 */
 __global__ static void sa_add_otf_tilt_corner_do(Comp* restrict otf, int nx, int ny,
 	const Real* restrict gx, const Real* restrict gy, Real gscale){
-	int isa=blockIdx.x;
+	int isa=bid_x();
 	Real sx=gx[isa]*gscale;
 	Real sy=gy[isa]*gscale;
 	Comp* restrict otfi=otf+isa*nx*ny;
-	for(int iy=threadIdx.y; iy<ny; iy+=blockDim.y){
-		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
+	for(int iy=tid_y(); iy<ny; iy+=bdim_y()){
+		for(int ix=tid_x(); ix<nx; ix+=bdim_x()){
 			Real phase=-2.f*M_PI*(+(Real)(ix-(ix*2>=nx?nx:0))/(Real)nx*sx
 				+(Real)(iy-(iy*2>=ny?ny:0))/(Real)ny*sy);
 			Real s, c;
@@ -526,7 +526,7 @@ cushwfs_t::cushwfs_t(const shwfs_lenslet_t* lenslet, const shwfs_det_t* det, con
 	int nwvl, int psfout_, int pistat, stream_t* stream_)
 	:igpu(0), stream_own(NULL), pstream(stream_), nlx(0), nlwvf(0), lltdx(0),
 	plan_wvf(0), plan_psf(0), lltplan_wvf(0), lltplan_lotfc(0), lltplan_lotfc2(0), i0sumsum(0), rne(0), bkgrnd(0), bkgrndc(0), rbsum(0){
-	DO(cudaGetDevice(&igpu));
+	igpu=cu_device();
 	if(!pstream){
 		stream_own=new stream_t;
 		pstream=stream_own;
@@ -554,14 +554,12 @@ cushwfs_t::cushwfs_t(const shwfs_lenslet_t* lenslet, const shwfs_det_t* det, con
 	/*CUFFTW is row major. */
 	int nwvf2[2]={nwvf, nwvf};
 	int notf2[2]={notfy, notfx};
-	DO(cufftPlanMany(&plan_wvf, 2, nwvf2, NULL, 1, 0, NULL, 1, 0, FFT_T_C2C, msa));
-	DO(cufftSetStream(plan_wvf, *pstream));
+	plan_wvf=cu_fft_plan_many(nwvf2, msa, *pstream);
 	wvf=cucmat(nwvf*nwvf, msa);
 	if(notfx==nwvf&&notfx==notfy){
 		plan_psf=plan_wvf;
 	} else{
-		DO(cufftPlanMany(&plan_psf, 2, notf2, NULL, 1, 0, NULL, 1, 0, FFT_T_C2C, msa));
-		DO(cufftSetStream(plan_psf, *pstream));
+		plan_psf=cu_fft_plan_many(notf2, msa, *pstream);
 		psfw=cucmat(notfx*notfy, msa);
 	}
 	if(psfout_){
@@ -576,19 +574,16 @@ cushwfs_t::cushwfs_t(const shwfs_lenslet_t* lenslet, const shwfs_det_t* det, con
 		nlwvf=nlx*embfac;
 		int nlwvf2[2]={nlwvf, nlwvf};
 		lltwvf=cucmat(nlwvf, nlwvf);
-		DO(cufftPlanMany(&lltplan_wvf, 2, nlwvf2, NULL, 1, 0, NULL, 1, 0, FFT_T_C2C, 1));
-		DO(cufftSetStream(lltplan_wvf, *pstream));
+		lltplan_wvf=cu_fft_plan_many(nlwvf2, 1, *pstream);
 		if(nlwvf!=nwvf){
 			lltotfc2=cucmat(nwvf, nwvf);
-			DO(cufftPlanMany(&lltplan_lotfc2, 2, nwvf2, NULL, 1, 0, NULL, 1, 0, FFT_T_C2C, 1));
-			DO(cufftSetStream(lltplan_lotfc2, *pstream));
+			lltplan_lotfc2=cu_fft_plan_many(nwvf2, 1, *pstream);
 		}else{
 			lltplan_lotfc2=lltplan_wvf;
 		}
 		if(nwvf!=notfx||notfx!=notfy){
 			lltotfc=cucmat(notfx, notfy);
-			DO(cufftPlanMany(&lltplan_lotfc, 2, notf2, NULL, 1, 0, NULL, 1, 0, FFT_T_C2C, 1));
-			DO(cufftSetStream(lltplan_lotfc, *pstream));
+			lltplan_lotfc=cu_fft_plan_many(notf2, 1, *pstream);
 		}else{
 			lltplan_lotfc=lltplan_lotfc2;
 		}
@@ -599,11 +594,11 @@ cushwfs_t::cushwfs_t(const shwfs_lenslet_t* lenslet, const shwfs_det_t* det, con
    data current.
 */
 cushwfs_t::~cushwfs_t(){
-	if(plan_psf&&plan_psf!=plan_wvf) cufftDestroy(plan_psf);
-	if(plan_wvf) cufftDestroy(plan_wvf);
-	if(lltplan_lotfc&&lltplan_lotfc!=lltplan_lotfc2) cufftDestroy(lltplan_lotfc);
-	if(lltplan_lotfc2&&lltplan_lotfc2!=lltplan_wvf) cufftDestroy(lltplan_lotfc2);
-	if(lltplan_wvf) cufftDestroy(lltplan_wvf);
+	if(plan_psf&&plan_psf!=plan_wvf) cu_fft_free(plan_psf);
+	if(plan_wvf) cu_fft_free(plan_wvf);
+	if(lltplan_lotfc&&lltplan_lotfc!=lltplan_lotfc2) cu_fft_free(lltplan_lotfc);
+	if(lltplan_lotfc2&&lltplan_lotfc2!=lltplan_wvf) cu_fft_free(lltplan_lotfc2);
+	if(lltplan_wvf) cu_fft_free(lltplan_wvf);
 	delete stream_own;
 }
 /**
@@ -727,7 +722,7 @@ void cushwfs_t::ints(curcell& ints, const Real* phiout, const curmat* uplink_opd
 			CUFFT(plan_psf, psf, CUFFT_FORWARD);
 			ctoc("fft to OTF");//3.7 ms for notf=84. 2.6 ms for 70. 0.7ms for 64.
 			if(pistatout){
-				DO(cudaMemcpyAsync(psfstat, psf, sizeof(Comp)*notfx*notfy*ksa,D2D, stream));
+				cu_d2d(psfstat(), psf(), (size_t)notfx*notfy*ksa, stream);
 				if(gradref){
 					sa_add_otf_tilt_corner_do<<<ksa, dim3(16, 16), 0, stream>>>
 						(psfstat, notfx, notfy, (*gradref)()+isa, (*gradref)()+nsa+isa, -1.f/dtheta);
@@ -813,7 +808,7 @@ void cushwfs_t::ints(curcell& ints, const Real* phiout, const curmat* uplink_opd
 
 /**
    Apply matched filter. One thread block per subaperture. Requires
-   3*blockDim.x Real shared memory. \todo this implementation relies on shared variable. It
+   3*bdim_x() Real shared memory. \todo this implementation relies on shared variable. It
    is probably causing competition.
 
    @param[out] grad Gradients. x at grad[isa] and y at grad[isa+nsa].
@@ -835,42 +830,45 @@ mtche_do(Real* restrict grad, Real(*mtches)[3], const Real* restrict ints,
 	extern __shared__ Real g0[];
 	Real* g[3];
 	for(int i=0; i<3; i++){
-		g[i]=g0+blockDim.x*i;
-		g[i][threadIdx.x]=0;
+		g[i]=g0+bdim_x()*i;
 	}
-	int isa=blockIdx.x;
+	Real gs[3]={0,0,0};//accumulate in registers
+	int isa=bid_x();
 	ints+=isa*pixpsa;
 	if(b2) b2+=isa*pixpsa;
 	if(b2c) b2c+=isa*pixpsa;
 	const Real(* const restrict mtche)[3]=mtches+pixpsa*isa;
 
-	for(int ipix=threadIdx.x; ipix<pixpsa; ipix+=blockDim.x){
+	for(int ipix=tid_x(); ipix<pixpsa; ipix+=bdim_x()){
 		Real im=ints[ipix];
 		if(rb){
 			im-=bres+(b2?b2[ipix]:0)-(b2c?b2c[ipix]:0);
 		}
-		g[0][threadIdx.x]+=mtche[ipix][0]*im;
-		g[1][threadIdx.x]+=mtche[ipix][1]*im;
-		g[2][threadIdx.x]+=mtche[ipix][2]*im;
+		gs[0]+=mtche[ipix][0]*im;
+		gs[1]+=mtche[ipix][1]*im;
+		gs[2]+=mtche[ipix][2]*im;
 	}
-	for(int step=(blockDim.x)>>1;step>0;step>>=1){
+	for(int i=0; i<3; i++){
+		g[i][tid_x()]=gs[i];
+	}
+	for(int step=(bdim_x())>>1;step>0;step>>=1){
 		__syncthreads();
-		if(threadIdx.x<step){
+		if(tid_x()<step){
 			for(int i=0; i<3; i++){
-				g[i][threadIdx.x]+=g[i][threadIdx.x+step];
+				g[i][tid_x()]+=g[i][tid_x()+step];
 			}
 		}
 	}
 	__syncthreads();
-	if(threadIdx.x<2){
+	if(tid_x()<2){
 		if(sigmatch==SIGMATCH_SA){/*normalize gradients by the relative intensity.*/
 			Real scale_isa=1./g[2][0];
 			if(!(scale_isa<10 && scale_isa > 0)) scale_isa=1;
-			g[threadIdx.x][0]*=scale_isa;
+			g[tid_x()][0]*=scale_isa;
 		} else if(sigmatch==SIGMATCH_GLOBAL){/*normalize gradients according to subaperture averaged siglev.*/
-			g[threadIdx.x][0]*=scale;
+			g[tid_x()][0]*=scale;
 		}//else: do not normalize
-		grad[isa+nsa*threadIdx.x]=g[threadIdx.x][0];
+		grad[isa+nsa*tid_x()]=g[tid_x()][0];
 	}
 }
 /**
@@ -905,7 +903,7 @@ sa_mtche(Real* restrict grad, Real(*mtches)[3], const Real* restrict ints, int s
    Sum nv values over the threads of a block by a tree reduction in a fixed
    order, so that the result does not change between runs (unlike atomicAdd).
    Each thread passes its partial sums in v; all threads must call it. The
-   kernel must be launched with nv*blockDim.x*blockDim.y Real of dynamic shared
+   kernel must be launched with nv*bdim_x()*bdim_y() Real of dynamic shared
    memory. The result is valid in thread 0.
 
    @param[in,out] v Partial sums of this thread; the block sums in thread 0.
@@ -913,8 +911,8 @@ sa_mtche(Real* restrict grad, Real(*mtches)[3], const Real* restrict ints, int s
 */
 __device__ static void block_sum_fixed(Real* v, int nv){
 	extern __shared__ Real part[];
-	const int nth=blockDim.x*blockDim.y;
-	const int tid=threadIdx.x+threadIdx.y*blockDim.x;
+	const int nth=bdim_x()*bdim_y();
+	const int tid=tid_x()+tid_y()*bdim_x();
 	for(int k=0; k<nv; k++) part[k*nth+tid]=v[k];
 	__syncthreads();
 	int p2=1;//largest power of 2 not exceeding nth
@@ -953,14 +951,14 @@ __global__ static void
 wcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2, 
 	int nx, int ny, Real pixthetax, Real pixthetay, int nsa, Real* cogmask, Real bkgrnd, Real* srot){
 	Real sum[3]={0, 0, 0};
-	int isa=blockIdx.x;
+	int isa=bid_x();
 	ints+=isa*nx*ny;
 	cogmask+=isa*nx*ny;
 	const Real cx=(nx-1)*0.5f;//moments about the center: replacing sum[0] by scale only scales the result.
 	const Real cy=(ny-1)*0.5f;
 	//loop can be replaced if block dimension matches nx, ny exactly.
-	for(int iy=threadIdx.y; iy<ny; iy+=blockDim.y){
-		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
+	for(int iy=tid_y(); iy<ny; iy+=bdim_y()){
+		for(int ix=tid_x(); ix<nx; ix+=bdim_x()){
 			Real im=(ints[ix+iy*nx]-bkgrnd)*cogmask[ix+iy*nx];
 			sum[0]+=im;
 			sum[1]+=im*(ix-cx);
@@ -968,7 +966,7 @@ wcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2,
 		}
 	}
 	block_sum_fixed(sum, 3);
-	if(threadIdx.x==0&&threadIdx.y==0){
+	if(tid_x()==0&&tid_y()==0){
 		if(scale2){
 			Real sum2=scale1*scale2[isa];
 			sum[0]=sum2; //replace intensity by constant.
@@ -1006,9 +1004,9 @@ wcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2,
 __global__ static void
 cogsum_do(Real* res, const Real* restrict ints, int nxy, const Real* cogmask, Real thres, Real bkgrnd){
 	Real sum=0;
-	ints+=blockIdx.x*nxy;
-	if(cogmask) cogmask+=blockIdx.x*nxy;
-	for(int i=threadIdx.x+threadIdx.y*blockDim.x; i<nxy; i+=blockDim.x*blockDim.y){
+	ints+=bid_x()*nxy;
+	if(cogmask) cogmask+=bid_x()*nxy;
+	for(int i=tid_x()+tid_y()*bdim_x(); i<nxy; i+=bdim_x()*bdim_y()){
 		Real im=ints[i]-bkgrnd;
 		if(cogmask){
 			sum+=im*cogmask[i];
@@ -1017,8 +1015,8 @@ cogsum_do(Real* res, const Real* restrict ints, int nxy, const Real* cogmask, Re
 		}
 	}
 	block_sum_fixed(&sum, 1);
-	if(threadIdx.x==0&&threadIdx.y==0){
-		res[blockIdx.x]=sum;
+	if(tid_x()==0&&tid_y()==0){
+		res[bid_x()]=sum;
 	}
 }
 /**
@@ -1041,13 +1039,13 @@ __global__ static void
 tcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2, 
 	int nx, int ny, Real pixthetax, Real pixthetay, int nsa, Real thres, Real bkgrnd, Real* srot){
 	Real sum[3]={0, 0, 0};
-	int isa=blockIdx.x;
+	int isa=bid_x();
 	ints+=isa*nx*ny;
 	const Real cx=(nx-1)*0.5f;//moments about the center: replacing sum[0] by scale only scales the result.
 	const Real cy=(ny-1)*0.5f;
 	//loop can be replaced if block dimension matches nx, ny exactly.
-	for(int iy=threadIdx.y; iy<ny; iy+=blockDim.y){
-		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
+	for(int iy=tid_y(); iy<ny; iy+=bdim_y()){
+		for(int ix=tid_x(); ix<nx; ix+=bdim_x()){
 			Real im=ints[ix+iy*nx]-bkgrnd;
 			if(im>thres){
 				sum[0]+=im;
@@ -1057,7 +1055,7 @@ tcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2,
 		}
 	}
 	block_sum_fixed(sum, 3);
-	if(threadIdx.x==0&&threadIdx.y==0){
+	if(tid_x()==0&&tid_y()==0){
 		if(scale2){
 			Real sum2=scale1*scale2[isa];
 			sum[0]=sum2; //replace intensity by constant.
@@ -1090,7 +1088,7 @@ tcog_do(Real* grad, const Real* restrict ints, Real scale1, Real* scale2,
 */
 __global__ static void
 zero_vignetted_do(Real* grad, const Real* saa, Real saat, int nsa){
-	for(int isa=blockIdx.x*blockDim.x+threadIdx.x; isa<nsa; isa+=blockDim.x*gridDim.x){
+	for(int isa=bid_x()*bdim_x()+tid_x(); isa<nsa; isa+=bdim_x()*gdim_x()){
 		if(saa[isa]<saat){
 			grad[isa]=0;
 			grad[isa+nsa]=0;
@@ -1119,12 +1117,12 @@ __global__ static void
 corr_do(Real* grad, const Real* restrict ints, const Real* restrict i0, int nx, int ny, int nsa,
 	Real pixthetax, Real pixthetay, const Real* srot){
 	extern __shared__ Real corr[];
-	const int isa=blockIdx.x;
+	const int isa=bid_x();
 	const int ncx=2*nx-1, ncy=2*ny-1;
 	const int offx2=nx-1, offy2=ny-1;
 	const Real* A=ints+isa*nx*ny;
 	const Real* B=i0+isa*nx*ny;
-	for(int ic=threadIdx.x; ic<ncx*ncy; ic+=blockDim.x){
+	for(int ic=tid_x(); ic<ncx*ncy; ic+=bdim_x()){
 		const int offx=ic%ncx-offx2;
 		const int offy=ic/ncx-offy2;
 		const int sx1=offx>0?offx:0, nnx=offx>0?nx:nx+offx;
@@ -1138,7 +1136,7 @@ corr_do(Real* grad, const Real* restrict ints, const Real* restrict i0, int nx, 
 		corr[ic]=tmp;
 	}
 	__syncthreads();
-	if(threadIdx.x==0){
+	if(tid_x()==0){
 		Real valmax=0;
 		int jy=0, jx=0;
 		for(int iy=1; iy<ncy-1; iy++){
@@ -1299,45 +1297,51 @@ int cushwfs_t::grad(curmat& grad, const curcell& ints, int type, int sigmatch, R
 }
 
 /**
-   Compute ztilt over a square subaperture. One thread block per subaperture.
-   Requires 3*blockDim.x*blockDim.y Real shared memory.
+   Partial z-tilt sums of the OPD: block (isa, iby) adds amp*opd, and its x and
+   y moments, over rows iby*nrow to (iby+1)*nrow-1 of subaperture isa into
+   part[(isa*3+k)*nby+iby], k=0,1,2.
 
-   @param[in,out] g Gradients, x then y, accumulated into.
+   @param[out] part Partial sums, 3*nby per subaperture.
    @param[in] opd OPD of all subapertures, nx*nx per subaperture.
-   @param[in] nsa Number of subapertures.
    @param[in] dx Sampling of OPD (m).
    @param[in] nx Number of OPD points along each side of a subaperture.
-   @param[in] imcc Inverse of piston/tip/tilt mode covariance, 3x3 per subaperture.
+   @param[in] nrow Number of rows per block.
    @param[in] orig Origin (lower left corner) of each subaperture.
    @param[in] amp Amplitude, same layout as opd.
-   @param[in] alpha Scaling factor.
 */
 static __global__ void
-cuztilt_do(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, const int nx, Real* imcc,
-	const Real(*orig)[2], const Real* restrict amp, Real alpha){
-	extern __shared__ Real a0[];
-	int idx=threadIdx.x+threadIdx.y*blockDim.x;
-	Real* a[3];
+cuztilt_part_do(Acc* restrict part, const Real* restrict opd, const Real dx, const int nx, const int nrow,
+	const Real(*orig)[2], const Real* restrict amp){
+	extern __shared__ Acc a0[];
+	const int nth=bdim_x()*bdim_y();
+	const int idx=tid_x()+tid_y()*bdim_x();
+	Acc* a[3];
 	for(int i=0; i<3; i++){
-		a[i]=a0+blockDim.x*blockDim.y*i;
-		a[i][idx]=0;
+		a[i]=a0+nth*i;
 	}
-	const int isa=blockIdx.x;
+	Acc as[3]={0,0,0};//accumulate in registers
+	const int isa=bid_x();
+	const int iby=bid_y();
+	const int nby=gdim_y();
 	const int skip=isa*nx*nx;
 	const Real ox=orig[isa][0];
 	const Real oy=orig[isa][1];
-	for(int iy=threadIdx.y; iy<nx; iy+=blockDim.y){
+	const int iy1=min(nx, (iby+1)*nrow);
+	for(int iy=iby*nrow+tid_y(); iy<iy1; iy+=bdim_y()){
 		const int skip2=skip+iy*nx;
 		const Real y=iy*dx+oy;
-		for(int ix=threadIdx.x; ix<nx; ix+=blockDim.x){
+		for(int ix=tid_x(); ix<nx; ix+=bdim_x()){
 			const int ind=skip2+ix;
 			const Real tmp=amp[ind]*opd[ind];
-			a[0][idx]+=tmp;
-			a[1][idx]+=tmp*(dx*ix+ox);
-			a[2][idx]+=tmp*y;
+			as[0]+=tmp;
+			as[1]+=tmp*(dx*ix+ox);
+			as[2]+=tmp*y;
 		}
 	}
-	for(int step=(blockDim.x*blockDim.y)>>1;step>0;step>>=1){
+	for(int i=0; i<3; i++){
+		a[i][idx]=as[i];
+	}
+	for(int step=nth>>1;step>0;step>>=1){
 		__syncthreads();
 		if(idx<step){
 			for(int i=0; i<3; i++){
@@ -1345,20 +1349,49 @@ cuztilt_do(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, c
 			}
 		}
 	}
-	__syncthreads();
-	if(threadIdx.x<2&&threadIdx.y==0){
-		Real(*restrict A)[3]=(Real(*)[3])(imcc+isa*9);
-		//only this block writes the gradients of subaperture isa: no atomic operation needed
-		g[isa+threadIdx.x*nsa]+=alpha*(+a[0][0]*A[0][threadIdx.x+1]
-				   +a[1][0]*A[1][threadIdx.x+1]
-				   +a[2][0]*A[2][threadIdx.x+1]);
+	if(idx<3){
+		part[(isa*3+idx)*nby+iby]=a[idx][0];
+	}
+}
+/**
+   Add the partial sums of cuztilt_part_do() in a fixed order and add alpha
+   times the z-tilt gradients to g. Block isa, of 32x3 threads, handles
+   subaperture isa: thread (t, k) adds the partial sums t, t+32, ... of moment k,
+   and the 32 are then added as a tree.
 
+   @param[in,out] g Gradients, x then y, accumulated into.
+   @param[in] part Partial sums, 3*nby per subaperture.
+   @param[in] nby Number of partial sums of each moment.
+   @param[in] nsa Number of subapertures.
+   @param[in] imcc Inverse of piston/tip/tilt mode covariance, 3x3 per subaperture.
+   @param[in] alpha Scaling factor.
+*/
+static __global__ void
+cuztilt_add_do(Real* restrict g, const Acc* restrict part, const int nby, const int nsa, const Real* imcc, Real alpha){
+	__shared__ Acc a[3][32];
+	const int isa=bid_x();
+	const int it=tid_x();
+	const int k=tid_y();
+	const Acc* p=part+(isa*3+k)*nby;
+	Acc sum=0;
+	for(int i=it; i<nby; i+=32) sum+=p[i];
+	a[k][it]=sum;
+	for(int step=16; step>0; step>>=1){
+		__syncthreads();
+		if(it<step) a[k][it]+=a[k][it+step];
+	}
+	__syncthreads();
+	if(k==0&&it<2){
+		const Real(*restrict A)[3]=(const Real(*)[3])(imcc+isa*9);
+		g[isa+it*nsa]+=alpha*(Real)(a[0][0]*A[0][it+1]+a[1][0]*A[1][it+1]+a[2][0]*A[2][it+1]);
 	}
 }
 
 /**
    Compute z-tilt gradients over each of the nsa square subapertures of nx*nx
-   points and add alpha times the result to g. Launches cuztilt_do on stream.
+   points and add alpha times the result to g. A subaperture is split into row
+   blocks when there are few subapertures, so that the GPU is filled; the
+   partial sums are added in a fixed order, so the result is reproducible.
 
    @param[in,out] g Gradients, x then y, accumulated into.
    @param[in] opd OPD of all subapertures, nx*nx per subaperture.
@@ -1370,12 +1403,20 @@ cuztilt_do(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, c
    @param[in] amp Amplitude, same layout as opd.
    @param[in] alpha Scaling factor.
    @param[in] stream CUDA stream.
+   @param[in,out] buf Persistent memory for the partial sums, or NULL to allocate.
 */
 void cuztilt(Real* restrict g, Real* restrict opd, const int nsa, const Real dx, const int nx, Real* imcc,
-	const Real(*orig)[2], const Real* restrict amp, Real alpha, cudaStream_t stream){
-	const int tx=32;
-	cuztilt_do<<<nsa, dim3(tx, tx), tx* tx*3*sizeof(Real), stream>>>
-		(g, opd, nsa, dx, nx, imcc, orig, amp, alpha);
+	const Real(*orig)[2], const Real* restrict amp, Real alpha, cudaStream_t stream, cupart_t* buf){
+	const dim3 nth(32, 8);
+	//row blocks per subaperture: about 256 blocks in all, at least 8 rows each
+	int nby=MAX(1, MIN((256+nsa-1)/nsa, (nx+7)/8));
+	const int nrow=(nx+nby-1)/nby;
+	nby=(nx+nrow-1)/nrow;
+	Acc* part=reduce_part_get(buf, (long)nsa*3*nby, stream);
+	cuztilt_part_do<<<dim3(nsa, nby), nth, nth.x*nth.y*3*sizeof(Acc), stream>>>
+		(part, opd, dx, nx, nrow, orig, amp);
+	cuztilt_add_do<<<nsa, dim3(32, 3), 0, stream>>>(g, part, nby, nsa, imcc, alpha);
+	if(!buf) reduce_part_free(part, stream);
 }
 
 /**
@@ -1393,7 +1434,7 @@ void cuztilt(Real* restrict g, Real* restrict opd, const int nsa, const Real dx,
 */
 void
 cu_fieldstop(curmat& opd, curmat& amp, int* embed, int nembed,
-	curmat& fieldstop, Real wvl, cufftHandle fftplan, cudaStream_t stream){
+	curmat& fieldstop, Real wvl, cuplan_t fftplan, cudaStream_t stream){
 	cucmat wvf(nembed, nembed);
 	embed_wvf_do<<<DIM(opd.Nx(), 256), 0, stream>>>(wvf, opd, amp, embed, opd.Nx(), wvl);
 	CUFFT(fftplan, wvf, CUFFT_FORWARD);

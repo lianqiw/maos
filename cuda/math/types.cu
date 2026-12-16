@@ -16,7 +16,7 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "types.h"
-#include "utils.h"
+#include "copy.h"
 //Only specialize valid convertors.
 //cpu code defines real, comp, dmat, cmat for double or signle precision accourding to CPU_SINGLE
 /**
@@ -120,7 +120,7 @@ curmat iac2cc(Real iac){
 		cc[3]=(2.f*iac-0.5f)*cubicn;
 		cc[4]=(0.5f-iac)*cubicn;
 		curmat res(5, 1);
-		DO(cudaMemcpy(res, cc, 5*sizeof(Real), cudaMemcpyHostToDevice));
+		cu_h2d(res(), cc, 5);
 		return res;
 	} else{
 		return curmat();
@@ -148,4 +148,48 @@ culoc_t::culoc_t(const loc_t *in):dx(0), dy(0){
 		dvecmaxmin(in->locx, in->nloc, &xmax, &xmin);
 		dvecmaxmin(in->locy, in->nloc, &ymax, &ymin);
 	}
+}
+/**
+   Convert a host dsp array to GPU sparse array, in CSC (for y+=A'*x and
+   Pp()/Pi()/Px()), CSR (for y+=A*x), or both, optionally transposed. Index
+   and value arrays are deduplicated if cu_dedup is set.
+
+   @param[in] src_csc Source dsp in CSC. Nothing is done if NULL.
+   @param[in] type What to store: TYPE_SP flags SP_CSC and/or SP_CSR.
+   @param[in] transp 1: store the transpose of src_csc.
+*/
+cusp::cusp(const dsp* src_csc, int type, int transp){
+	if(!src_csc) return;
+	if(!(type&(SP_CSC|SP_CSR))){
+		error("type=%d should have SP_CSC and/or SP_CSR\n", type);
+	}
+	dsp* src_trans=transp?dsptrans(src_csc):NULL;
+	const dsp* src=transp?src_trans:src_csc;//A in CSC
+	ref=new cusp_ref;
+	ref->nx=src->nx;
+	ref->ny=src->ny;
+	ref->nzmax=src->pp[src->ny];
+	ref->type=type;
+	ref->count=1;
+	if(type&SP_CSC){
+		cp2gpu_dedup(&ref->p, src->pp, src->ny+1, 1);
+		cp2gpu_dedup(&ref->i, src->pi, ref->nzmax, 1);
+		cp2gpu_dedup(&ref->x, src->px, ref->nzmax, 1);
+	}
+	if(type&SP_CSR){
+		dsp* srct=dsptrans(src);//The CSC of A' is the CSR of A
+		cp2gpu_dedup(&ref->pt, srct->pp, srct->ny+1, 1);
+		cp2gpu_dedup(&ref->it, srct->pi, ref->nzmax, 1);
+		cp2gpu_dedup(&ref->xt, srct->px, ref->nzmax, 1);
+		dspfree(srct);
+	}
+	dspfree(src_trans);
+#if CUDA_VERSION >= 10000
+	if(type&SP_CSR){//A in CSR: nx rows
+		DO(cusparseCreateCsr(&ref->desc[0], ref->nx, ref->ny, ref->nzmax, ref->pt, ref->it, ref->xt, CUSPARSE_INDEX, CUSPARSE_INDEX, CUSPARSE_INDEX_BASE_ZERO, CUDA_R));
+	}
+	if(type&SP_CSC){//A' in CSR: ny rows
+		DO(cusparseCreateCsr(&ref->desc[1], ref->ny, ref->nx, ref->nzmax, ref->p, ref->i, ref->x, CUSPARSE_INDEX, CUSPARSE_INDEX, CUSPARSE_INDEX_BASE_ZERO, CUDA_R));
+	}
+#endif
 }

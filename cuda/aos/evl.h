@@ -47,9 +47,10 @@ private:
 	Array<int> psfsize;   /**<Size of the PSF (1: Strehl only), for each wavelength*/
 	Array<Real> wvl;      /**<Wavelength (m)*/
 	NumCell<int, Gpu> embed;/**<Embedding of the OPD into the FFT grid, for each wavelength*/
-	Array<cufftHandle> plan;/**<FFT plan of each wavelength*/
+	Array<cuplan_t> plan;/**<FFT plan of each wavelength*/
 	curmat mod;           /**<Orthonormal modes on loc (nloc*nmod) for mod_inn(), shared (e.g., between directions)*/
 	curmat wopd;          /**<Work array of mod_inn(): amp.*opd*/
+	cupart_t part;        /**<Partial sums of the reductions, in pstream*/
 	cuevl_t(const cuevl_t&)=delete;
 	cuevl_t& operator=(const cuevl_t&)=delete;
 public:

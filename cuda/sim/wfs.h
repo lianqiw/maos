@@ -61,9 +61,10 @@ public:
 	culoc_t loc_tel;  /**<Grid for ray tracing from Telescope to WFS*/
 	cusp GS0;         /**<For gtilt. is GS0t in col major */
 	curmat imcc;     /**<size is 9*nsa*/
+	cupart_t ztpart; /**<Partial sums of the z-tilt gradients (cuztilt())*/
 	curmat neasim;     /**<The noise equivalent angles for each subaperture.*/
 	curmat  amp;        /**<Amplitude map*/
-	cufftHandle plan_fs;   /**<FFTW plan for fieldstop*/
+	cuplan_t plan_fs;   /**<FFTW plan for fieldstop*/
 	curmat qe;        /**<See powfs.qe*/
 	curmat srot;      /**<angle to rotate PSF/OTF*/
 	curmat bkgrnd2;   /**<background as an image*/
@@ -80,6 +81,7 @@ public:
 	curmat phiout;
 	curmat gradacc;    /**<For accumulating grads*/
 	curmat gradcalc;   /**<For outputing grads*/
+	NumArray<Real, Pinned> gradhost;/**<The output gradients copied to CPU at the end of gpu_wfsgrad_queue(), read by gpu_wfsgrad_sync()*/
 	curmat lltopd;
 	Array<Real, Pinned> lltg; //pinned memory.
 	cushwfs_t *shwfs;   /**<Physical optics images (cuda/aos), uses stream*/

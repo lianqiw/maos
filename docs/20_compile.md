@@ -342,7 +342,8 @@ Options are passed to `configure`. The most useful ones are:
 |--------|---------|--------|
 | `--enable-debug` | off | Compile with `-g3 -O0` and enable debug checks. The default is `-g -O3 -mtune=native`. |
 | `--enable-gcov` | off | Code coverage with gcov (implies `--enable-debug`). `make check` then produces an lcov report if lcov is installed. |
-| `--enable-release` | off | Build for compatibility: disables the scheduler (hence `monitor` and the browser monitor). On macOS, targets macOS 11.0 or later. |
+| `--enable-release` | off | Build for compatibility: disables the scheduler (hence `monitor` and the browser monitor) and `--enable-native`. On macOS, targets macOS 11.0 or later. |
+| `--disable-native` | enabled, except with `--enable-release` or when cross compiling | Do not optimize for the CPU of the build machine. When enabled, the code is compiled with `-march=native` (or `-mcpu=native`), which uses all the instructions of this CPU (e.g., AVX2 and FMA): about 10% faster on CPU, but the binaries may not run on other CPUs, and the results differ slightly from a portable build (fused multiply-add rounds once): in `maos_check.sh`, within 1% in the wavefront error and a few % in tip/tilt, as between runs with different noise. The references of `maos_check.sh` are from a portable build. |
 | `--disable-scheduler` / `--enable-scheduler` | enabled, except on clusters | Do not build the job scheduler and `monitor`. It is disabled by default on a cluster with its own job scheduling (Slurm, PBS/Torque, LSF, SGE, HTCondor, Flux, or OAR), detected from the environment of a batch job, the configuration files of the job scheduler, or a working `sinfo`, `lsid`, or `qstat -B`. A client command such as `qsub` alone is not enough. Use `--enable-scheduler` to build it anyway. |
 | `--disable-double` (or `--enable-single`) | double | Use single precision on both CPU and GPU. See \ref compile-single. |
 | `--disable-openmp` | enabled if found | Do not use OpenMP; only POSIX threads are used. |
@@ -478,7 +479,10 @@ $src_dir/configure --without-cuda   #disable CUDA
 
 Notes:
 
-- CUDA toolkit 7.0 or later is required.
+- CUDA toolkit 7.0 or later is required. CUDA 12.4 and 12.5 are not
+  supported: their cuSPARSE fails when the work buffer of a sparse matrix
+  product changes, which maos does (each stream has one, shared by the
+  matrices multiplied in it).
 - The code is compiled for a single GPU architecture: the lowest compute
   capability reported by `nvidia-smi`, limited to the newest one supported by
   the toolkit. When `nvidia-smi` is not available (e.g., on a build machine

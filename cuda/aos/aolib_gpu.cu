@@ -45,7 +45,7 @@ struct gpu_atm_t:public cuatm_t{
 };
 gpu_pywfs_t* gpu_pywfs_new(const pywfs_t* pywfs, int igpu){
 	int ngpu=0;
-	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess) ngpu=0;
+	ngpu=cu_device_count();
 	if(!pywfs||igpu<0||igpu>=ngpu){
 		warning("Invalid input: pywfs=%p, igpu=%d (%d GPUs available)\n", pywfs, igpu, ngpu);
 		return NULL;
@@ -148,7 +148,7 @@ static void dcell_col2gpu(curmat& out, const dcell* in, int icol){
 gpu_shwfs_t* gpu_shwfs_new(const shwfs_lenslet_t* lenslet, const shwfs_det_t* det, const beam_t* uplink,
 	const dmat* amp, int icol, int igpu){
 	int ngpu=0;
-	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess) ngpu=0;
+	ngpu=cu_device_count();
 	if(!lenslet||!lenslet->pts||!det||!det->dtf||!amp||igpu<0||igpu>=ngpu){
 		warning("Invalid input: lenslet, det (with dtf), and amp are required; igpu=%d (%d GPUs available)\n", igpu, ngpu);
 		return NULL;
@@ -296,7 +296,7 @@ int gpu_real_size(void){
 }
 int gpu_count(void){
 	int ngpu=0;
-	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess) ngpu=0;
+	ngpu=cu_device_count();
 	return ngpu;
 }
 /**
@@ -304,13 +304,12 @@ int gpu_count(void){
 */
 static Real* dev_ptr(const void* p, int igpu, const char* name){
 	if(!p) error("%s is NULL\n", name);
-	cudaPointerAttributes attr;
-	if(cudaPointerGetAttributes(&attr, p)!=cudaSuccess||(attr.type!=cudaMemoryTypeDevice&&attr.type!=cudaMemoryTypeManaged)){
-		cudaGetLastError();//clear the error
+	const int dev=cu_ptr_device(p);
+	if(dev==-2){
 		error("%s (%p) is not GPU memory\n", name, p);
 	}
-	if(attr.type==cudaMemoryTypeDevice&&attr.device!=igpu){
-		error("%s is on GPU %d, but the handle is on GPU %d\n", name, attr.device, igpu);
+	if(dev>=0&&dev!=igpu){
+		error("%s is on GPU %d, but the handle is on GPU %d\n", name, dev, igpu);
 	}
 	return (Real*)p;
 }
@@ -398,7 +397,7 @@ void gpu_shwfs_grad_dev(void* grad, gpu_shwfs_t* cushwfs, const void* ints, long
 }
 gpu_evl_t* gpu_evl_new(const loc_t* loc, const dmat* amp, const locfft_t* locfft, const lmat* psfsize, int igpu){
 	int ngpu=0;
-	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess) ngpu=0;
+	ngpu=cu_device_count();
 	if(!loc||!amp||NX(amp)!=loc->nloc||igpu<0||igpu>=ngpu){
 		warning("Invalid input: loc=%p, amp=%p, igpu=%d (%d GPUs available)\n", loc, amp, igpu, ngpu);
 		return NULL;
@@ -417,7 +416,7 @@ static void cuevl_ptt_do(dmat** rms, dmat** coeff, gpu_evl_t* cuevl, const Real*
 	for(long iframe=0; iframe<nframe; iframe++){
 		cuevl->ptt_inn(cc()+4*iframe, cuopd+iframe*nloc);
 	}
-	DO(cudaMemcpyAsync(ccb(), cc(), 4*nframe*sizeof(Real), D2H, stream));
+	cu_d2h(ccb(), cc(), (size_t)4*nframe, stream);
 	CUDA_SYNC_STREAM;
 	if(rms) dinit(rms, 3, nframe);
 	if(coeff) dinit(coeff, 3, nframe);
@@ -487,7 +486,7 @@ void gpu_evl_psf_dev(void* psf, gpu_evl_t* cuevl, const void* opd, long nframe, 
 }
 gpu_atm_t* gpu_atm_new(const atm_screen_cfg_t* cfg, int igpu){
 	int ngpu=0;
-	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess) ngpu=0;
+	ngpu=cu_device_count();
 	if(!cfg||igpu<0||igpu>=ngpu){
 		warning("Invalid input: cfg=%p, igpu=%d (%d GPUs available)\n", cfg, igpu, ngpu);
 		return NULL;
@@ -573,7 +572,7 @@ static mapcell* loc2mapcell(const loccell* loc, const char* name){
 */
 static int gpu_valid(int igpu, const char* name){
 	int ngpu=0;
-	if(cudaGetDeviceCount(&ngpu)!=cudaSuccess) ngpu=0;
+	ngpu=cu_device_count();
 	if(igpu<0||igpu>=ngpu){
 		warning("%s: invalid igpu=%d (%d GPUs available)\n", name, igpu, ngpu);
 		return 0;
@@ -991,4 +990,29 @@ void gpu_muv_free(gpu_muv_t* muv){
 	delete muv->R;
 	delete muv->stream;
 	delete muv;
+}
+void gpu_prop_grid_map(map_t* out, map_t* in, real thetax, real thetay, real hs, real alpha, int trans, int igpu){
+	if(!out||!in) return;
+	cudevice_scope_t scope(igpu);
+	stream_t stream;
+	cugridcell gin(1, 1);
+	gin[0]=in;
+	const cugrid_t gout(out);
+	dir_t dir;
+	dir.thetax=thetax;
+	dir.thetay=thetay;
+	dir.hs=hs;
+	map2map h;
+	h.init_l2d(gout, &dir, 1, gin);
+	curcell x(1, 1), y(1, 1);
+	cp2gpu(x[0], (const dmat*)in, stream);
+	cp2gpu(y[0], (const dmat*)out, stream);
+	if(trans){
+		h.backward(y.pm(stream), x.pm(stream), alpha, NULL, stream);
+	} else{
+		h.forward(y.pm(stream), x.pm(stream), alpha, NULL, stream);
+	}
+	dmat* res=trans?(dmat*)in:(dmat*)out;
+	cp2cpu(&res, trans?x[0]:y[0], stream);
+	stream.sync();
 }

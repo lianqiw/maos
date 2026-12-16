@@ -18,7 +18,7 @@
 #ifndef AOS_CUDA_CUBLAS_H
 #define AOS_CUDA_CUBLAS_H
 #include <typeinfo>
-#include "utils.h"
+#include "copy.h"
 /**
  * \file cublas.h
 */
@@ -195,7 +195,7 @@ int cusvd(NumArray<T, Gpu> &U, NumArray<R, Gpu> &S, NumArray<T, Gpu> &Vt, NumArr
     status=cusolverDnXgesvd(stream.dn(), params, 'S', 'S', A.Nx(), A.Ny(),
       A.dtype(), A(), A.Nx(), S.dtype(), S(), U.dtype(), U(), U.Nx(), Vt.dtype(), Vt(), Vt.Nx(), A.dtype(), tmpDevice(), wDevice, tmpHost(), wHost, tmpans());
     CHECK(status);
-    DO(cudaMemcpy(&ans, tmpans(), sizeof(int), D2H));
+    cu_d2h(&ans, tmpans(), 1);
     cusolverDnDestroyParams(params);
 
     if(ans){
@@ -253,7 +253,7 @@ int cusvdp(NumArray<T, Gpu> &U, NumArray<TS, Gpu> &S, NumArray<T, Gpu> &V, NumAr
     status=cusolverDnXgesvdp(stream.dn(), params, jobz, 0, A.Nx(), A.Ny(),
       A.dtype(), A(), A.Nx(), S.dtype(), S(), U.dtype(), U(), U.Nx(), V.dtype(), V(), V.Nx(), A.dtype(), tmpDevice(), wDevice, tmpHost(), wHost, tmpans(), &h_err_sigma);
     CHECK(status);
-    DO(cudaMemcpy(&ans, tmpans(), sizeof(int), D2H));
+    cu_d2h(&ans, tmpans(), 1);
     cusolverDnDestroyParams(params);
     if(ans){
         if(ans<0){
@@ -290,7 +290,7 @@ int cusvd_pow(NumArray<T, Gpu> &A, ST power, ST thres1, ST thres2, stream_t &str
     cusvd(U, S, Vt, A, stream);
 	int nstop=S.N();
 	RefP<int, Gpu> nstop_gpu(1);//kernels need device memory
-	DO(cudaMemcpyAsync(nstop_gpu(), &nstop, sizeof(int), H2D, stream));
+	cu_h2d(nstop_gpu(), &nstop, 1, stream);
 	singular_gap<<<REDUCE(S.N()), DIM_REDUCE*sizeof(int), stream>>>
 		(S(), S.N(), nstop_gpu(), thres1, thres2);
 	//if(nstop<S.N()){

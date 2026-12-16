@@ -427,20 +427,20 @@ map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss, int ii, int n
 	Real*& pps=shared.pps;
 	Real*& pdir=shared.pdir;
 
-	int& ix0=shared.ix0[threadIdx.x];
-	int& iy0=shared.iy0[threadIdx.y];
+	int& ix0=shared.ix0[tid_x()];
+	int& iy0=shared.iy0[tid_y()];
 
 	map2map_t* datai;
 	int ips, idir;
 	if(ndir==0){//plane to plane. no direction. can go fully parallel
-		ips=idir=blockIdx.z;
-		datai=data+blockIdx.z;
+		ips=idir=bid_z();
+		datai=data+bid_z();
 	} else{
 		if(trans=='t'){
-			ips=blockIdx.z;
+			ips=bid_z();
 			idir=ii;
 		} else{
-			idir=blockIdx.z;
+			idir=bid_z();
 			ips=ii;
 		}
 		datai=data+idir+ndir*ips;
@@ -454,9 +454,9 @@ map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss, int ii, int n
 	if(datai->nx==0) return;//skip empty wfs
 	const Real alpha=(alpha2?(alpha2[idir]*alpha1):alpha1)*datai->alpha;
 	const Real* cc=datai->cc;
-	if(threadIdx.x==0&&threadIdx.y==0){//only update shared variables by a single thread
-		stepx=blockDim.x*gridDim.x;
-		stepy=blockDim.y*gridDim.y;
+	if(tid_x()==0&&tid_y()==0){//only update shared variables by a single thread
+		stepx=bdim_x()*gdim_x();
+		stepy=bdim_y()*gdim_y();
 		dispx=datai->dispx;
 		dispy=datai->dispy;
 		xratio=datai->xratio;
@@ -469,11 +469,11 @@ map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss, int ii, int n
 		pdir=pdirs[idir]+datai->offdir;
 		pps=ppss[ips]+datai->offps;
 	}
-	if(threadIdx.y==0){
-		ix0=blockIdx.x*blockDim.x+threadIdx.x;
+	if(tid_y()==0){
+		ix0=bid_x()*bdim_x()+tid_x();
 	}
-	if(threadIdx.x==0){
-		iy0=blockIdx.y*blockDim.y+threadIdx.y;
+	if(tid_x()==0){
+		iy0=bid_y()*bdim_y()+tid_y();
 	}
 	__syncthreads();
 #if !CUDA_ATOMIC_TRANSPOSE
@@ -579,7 +579,7 @@ map2map_do(map2map_t* data, Real* const* pdirs, Real* const* ppss, int ii, int n
 						const int ix=(int)jx;
 						const Real value=pdir[mx+my*ndirx]*alpha;
 						//cc need to be in device memory for sm_13 to work.
-						//	if(threadIdx.x==0 && threadIdx.y==0){
+						//	if(tid_x()==0 && tid_y()==0){
 						fx[0]=(1.f-x)*(1.f-x)*(cc[3]+cc[4]*(1.f-x));
 						fx[1]=cc[0]+x*x*(cc[1]+cc[2]*x);
 						fx[2]=cc[0]+(1.f-x)*(1.f-x)*(cc[1]+cc[2]*(1.f-x));
@@ -836,7 +836,7 @@ void map2map::init_l2d(const cugrid_t& out, const dir_t* dir, int _ndir, const c
 	nlayer=in.N();
 	ndir=_ndir;
 	map2map_t* hdata_cpu=new map2map_t[nlayer*ndir];
-	DO(cudaMalloc(&hdata, sizeof(map2map_t)*nlayer*ndir));
+	DO(cu_malloc((void**)&hdata, sizeof(map2map_t)*nlayer*ndir));
 	for(int ilayer=0; ilayer<nlayer; ilayer++){
 		const Real ht=in[ilayer].ht;
 		for(int idir=0; idir<ndir; idir++){
@@ -868,7 +868,7 @@ void map2map::init_l2l(const cugridcell& out, const cugridcell& in){
 	nlayer=in.N();
 	ndir=0;//this is laye to layer.
 	map2map_t* hdata_cpu=new map2map_t[nlayer];
-	DO(cudaMalloc(&hdata, sizeof(map2map_t)*nlayer));
+	DO(cu_malloc((void**)&hdata, sizeof(map2map_t)*nlayer));
 	for(int ilayer=0; ilayer<nlayer; ilayer++){
 		if(Z(fabs)(out[ilayer].ht-in[ilayer].ht)>EPS){
 			error("Layer height mis-match.\n");
@@ -881,7 +881,7 @@ void map2map::init_l2l(const cugridcell& out, const cugridcell& in){
 }
 /**
    Rotate each OPD array by theta CCW (dir=-1) or CW (dir=1) around point (cx, cy)
-   using bilinear interpolation. blockIdx.z indexes the array.
+   using bilinear interpolation. bid_z() indexes the array.
 
    @param[in,out] outs Output arrays, accumulated into. NULL entries are skipped.
    @param[in] ins Input arrays. NULL entries are skipped.
@@ -894,17 +894,17 @@ void map2map::init_l2l(const cugridcell& out, const cugridcell& in){
 */
 __global__ static void
 map_rot_do(Real* const* outs, const Real* const* ins, Real cx, Real cy, long nx, long ny, const Real* wfsrot, int dir){
-	const Real* in=ins[blockIdx.z];
-	Real* out=outs[blockIdx.z];
+	const Real* in=ins[bid_z()];
+	Real* out=outs[bid_z()];
 	if(!in||!out) return;
 	long nx1=nx-1;
 	long ny1=ny-1;
-	Real cs=wfsrot[blockIdx.z*2];
-	Real ss=wfsrot[blockIdx.z*2+1]*dir;
+	Real cs=wfsrot[bid_z()*2];
+	Real ss=wfsrot[bid_z()*2+1]*dir;
 	const int norot=(ss==0&&cs==1);//not rotated: copy all the points
 
-	for(int iy=threadIdx.y+blockDim.y*blockIdx.y; iy<ny; iy+=blockDim.y*gridDim.y){
-		for(int ix=threadIdx.x+blockDim.x*blockIdx.x; ix<nx; ix+=blockDim.x*gridDim.x){
+	for(int iy=tid_y()+bdim_y()*bid_y(); iy<ny; iy+=bdim_y()*gdim_y()){
+		for(int ix=tid_x()+bdim_x()*bid_x(); ix<nx; ix+=bdim_x()*gdim_x()){
 			if(norot){
 				out[ix+iy*nx]+=in[ix+iy*nx];
 				continue;
@@ -954,13 +954,13 @@ void map_rot(curcell& out, const curcell& in, const curmat& wfsrot, int dir, str
 	}
 	long cx=nx/2;//Fixed on 2024-07-18 
 	long cy=ny/2;
-	if(out.M()){
+	if(out.HasM()){
 		out.M().Zero(stream);
 	} else{
 		out.Zero(stream);
 	}
 	map_rot_do<<<DIM3(nx, ny, 16, nb), 0, stream>>>
-		(out.pm, in.pm, cx, cy, nx, ny, wfsrot, dir);
+		(out.pm(stream), in.pm(stream), cx, cy, nx, ny, wfsrot, dir);
 
 		/*static int count=-1; count++;
 		if(count<10){

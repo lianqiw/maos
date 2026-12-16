@@ -288,3 +288,19 @@ real gpu_muv_solve(dcell **x, gpu_muv_t *muv, const dcell *b){
 void gpu_muv_free(gpu_muv_t *muv){
 	(void)muv;
 }
+/**
+   Ray tracing between grids in GPU (cuda/aos/aolib_gpu.cu).
+
+   @param[in,out] out Grid at the pupil: output, or input with trans.
+   @param[in,out] in Grid at the height in->ht: input, or output with trans.
+   @param[in] thetax Direction in x (radian).
+   @param[in] thetay Direction in y (radian).
+   @param[in] hs Height of the source, INFINITY for a natural guide star.
+   @param[in] alpha Scaling of the result added.
+   @param[in] trans Whether to apply the transpose.
+   @param[in] igpu GPU to use.
+*/
+void gpu_prop_grid_map(map_t *out, map_t *in, real thetax, real thetay, real hs, real alpha, int trans, int igpu){
+	(void)out; (void)in; (void)thetax; (void)thetay; (void)hs; (void)alpha; (void)trans; (void)igpu;
+	warning("Not compiled with CUDA.\n");
+}

@@ -43,7 +43,7 @@ private:
 	cuatm_t& operator=(const cuatm_t&)=delete;
 public:
 	cuatm_t():igpu(0), full(0), atmscale(NULL), dtrat(0), interp(0), nps(0){
-		DO(cudaGetDevice(&igpu));
+		igpu=cu_device();
 	}
 	~cuatm_t(){ dfree(atmscale); }
 	int Igpu() const{ return igpu; }
