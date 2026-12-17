@@ -2036,10 +2036,13 @@ static void readcfg_recon(parms_t *parms){
 	READ_INT(recon.petal);
 	READ_INT(recon.petal_nframe);
 	READ_DBL(recon.petal_gain);
+	READ_DBL(recon.petal_clip);
+	READ_DBL(recon.petal_ttgain);
 	READ_INT(recon.petal_step);
 	READ_INT(recon.petal_npsf);
 	READ_INT(recon.petal_nrep);
 	READ_INT(recon.petal_tt);
+	READ_INT(recon.petal_joint);
 	READ_INT(recon.petal_async);
 	READ_INT(recon.segment);
 	{//a time with unit s is kept negative here and converted to frames in setup_parms_postproc_recon(), when the frame time is known
@@ -3479,6 +3482,15 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}
 		if(parms->recon.petal_gain<=0||parms->recon.petal_gain>2){
 			error("recon.petal_gain must be in (0, 2], got %g.\n", parms->recon.petal_gain);
+		}
+		if(parms->recon.petal_joint<0||parms->recon.petal_joint>3){
+			error("recon.petal_joint=%d must be 0 to 3.\n", parms->recon.petal_joint);
+		}
+		if(parms->recon.petal_ttgain<0||parms->recon.petal_ttgain>1){
+			error("recon.petal_ttgain=%g must be in [0, 1].\n", parms->recon.petal_ttgain);
+		}
+		if(parms->recon.petal_clip<0){
+			error("recon.petal_clip=%g must not be negative.\n", parms->recon.petal_clip);
 		}
 		if(parms->recon.petal_nrep<1){
 			error("recon.petal_nrep must be at least 1, got %d.\n", parms->recon.petal_nrep);

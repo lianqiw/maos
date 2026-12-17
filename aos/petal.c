@@ -199,6 +199,8 @@ typedef struct petal_t{
 	int npsf;  /**<Number of pixels to use*/
 	long nsa;  /**<Number of subapertures in this group.*/
 	int withtt;/**<Whether mod include tip/tilt*/
+	real cx;   /**<Pupil center along x in grid points of amp.*/
+	real cy;   /**<Pupil center along y in grid points of amp.*/
 	gpu_gs_t *gpu;/**<Phase retrieval of this subaperture in GPU (petal_set_gpu(), owned). NULL: in CPU.*/
 }petal_t;
 /**
@@ -358,6 +360,8 @@ static void petal_setup_sa(petal_t *petal, const dmat *amp, real cx, real cy, in
 	petal->npetal=npetal;
 	petal->nsa=nsa;
 	petal->withtt=withtt;
+	petal->cx=cx;
+	petal->cy=cy;
 	dfree(wt);
 	//info("setup_sa done\n");
 }
@@ -473,6 +477,31 @@ void deblur(dmat *psf, const dmat *otf){
 	cfree(wvf);
 }
 /**
+   The focal plane amplitude for phase retrieval from a subaperture PSF: the
+   central petal->npsf pixels, deblurred by the pixel transfer function,
+   square root normalized to a peak of 1.
+
+   @param[in] petal The petal reconstruction parameters of the subaperture.
+   @param[in] ints The PSF, centered at pixel (n/2, n/2).
+   @return The amplitude, or NULL if the PSF has no signal.
+*/
+static dmat *petal_amp2(const petal_t *petal, const dmat *ints){
+	dmat *amp2=dnew(petal->npsf, petal->npsf);
+	dembed(amp2, ints, 0);//pick only central region
+	if(petal->otf){
+		deblur(amp2, petal->otf);
+	}
+	const real amax=dmax(amp2);
+	if(!(amax>0)){
+		dfree(amp2);
+		return NULL;
+	}
+	for(long i=0; i<PN(amp2); i++){
+		P(amp2, i)=sqrt(MAX(0, P(amp2, i))/amax);
+	}
+	return amp2;
+}
+/**
    Phase retrieval of petal measurements from PSF for a subaperture
 
    @param[out] phi1 The reconstructed pupil phase in zonal space. Can be NULL.
@@ -486,19 +515,13 @@ void deblur(dmat *psf, const dmat *otf){
 */
 void petal_solve_sa(dmat **phi1, dmat **mphi1, const petal_t *petal, const dmat *ints, const dmat *phi1b, int nrep){
 	if(!nrep) nrep=8;
-	dmat *amp2=dnew(petal->npsf, petal->npsf);
-	dembed(amp2, ints, 0);//pick only central region
-	if(petal->otf){
-		deblur(amp2, petal->otf);
-	}
+	dmat *amp2=petal_amp2(petal, ints);
 	/*The PSF is not recentered on its centroid: the petal steps within a
 	  subaperture tilt its image, so the centroid is part of the signal.
 	  Recentering removes it and biases the estimate toward zero. Tip/tilt
 	  that is not caused by petals is fitted by the tip/tilt modes (withtt).*/
-	real amax=dmax(amp2);
-	if(!(amax>0)){//no measurement: the petals are marked as not measured (nsa>1) or not updated (nsa==1).
+	if(!amp2){//no measurement: the petals are marked as not measured (nsa>1) or not updated (nsa==1).
 		warning("amp2 is zero. cannot proceed\n"); 
-		dfree(amp2);
 		if(mphi1){
 			dinit(mphi1, petal->npetal, 1);
 			dset(*mphi1, petal->nsa>1?NAN:0);
@@ -509,9 +532,6 @@ void petal_solve_sa(dmat **phi1, dmat **mphi1, const petal_t *petal, const dmat 
 			if(phi1b&&PN(phi1b)==PN(petal->amp)) memcpy(P(*phi1), P(phi1b), PN(phi1b)*sizeof(real));
 		}
 		return;
-	}
-	for(long i=0; i<PN(amp2); i++){
-		P(amp2, i)=sqrt(MAX(0,P(amp2, i))/amax);
 	}
 	dmat *mphi1t=NULL;
 	dmat *phi1b2=NULL;
@@ -633,4 +653,227 @@ void petal_solve_wfs(dcell **phi1, dmat **mphi1, const dcell *ints, const dmat *
 	petal_t *petal=petal_new(saloc, 1, amp, pdtheta, pixblur, npetal, theta, 16, withtt);
 	if(petal) petal_solve(phi1, mphi1, petal, ints, phi1b, nrep);
 	if(petal) petal_free(petal);
+}
+/**
+   Joint petal reconstruction of several WFS (see petal_joint_new()).
+*/
+struct petal_joint_t{
+	long nsa;      /**<Total number of subapertures.*/
+	long npetal;   /**<Number of petals.*/
+	real out2m;    /**<Conversion of the petal coefficients to m.*/
+	const petal_t **psa;/**<The petal_t of each subaperture (borrowed).*/
+	dcell *amp;    /**<Pupil amplitude of each subaperture (referenced).*/
+	dmat *mod;     /**<Stacked modes: petals, the modes of each WFS, a piston per subaperture.*/
+	dmat *rmod;    /**<Joint modal reconstructor.*/
+	gpu_gs_joint_t *gpu;/**<Phase retrieval in GPU (petal_joint_set_gpu(), owned). NULL: in CPU.*/
+};
+/**
+   Set up the joint petal reconstruction of several WFS. The Gerchberg-Saxton
+   iterations of all their subapertures run in lockstep
+   (gerchberg_saxton_joint()), and each projects the pupil phases of all
+   subapertures at once onto the petal pistons (common to all), the modes of
+   each WFS (tip/tilt, and for a WFS with several subapertures optionally
+   focus and astigmatism, each global across its subapertures), and a piston
+   per subaperture, which absorbs the arbitrary phase offset of each. This
+   replaces the reconstruction of each subaperture alone, the stitching of
+   their results (petal_connect()), and the use of one WFS as the start of the
+   other.
+
+   A WFS with one subaperture does not measure the petal modes that are
+   symmetric about its center (the twin image ambiguity: the PSF of phase
+   phi(r) and of -phi(-r) is the same), so only the antisymmetric part of its
+   phase, (phi(r)-phi(-r))/2, is fitted, as with the opposing petal modes of
+   petal_new(). The symmetric part comes from the WFS with several
+   subapertures. Its field is rebuilt from all the modes.
+
+   @param[in] petal The petal_t arrays of each WFS from petal_new() (borrowed; must outlive the result).
+   @param[in] wvl The wavelength of each WFS.
+   @param[in] wt The relative weight of each WFS. Can be NULL (all 1).
+   @param[in] nwfs Number of WFS.
+   @param[in] nmod Modes of a WFS with several subapertures: 2: tip/tilt, 3: and focus, 5: and astigmatism. A WFS with one subaperture always has tip/tilt.
+   @return The joint reconstruction; free with petal_joint_free().
+*/
+petal_joint_t *petal_joint_new(petal_t **petal, const real *wvl, const real *wt, int nwfs, int nmod){
+	if(!petal||!wvl||nwfs<1||(nmod!=2&&nmod!=3&&nmod!=5)){
+		error("Invalid input: nwfs=%d, nmod=%d\n", nwfs, nmod);
+		return NULL;
+	}
+	const long npetal=petal[0]->npetal;
+	long nsatot=0, ntot=0, nmodw=0;
+	for(int iw=0; iw<nwfs; iw++){
+		if(!petal[iw]||petal[iw]->npetal!=npetal){
+			error("WFS %d: petal is not set or has a different number of petals.\n", iw);
+			return NULL;
+		}
+		const long nsa=petal_nsa(petal[iw]);
+		nsatot+=nsa;
+		nmodw+=nsa>1?nmod:2;
+		for(long isa=0; isa<nsa; isa++) ntot+=PN(petal[iw][isa].amp);
+	}
+	petal_joint_t *pj=mycalloc(1, petal_joint_t);
+	pj->nsa=nsatot;
+	pj->npetal=npetal;
+	pj->out2m=wvl[0]/TWOPI;//the petal coefficients are in radian at wvl[0]
+	pj->psa=mycalloc(nsatot, const petal_t *);
+	pj->amp=dcellnew(nsatot, 1);
+	pj->mod=dnew(ntot, npetal+nmodw+nsatot);
+	dmat *wtv=dnew(ntot, 1);//weighting: pupil amplitude times the WFS weight
+	lmat *flip=lnew(ntot, 1);//the point at -r of a WFS with one subaperture; -1 for the others
+	long jsa=0, row=0, colw=npetal;
+	for(int iw=0; iw<nwfs; iw++){
+		const long nsa=petal_nsa(petal[iw]);
+		const int nm=nsa>1?nmod:2;
+		const real scale=wvl[0]/wvl[iw];//petal phase in this WFS per coefficient
+		real r2max=0;//pupil radius in grid points, to normalize the modes
+		for(long isa=0; isa<nsa; isa++){
+			const petal_t *p=&petal[iw][isa];
+			for(long iy=0; iy<NY(p->amp); iy++){
+				for(long ix=0; ix<NX(p->amp); ix++){
+					if(P(p->amp, ix, iy)>0){
+						const real x=ix-p->cx, y=iy-p->cy;
+						r2max=MAX(r2max, x*x+y*y);
+					}
+				}
+			}
+		}
+		const real R=r2max>0?sqrt(r2max):1;
+		for(long isa=0; isa<nsa; isa++, jsa++){
+			const petal_t *p=&petal[iw][isa];
+			const long nx=NX(p->amp), ny=NY(p->amp);
+			pj->psa[jsa]=p;
+			P(pj->amp, jsa)=dref(p->amp);
+			dmat *hp=NULL;
+			dspfull(&hp, p->hpetal, 'n', 1);
+			for(long ic=0; ic<NY(hp); ic++){
+				const long ip=p->ind?P(p->ind, ic):ic;
+				for(long i=0; i<NX(hp); i++){
+					P(pj->mod, row+i, ip)=P(hp, i, ic)*scale;
+				}
+			}
+			dfree(hp);
+			for(long iy=0; iy<ny; iy++){
+				for(long ix=0; ix<nx; ix++){
+					const long i=row+ix+iy*nx;
+					const real x=(ix-p->cx)/R, y=(iy-p->cy)/R;
+					P(pj->mod, i, colw)=x;
+					P(pj->mod, i, colw+1)=y;
+					if(nm>2) P(pj->mod, i, colw+2)=x*x+y*y;
+					if(nm>3){
+						P(pj->mod, i, colw+3)=x*x-y*y;
+						P(pj->mod, i, colw+4)=2*x*y;
+					}
+					P(pj->mod, i, npetal+nmodw+jsa)=1;//piston of this subaperture
+					P(wtv, i)=P(p->amp, ix, iy)*(wt?wt[iw]:1);
+					P(flip, i)=nsa>1?-1:(row+(nx-1-ix)+(ny-1-iy)*nx);
+				}
+			}
+			row+=nx*ny;
+		}
+		colw+=nm;
+	}
+	//the fit uses the antisymmetrized modes and data (A) for a WFS with one subaperture: rmod=pinv(A*mod)*A
+	dmat *modf=ddup(pj->mod);
+	for(long ic=0; ic<NY(modf); ic++){
+		for(long i=0; i<ntot; i++){
+			if(P(flip, i)>=0) P(modf, i, ic)=0.5*(P(pj->mod, i, ic)-P(pj->mod, P(flip, i), ic));
+		}
+	}
+	dmat *rmodf=dpinv(modf, wtv);
+	pj->rmod=ddup(rmodf);
+	for(long i=0; i<ntot; i++){
+		if(P(flip, i)<0) continue;
+		for(long ir=0; ir<NX(rmodf); ir++){
+			P(pj->rmod, ir, i)=0.5*(P(rmodf, ir, i)-P(rmodf, ir, P(flip, i)));
+		}
+	}
+	dfree(rmodf);
+	dfree(modf);
+	lfree(flip);
+	dfree(wtv);
+	return pj;
+}
+/**
+   Free the joint petal reconstruction.
+
+   @param[in] pj From petal_joint_new(). Can be NULL.
+*/
+void petal_joint_free(petal_joint_t *pj){
+	if(!pj) return;
+	gpu_gs_joint_free(pj->gpu);
+	free(pj->psa);
+	dcellfree(pj->amp);
+	dfree(pj->mod);
+	dfree(pj->rmod);
+	free(pj);
+}
+/**
+   The input of the joint phase retrieval, to make its GPU handle with
+   gpu_gs_joint_new().
+
+   @param[out] amp The pupil amplitude of each subaperture.
+   @param[out] mode The stacked modes.
+   @param[out] rmod The joint modal reconstructor.
+   @param[out] fembed The embedding factor for the FFT.
+   @param[in] pj From petal_joint_new().
+*/
+void petal_joint_gs_input(const dcell **amp, const dmat **mode, const dmat **rmod, real *fembed, const petal_joint_t *pj){
+	if(!pj){
+		error("pj is not set\n");
+		return;
+	}
+	*amp=pj->amp;
+	*mode=pj->mod;
+	*rmod=pj->rmod;
+	*fembed=pj->psa[0]->fembed;
+}
+/**
+   Assign a GPU handle of the joint phase retrieval (from gpu_gs_joint_new()
+   with petal_joint_gs_input()), which petal_joint_solve() then uses. The
+   handle is owned and freed by pj. A previous one is freed.
+
+   @param[in,out] pj From petal_joint_new().
+   @param[in] gs The handle. NULL to use the CPU.
+*/
+void petal_joint_set_gpu(petal_joint_t *pj, gpu_gs_joint_t *gs){
+	if(!pj){
+		error("pj is not set\n");
+		return;
+	}
+	gpu_gs_joint_free(pj->gpu);
+	pj->gpu=gs;
+}
+/**
+   Joint petal reconstruction from the images of all subapertures.
+
+   @param[out] mphi1 The petal piston estimate (npetal, m), mean removed. Not updated if a subaperture has no signal.
+   @param[in] pj From petal_joint_new().
+   @param[in] ints The PSF of every subaperture, the WFS in the order given to
+   petal_joint_new(), each centered at pixel (n/2, n/2). See petal_solve_sa().
+   @param[in] nrep Number of Gerchberg-Saxton iterations. 0 means 8.
+*/
+void petal_joint_solve(dmat **mphi1, const petal_joint_t *pj, const dcell *ints, int nrep){
+	if(!mphi1||!pj||!ints||PN(ints)!=pj->nsa){
+		error("Invalid input: ints has %ld cells, expect %ld\n", ints?PN(ints):0, pj?pj->nsa:0);
+		return;
+	}
+	if(!nrep) nrep=8;
+	dcell *amp2=dcellnew(pj->nsa, 1);
+	for(long isa=0; isa<pj->nsa; isa++){
+		if(!(P(amp2, isa)=petal_amp2(pj->psa[isa], P(ints, isa)))){
+			warning("Subaperture %ld has no signal. The petal estimate is not updated.\n", isa);
+			dcellfree(amp2);
+			return;
+		}
+	}
+	dmat *mv=NULL;
+	if(!pj->gpu||gpu_gs_joint_solve(&mv, pj->gpu, amp2, nrep)){
+		gerchberg_saxton_joint(&mv, pj->amp, amp2, pj->mod, pj->rmod, pj->psa[0]->fembed, nrep);
+	}
+	dinit(mphi1, pj->npetal, 1);
+	for(long ip=0; ip<pj->npetal; ip++){
+		P(*mphi1, ip)=P(mv, ip)*pj->out2m;
+	}
+	dadds(*mphi1, -dmean(*mphi1));
+	dfree(mv);
+	dcellfree(amp2);
 }

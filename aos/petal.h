@@ -33,4 +33,10 @@ void petal_gs_input(const dmat **amp, const dmat **mode, const dmat **rmod, real
 void petal_set_gpu(petal_t *petal, long isa, gpu_gs_t *gs);
 void petal_solve(dcell **phi1, dmat **mphi1, const petal_t *petal, const dcell *ints, const dmat *phi1b, int nrep);
 void petal_solve_wfs(dcell **phi1, dmat **mphi1, const dcell *ints, const dmat *phi1b, const loc_t *saloc, const dmat *amp, real pdtheta, real pixblur, int npetal, real theta, int nrep, int withtt);
+typedef struct petal_joint_t petal_joint_t;
+petal_joint_t *petal_joint_new(petal_t **petal, const real *wvl, const real *wt, int nwfs, int nmod);
+void petal_joint_free(petal_joint_t *pj);
+void petal_joint_gs_input(const dcell **amp, const dmat **mode, const dmat **rmod, real *fembed, const petal_joint_t *pj);
+void petal_joint_set_gpu(petal_joint_t *pj, gpu_gs_joint_t *gs);
+void petal_joint_solve(dmat **mphi1, const petal_joint_t *pj, const dcell *ints, int nrep);
 #endif

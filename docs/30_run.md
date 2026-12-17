@@ -946,9 +946,26 @@ Petal piston is controlled with \c recon.petal=1, which uses phase retrieval on
 the PSFs of the low order WFS. These WFS must use physical optics (\c
 powfs.phystep not -1). Its timing is set by \c
 recon.petal_nframe (frames of the low order WFS) and \c recon.petal_step, its integrator gain by \c
-recon.petal_gain, \c recon.petal_nrep sets the number of
+recon.petal_gain, \c recon.petal_clip limits the petal actuator command
+(\c recon.petal=2) to a fraction of the shortest wavelength of the low order
+WFS, beyond which phase retrieval cannot see it (wrong estimates, as with
+turbulence, otherwise make it run away), \c recon.petal_nrep sets the number of
 phase retrieval iterations, and \c recon.petal_tt selects whether
-tip/tilt modes are included. If \c aper.petal does not set the number of
+tip/tilt modes are included. By default (\c recon.petal_joint=3), the phase
+retrieval of all subapertures of both WFS runs jointly: in each iteration, their pupil
+phases are fitted together to the petal pistons, common to all, the tip/tilt
+of each WFS, and optionally the focus (2) and astigmatism (3) of the TTF OIWFS
+(only the antisymmetric part of the phase of the TT OIWFS is fitted, as its
+image does not measure the symmetric petal modes). This is more accurate with
+turbulence, and runs in the GPU with \c gpu.wfs. With \c recon.petal_joint=0,
+each subaperture of the TTF OIWFS is solved alone, the results are stitched
+together, and the TT OIWFS is then solved starting from them. The two combinations of petal
+pistons that have tip/tilt in the pupil are not well separated from the
+turbulence tip/tilt by the low order WFS, and drift with turbulence; \c
+recon.petal_ttgain scales their gain (0 does not correct them). The
+defaults (10 frames, gain 0.02) are made for turbulence; without turbulence,
+every frame (\c recon.petal_nframe=1) at a gain of about 0.2 converges
+quickly (1 overshoots). If \c aper.petal does not set the number of
 petals, \c recon.petal uses 6. With \c recon.petal=1, the estimate is
 corrected with the ground DM, and the reference vectors of the high order WFS
 are offset so that their loop keeps the correction. With \c recon.petal=2,

@@ -150,8 +150,12 @@ void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs
 		if(parms->save.setup){
 			petal_save(recon->petal[ir], "petal_%d", ir);
 		}
+		if(parms->recon.petal==PETAL_ACTUATOR&&parms->recon.petal_clip>0){//the shortest wavelength of the WFS used
+			const real clip=parms->recon.petal_clip*parms->powfs[ipowfs].wvlmean;
+			if(!recon->petal_clip||clip<recon->petal_clip) recon->petal_clip=clip;
+		}
 #if USE_CUDA
-		if(parms->gpu.wfs){//phase retrieval in the GPU of the WFS
+		if(parms->gpu.wfs&&!parms->recon.petal_joint){//phase retrieval in the GPU of the WFS
 			const int igpu=gpu_wfs_igpu((int)P(parms->powfs[ipowfs].wfs, 0));
 			for(long isa=0; isa<petal_nsa(recon->petal[ir]); isa++){
 				const dmat *amp, *mode, *rmod;
@@ -161,6 +165,66 @@ void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs
 			}
 		}
 #endif
+	}
+	if(recon->petal_clip>0){
+		info("Petal actuator command is limited to +/-%g nm.\n", recon->petal_clip*1e9);
+	}
+	if(parms->recon.petal_joint){//joint reconstruction of the TTF and TT OIWFS, in this order
+		petal_t *pp[2];
+		real wvl[2];
+		int nw=0, ipowfs0=-1;
+		for(int ir=0; ir<2; ir++){
+			const int ipowfs=ir==0?parms->ittfpowfs:parms->ittpowfs;
+			if(!recon->petal[ir]||ipowfs==-1) continue;
+			if(ipowfs0==-1) ipowfs0=ipowfs;
+			pp[nw]=recon->petal[ir];
+			wvl[nw]=parms->powfs[ipowfs].wvlmean;
+			nw++;
+		}
+		const int nmod=parms->recon.petal_joint==1?2:(parms->recon.petal_joint==2?3:5);
+		recon->petal_joint=petal_joint_new(pp, wvl, NULL, nw, nmod);
+		info("Petal reconstruction is joint for %d WFS%s.\n", nw,
+			parms->recon.petal_joint==1?"":(parms->recon.petal_joint==2?", with TTF focus":", with TTF focus and astigmatism"));
+#if USE_CUDA
+		if(parms->gpu.wfs){//in the GPU of the first WFS
+			const dcell *amp;
+			const dmat *mode, *rmod;
+			real fembed;
+			petal_joint_gs_input(&amp, &mode, &rmod, &fembed, recon->petal_joint);
+			petal_joint_set_gpu(recon->petal_joint, gpu_gs_joint_new(amp, mode, rmod, fembed, gpu_wfs_igpu((int)P(parms->powfs[ipowfs0].wfs, 0))));
+		}
+#endif
+	}
+	if(parms->recon.petal_ttgain<1){
+		/*Projector that removes the combinations of petal pistons with piston
+		  and tip/tilt in the pupil of the low order WFS: P=I-C(C'C)^-1C',
+		  where column j of C is the amplitude weighted sum of 1, x, y over each
+		  petal.*/
+		const int ipowfs=parms->ittfpowfs!=-1?parms->ittfpowfs:parms->ittpowfs;
+		const loc_t *loc=powfs[ipowfs].loc;
+		const real *amp=P(P(powfs[ipowfs].amp, 0));
+		dsp *h=petal_mkh_loc(loc, parms->aper.npetal, parms->aper.petaltheta);
+		const long np=NY(h);
+		dmat *C=dnew(np, 3);
+		for(long ip=0; ip<np; ip++){
+			for(spint k=h->pp[ip]; k<h->pp[ip+1]; k++){
+				const long j=h->pi[k];
+				const real w=amp[j]*h->px[k];
+				P(C, ip, 0)+=w;
+				P(C, ip, 1)+=w*loc->locx[j];
+				P(C, ip, 2)+=w*loc->locy[j];
+			}
+		}
+		dspfree(h);
+		dmat *CC=NULL;
+		dmm(&CC, 0, C, C, "tn", 1);
+		dmat *CCi=dinv(CC);
+		dmat *tmp=NULL;
+		dmm(&tmp, 0, C, CCi, "nn", 1);
+		recon->petal_rmptt=dnew(np, np);
+		daddI(recon->petal_rmptt, 1);
+		dmm(&recon->petal_rmptt, 1, tmp, C, "nt", -1);
+		dfree(C); dfree(CC); dfree(CCi); dfree(tmp);
 	}
 }
 /**
@@ -173,6 +237,34 @@ void petal_setup_wrap(recon_t *recon, const parms_t *parms, const powfs_t *powfs
 static void *wfsgrad_petal_thread(void *psimu){
 	sim_t *simu=(sim_t *)psimu;
 	const int nrep=simu->parms->recon.petal_nrep;
+	if(simu->recon->petal_joint){
+		const parms_t *parms=simu->parms;
+		long nsa=0;
+		for(int ir=0; ir<2; ir++){
+			if(simu->recon->petal[ir]) nsa+=PN(P(simu->petal_i0, ir, 1));
+		}
+		dcell *ints=dcellnew(nsa, 1);
+		nsa=0;
+		for(int ir=0; ir<2; ir++){//in the order of petal_joint_new(); centered at (n/2, n/2), see below
+			if(!simu->recon->petal[ir]) continue;
+			const dcell *src=P(simu->petal_i0, ir, 1);
+			for(long isa=0; isa<PN(src); isa++, nsa++){
+				P(ints, nsa)=ddup(P(src, isa));
+				dshift_fft(P(ints, nsa), 0.5, 0.5);
+			}
+		}
+		dmat *m=NULL;
+		petal_joint_solve(&m, simu->recon->petal_joint, ints, nrep);
+		if(m){//in radian of the WFS whose step is used, as petal_recon() converts it
+			const int irout=parms->ittpowfs!=-1?1:0;
+			dscale(m, TWOPI/parms->powfs[irout?parms->ittpowfs:parms->ittfpowfs].wvlmean);
+			dcp(&P(simu->petal_m, irout), m);
+			dfree(m);
+		}
+		dcellfree(ints);
+		__atomic_store_n(&simu->petal_done, 1, __ATOMIC_RELEASE);
+		return NULL;
+	}
 	for(int ir=0; ir<2; ir++){
 		if(!simu->recon->petal[ir]) continue;//this step is not configured.
 		//WFS images are centered between the central pixels; petal_solve() expects (n/2, n/2).
@@ -208,14 +300,13 @@ static void petal_apply(sim_t *simu, int isim, int irout, real rad2m){
 	//post-processing petalling results
 	dmat *petal_out=P(simu->petal_m, irout);
 	dadds(petal_out, -dmean(petal_out));//remove piston
-	dscale(petal_out, rad2m);//convert to m
-	if(parms->plot.run){
-		dmat *petal_nm=ddup(petal_out);
-		dscale(petal_nm, 1e9);
-		plot_history(&simu->petal_hist, &simu->petal_hist_isim, petal_nm, isim, parms, NULL,
-			"Petal Estimate", "Petal Piston (nm)", "Petal");
-		dfree(petal_nm);
+	if(simu->recon->petal_rmptt){//scale the combinations with tip/tilt in the pupil by recon.petal_ttgain
+		dmat *other=NULL;
+		dmm(&other, 0, simu->recon->petal_rmptt, petal_out, "nn", 1);
+		dadd(&petal_out, parms->recon.petal_ttgain, other, 1-parms->recon.petal_ttgain);
+		dfree(other);
 	}
+	dscale(petal_out, rad2m);//convert to m
 	const real gain=parms->recon.petal_gain;
 	if(parms->recon.petal==PETAL_DM){//through the ground DM
 		int idm=parms->idmground;
@@ -248,7 +339,36 @@ static void petal_apply(sim_t *simu, int isim, int irout, real rad2m){
 	if(simu->petal_cmd&&PN(simu->petal_cmd)==PN(petal_out)){
 		dadd(&simu->petal_cmd_add, 1, petal_out, gain);
 	}
+	dmat *rms=NULL;
+	if(parms->plot.run){
+		//RMS over the petals (nm, piston removed) of the estimate, the simulated input, and, with
+		//the petal actuator, the command (including the pending update) and the residual input-command.
+		const long np=PN(petal_out);
+		const dmat *ts=simu->petal_ts&&NX(simu->petal_ts)==np?simu->petal_ts:NULL;
+		const dmat *cmd=parms->recon.petal==PETAL_ACTUATOR&&simu->petal_cmd&&PN(simu->petal_cmd)==np?simu->petal_cmd:NULL;//applied only by the actuator
+		const dmat *add=cmd&&simu->petal_cmd_add&&PN(simu->petal_cmd_add)==np?simu->petal_cmd_add:NULL;
+		const real *in=ts?PCOL(ts, NY(ts)>1?isim:0):NULL;
+		const int nline=cmd?4:2;
+		rms=dnew(nline, 1);
+		dmat *v=dnew(np, 1);
+		for(int il=0; il<nline; il++){
+			for(long ip=0; ip<np; ip++){
+				const real c=cmd?P(cmd, ip)+(add?P(add, ip):0):0;
+				const real x=in?in[ip]:0;
+				P(v, ip)=il==0?P(petal_out, ip):(il==1?x:(il==2?c:x-c));
+			}
+			dadds(v, -dmean(v));
+			P(rms, il)=sqrt(dsumsq(v)/np)*1e9;
+		}
+		dfree(v);
+	}
 	pthread_mutex_unlock(&simu->dmadd_mutex);
+	if(rms){
+		const char *const legend[]={"Estimate", "Input", "Command", "Residual"};
+		plot_history(&simu->petal_hist, &simu->petal_hist_isim, rms, isim, parms, legend,
+			"Petal Control", "RMS (nm)", "Petal");
+		dfree(rms);
+	}
 	/*Discard the i0 accumulated while the thread was running. It was taken before this
 	  correction and would measure it again, which overshoots when the thread takes many
 	  steps (e.g., with GPU). dmint_add is used by filter_cl() of this or the next step
@@ -318,7 +438,9 @@ void petal_recon(sim_t *simu){
 		simu->petal_running=0;
 		petal_apply(simu, isim, irout, rad2m);
 	}
-	if(simu->petal_due && !simu->petal_running && isim+1<parms->sim.end){//launch a thread to do the task
+	const int due_all=(simu->recon->petal[0]?1:0)|(simu->recon->petal[1]?2:0);//the joint reconstruction needs the images of all WFS
+	if(simu->petal_due && (!simu->recon->petal_joint||(simu->petal_due&due_all)==due_all)
+		&& !simu->petal_running && isim+1<parms->sim.end){//launch a thread to do the task
 		for(int ir=0; ir<2; ir++){
 			if(!(simu->petal_due&(1<<ir))) continue;
 			//normalization is not necessary
@@ -343,8 +465,9 @@ void petal_recon(sim_t *simu){
 	}
 }
 /**
-   Apply the pending petal control update to the command. Called by
-   filter_cl() with dmadd_mutex locked, when perfevl and wfsgrad are done.
+   Apply the pending petal control update to the command, and clip it to +/-
+   recon.petal_clip times the wavelength. Called by filter_cl() with
+   dmadd_mutex locked, when perfevl and wfsgrad are done.
 
    @param[in,out] simu The simulation struct.
 */
@@ -352,6 +475,17 @@ void petal_cmd_update(sim_t *simu){
 	if(!simu->petal_cmd_add) return;
 	dadd(&simu->petal_cmd, 1, simu->petal_cmd_add, 1);
 	dfree(simu->petal_cmd_add);
+	const real clip=simu->recon->petal_clip;
+	if(clip>0){
+		for(long ip=0; ip<PN(simu->petal_cmd); ip++){
+			real *cmd=&P(simu->petal_cmd, ip);
+			if(*cmd>clip){
+				*cmd=clip;
+			}else if(*cmd<-clip){
+				*cmd=-clip;
+			}
+		}
+	}
 #if USE_CUDA
 	if(simu->parms->recon.petal==PETAL_ACTUATOR&&(simu->parms->gpu.wfs||simu->parms->gpu.evl)){
 		gpu_petal_cmd2gpu(simu->petal_cmd);

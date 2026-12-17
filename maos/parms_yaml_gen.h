@@ -171,12 +171,15 @@ static void yaml_recon_cfg_t(FILE *fp, int indent, const parms_t *parms, const r
 	yaml_key(fp, indent, "mvm");yaml_int(fp, p->mvm);
 	yaml_key(fp, indent, "petal");yaml_int(fp, p->petal);
 	yaml_key(fp, indent, "petal_async");yaml_int(fp, p->petal_async);
+	yaml_key(fp, indent, "petal_clip");yaml_real(fp, p->petal_clip);
 	yaml_key(fp, indent, "petal_gain");yaml_real(fp, p->petal_gain);
+	yaml_key(fp, indent, "petal_joint");yaml_int(fp, p->petal_joint);
 	yaml_key(fp, indent, "petal_nframe");yaml_int(fp, p->petal_nframe);
 	yaml_key(fp, indent, "petal_npsf");yaml_int(fp, p->petal_npsf);
 	yaml_key(fp, indent, "petal_nrep");yaml_int(fp, p->petal_nrep);
 	yaml_key(fp, indent, "petal_step");yaml_int(fp, p->petal_step);
 	yaml_key(fp, indent, "petal_tt");yaml_int(fp, p->petal_tt);
+	yaml_key(fp, indent, "petal_ttgain");yaml_real(fp, p->petal_ttgain);
 	yaml_key(fp, indent, "poke");yaml_real(fp, p->poke);
 	yaml_key(fp, indent, "psd");yaml_int(fp, p->psd);
 	yaml_key(fp, indent, "psdnframe_hi");yaml_int(fp, p->psdnframe_hi);

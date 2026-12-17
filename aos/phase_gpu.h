@@ -36,4 +36,13 @@ typedef struct gpu_gs_t gpu_gs_t;
 gpu_gs_t *gpu_gs_new(const dmat *amp1, const dmat *mode, const dmat *rmod, real fembed, int igpu);
 int gpu_gs_solve(dmat **pphi1, dmat **mphi1, gpu_gs_t *gs, const dmat *amp2, const dmat *phi1b, int nrep);
 void gpu_gs_free(gpu_gs_t *gs);
+/**
+   Joint Gerchberg-Saxton phase retrieval of several subapertures in GPU, as
+   gerchberg_saxton_joint(), made by gpu_gs_joint_new() and freed by
+   gpu_gs_joint_free().
+*/
+typedef struct gpu_gs_joint_t gpu_gs_joint_t;
+gpu_gs_joint_t *gpu_gs_joint_new(const dcell *amp1, const dmat *mode, const dmat *rmod, real fembed, int igpu);
+int gpu_gs_joint_solve(dmat **mphi1, gpu_gs_joint_t *gs, const dcell *amp2, int nrep);
+void gpu_gs_joint_free(gpu_gs_joint_t *gs);
 #endif

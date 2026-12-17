@@ -533,10 +533,13 @@ typedef struct recon_cfg_t{
 	int petal;  	 /**<petal mode control. 1: corrected with the ground DM. 2: with a petal actuator in the pupil*/
 	int petal_nframe; /**<how many frames of the low order WFS to average for petaling mode control.*/
 	real petal_gain;  /**<integrator gain of petal mode control*/
+	real petal_clip;  /**<limit of the petal actuator command (recon.petal=2) in units of the shortest mean wavelength of the low order WFS used. 0: no limit*/
 	int petal_step; 	 /**<simulation step to enable petal mode control*/
 	int petal_npsf;   /**<number of pixels (each dimension) used for petal reconstruction*/
 	int petal_nrep;   /**<number of Gerchberg-Saxton iterations in petal reconstruction*/
 	int petal_tt;    /**<whether include t/t modes in the reconstruction*/
+	int petal_joint; /**<joint reconstruction of all subapertures of the low order WFS. 1: with the tip/tilt of each WFS. 2: and the focus of the TTF WFS. 3: and its astigmatism*/
+	real petal_ttgain;/**<gain, relative to recon.petal_gain, of the petal modes with tip/tilt in the pupil*/
 	int petal_async; /**<1: reconstruct in a background thread and apply the result when done. 0: reconstruct and apply at the step it is due (deterministic)*/
 	int segment;     /**<1: enable segment piston control with high order WFS gradients. 2: also segment tip/tilt*/
 	real segment_nframe;/**<how many frames of the high order WFS to average for segment control. A time given with unit s (e.g., 1s) is converted to frames.*/

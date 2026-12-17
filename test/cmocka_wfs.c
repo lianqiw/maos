@@ -1684,6 +1684,106 @@ static void wfs_phase_retrieval(void **state){
 	//odd size: the pupil field and the amplitude constraint are embedded consistently.
 	phase_retrieval_case(15, 6.8, 7.1);
 }
+/**
+   PSF (peak at (2n/2, 2n/2)) of amp*exp(i*phi), embedded by 2, for the petal reconstruction.
+*/
+static dmat *petal_psf(const dmat *amp, const dmat *phi){
+	const long n=NX(amp);
+	cmat *wvf=cnew(2*n, 2*n);
+	cembed_wvf(wvf, P(phi), P(amp), n, NY(amp), TWOPI, 0);
+	cfft2(wvf, -1);
+	cfftshift(wvf);
+	dmat *psf=NULL;
+	cabs2_to(&psf, 0, wvf, 1);
+	cfree(wvf);
+	return psf;
+}
+/**
+   Images of a 2x2 (TTF) WFS and a full aperture (TT) WFS on a pupil of 6
+   petals with petal pistons m (radian), tip/tilt of each WFS (tt, 4 values:
+   TTF then TT, radian at the pupil edge), and focus and astigmatism of the TTF
+   WFS (fa, 3 values). Returns the petal_t of both and the images in the order
+   of petal_joint_new().
+*/
+static dcell *petal_joint_case(petal_t **pttf, petal_t **ptt, const dmat *m, const real *tt, const real *fa){
+	const long n=32, n2=n/2, npetal=6;
+	const real c=n/2-0.5, R=n/2;
+	dmat *amp=dnew(n, n);
+	for(long iy=0; iy<n; iy++){
+		for(long ix=0; ix<n; ix++){
+			const real r2=pow(ix-c, 2)+pow(iy-c, 2);
+			P(amp, ix, iy)=(r2<=R*R&&r2>=4)?1:0;//central obstruction
+		}
+	}
+	dmat *pet=petal_mkopd(n, n, c, c, npetal, 0, m);
+	dmat *phtt=dnew(n, n), *phttf=dnew(n, n);
+	for(long iy=0; iy<n; iy++){
+		for(long ix=0; ix<n; ix++){
+			const real x=(ix-c)/R, y=(iy-c)/R;
+			P(phttf, ix, iy)=P(pet, ix, iy)+tt[0]*x+tt[1]*y+fa[0]*(x*x+y*y)+fa[1]*(x*x-y*y)+fa[2]*2*x*y;
+			P(phtt, ix, iy)=P(pet, ix, iy)+tt[2]*x+tt[3]*y;
+		}
+	}
+	dcell *ints=dcellnew(5, 1);
+	//TTF: quadrants, amplitude stacked by subaperture
+	dmat *ampq=dnew(n2*n2*4, 1);
+	loc_t *saloc=locnew(4, 1, 1);
+	for(int isa=0; isa<4; isa++){
+		const long ox=(isa%2)*n2, oy=(isa/2)*n2;
+		saloc->locx[isa]=ox-c;
+		saloc->locy[isa]=oy-c;
+		dmat *aq=dnew(n2, n2), *pq=dnew(n2, n2);
+		for(long iy=0; iy<n2; iy++){
+			for(long ix=0; ix<n2; ix++){
+				P(aq, ix, iy)=P(amp, ix+ox, iy+oy);
+				P(pq, ix, iy)=P(phttf, ix+ox, iy+oy);
+				P(ampq, ix+iy*n2+isa*n2*n2)=P(aq, ix, iy);
+			}
+		}
+		P(ints, isa)=petal_psf(aq, pq);
+		dfree(aq); dfree(pq);
+	}
+	P(ints, 4)=petal_psf(amp, phtt);
+	*pttf=petal_new(saloc, 1, ampq, 0, 0, npetal, 0, n, 0);
+	*ptt=petal_new(NULL, 1, amp, 0, 0, npetal, 0, 2*n, 1);
+	locfree(saloc);
+	dfree(ampq); dfree(amp); dfree(pet); dfree(phtt); dfree(phttf);
+	return ints;
+}
+/**
+   petal_joint_solve(): the petal pistons common to a 2x2 (TTF) WFS and a full
+   aperture (TT) WFS are recovered with a different tip/tilt in each WFS, and
+   with focus and astigmatism in the TTF WFS (nmod=5). The estimate is not
+   biased when there are no petal errors.
+*/
+static void wfs_petal_joint(void **state){
+	(void)state;
+	const real mv[6]={0.3, -0.2, 0.1, 0.25, -0.15, -0.3};
+	const real tt[4]={0.4, -0.3, -0.2, 0.35};
+	const real fa[3]={0.3, -0.2, 0.15};
+	const real wvl[2]={1, 1};
+	dmat *m=dnew(6, 1);
+	for(int i=0; i<6; i++) P(m, i)=mv[i];
+	for(int icase=0; icase<2; icase++){
+		if(icase==1) dzero(m);
+		petal_t *pttf=NULL, *ptt=NULL;
+		dcell *ints=petal_joint_case(&pttf, &ptt, m, tt, fa);
+		petal_t *pp[2]={pttf, ptt};
+		petal_joint_t *pj=petal_joint_new(pp, wvl, NULL, 2, 5);
+		dmat *est=NULL;
+		petal_joint_solve(&est, pj, ints, 100);
+		assert_int_equal(PN(est), 6);
+		const real mean=dmean(m);
+		for(int i=0; i<6; i++){//the estimate is in m: wvl/(2pi) per radian
+			assert_float_equal(P(est, i)*TWOPI, P(m, i)-mean, 0.02);
+		}
+		dfree(est);
+		petal_joint_free(pj);
+		petal_free(pttf); petal_free(ptt);
+		dcellfree(ints);
+	}
+	dfree(m);
+}
 /** Average gradient of a phase defined on (nx+1)*(ny+1) corners for each nx*ny subaperture. */
 static void corner_grad(dmat **gx, dmat **gy, const dmat *phi, real dx){
 	long nx=NX(phi)-1, ny=NY(phi)-1;
@@ -1876,5 +1976,6 @@ UNITTEST_MAIN(
 	cmocka_unit_test(wfs_fft_derivative),
 	cmocka_unit_test(wfs_mtch_cell),
 	cmocka_unit_test(wfs_phase_retrieval),
+	cmocka_unit_test(wfs_petal_joint),
 	cmocka_unit_test(wfs_cure)
 )

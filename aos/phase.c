@@ -149,3 +149,83 @@ void gerchberg_saxton(dmat **pphi1, dmat **mphi1, const dmat *amp1, const dmat *
 	if(!mphi1) dfree(mv);
 	if(!pphi1) dfree(phi1u);
 }
+/**
+   Estimate modes shared by several subapertures with the Gerchberg-Saxton
+   algorithm run in lockstep: each iteration replaces the focal plane amplitude
+   of every subaperture, and then projects the pupil phases of all of them
+   jointly onto the modes (rmod then mode), so that a mode seen by several
+   subapertures is fitted to all of them at once, and rebuilds the field of
+   each from its amplitude and the projected phase. The subapertures may differ
+   in size.
+
+   @param[out] mphi1 The modal estimate (NX(rmod)).
+   @param[in] amp1 Pupil amplitude of each subaperture.
+   @param[in] amp2 Field amplitude of each subaperture, square root of the PSF with peak in center.
+   @param[in] mode Stacked modal matrix (rows: the points of amp1 of all subapertures in order).
+   @param[in] rmod Joint modal reconstructor (columns: as the rows of mode).
+   @param[in] fembed Embedding factor for amp1.
+   @param[in] nrep Number of repetitions.
+*/
+void gerchberg_saxton_joint(dmat **mphi1, const dcell *amp1, const dcell *amp2,
+	const dmat *mode, const dmat *rmod, const real fembed, const int nrep){
+	if(!mphi1||!amp1||!amp2||!mode||!rmod||PN(amp1)!=PN(amp2)){
+		error("Invalid input\n");
+		return;
+	}
+	const long nsa=PN(amp1);
+	long ntot=0;
+	for(long isa=0; isa<nsa; isa++) ntot+=PN(P(amp1, isa));
+	if(NX(mode)!=ntot||NY(rmod)!=ntot||NX(rmod)!=NY(mode)){
+		error("mode is %ldx%ld, rmod is %ldx%ld, expect %ld points\n", NX(mode), NY(mode), NX(rmod), NY(rmod), ntot);
+		return;
+	}
+	ccell *wvf1=ccellnew(nsa, 1);
+	ccell *wvf0=ccellnew(nsa, 1);
+	dcell *amp2e=dcellnew(nsa, 1);
+	dmat *phi=dnew(ntot, 1);//stacked pupil phase
+	dmat *phie=NULL;
+	dinit(mphi1, NX(rmod), 1);
+	for(long isa=0; isa<nsa; isa++){
+		const dmat *a1=P(amp1, isa);
+		const long nx=(long)round(NX(a1)*fembed);
+		const long ny=(long)round(NY(a1)*fembed);
+		P(wvf1, isa)=cnew(nx, ny);
+		P(amp2e, isa)=dnew(nx, ny);
+		dembed(P(amp2e, isa), P(amp2, isa), 0);
+		dfftshift(P(amp2e, isa));
+		gs_embed(P(wvf1, isa), &P(wvf0, isa), NULL, a1);
+	}
+	for(int irep=0; irep<nrep; irep++){
+		long off=0;
+		for(long isa=0; isa<nsa; isa++){
+			const dmat *a1=P(amp1, isa);
+			cmat *w=P(wvf1, isa);
+			cfft2(w, -1);//to image plane
+			for(long i=0; i<PN(w); i++){
+				P(w, i)=gs_setamp(P(w, i), P(P(amp2e, isa), i));//fix image plane amplitude
+			}
+			cfft2(w, 1);//to pupil plane
+			if(phie&&(NX(phie)!=NX(w)||NY(phie)!=NY(w))) dfree(phie);//subapertures may differ in size
+			carg_to(&phie, 0, w, 1);
+			dmat *phis=dnew_do(NX(a1), NY(a1), P(phi)+off, NULL);//this subaperture in phi
+			dembed(phis, phie, 0);
+			dfree(phis);
+			off+=PN(a1);
+		}
+		dmm(mphi1, 0, rmod, phi, "nn", 1);
+		dmm(&phi, 0, mode, *mphi1, "nn", 1);
+		off=0;
+		for(long isa=0; isa<nsa; isa++){
+			const dmat *a1=P(amp1, isa);
+			dmat *phis=dnew_do(NX(a1), NY(a1), P(phi)+off, NULL);
+			gs_embed(P(wvf1, isa), &P(wvf0, isa), phis, a1);
+			dfree(phis);
+			off+=PN(a1);
+		}
+	}
+	ccellfree(wvf1);
+	ccellfree(wvf0);
+	dcellfree(amp2e);
+	dfree(phi);
+	dfree(phie);
+}

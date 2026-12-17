@@ -19,5 +19,6 @@
 #define AOS_LIB_PHASE_H
 #include "../math/mathdef.h"
 void gerchberg_saxton(dmat **pphi1, dmat **mphi1, const dmat *amp1, const dmat *amp2, const dmat *phi1b, const dmat *mode, const dmat *rmod, const real fembed, int nrep);
+void gerchberg_saxton_joint(dmat **mphi1, const dcell *amp1, const dcell *amp2, const dmat *mode, const dmat *rmod, const real fembed, int nrep);
 
 #endif

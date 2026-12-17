@@ -37,3 +37,19 @@ gpu_gs_t *gpu_gs_new(const dmat *amp1, const dmat *mode, const dmat *rmod, real 
 	warning("Not compiled with CUDA.\n");
 	return NULL;
 }
+/**
+   Copy the pupil amplitudes and modes of joint Gerchberg-Saxton phase
+   retrieval to a GPU (cuda/aos/phase.cu).
+
+   @param[in] amp1 Pupil amplitude of each subaperture.
+   @param[in] mode Stacked modal matrix.
+   @param[in] rmod Joint modal reconstructor.
+   @param[in] fembed Embedding factor of amp1 for the FFT.
+   @param[in] igpu Index of the CUDA device.
+   @return The handle, or NULL if not compiled with CUDA.
+*/
+gpu_gs_joint_t *gpu_gs_joint_new(const dcell *amp1, const dmat *mode, const dmat *rmod, real fembed, int igpu){
+	(void)amp1; (void)mode; (void)rmod; (void)fembed; (void)igpu;
+	warning("Not compiled with CUDA.\n");
+	return NULL;
+}

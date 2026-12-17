@@ -927,6 +927,8 @@ void free_recon(const parms_t* parms, recon_t* recon){
 	//cellfree(recon->GSF);
 	//cellfree(recon->RSF);
 	cellfree(recon->apetal);
+	petal_joint_free(recon->petal_joint);
+	dfree(recon->petal_rmptt);
 	petal_free_all(recon->petal, 2);
 	free(recon);
 }

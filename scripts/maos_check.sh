@@ -51,20 +51,20 @@ case $D in
 	REF_GPU_SR=(0.119 0.750 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.799 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-15 hesperus D=5
 	;;
     10)
-	REF_GPU=(1494 110.7 110.7 125.8 117.7 121.9 110.8 193.2 202 768.9 149.4 136.3 141.7 116.7 127.9 138.9 149.8 158.4 161.5 153.4 153.5 152.1 146.5 153.5 159.3 1.622 21.27 5.75 10.93 20.99 2.916 4.128 152.7) #2026-12-15 hesperus D=10
-	REF_GPU_TT=(1134 24.78 24.6 21.99 22.91 24.08 22.62 50.6 41.97 514.7 31.52 44.7 30.24 18.81 12.53 17.18 20.11 48.2 55.09 33.05 33.24 34.72 21.09 33.78 39.66 0.791 3.532 0.1385 1.55 5.938 0.06069 0.06714 33.89) #2026-12-15 hesperus D=10
-	REF_CPU=(1494 111.3 111.3 126 117.9 121.8 110.5 195.3 202.5 769.6 149.1 135.5 141.5 116.3 127.9 138.7 150 158.4 163.8 153.5 153.6 151.3 146.3 152.9 158.7 1.624 21.01 5.749 10.91 21.16 4.449 5.823 0) #2026-12-15 hesperus D=10
-	REF_CPU_TT=(1134 26.89 26.86 22.91 24.23 23.05 22.3 53.78 43.74 514.7 31.23 43.92 29.7 18 12.54 17.37 20.1 48.97 62.73 32.63 32.36 31.38 20.85 31.89 37.44 0.7764 3.484 0.1365 1.539 6.019 0.08494 0.09905 0) #2026-12-15 hesperus D=10
-	REF_CPU_SR=(0.011 0.732 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.789 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-15 hesperus D=10
-	REF_GPU_SR=(0.011 0.734 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.788 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-15 hesperus D=10
+	REF_GPU=(1494 110.7 110.7 125.8 117.7 121.9 110.8 193.2 202 768.9 149.4 136.3 141.7 116.7 127.9 138.9 149.8 158.4 161.5 153.4 153.5 152.1 146.5 153.5 159.3 1.622 21.27 1.546 12.04 12 2.916 4.128 152.7) #2026-12-16 hesperus D=10
+	REF_GPU_TT=(1134 24.78 24.6 21.99 22.91 24.08 22.62 50.6 41.97 514.7 31.52 44.7 30.24 18.81 12.53 17.18 20.11 48.2 55.09 33.05 33.24 34.72 21.09 33.78 39.66 0.791 3.532 0.6798 2.438 2.626 0.06069 0.06714 33.89) #2026-12-16 hesperus D=10
+	REF_CPU=(1494 111.3 111.3 126 117.9 121.8 110.5 195.3 202.5 769.6 149.1 135.5 141.5 116.3 127.9 138.7 150 158.4 163.8 153.5 153.6 151.3 146.3 152.9 158.7 1.624 21.01 1.545 12.02 11.96 4.449 5.823 0) #2026-12-16 hesperus D=10
+	REF_CPU_TT=(1134 26.89 26.86 22.91 24.23 23.05 22.3 53.78 43.74 514.7 31.23 43.92 29.7 18 12.54 17.37 20.1 48.97 62.73 32.63 32.36 31.38 20.85 31.89 37.44 0.7764 3.484 0.6789 2.427 2.642 0.08494 0.09905 0) #2026-12-16 hesperus D=10
+	REF_CPU_SR=(0.011 0.732 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.789 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-16 hesperus D=10
+	REF_GPU_SR=(0.011 0.734 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.788 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-16 hesperus D=10
 	;;
     30)
-	REF_GPU=(1836 118.7 118.6 125.1 122.7 125.6 114 396.1 409.5 763.6 134.3 136.1 146.3 124 131.3 141.9 168.3 165.4 174.2 159.1 157.4 157.3 161.1 208.3 167.3 0.8963 47.65 15.28 10.25 4.725 27.94) #2026-12-15 hesperus D=30
-	REF_GPU_TT=(826.4 33.99 33.96 32.64 31.63 31.75 32.52 54.44 67.71 161.4 22.41 25.89 30.52 11.71 3.022 7.786 11.52 25.3 33.85 17.66 17.79 17.6 21.99 56.93 49.08 0.4106 27.14 4.263 3.334 0.589 0.2999) #2026-12-15 hesperus D=30
-	REF_CPU=(1836 119.1 119.5 125.3 123.4 0 114 395 409 763.4 134.7 136.6 145.8 123.5 131.3 141.8 168.4 165.1 174.7 158.7 0 156.9 161.1 208 0 0.9531 48.01 15.28 10.25 4.332 41.89) #2026-12-15 hesperus D=30
-	REF_CPU_TT=(826.4 35.65 36.32 33.77 34.5 0 32.48 51.21 63.84 161.5 24.35 27.53 30.57 11.4 3.029 7.859 11.31 25.14 36.95 17.1 0 16.38 19.79 57.39 0 0.4362 27.78 4.264 3.335 0.5852 0.3312) #2026-12-15 hesperus D=30
-	REF_CPU_SR=(0.003 0.700 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.761 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-15 hesperus D=30
-	REF_GPU_SR=(0.003 0.701 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.760 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-15 hesperus D=30
+	REF_GPU=(1836 118.7 118.6 125.1 122.7 125.6 114 396.1 409.5 763.6 134.3 136.1 146.3 124 131.3 141.9 168.3 165.4 174.2 159.1 157.4 157.3 161.1 208.3 167.3 0.8963 47.65 9.16 12.15 11.88 4.725 27.94) #2026-12-16 hesperus D=30
+	REF_GPU_TT=(826.4 33.99 33.96 32.64 31.63 31.75 32.52 54.44 67.71 161.4 22.41 25.89 30.52 11.71 3.022 7.786 11.52 25.3 33.85 17.66 17.79 17.6 21.99 56.93 49.08 0.4106 27.14 4.29 4.584 4.197 0.589 0.2999) #2026-12-16 hesperus D=30
+	REF_CPU=(1836 119.1 119.5 125.3 123.4 0 114 395 409 763.4 134.7 136.6 145.8 123.5 131.3 141.8 168.4 165.1 174.7 158.7 0 156.9 161.1 208 0 0.9531 48.01 9.154 12.16 11.89 4.332 41.89) #2026-12-16 hesperus D=30
+	REF_CPU_TT=(826.4 35.65 36.32 33.77 34.5 0 32.48 51.21 63.84 161.5 24.35 27.53 30.57 11.4 3.029 7.859 11.31 25.14 36.95 17.1 0 16.38 19.79 57.39 0 0.4362 27.78 4.282 4.581 4.194 0.5852 0.3312) #2026-12-16 hesperus D=30
+	REF_CPU_SR=(0.003 0.700 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.761 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-16 hesperus D=30
+	REF_GPU_SR=(0.003 0.701 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.760 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-16 hesperus D=30
 	;;
     *)
 	REF_GPU=()
@@ -279,7 +279,7 @@ run_maos "LGS SCAO (ahst): " -cscao_lgs.conf recon.split=1 powfs0.bkgrnd=20 powf
 #GLAO with averaged gradients (recon.glao=1) and on axis fitting; glao.conf uses minimum variance tomography and wide field fitting
 run_maos "LGS GLAO (ahst): " -ctmt_glao.conf fit_oa.conf recon.glao=1 recon.split=1 evl.psfmean=0 tomo.ahst_idealngs=2 sim.fuseint=0 #also ideal NGS mode correction
 
-run_maos "LGS LTAO (ahst) :" -cmcao_lgs.conf dm_single.conf fov_oa.conf recon.split=1 powfs.astscale=[1 0.5 0.5] #ahst with wide NGS asterism suffers (from aliasing error?)
+run_maos "LGS LTAO (ahst) :" -cltao.conf #ahst with wide NGS asterism suffers (from aliasing error?)
 
 run_maos "LGS MOAO (ahst): " -cmcao_lgs.conf recon.split=1 evl.moao=0 moao.dx=[1/2] evl.split=2 #also NGS mode splitting in evaluation
 
@@ -319,11 +319,9 @@ run_maos "LGS NCPA noatm: " -cmcao_lgs.conf sim.noatm=1 evl.isim=0.9 ncpa.surf=[
 
 run_maos "LGS NCPA TWFS:  " -cmcao_lgs.conf powfs_shtwfs.conf ncpa.surf=["'rms=150;L0=20;D=60;SURFEVL=0;SURFWFS=[1,0,0,0]'"] powfs.dtrat=[1 1 1 10] sim.noatm=1 evl.isim=0.9 ncpa.calib=0 powfs.step=[0 2 2 10] powfs.noisy=[0] sim.eptwfs=0.5
 if [ "$D" = 30 -o "$D" = 10 ];then #segmented apertures (TMT or Keck)
-run_maos "Petal control:  " -ctest_petal.conf evl.isim=0.9 sim.end=400 #random petal piston corrected with recon.petal=2 (petal modes in the pupil; deterministic with recon.petal_async=0), LTAO without turbulence
-run_maos "Segment control:" -ctest_segment.conf evl.isim=0.9 #random segment piston corrected with recon.segment, LTAO without turbulence
-fi
-if [ "$D" = 10 ];then
-run_maos "Segment rotated:" -ctest_segment_keck.conf aper.rotdeg=10 evl.isim=0.9 #Keck segment errors on M1, rotated with the pupil, corrected with recon.segment
+run_maos "Petal control:  " -ctest_petal_noatm.conf evl.isim=0.9 sim.end=400 #random petal piston corrected with recon.petal=2 (petal modes in the pupil; deterministic with recon.petal_async=0), LTAO without turbulence
+run_maos "Segment control:" -ctest_segment_noatm.conf evl.isim=0.9 #random segment piston corrected with recon.segment, LTAO without turbulence
+run_maos "Segment rotated:" -ctest_segment_noatm.conf evl.isim=0.9 aper.rotdeg=10 #random segment piston as above, with the pupil and segments rotated by aper.rotdeg
 fi
 
 #Update of the LGS matched filter whose model has a Gaussian sodium profile while the simulation has NapMean, which biases the gradients, with NCPA in the WFS path (known, in the model images), without turbulence, sodium range variation, or noise, which would dominate with the fast updates here (without update: 1.2, 6.2, and 110 nm at D=5, 10, and 30; 0 with the actual profile)

@@ -22,7 +22,7 @@
    between grids, whose transpose must be the adjoint, and, compared with the
    CPU versions, tomography, the Fourier domain preconditioner, DM fitting,
    MOAO fitting, and the solvers of assembled matrices; and the phase
-   retrieval of aos/phase_gpu.h, which petal mode reconstruction uses. Built
+   retrieval of aos/phase_gpu.h (of one subaperture and joint), which petal mode reconstruction uses. Built
    with CUDA; the tests are skipped if no GPU is available.
 */
 #include "../aos/aos.h"
@@ -848,11 +848,90 @@ static void gpu_muv_test(void **state){
 	if(!gpu_count()) skip();
 	assert_int_equal(test_muv(), 0);
 }
+/**
+   PSF (peak at (n, n)) of amp*exp(i*phi), embedded by 2.
+*/
+static dmat *gs_psf(const dmat *amp, const dmat *phi){
+	const long n=NX(amp);
+	cmat *wvf=cnew(2*n, 2*n);
+	cembed_wvf(wvf, P(phi), P(amp), n, NY(amp), TWOPI, 0);
+	cfft2(wvf, -1);
+	cfftshift(wvf);
+	dmat *psf=NULL;
+	cabs2_to(&psf, 0, wvf, 1);
+	cfree(wvf);
+	return psf;
+}
+/**
+   Joint phase retrieval of petal modes of a 2x2 WFS and a full aperture WFS:
+   petal_joint_solve() with the phase retrieval in GPU (petal_joint_set_gpu())
+   agrees with the CPU.
+*/
+static int test_gs_joint(void){
+	const long n=16, n2=n/2, npetal=6;
+	const real c=n/2-0.5;
+	dmat *amp=dnew(n, n);
+	for(long iy=0; iy<n; iy++){
+		for(long ix=0; ix<n; ix++){
+			P(amp, ix, iy)=(pow(ix-c, 2)+pow(iy-c, 2))<=64?1:0;
+		}
+	}
+	dmat *m=dnew(npetal, 1);
+	const real mv[6]={0.3, -0.2, 0.1, 0.25, -0.15, -0.3};
+	for(int i=0; i<npetal; i++) P(m, i)=mv[i];
+	dmat *phi=petal_mkopd(n, n, c, c, npetal, 0, m);
+	for(long iy=0; iy<n; iy++){
+		for(long ix=0; ix<n; ix++){
+			P(phi, ix, iy)+=0.02*(ix-c)-0.015*(iy-c);
+		}
+	}
+	dcell *ints=dcellnew(5, 1);
+	dmat *ampq=dnew(n2*n2*4, 1);
+	loc_t *saloc=locnew(4, 1, 1);
+	for(int isa=0; isa<4; isa++){
+		const long ox=(isa%2)*n2, oy=(isa/2)*n2;
+		saloc->locx[isa]=ox-c;
+		saloc->locy[isa]=oy-c;
+		dmat *aq=dnew(n2, n2), *pq=dnew(n2, n2);
+		for(long iy=0; iy<n2; iy++){
+			for(long ix=0; ix<n2; ix++){
+				P(aq, ix, iy)=P(amp, ix+ox, iy+oy);
+				P(pq, ix, iy)=P(phi, ix+ox, iy+oy);
+				P(ampq, ix+iy*n2+isa*n2*n2)=P(aq, ix, iy);
+			}
+		}
+		P(ints, isa)=gs_psf(aq, pq);
+		dfree(aq); dfree(pq);
+	}
+	P(ints, 4)=gs_psf(amp, phi);
+	petal_t *pp[2];
+	pp[0]=petal_new(saloc, 1, ampq, 0, 0, npetal, 0, n, 0);
+	pp[1]=petal_new(NULL, 1, amp, 0, 0, npetal, 0, 2*n, 1);
+	const real wvl[2]={1, 1.2};
+	petal_joint_t *pj=petal_joint_new(pp, wvl, NULL, 2, 5);
+	dcell *a=dcellnew(1, 1), *b=dcellnew(1, 1);
+	petal_joint_solve(&P(a, 0), pj, ints, 50);
+	const dcell *amp1;
+	const dmat *mode, *rmod;
+	real fembed;
+	petal_joint_gs_input(&amp1, &mode, &rmod, &fembed, pj);
+	petal_joint_set_gpu(pj, gpu_gs_joint_new(amp1, mode, rmod, fembed, 0));
+	petal_joint_solve(&P(b, 0), pj, ints, 50);
+	int nfail=compare("joint petal phase retrieval", a, b, 1e-6);
+	cellfree(a); cellfree(b);
+	petal_joint_free(pj);
+	petal_free(pp[0]); petal_free(pp[1]);
+	locfree(saloc);
+	cellfree(ints);
+	dfree(ampq); dfree(phi); dfree(m); dfree(amp);
+	return nfail;
+}
 /** Phase retrieval in GPU agrees with the CPU. */
 static void gpu_gs_test(void **state){
 	(void)state;
 	if(!gpu_count()) skip();
 	assert_int_equal(test_gs(), 0);
+	assert_int_equal(test_gs_joint(), 0);
 }
 /** The transpose ray tracing between grids in GPU is the adjoint of the forward one. */
 static void gpu_prop_test(void **state){

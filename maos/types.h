@@ -243,7 +243,10 @@ typedef struct recon_t{
 
 	//for petal mode mitigation using phase retrieval
 	petal_t **petal;   /**<Petaling mode reconstruction tools.*/
+	petal_joint_t *petal_joint;/**<Joint petal reconstruction of the low order WFS (recon.petal_joint).*/
+	dmat *petal_rmptt; /**<Projector (npetal*npetal) that removes the petal piston combinations with piston and tip/tilt in the pupil (recon.petal_ttgain<1).*/
 	dsp *apetal;       /**<Petal mode defined at the ground DM (recon.petal=1)*/
+	real petal_clip;   /**<Limit of the petal actuator command (m, recon.petal_clip times the wavelength). 0: none.*/
 
     //For common path dithering
     dcell *dither_m;   /**<The dither mode added to DM command (ndm*1)*/

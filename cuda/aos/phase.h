@@ -19,6 +19,7 @@
 #define AOS_CUDA_LIB_PHASE_H
 #include "../math/cumath.h"
 #include "cpu.h"
+#include <vector>
 /**
    \file cuda/aos/phase.h
    Phase retrieval in GPU. GPU version of aos/phase.c.
@@ -51,6 +52,46 @@ public:
 	~cugs_t();
 	int Igpu() const{ return igpu; }
 	void solve(dmat **pphi1, dmat **mphi1, const dmat *amp2, const dmat *phi1b, int nrep);
+};
+/**
+   Joint Gerchberg-Saxton phase retrieval of several subapertures in GPU, as
+   gerchberg_saxton_joint() (aos/phase.c): the iterations of all subapertures
+   run in lockstep in one stream, and their pupil phases are projected onto the
+   modes together.
+*/
+struct cugs_joint_t{
+private:
+	/**The data of a subaperture.*/
+	struct sa_t{
+		long nx1, ny1;   /**<Size of the pupil amplitude*/
+		long nx, ny;     /**<Size of the FFT grid*/
+		long ox, oy;     /**<Offset of the pupil in the FFT grid, as dembed()*/
+		long off;        /**<Offset of the subaperture in the stacked phase*/
+		curmat amp1;     /**<Pupil amplitude (nx1*ny1)*/
+		curmat amp2;     /**<Work array: focal plane amplitude embedded and FFT shifted (nx*ny)*/
+		cucmat wvf;      /**<Work array: the field (nx*ny)*/
+		cuplan_t plan;   /**<FFT plan of wvf*/
+	};
+	int igpu;        /**<CUDA device of the data*/
+	stream_t stream; /**<Stream used for all operations*/
+	std::vector<sa_t> sa;/**<The subapertures*/
+	curmat mode;     /**<Stacked modes (points of all subapertures by nmod)*/
+	curmat rmod;     /**<Joint modal reconstructor (nmod by points)*/
+	curmat phi;      /**<Work array: the stacked pupil phase*/
+	curmat mv;       /**<Work array: the modal estimate (nmod)*/
+	cugs_joint_t(const cugs_joint_t&)=delete;
+	cugs_joint_t& operator=(const cugs_joint_t&)=delete;
+public:
+	cugs_joint_t(const dcell *amp1, const dmat *mode, const dmat *rmod, real fembed);
+	~cugs_joint_t();
+	int Igpu() const{ return igpu; }
+	void solve(dmat **mphi1, const dcell *amp2, int nrep);
+};
+/**
+   The joint phase retrieval under the name of the C interface (aos/phase_gpu.h).
+*/
+struct gpu_gs_joint_t:public cugs_joint_t{
+	using cugs_joint_t::cugs_joint_t;
 };
 /**
    The phase retrieval under the name of the C interface (aos/phase_gpu.h).

@@ -131,8 +131,10 @@ are found by name, as those in `config/maos` (see \ref page30_run).
 - \subpage strata_zimager
 - \subpage strata_zspec
 - \subpage test_petal
+- \subpage test_petal_noatm
 - \subpage test_segment
 - \subpage test_segment_keck
+- \subpage test_segment_noatm
 - \subpage tmt
 - \subpage tmt_glao
 
@@ -507,11 +509,17 @@ are found by name, as those in `config/maos` (see \ref page30_run).
 \page test_petal systems/test_petal.conf
 \include systems/test_petal.conf
 
+\page test_petal_noatm systems/test_petal_noatm.conf
+\include systems/test_petal_noatm.conf
+
 \page test_segment systems/test_segment.conf
 \include systems/test_segment.conf
 
 \page test_segment_keck systems/test_segment_keck.conf
 \include systems/test_segment_keck.conf
+
+\page test_segment_noatm systems/test_segment_noatm.conf
+\include systems/test_segment_noatm.conf
 
 \page tmt systems/tmt.conf
 \include systems/tmt.conf

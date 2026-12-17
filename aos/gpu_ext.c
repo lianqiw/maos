@@ -21,11 +21,12 @@
   Weak placeholders of the GPU functions that the aos routines call, in their
   own object file so that they are not inlined into the callers: pywfs_mkg()
   calls gpu_pywfs_mkg() when pywfs_t.gpu is set, and petal_solve() calls
-  gpu_gs_solve() for the subapertures with a GPU handle (petal_set_gpu()). They
+  gpu_gs_solve() for the subapertures with a GPU handle (petal_set_gpu()), and
+  petal_joint_solve() gpu_gs_joint_solve() (petal_joint_set_gpu()). They
   return NULL or nonzero (not done). The functions of cuda/aos replace them when
   linked (cuda/aos/pywfs.cu, which maos links as it makes the GPU pyramid WFS,
   and cuda/aos/phase.cu, which it links as it makes the GPU handles of
-  gpu_gs_new()). Compiled also with CUDA, so
+  gpu_gs_new() and gpu_gs_joint_new()). Compiled also with CUDA, so
   that the programs that link aos without cuda (skyc, tools, tests) link.
 */
 /**
@@ -65,5 +66,27 @@ __attribute__((weak)) int gpu_gs_solve(dmat **pphi1, dmat **mphi1, gpu_gs_t *gs,
    @param[in] gs The handle. May be NULL.
 */
 __attribute__((weak)) void gpu_gs_free(gpu_gs_t *gs){
+	(void)gs;
+}
+/**
+   Joint phase retrieval of several subapertures in GPU of a handle of
+   gpu_gs_joint_new() (cuda/aos/phase.cu).
+
+   @param[out] mphi1 The modal estimate.
+   @param[in] gs The handle.
+   @param[in] amp2 Focal plane amplitude of each subaperture, with peak in center.
+   @param[in] nrep Number of iterations.
+   @return 0 if done, nonzero if not compiled with CUDA.
+*/
+__attribute__((weak)) int gpu_gs_joint_solve(dmat **mphi1, gpu_gs_joint_t *gs, const dcell *amp2, int nrep){
+	(void)mphi1; (void)gs; (void)amp2; (void)nrep;
+	return -1;
+}
+/**
+   Free a handle of gpu_gs_joint_new() (cuda/aos/phase.cu).
+
+   @param[in] gs The handle. May be NULL.
+*/
+__attribute__((weak)) void gpu_gs_joint_free(gpu_gs_joint_t *gs){
 	(void)gs;
 }

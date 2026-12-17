@@ -237,3 +237,139 @@ void gpu_gs_free(gpu_gs_t *gs){
 	cudevice_scope_t scope(gs->Igpu());
 	delete gs;
 }
+/**
+   Copy the pupil amplitudes and the modes to the current GPU and make the work
+   arrays and the FFT plans of each subaperture.
+
+   @param[in] amp1_ Pupil amplitude of each subaperture.
+   @param[in] mode_ Stacked modal matrix (rows: the points of all subapertures in order).
+   @param[in] rmod_ Joint modal reconstructor.
+   @param[in] fembed Embedding factor of amp1_ for the FFT.
+*/
+cugs_joint_t::cugs_joint_t(const dcell *amp1_, const dmat *mode_, const dmat *rmod_, real fembed):igpu(0){
+	igpu=cu_device();
+	long ntot=0;
+	for(long isa=0; amp1_&&isa<PN(amp1_); isa++) ntot+=PN(P(amp1_, isa));
+	if(!amp1_||!mode_||!rmod_||NX(mode_)!=ntot||NY(rmod_)!=ntot||NX(rmod_)!=NY(mode_)){
+		error("Invalid input: amp1=%p, mode=%p, rmod=%p\n", amp1_, mode_, rmod_);
+	}
+	sa.resize(PN(amp1_));
+	long off=0;
+	for(long isa=0; isa<PN(amp1_); isa++){
+		sa_t &s=sa[isa];
+		const dmat *a1=P(amp1_, isa);
+		s.nx1=NX(a1);
+		s.ny1=NY(a1);
+		s.nx=(long)round(s.nx1*fembed);
+		s.ny=(long)round(s.ny1*fembed);
+		s.ox=s.nx/2-s.nx1/2;
+		s.oy=s.ny/2-s.ny1/2;
+		s.off=off;
+		off+=s.nx1*s.ny1;
+		cp2gpu(s.amp1, a1);
+		s.amp2=curmat(s.nx, s.ny);
+		s.wvf=cucmat(s.nx, s.ny);
+		s.plan=cu_fft_plan2d(s.ny, s.nx, stream);//row major: x (fastest) is last
+	}
+	cp2gpu(mode, mode_);
+	cp2gpu(rmod, rmod_);
+	mv=curmat(NX(rmod_), 1);
+	phi=curmat(ntot, 1);
+}
+/**
+   Destroy the FFT plans. Call with the device of the data current.
+*/
+cugs_joint_t::~cugs_joint_t(){
+	for(size_t isa=0; isa<sa.size(); isa++){
+		if(sa[isa].plan) cu_fft_free(sa[isa].plan);
+	}
+}
+/**
+   Estimate the modes from the focal plane amplitude of each subaperture, as
+   gerchberg_saxton_joint() with the amplitudes and modes of the constructor.
+
+   @param[out] mphi1 The modal estimate of the last iteration.
+   @param[in] amp2_ Focal plane amplitude of each subaperture, with peak in center.
+   @param[in] nrep Number of iterations.
+*/
+void cugs_joint_t::solve(dmat **mphi1, const dcell *amp2_, int nrep){
+	if(!mphi1||!amp2_||PN(amp2_)!=(long)sa.size()){
+		error("amp2 must have %zu cells\n", sa.size());
+	}
+	for(size_t isa=0; isa<sa.size(); isa++){//embed and shift the focal plane amplitude, as gerchberg_saxton_joint()
+		sa_t &s=sa[isa];
+		dmat *amp2e=dnew(s.nx, s.ny);
+		dembed(amp2e, P(amp2_, isa), 0);
+		dfftshift(amp2e);
+		cp2gpu(s.amp2, amp2e, stream);
+		dfree(amp2e);
+		s.wvf.Zero(stream);
+		const int n1=(int)(s.nx1*s.ny1);
+		gs_embed_do<<<DIM(n1, 256), 0, stream>>>(s.wvf(), s.nx, NULL, s.amp1(), s.nx1, s.ny1, s.ox, s.oy);
+	}
+	for(int irep=0; irep<nrep; irep++){
+		for(size_t isa=0; isa<sa.size(); isa++){
+			sa_t &s=sa[isa];
+			const int n1=(int)(s.nx1*s.ny1);
+			CUFFT(s.plan, s.wvf(), CUFFT_FORWARD);//to image plane
+			gs_setamp_do<<<DIM(s.nx*s.ny, 256), 0, stream>>>(s.wvf(), s.amp2(), s.nx, s.ny, s.nx, s.ny, 0, 0);
+			CUFFT(s.plan, s.wvf(), CUFFT_INVERSE);//to pupil plane
+			gs_arg_do<<<DIM(n1, 256), 0, stream>>>(phi()+s.off, s.wvf(), s.nx, s.nx1, s.ny1, s.ox, s.oy);
+		}
+		cugemm(mv, (Real)0, rmod, phi, "nn", (Real)1, stream);
+		cugemm(phi, (Real)0, mode, mv, "nn", (Real)1, stream);
+		for(size_t isa=0; isa<sa.size(); isa++){
+			sa_t &s=sa[isa];
+			const int n1=(int)(s.nx1*s.ny1);
+			s.wvf.Zero(stream);
+			gs_embed_do<<<DIM(n1, 256), 0, stream>>>(s.wvf(), s.nx, phi()+s.off, s.amp1(), s.nx1, s.ny1, s.ox, s.oy);
+		}
+	}
+	cp2cpu(mphi1, mv, stream);
+	CUDA_SYNC_STREAM;
+}
+/**
+   Copy the pupil amplitudes and modes of joint Gerchberg-Saxton phase
+   retrieval to a GPU (aos/phase_gpu.h).
+
+   @param[in] amp1 Pupil amplitude of each subaperture.
+   @param[in] mode Stacked modal matrix.
+   @param[in] rmod Joint modal reconstructor.
+   @param[in] fembed Embedding factor of amp1 for the FFT.
+   @param[in] igpu Index of the CUDA device.
+   @return The handle, or NULL if the input is invalid.
+*/
+gpu_gs_joint_t *gpu_gs_joint_new(const dcell *amp1, const dmat *mode, const dmat *rmod, real fembed, int igpu){
+	const int ngpu=cu_device_count();
+	if(!amp1||!mode||!rmod||igpu<0||igpu>=ngpu){
+		warning("Invalid input: amp1=%p, mode=%p, rmod=%p, igpu=%d (%d GPUs available)\n", amp1, mode, rmod, igpu, ngpu);
+		return NULL;
+	}
+	cudevice_scope_t scope(igpu);
+	return new gpu_gs_joint_t(amp1, mode, rmod, fembed);
+}
+/**
+   Joint Gerchberg-Saxton phase retrieval in GPU, as gerchberg_saxton_joint().
+
+   @param[out] mphi1 The modal estimate.
+   @param[in] gs The handle.
+   @param[in] amp2 Focal plane amplitude of each subaperture, with peak in center.
+   @param[in] nrep Number of iterations.
+   @return 0 if done, nonzero if gs is NULL.
+*/
+int gpu_gs_joint_solve(dmat **mphi1, gpu_gs_joint_t *gs, const dcell *amp2, int nrep){
+	if(!gs) return -1;
+	cudevice_scope_t scope(gs->Igpu());
+	gs->solve(mphi1, amp2, nrep);
+	return 0;
+}
+/**
+   Free a handle of gpu_gs_joint_new().
+
+   @param[in] gs The handle. May be NULL.
+*/
+void gpu_gs_joint_free(gpu_gs_joint_t *gs){
+	if(!gs) return;
+	cudevice_scope_t scope(gs->Igpu());
+	delete gs;
+}
