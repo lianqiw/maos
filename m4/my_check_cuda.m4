@@ -28,6 +28,9 @@ AC_DEFUN([MY_CHECK_CUDA],[
 	elif test -n "$CUDADIR" ;then #user supplied options
 		if test "$CUDADIR" != "no" ;then #user specified
 			user_enabled_cuda=yes
+			if test "$CUDADIR" = "yes" ;then #--with-cuda without a directory: find nvcc as by default
+				CUDADIR=$CUDADIR_AUTO
+			fi
 		else
 			user_enabled_cuda=no
 		fi
@@ -233,8 +236,8 @@ AC_DEFUN([MY_CHECK_CUDA],[
 		AC_SUBST(NVCC)
 	else
 		cuda_double=0
-		if test "$user_enabled_cuda" = "yes" ;then
-			AC_MSG_NOTICE([Specified directory $CUDADIR does not contain CUDA toolkit.])
+		if test "$user_enabled_cuda" = "yes" ;then #requested: do not build without it silently
+			AC_MSG_ERROR([CUDA is requested by --with-cuda but the CUDA toolkit is not found${CUDADIR:+ in $CUDADIR} (or is not usable, see config.log). Give its directory with --with-cuda=DIR or use --without-cuda.])
 		elif test "$user_enabled_cuda" = "no" ;then
 			AC_MSG_NOTICE([User disabled CUDA.])
 		else

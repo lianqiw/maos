@@ -116,6 +116,11 @@ static void read_powfs_locamp(powfs_s* powfs, const parms_s* parms){
 		powfs[ipowfs].loc=locread("%s", parms->maos.fnwfsloc[ipowfs]);
 		powfs[ipowfs].amp=dread("%s", parms->maos.fnwfsamp[ipowfs]);
 		powfs[ipowfs].saloc=locread("%s", parms->maos.fnsaloc[ipowfs]);
+		if(!powfs[ipowfs].loc||!powfs[ipowfs].amp||!powfs[ipowfs].saloc){
+			error("WFS type %d: maos.fnwfsloc=%s, maos.fnwfsamp=%s, or maos.fnsaloc=%s cannot be read. "
+				"Run skyc in the folder where maos saved maos.conf and the files for sky coverage.\n",
+				ipowfs, parms->maos.fnwfsloc[ipowfs], parms->maos.fnwfsamp[ipowfs], parms->maos.fnsaloc[ipowfs]);
+		}
 		powfs[ipowfs].saloc->dx=parms->maos.dxsa[ipowfs];
 		powfs[ipowfs].saloc->dy=parms->maos.dxsa[ipowfs];
 		const loc_t* loc=powfs[ipowfs].loc;

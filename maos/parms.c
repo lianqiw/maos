@@ -325,6 +325,63 @@ static const char *powfs_file_key(char *buf, size_t nbuf, const char *prefix, co
 	return buf;
 }
 /**
+   Error if parameters matching a pattern are set by the user (not in the
+   default or main config files) but not used, e.g., of the LLT when there is no
+   LGS, with the reason.
+
+   @param[in] pattern The pattern of the keys (see readcfg_unused_match()).
+   @param[in] reason Why they are not used.
+*/
+static void powfs_check_unused(const char *pattern, const char *reason){
+	char *keys=readcfg_unused_match("%s", pattern);
+	if(keys){
+		error("Not used, as %s: %s.\n", reason, keys);
+		free(keys);
+	}
+}
+/**
+   powfs_check_unused() for the parameters of a group, e.g., llt, of WFS type ipowfs.
+*/
+static void powfs_check_unused_i(int ipowfs, const char *group, const char *reason){
+	char pattern[80];
+	snprintf(pattern, sizeof(pattern), "powfs%d.%s.*", ipowfs, group);
+	powfs_check_unused(pattern, reason);
+}
+/**
+   Error if parameters matching a pattern are set by the user for WFS types
+   that do not exist, e.g., powfs5.llt.d or powfs5.dsa with 3 types. Others, e.g., a
+   misspelled key of an existing type, are left to close_config().
+
+   @param[in] pattern The pattern of the keys (see readcfg_unused_match()).
+   @param[in] npowfs Number of WFS types.
+*/
+static void powfs_check_index(const char *pattern, int npowfs){
+	char *keys=readcfg_unused_match("%s", pattern);
+	if(!keys) return;
+	char *bad=NULL;
+	for(char *key=strtok(keys, ", "); key; key=strtok(NULL, ", ")){
+		int ipowfs=-1;
+		if(sscanf(key, "powfs%d.", &ipowfs)==1&&ipowfs>=npowfs){
+			char *tmp=bad?stradd(bad, ", ", key, NULL):strdup(key);
+			free(bad);
+			bad=tmp;
+		}
+	}
+	free(keys);
+	if(bad){
+		error("Not used, as there are only powfs0 to powfs%d: %s.\n", npowfs-1, bad);
+		free(bad);
+	}
+}
+/**
+   Priority of the parameter key of WFS type ipowfs (see readcfg_peek_priority()),
+   set for the type or for all of them.
+*/
+static int powfs_key_priority(const char *key, int ipowfs){
+	int priority=readcfg_peek_priority("powfs%d.%s", ipowfs, key);
+	return priority?priority:readcfg_peek_priority("powfs.%s", key);
+}
+/**
    Read wfs geometry. powfs stands for physical optics wfs,
    it is used to represent the types of WFS.
 
@@ -333,16 +390,25 @@ static const char *powfs_file_key(char *buf, size_t nbuf, const char *prefix, co
 static void readcfg_powfs(parms_t *parms){
 	int   npowfs;
 	npowfs=readcfg_peek_nblock("powfs");//number of WFS types defined in blocks (powfs.new ... powfs.end)
-	if(npowfs<0) npowfs=readcfg_peek_n("powfs.type");//WFS types defined by appending to each array
+	if(npowfs<0) npowfs=readcfg_peek_n("powfs.type");//WFS types given as arrays, with one entry of powfs.type for each
+	if(npowfs>0&&readcfg_peek_n("powfs.type")!=npowfs){//no default: a single value would be used for all types
+		error("powfs.type needs one value for each WFS type (%d): set it in each block (powfs.new ... powfs.end).\n", npowfs);
+	}
 	parms->npowfs=npowfs;
 	parms->powfs=mycalloc(parms->npowfs,powfs_cfg_t);
 	int *inttmp=NULL;
 	real *dbltmp=NULL;
 	char **strtmp=NULL;
 	READ_POWFS(dbl,dsa);
-	READ_POWFS(int,nwvl);
+	READ_POWFS_RELAX(int,nwvl);
 	dmat *wvllist=readcfg_dmat(0,0,"powfs.wvl");
-
+	int nwvltot=0;
+	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+		nwvltot+=parms->powfs[ipowfs].nwvl;
+	}
+	if(PN(wvllist)!=nwvltot){
+		error("powfs.wvl has %ld entries, but powfs.nwvl needs %d.\n", PN(wvllist), nwvltot);
+	}
 	int count=0;
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 		int nwvl=parms->powfs[ipowfs].nwvl;
@@ -358,9 +424,6 @@ static void readcfg_powfs(parms_t *parms){
 		}
 		count+=nwvl;
 		parms->powfs[ipowfs].wvlmean=wvlmean/nwvl;
-	}
-	if(count!=NX(wvllist)){
-		error("powfs.wvl has wrong value\n");
 	}
 	dfree(wvllist);
 
@@ -450,17 +513,17 @@ static void readcfg_powfs(parms_t *parms){
 	READ_POWFS_RELAX(dbl,f0fsm);
 	READ_POWFS_RELAX(int,idealfsm);
 	READ_POWFS_RELAX(int,commonfsm);
-	READ_POWFS(dbl,hs);
+	READ_POWFS_RELAX(dbl,hs);
 	READ_POWFS_RELAX(dbl,hc);
 	READ_POWFS_RELAX(dbl,nearecon);
 	READ_POWFS_RELAX(dbl,rne);
 	READ_POWFS_MAT(d,qe);
 	READ_POWFS_RELAX(dbl,dx);
-	READ_POWFS(dbl,pixtheta);
+	READ_POWFS_RELAX(dbl,pixtheta);
 	READ_POWFS_RELAX(int,trs);
 	READ_POWFS_RELAX(int,frs);
-	READ_POWFS(int,lo);
-	READ_POWFS(int,pixpsa);
+	READ_POWFS_RELAX(int,lo);
+	READ_POWFS_RELAX(int,pixpsa);
 	READ_POWFS_RELAX(int,mtchcr);
 	READ_POWFS_RELAX(int,mtchstc);
 	READ_POWFS_RELAX(int,phystep);
@@ -469,12 +532,15 @@ static void readcfg_powfs(parms_t *parms){
 	READ_POWFS_RELAX(int,skip);
 	READ_POWFS(int,type);
 	READ_POWFS_RELAX(int,step);
-	READ_POWFS(int,nwfs);
+	READ_POWFS_RELAX(int,nwfs);
 	int nllt=0;
 	int npywfs=0;
 	for(int ipowfs=0; ipowfs<npowfs; ipowfs++){
 		powfs_cfg_t *powfsi=&parms->powfs[ipowfs];
-		if(!isinf(powfsi->hs)){
+		if(isnan(powfsi->hs)){
+			error("powfs%d.hs is NaN. Use inf for NGS.\n", ipowfs);
+		}
+		if(isfinite(powfsi->hs)){
 			nllt++;
 		}
 		if(powfsi->type==WFS_PY){
@@ -486,6 +552,7 @@ static void readcfg_powfs(parms_t *parms){
 		READ_POWFS_RELAX(str, pywfs);
 	} else{
 		readcfg_ignore("powfs.pywfs");
+		powfs_check_unused("pywfs.*", "no WFS type is a pyramid WFS (powfs.type=1)");
 	}
 	if(nllt){
 		READ_POWFS_RELAX(str, fnllt);
@@ -493,6 +560,7 @@ static void readcfg_powfs(parms_t *parms){
 		readcfg_ignore("powfs.fnllt");
 		readcfg_ignore_match("llt.*");
 		readcfg_ignore_match("powfs*.llt.*");
+		powfs_check_unused("*llt.*", "no WFS type is an LGS (finite powfs.hs)");
 	}
 	dbg("There are %d LGS powfs. \n", nllt);
 
@@ -528,7 +596,7 @@ static void readcfg_powfs(parms_t *parms){
 					dbg("powfs%d: telescope altitude is not used for range %g.\n", ipowfs, powfsi->hs);
 				}
 			}
-			if(!powfsi->fnllt){
+			if(!powfsi->fnllt&&!readcfg_peek("powfs%d.llt.d", ipowfs)&&!(nllt==1&&readcfg_peek("llt.d"))){//the LLT is given by the file or its entries (maos_recent.conf)
 				error("powfs%d is at finity range but LLT is not specified.\n", ipowfs);
 			}
 			char prefix[60]={0};
@@ -582,6 +650,9 @@ static void readcfg_powfs(parms_t *parms){
 
 		} else{//NGS
 			if(powfsi->fnllt){
+				if(powfs_key_priority("fnllt", ipowfs)>=powfs_key_priority("hs", ipowfs)){//set as deliberately as hs
+					error("powfs%d is NGS (powfs.hs is inf) but powfs.fnllt is set to %s.\n", ipowfs, powfsi->fnllt);
+				}
 				warning("powfs%d is NGS but LLT is specified which will be ignored.\n", ipowfs);
 				free(powfsi->fnllt);
 				powfsi->fnllt=NULL;
@@ -593,7 +664,7 @@ static void readcfg_powfs(parms_t *parms){
 		}
 		pywfs_cfg_t *pycfg=NULL;
 		if(powfsi->pywfs||powfsi->type==WFS_PY){
-			if(powfsi->type==WFS_SH||!powfsi->pywfs){
+			if(powfsi->type==WFS_SH||(!powfsi->pywfs&&!readcfg_peek("powfs%d.pywfs.modulate", ipowfs)&&!(npywfs==1&&readcfg_peek("pywfs.modulate")))){//the file or its entries (maos_recent.conf)
 				error("powfs%d: pywfs must and must only be supplied (%s) for Pyramid WFS.\n", ipowfs, powfsi->pywfs);
 			}
 			char prefix[60]={0};
@@ -700,8 +771,18 @@ static void readcfg_powfs(parms_t *parms){
 				powfsi->sigmatch=1;
 			}
 		}
-
+		if(!powfsi->llt){
+			char msg[80];
+			snprintf(msg, sizeof(msg), "powfs%d is not an LGS (powfs.hs is inf)", ipowfs);
+			powfs_check_unused_i(ipowfs, "llt", msg);
+		}
+		if(!powfsi->pycfg){
+			char msg[80];
+			snprintf(msg, sizeof(msg), "powfs%d is not a pyramid WFS (powfs.type=0)", ipowfs);
+			powfs_check_unused_i(ipowfs, "pywfs", msg);
+		}
 	}
+	powfs_check_index("powfs[0-9]*", npowfs);
 
 	free(inttmp);
 	free(dbltmp);
@@ -1498,7 +1579,31 @@ static real scale_fov(dmat *thetax,dmat *thetay,dmat *wt,real fov){
 	return fov;
 }
 /**
-   Read thetax, thetay, and wt definition. Support both a list of points and a string description.
+   Whether a value is a description of field points (starts with type=).
+*/
+static int fov_is_description(const char *val){
+	if(!val) return 0;
+	while(isspace((unsigned char)*val)) val++;
+	if(strncasecmp(val, "type", 4)) return 0;
+	val+=4;
+	while(isspace((unsigned char)*val)) val++;
+	return *val=='=';
+}
+/**
+   Whether a raw value is empty: blank or [].
+*/
+static int raw_is_empty(const char *val){
+	if(!val) return 1;
+	for(; *val; val++){
+		if(!isspace((unsigned char)*val)&&*val!='['&&*val!=']'&&*val!='\''&&*val!='"') return 0;
+	}
+	return 1;
+}
+/**
+   Read thetax, thetay, and wt definition. Support both a list of points and a
+   string description in thetax, e.g., 'type=cir; nring=3', which needs fov>1
+   and ignores thetay and wt set before it (setting them non-empty after it is
+   an error). See docs/30_run.md.
 
    @param[out] thetax Field point x coordinates. Newly allocated.
    @param[out] thetay Field point y coordinates. Newly allocated.
@@ -1508,26 +1613,75 @@ static real scale_fov(dmat *thetax,dmat *thetay,dmat *wt,real fov){
 */
 static real readcfg_fov(dmat **thetax, dmat **thetay, dmat **wt, const char *prefix){
 	const char *thetax_input=readcfg_raw("%s.thetax", prefix);
-	const char *thetay_input=readcfg_raw("%s.thetay", prefix);
-	if(strstr(thetax_input, "type")){//new descriptive type
+	const char *thetay_input=readcfg_peek("%s.thetay", prefix)?readcfg_raw("%s.thetay", prefix):NULL;//optional with a description
+	const char *wt_input=readcfg_peek("%s.wt", prefix)?readcfg_raw("%s.wt", prefix):NULL;//optional: 1 by default
+	const real fov=readcfg_dbl("%s.fov", prefix);
+	const int isdesc=fov_is_description(thetax_input);
+	if(!thetax_input||(!isdesc&&!thetay_input)){
+		error("%s.thetax and %s.thetay must be set (e.g., include %s_oa.conf).\n", prefix, prefix, prefix);
+	}
+	if(!isdesc&&search_keyword(thetax_input, "type")){
+		error("%s.thetax: a description must start with type= (%s).\n", prefix, thetax_input);
+	}
+	if(isdesc){//descriptive input
+		size_t nd=strlen(thetax_input);//readcfg_raw() skips the opening quote, not the closing one
+		while(nd>0&&(isspace((unsigned char)thetax_input[nd-1])||thetax_input[nd-1]=='\''||thetax_input[nd-1]=='"')) nd--;
+		char *desc=mystrndup(thetax_input, nd);
+		thetax_input=desc;
+		if(fov==0||fov==1){
+			error("%s.thetax=%s needs %s.fov>1, the diameter of the field in arcsec (it is %g).\n", prefix, thetax_input, prefix, fov);
+		}
+		const char *bad=search_keyword_unknown(thetax_input, "type nring ratio clip wt");
+		if(bad){
+			error("%s.thetax=%s: unknown entry at '%s'. The entries are type, nring, ratio, clip, and wt.\n", prefix, thetax_input, bad);
+		}
+		const long idx_thetax=readcfg_peek_index("%s.thetax", prefix);
+		const char *other[2]={"thetay", "wt"};
+		const char *other_input[2]={thetay_input, wt_input};
+		for(int io=0; io<2; io++){
+			if(other_input[io]&&readcfg_peek_index("%s.%s", prefix, other[io])>idx_thetax&&!raw_is_empty(other_input[io])){
+				error("%s.%s is set after the description %s.thetax=%s, which does not use it. Set it to empty or remove it.\n",
+					prefix, other[io], prefix, thetax_input);
+			}
+		}
 		const char *type=search_keyword(thetax_input, "type");
 		const int nring=(int)search_keyword_num_valid(thetax_input, "nring");
 		const real ratio=search_keyword_num_default(thetax_input, "ratio", 1);//aspect ratio
-		readcfg_ignore("%s.wt", prefix);
-		if(nring<1){
-			error("nring must be positive.\n");
+		const char *swt=search_keyword(thetax_input, "wt");
+		int wtarea=0;
+		if(swt){
+			if(!strncasecmp(swt, "area", 4)&&(!swt[4]||isspace((unsigned char)swt[4])||swt[4]==';'||swt[4]==','||swt[4]=='\''||swt[4]=='"')){
+				wtarea=1;
+			}else if(strncasecmp(swt, "uniform", 7)){
+				error("%s.thetax=%s: wt must be uniform (default) or area.\n", prefix, thetax_input);
+			}
 		}
-		if(!mystrcmp(type, "cir")){//circular
-			const real npoint=(nring-1)*8+1;
+		if(nring<1){
+			error("%s.thetax=%s: nring must be positive.\n", prefix, thetax_input);
+		}
+		if(!(ratio>0)){
+			error("%s.thetax=%s: ratio must be positive.\n", prefix, thetax_input);
+		}
+		if(!mystrcmp(type, "cir")){//circular: the center and nring-1 rings of 8 points
+			if(search_keyword(thetax_input, "clip")){
+				error("%s.thetax=%s: clip is only for type=rect or square.\n", prefix, thetax_input);
+			}
+			const int npoint=(nring-1)*8+1;
 			*thetax=dnew(npoint, 1);
 			*thetay=dnew(npoint, 1);
+			*wt=dnew(npoint, 1);
 			const real dtheta=M_PI/4;
+			const real dr=nring>1?0.5/(nring-1):0;
+			P(*wt, 0)=wtarea?(M_PI*0.25*dr*dr):1;//disk of radius dr/2
 			for(int iring=1; iring<nring; iring++){
 				int off=(iring-1)*8+1;
-				const real radius=0.5*(iring)/(nring-1);
+				const real radius=iring*dr;
+				const real r1=(iring-0.5)*dr;//annulus represented by the ring
+				const real r2=(iring+1<nring)?(iring+0.5)*dr:radius;
 				for(int iaz=0; iaz<8; iaz++){
 					P(*thetax, off+iaz)=cos(iaz*dtheta)*radius;
 					P(*thetay, off+iaz)=sin(iaz*dtheta)*radius*ratio;
+					P(*wt, off+iaz)=wtarea?(M_PI*(r2*r2-r1*r1)/8):1;
 				}
 			}
 		}else if(!mystrcmp(type, "rect")||!mystrcmp(type, "square")){//rectangular or square
@@ -1548,6 +1702,7 @@ static real readcfg_fov(dmat **thetax, dmat **thetay, dmat **wt, const char *pre
 			const int npoint=(2*nringx-1)*(2*nringy-1);
 			*thetax=dnew(npoint, 1);
 			*thetay=dnew(npoint, 1);
+			*wt=dnew(npoint, 1);
 			int ct=0;
 			for(int iy=1-nringy; iy<nringy; iy++){
 				for(int ix=1-nringx; ix<nringx; ix++){
@@ -1558,25 +1713,55 @@ static real readcfg_fov(dmat **thetax, dmat **thetay, dmat **wt, const char *pre
 					}
 					P(*thetax, ct)=ix*normx;
 					P(*thetay, ct)=iy*normy;
+					//area of the cell represented by the point: half at the edges
+					P(*wt, ct)=wtarea?((nringx>1&&abs(ix)==nringx-1?0.5:1)*(nringy>1&&abs(iy)==nringy-1?0.5:1)):1;
 					ct++;
 				}
 			}
 			if(ct!=npoint){//remove unused (clipped) entries
 				dresize(*thetax, ct, 1);
 				dresize(*thetay, ct, 1);
+				dresize(*wt, ct, 1);
 			}
 		}else{
-			error("unknown type: %s\n", type);
-		} 
+			error("%s.thetax=%s: unknown type %.*s; use cir, rect, or square.\n", prefix, thetax_input, (int)strcspn(type, " \t;,"), type);
+		}
+		free(desc);
 	}else{
 		*thetax=readstr_dmat(0, 0, "thetax", thetax_input);
 		*thetay=readstr_dmat(0, 0, "thetay", thetay_input);
-		*wt=readstr_dmat((int)PN(*thetax), 1, "wt", readcfg_raw("%s.wt", prefix));
+		*wt=readstr_dmat((int)PN(*thetax), 1, "wt", wt_input);
 	}
 	if(!*wt){
 		*wt=dnew(PN(*thetax), 1); dset(*wt, 1);
 	}
-	return scale_fov(*thetax, *thetay, *wt, readcfg_dbl("%s.fov", prefix));
+	return scale_fov(*thetax, *thetay, *wt, fov);
+}
+/**
+   Read a number of steps of duration dt, or a time in seconds with the unit
+   s (e.g., 10s), which is converted to the nearest number of steps.
+
+   @param[in] dt The duration of a step in seconds.
+   @param[in] key The key.
+   @param[out] insec Set to 1 if the value was given in seconds. May be NULL.
+   @return The number of steps.
+*/
+static real readcfg_nstep(real dt, const char *key, int *insec){
+	int has_unit=0;
+	real val=readcfg_dbl_unit("s", &has_unit, "%s", key);
+	if(insec) *insec=has_unit;
+	if(has_unit){
+		if(val<0){
+			error("%s=%gs: a time must not be negative.\n", key, val);
+		}
+		if(!(dt>0)){
+			error("%s=%gs: the step duration must be positive to convert seconds to steps.\n", key, val);
+		}
+		val=round(val/dt);
+	}else if(val!=round(val)){
+		error("%s=%g must be an integer number of steps, or a time with unit s (e.g., %gs).\n", key, val, val);
+	}
+	return val;
 }
 /**
    Read in performance evaluation science point parameters.
@@ -1833,7 +2018,14 @@ static void readcfg_recon(parms_t *parms){
 	READ_INT(recon.petal_tt);
 	READ_INT(recon.petal_async);
 	READ_INT(recon.segment);
-	READ_DBL(recon.segment_nframe);//negative: in seconds. converted in setup_parms_postproc_recon()
+	{//a time with unit s is kept negative here and converted to frames in setup_parms_postproc_recon(), when the frame time is known
+		int insec=0;
+		const real val=readcfg_dbl_unit("s", &insec, "recon.segment_nframe");
+		if(insec?!(val>0):(val<1||val!=round(val))){
+			error("recon.segment_nframe=%g%s must be a number of frames (at least 1) or a positive time with unit s (e.g., 1s).\n", val, insec?"s":"");
+		}
+		parms->recon.segment_nframe=insec?-val:val;
+	}
 	READ_INT(recon.segment_step);
 	READ_DBL(recon.segment_gain);
 	READ_DBL(recon.segment_clip);
@@ -1881,8 +2073,8 @@ static void readcfg_sim(parms_t *parms){
 	parms->sim.nseed=(int)NX(parms->sim.seeds);
 	READ_DBL(sim.dt);
 	READ_DBL(sim.dtref);
-	READ_INT(sim.start);
-	READ_INT(sim.end);
+	parms->sim.start=(int)readcfg_nstep(parms->sim.dt, "sim.start", NULL);
+	parms->sim.end=(int)readcfg_nstep(parms->sim.dt, "sim.end", NULL);
 	READ_INT(sim.pause);
 	READ_DMAT(sim.wspsd);
 	READ_INT(sim.wsseq);
@@ -3290,16 +3482,9 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		if(parms->recon.segment_phy<0||parms->recon.segment_phy>0.25){
 			error("recon.segment_phy=%g must be between 0 and 0.25.\n", parms->recon.segment_phy);
 		}
-		{//negative: in seconds. Converted to frames of the high order WFS.
-			const real nframe=parms->recon.segment_nframe;
-			if(nframe<0){
-				parms->recon.segment_nframe=round(-nframe/(parms->sim.dt*parms->sim.dtrat_hi));
-			}else if(nframe!=round(nframe)){
-				error("recon.segment_nframe=%g must be an integer number of frames, or negative for seconds.\n", nframe);
-			}
-			if(parms->recon.segment_nframe<1){
-				error("recon.segment_nframe=%g must be at least 1.\n", parms->recon.segment_nframe);
-			}
+		if(parms->recon.segment_nframe<0){//given in seconds (negative only internally): converted to frames of the high order WFS.
+			const real tsec=-parms->recon.segment_nframe;
+			parms->recon.segment_nframe=MAX(1, round(tsec/(parms->sim.dt*parms->sim.dtrat_hi)));
 		}
 		int nuse=0;
 		for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
@@ -4243,6 +4428,10 @@ parms_t *setup_parms(const char *mainconf, const char* extraconf, int override){
 		addpath_subdirs(0, config_path);//e.g., atm, bin, systems
 		free(config_path); config_path=NULL;
 	}
+	char *cmdmain=NULL;//a complete .conf first on the command line replaces default.conf
+	if(!(mainconf && strlen(mainconf)) && (cmdmain=readcfg_cmd_main(extraconf, &extraconf))){
+		mainconf=cmdmain;
+	}
 	if(mainconf && strlen(mainconf)){
 		open_config(mainconf, 0);/*user supplied main .conf file. */
 	}else{
@@ -4256,6 +4445,7 @@ parms_t *setup_parms(const char *mainconf, const char* extraconf, int override){
 	if(extraconf && strlen(extraconf)){
 		open_config(extraconf, 1);/*overriding .conf or lines*/
 	}
+	free(cmdmain);
 	parms_t *parms=mycalloc(1,parms_t);
 	/*
 		Conversion of input (e.g., in units) should be done in readcfg_* not in postproc_* as the values might be used early on.

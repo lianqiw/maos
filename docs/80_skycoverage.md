@@ -73,7 +73,9 @@ Options:
 - `-o DIR`: Output folder (relative to the current folder). A time stamped
   folder is used if omitted.
 - `-c FILE.conf`: Use `FILE.conf` as the baseline configuration. By default
-  `maos.conf` in the current folder is used. If `FILE.conf` does not set
+  `maos.conf` in the current folder is used, or a complete configuration
+  given first on the command line (one that includes `skyc.conf`, e.g.,
+  `skyc maos_test.conf`). If `FILE.conf` does not set
   `skyc.nsky` (a partial configuration such as `skyc_ttf.conf`), `maos.conf`
   is also read, with lower priority.
 - `-d`: Run in the background (detached) through the scheduler.

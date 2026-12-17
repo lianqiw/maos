@@ -11,6 +11,9 @@ if [ ! -x "$bin/scheduler" ];then
 	echo "$bin/scheduler is not built. Skip."
 	exit 0
 fi
+#With AddressSanitizer, keep little freed memory in quarantine, so that the
+#memory use checked by the tests is that of the scheduler (no effect otherwise).
+export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}quarantine_size_mb=16"
 home=$(mktemp -d "${TMPDIR:-/tmp}/maos_scheduler_test.XXXXXX") || exit 1
 #a port that is free together with port+100 used by libwebsockets
 port=$(python3 -c '

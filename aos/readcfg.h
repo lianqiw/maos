@@ -36,6 +36,7 @@
 
 void   open_config_prefix(const char*fn, const char *prefix, const char *prekey, int i);
 void   open_config(const char *fn, int priority);
+void   open_config_base(const char *fn, int priority);
 void   close_config(const char*format,...) CHECK_ARG(1);
 
 int    readcfg_peek(const char*format,...) CHECK_ARG(1);
@@ -46,11 +47,14 @@ int    readcfg_peek_priority(const char *format, ...) CHECK_ARG(1);
 int    readcfg_peek_index(const char *format, ...) CHECK_ARG(1);
 void   readcfg_ignore(const char *format, ...) CHECK_ARG(1);
 void   readcfg_ignore_match(const char *pattern);
+char  *readcfg_unused_match(const char *format, ...) CHECK_ARG(1);
 
+char  *readcfg_cmd_main(const char *cmd, const char **rest);
 const char*  readcfg_raw(const char*format,...) CHECK_ARG(1);
 char*  readcfg_str(const char*format,...) CHECK_ARG(1);
 int    readcfg_int(const char*format,...) CHECK_ARG(1);
 real   readcfg_dbl(const char*format,...) CHECK_ARG(1);
+real   readcfg_dbl_unit(const char *unit, int *has_unit, const char*format,...) CHECK_ARG(3);
 
 int    readcfg_strarr(char ***res, int len, int relax, const char *format, ...) CHECK_ARG(4);
 int    readcfg_intarr(int **ret, int len, int relax, const char *format,...) CHECK_ARG(4);

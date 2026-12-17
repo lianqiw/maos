@@ -671,6 +671,51 @@ const char* search_keyword(const char* keywords, const char* key){
 	return ans;
 }
 /**
+   Find an entry of keywords (key=value pairs separated by blanks, semicolons,
+   or comas) whose key is not in a list, or that is not of the form key=value.
+
+   @param[in] keywords String containing key=value pairs.
+   @param[in] allowed Blank separated list of the keys allowed (case is ignored).
+   @return Pointer to the first such entry in keywords, or NULL if there is none.
+*/
+const char* search_keyword_unknown(const char* keywords, const char* allowed){
+	const char* end=NULL;
+	const char* p=trim_string(keywords, &end);
+	if(!p) return NULL;
+#define IS_SEP(c) (isspace((unsigned char)(c))||(c)==';'||(c)==',')
+	while(p<end){
+		while(p<end&&IS_SEP(*p)) p++;
+		if(p>=end) break;
+		const char* key=p;
+		while(p<end&&(isalnum((unsigned char)*p)||*p=='_')) p++;
+		const long nkey=p-key;
+		while(p<end&&isspace((unsigned char)*p)) p++;
+		if(!nkey||p>=end||*p!='='){
+			return key;
+		}
+		p++;
+		while(p<end&&isspace((unsigned char)*p)) p++;
+		if(p<end&&(*p=='\''||*p=='"')){//quoted value
+			const char q=*p++;
+			while(p<end&&*p!=q) p++;
+			if(p<end) p++;
+		}
+		while(p<end&&!IS_SEP(*p)) p++;//skip the value
+		int found=0;
+		for(const char* a=allowed; a&&*a&&!found;){
+			while(isspace((unsigned char)*a)) a++;
+			const char* a0=a;
+			while(*a&&!isspace((unsigned char)*a)) a++;
+			found=(a-a0==nkey&&!strncasecmp(a0, key, nkey));
+		}
+		if(!found){
+			return key;
+		}
+	}
+#undef IS_SEP
+	return NULL;
+}
+/**
    Read a number from the header with key
 
    @param[in] keywords String containing key=value pairs.

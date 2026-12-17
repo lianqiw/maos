@@ -249,6 +249,33 @@ Interface changes:
 - GPU: copies between GPUs of memory allocated in the stream order failed without peer
   access (e.g., the turbulence of GPU 0 copied to GPU 1, the MVM assembled with several
   GPUs); they use cudaMemcpyPeerAsync() (mycudaMemcpyD2D()).
+- maos_recent.conf has all the keys, so that it reproduces the simulation by itself: the
+  inclusion of the main config file is commented out instead of the keys that keep its
+  values, and the keys that override it end with the comment ##override. Likewise, the
+  LLT (powfs.fnllt) and pyramid WFS (powfs.pywfs) files are saved by their keys
+  (powfs0.llt.d, etc.), with the line that names them commented out after an empty value:
+  changing the file name in maos_recent.conf had no effect, as the saved keys override it. An LGS or pyramid WFS type
+  without the file is accepted when its keys are given.
+- LLT (llt.*, powfs1.llt.*) and pyramid WFS (pywfs.*, powfs1.pywfs.*) keys set on the command
+  line or in an extra config file are an error, with the reason, if no WFS type (or not the
+  given one) uses them; they were silently ignored when there was no LGS. Keys of the main
+  config file are still ignored. powfs.fnllt set for an NGS type as deliberately as its hs
+  (same or higher priority) and powfs.hs=NaN are errors, as are keys of a WFS type that does
+  not exist (powfs5.llt.d or powfs5.dsa with 3 types). All such keys are listed at once.
+- An unrecognized key suggests the closest key that is used, e.g., "sim.dtt is not
+  recognized, value is 0.001. Did you mean sim.dt?". All unrecognized keys are listed
+  before maos stops, instead of only the first.
+- maos_recent.conf saves the arrays of the WFS types as read (e.g., powfs.dsa=[0.5,-3,-1],
+  wfs.thetax with all WFS) instead of the records of the blocks (powfs1.dsa), so that it
+  reproduces the WFS types also without the main config file it includes. If other input
+  defines WFS types or resets them, powfs.reset comes first and the arrays are not commented
+  out; WFS types added or removed by other input were lost. A value given once for all
+  types (e.g., powfs.telthruput, one per wavelength) is saved as given. Numbers are written
+  with the fewest digits that read back the same, the inverse of an integer as 1/n. Arrays set with = after powfs.reset
+  (without blocks) define the WFS types, as +=, and their number is that of powfs.type,
+  which needs one entry for each type and has no default (each block sets it), as older
+  versions require; the other arrays may have a single entry for all types (nwfs, nwvl,
+  hs, lo, pixtheta, and pixpsa needed one for each). A missing powfs.wvl is an error (was a crash).
 
 2011-01-01:
 Happy New Year!

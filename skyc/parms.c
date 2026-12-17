@@ -148,11 +148,19 @@ static void setup_parms_maos(parms_s* parms){
 	readcfg_strarr(&parms->maos.fnsaloc, parms->maos.npowfs, 0, "maos.fnsaloc");
 	char* temp;
 	temp=readcfg_str("maos.fnmcc");
-	parms->maos.mcc=dread("%s", temp); free(temp);
+	parms->maos.mcc=dread("%s", temp);
+	if(!parms->maos.mcc){
+		error("maos.fnmcc=%s cannot be read. Run skyc in the folder where maos saved maos.conf and the files for sky coverage.\n", temp);
+	}
+	free(temp);
 	parms->maos.mcc_tt=dsub(parms->maos.mcc, 0, 2, 0, 2);
 
 	temp=readcfg_str("maos.fnmcc_oa");
-	parms->maos.mcc_oa=dread("%s", temp); free(temp);
+	parms->maos.mcc_oa=dread("%s", temp);
+	if(!parms->maos.mcc_oa){
+		error("maos.fnmcc_oa=%s cannot be read. Run skyc in the folder where maos saved maos.conf and the files for sky coverage.\n", temp);
+	}
+	free(temp);
 	parms->maos.mcc_oa_tt=dsub(parms->maos.mcc_oa, 0, 2, 0, 2);
 	parms->maos.mcc_oa_tt2=dsub(parms->maos.mcc_oa, 0, 2, 0, 0);
 	if(parms->maos.nmod>5&&parms->maos.mcc->nx<=5){
@@ -210,16 +218,23 @@ parms_s* setup_parms(const arg_s* arg){
 	addpath(config_path);
 	addpath_subdirs(0, config_path);
 	FREE(config_path);
-	//baseline config: specified by -c, or maos.conf saved by maos by default
-	open_config(arg->conf?arg->conf:"maos.conf", 0);
+	//baseline config: specified by -c, a complete .conf first on the command line, or maos.conf saved by maos by default
+	const char *confcmd=arg->confcmd;
+	char *cmdmain=arg->conf?NULL:readcfg_cmd_main(confcmd, &confcmd);
+	open_config(arg->conf?arg->conf:(cmdmain?cmdmain:"maos.conf"), 0);
 	if(arg->conf&&!readcfg_peek("skyc.nsky")){
-		//a partial -c file (e.g., skyc_ttf.conf): maos.conf provides the rest
-		//with lower priority. Checked before the command line options.
-		open_config("maos.conf", -1);
+		//a partial -c file (e.g., skyc_ttf.conf): maos.conf provides the rest, at
+		//the same level, as if read before it. Checked before the command line options.
+		char *fn=search_file("maos.conf", 0);
+		if(fn){
+			open_config_base(fn, 0);
+			free(fn);
+		}
 	}
-	if(arg->confcmd){//other options
-		open_config(arg->confcmd, 1);
+	if(confcmd){//other options
+		open_config(confcmd, 1);
 	}
+	free(cmdmain);
 	parms_s* parms=mycalloc(1, parms_s);
 	parms->skyc.nthread=arg->nthread;
 	setup_parms_maos(parms);

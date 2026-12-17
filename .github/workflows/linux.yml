@@ -151,7 +151,7 @@ jobs:
           */config.*
           gcov/test/*.log
 
-  ubsan: #clang with undefined behavior sanitizer. Not a release build, so that the scheduler is built and tested.
+  ubsan: #clang with the address and undefined behavior sanitizers. Not a release build, so that the scheduler is built and tested.
     if: github.repository == 'lianqiw/maos'
     runs-on: ubuntu-latest
     concurrency: #a newer push to the same branch cancels this job
@@ -161,11 +161,11 @@ jobs:
     - *setup
     - *checkout
     - *autogen
-    - name: clang with undefined behavior sanitizer
+    - name: clang with address and undefined behavior sanitizers
       run: |
         mkdir ubsan && cd ubsan
         ../maos/configure --enable-werror --prefix=$(pwd)/../external CC=clang --without-cuda \
-          CFLAGS="-fsanitize=undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" LDFLAGS="-fsanitize=undefined"
+          CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" LDFLAGS="-fsanitize=address,undefined"
         make -j8
         make check
         make -C test check-scheduler

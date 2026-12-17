@@ -33,20 +33,32 @@
 /**
    Compatibility mode: old keys are automatically renamed to new keys.
 */
-DEF_ENV_FLAG(PERMISSIVE, 0)
+/**
+   Whether MAOS_PERMISSIVE is set: read when checked, so that it may also be
+   given in a .conf file or on the command line.
+*/
+static int permissive(void){
+	const char *val=getenv("MAOS_PERMISSIVE");
+	return val&&atoi(val)>0;
+}
 
 static void* MROOT=NULL;
+static void* MERGED=NULL;//the arrays of groups as read (see merged_add()), saved by close_config().
+static char **file_keys=NULL;//the keys that give files loaded with a prefix (see open_config_prefix()).
+static int nfile_key=0;
 static char* default_config=NULL;
 typedef struct STORE_T{
 	char* key;    //Name of the entry
 	char* data;   //Value of the entry
-	int index;	  //Input order. Records entered later has more priority.
-	int priority;//Priority of the entry. -1: a replacement entry. 0: default, larger: higher priority
+	int index;	  //Position in the reading order: of two records, the one read later prevails (see store_newer()).
+	int vindex;   //Position where the value was set: index moves when the same value is given again, vindex does not.
+	int priority;//Level of the entry: 0 for the main config file, positive for the command line (set by the user), -1 for a replacement entry.
 	int flag;    //-1: a replacement entry. 0: not used. 1: used once. Others: error happens.
 	int prefix;  //whether this is prefix'ed entry.
 	int block;   //1: set in a block (see group_t).
 	int dflt;    //1: a default of a group at its reset, replaced (not appended to) by +=.
 	int renamed; //1: a replacement entry (old=>new) that warns when the old key is used.
+	int merged;  //1: assembled into an array of a group when read (see getrecord_block()), which is saved instead. 2: the array (see merged_add()).
 }STORE_T;
 /**
    Compare two STORE_T by key for the binary tree.
@@ -64,6 +76,7 @@ static int key_cmp(const void* a, const void* b){
 static long nstore=0;
 /**number of read records*/
 static long nused=0;
+static int nbad=0;//number of records that are not recognized or used more than once, which are errors (see print_key()).
 /**whether changes.conf has been loaded.*/
 static int changes_loaded=0;
 /**
@@ -79,6 +92,8 @@ typedef struct group_t{
 	char **names; //name of each block
 	int reset;    //group.reset has been used
 	int appended; //+= has been used for a key of the group (since group.reset): blocks cannot be used.
+	int arrays;   //a key of the group is set with = after group.reset and before any block: the arrays give the elements.
+	int user;     //a block is defined or the group is reset with priority>0, i.e., not by the main config file.
 }group_t;
 #define NGROUP_MAX 8
 static group_t groups[NGROUP_MAX];
@@ -87,7 +102,13 @@ static int blk_group=-1;//group of the open block. -1: none
 static int blk_depth=0; //depth of the file that opened the block
 static int blk_nested=0;//blocks opened by files included in the open block (ignored)
 static int cfg_depth=0; //depth of the file being read
+#define CFG_MAXDEPTH 64
+static char *cfg_files[CFG_MAXDEPTH];//the files being read, by depth (1 based); NULL for an input string
+static char **once_files=NULL;//files read that have include=once
+static char **once_by=NULL;//the file that included each of them first
+static int nonce=0;
 static int key_old_prefix(const char *var, char *out, size_t nout);
+static int group_find(const char *name, size_t len, int add);
 #define STRICT 1
 
 /**
@@ -183,9 +204,134 @@ static char* squeeze(char* line){
 	return sline;
 }
 static FILE* fpout=NULL;
+static const STORE_T **save_list=NULL;//the records to save, collected by print_key() and print_merged().
+static long save_n=0;
 /**
-   twalk() callback that saves each record to fpout and checks for unused or
-   multiply used records.
+   Add a record to save_list.
+
+   @param[in] store The record.
+*/
+static void save_add(const STORE_T *store){
+	save_list=myrealloc(save_list, save_n+1, const STORE_T *);
+	save_list[save_n++]=store;
+}
+/**
+   Compare two records in save_list by key for qsort().
+*/
+static int save_cmp(const void *a, const void *b){
+	return strcmp((*(const STORE_T *const *)a)->key, (*(const STORE_T *const *)b)->key);
+}
+/**
+   Whether a key gives files loaded with a prefix (see open_config_prefix()):
+   the array, e.g., powfs.fnllt, or one of its elements, e.g., powfs1.fnllt.
+
+   @param[in] key The key.
+   @return 1 if so, 0 otherwise.
+*/
+static int key_is_file(const char *key){
+	for(int i=0; i<nfile_key; i++){
+		const char *dot=strchr(file_keys[i], '.');
+		const size_t len=dot-file_keys[i];
+		if(!strncmp(key, file_keys[i], len)){
+			const char *rest=key+len;
+			while(isdigit((unsigned char)*rest)) rest++;
+			if(!strcmp(rest, dot)) return 1;
+		}
+	}
+	return 0;
+}
+/**
+   Save the records of save_list to fpout in the order of the keys, and empty
+   the list. A record with a priority higher than that of the main config file,
+   i.e., which overrides it, is marked by the comment ##override. A key that
+   gives files loaded with a prefix is commented out after an empty value, as
+   the files are saved by their entries, which override them if the line is
+   uncommented, as for the main config file.
+*/
+static void save_records(void){
+	qsort(save_list, save_n, sizeof(const STORE_T *), save_cmp);
+	for(long i=0; i<save_n; i++){
+		const STORE_T *store=save_list[i];
+		const char *data=(store->data&&strcmp(store->data, "ignore"))?store->data:"";
+		if(key_is_file(store->key)){//no file, unless the following line is uncommented
+			fprintf(fpout, "%s=[]\n#", store->key);
+		}
+		fprintf(fpout, "%s=%s%s\n", store->key, data, store->priority>0?" ##override":"");
+	}
+	free(save_list); save_list=NULL; save_n=0;
+}
+/**
+   Levenshtein edit distance of two strings: the number of characters to insert,
+   delete, or replace to turn one into the other.
+
+   @param[in] a The first string.
+   @param[in] b The second string.
+   @return The distance.
+*/
+static size_t edit_distance(const char *a, const char *b){
+	const size_t nb=strlen(b);
+	size_t *row=mycalloc(nb+1, size_t);
+	for(size_t j=0; j<=nb; j++) row[j]=j;
+	for(size_t i=1; a[i-1]; i++){
+		size_t diag=row[0];//row[i-1][j-1]
+		row[0]=i;
+		for(size_t j=1; j<=nb; j++){
+			const size_t up=row[j];//row[i-1][j]
+			size_t d=diag+(a[i-1]!=b[j-1]);
+			if(up+1<d) d=up+1;
+			if(row[j-1]+1<d) d=row[j-1]+1;
+			row[j]=d;
+			diag=up;
+		}
+	}
+	const size_t ans=row[nb];
+	free(row);
+	return ans;
+}
+static const char *suggest_key=NULL;//the unrecognized key of suggest().
+static const char *suggest_best=NULL;//the closest used key found.
+static size_t suggest_dist=0;//its edit distance.
+/**
+   twalk() callback of suggest() that finds the used record closest to suggest_key.
+*/
+static void suggest_walk(const void *key, VISIT which, int level){
+	(void)level;
+	if(which==leaf||which==postorder){
+		const STORE_T *store=*((const STORE_T **)key);
+		if(store->flag>0){
+			const size_t d=edit_distance(suggest_key, store->key);
+			if(d<suggest_dist){
+				suggest_dist=d;
+				suggest_best=store->key;
+			}
+		}
+	}
+}
+/**
+   Suggest a key that is used for one that is not recognized, likely misspelled.
+
+   @param[out] buf Buffer for the suggestion, e.g., " Did you mean sim.dt?", or empty if none.
+   @param[in] nbuf Size of buf.
+   @param[in] key The unrecognized key.
+*/
+static void suggest(char *buf, size_t nbuf, const char *key){
+	size_t maxdist=strlen(key)/3;//at most a third of the characters differ
+	if(maxdist>3) maxdist=3;
+	suggest_key=key;
+	suggest_best=NULL;
+	suggest_dist=maxdist+1;
+	if(maxdist) twalk(MROOT, suggest_walk);
+	if(suggest_best){
+		snprintf(buf, nbuf, " Did you mean %s?", suggest_best);
+	}else{
+		buf[0]=0;
+	}
+	suggest_key=suggest_best=NULL;
+}
+/**
+   twalk() callback that collects each record to save (see save_records()) and
+   checks for unused or multiply used records. The records assembled into an
+   array of a group are saved as the array instead (see print_merged()).
 
    @param[in] key Pointer to the STORE_T pointer of the node.
    @param[in] which The node visit order.
@@ -195,29 +341,46 @@ static void print_key(const void* key, VISIT which, int level){
 	const STORE_T* store=*((const STORE_T**)key);
 	(void)level;
 	if((which==leaf||which==postorder) && store->flag!=-1){
-		if(fpout){
-			fprintf(fpout, "%s%s=%s\n", store->priority>0?"":"#", store->key, (store->data&&strcmp(store->data, "ignore"))?store->data:"");
-			
+		if(fpout&&!store->merged){
+			save_add(store);
 		}
 		if(store->flag!=1&&(!store->data||strcmp(store->data, "ignore"))){
 			if(store->flag==0){
-				if(!store->priority||PERMISSIVE||!strncmp(store->key, "dbg.", 4)){
-					warning("%s is not recognized, value is %s\n", store->key, store->data);
-				} else{
-					error("%s is not recognized, value is %s. Set env MAOS_PERMISSIVE=1 to ignore the error.\n", store->key, store->data);
+				char hint[600];
+				suggest(hint, sizeof(hint), store->key);
+				if(!store->priority||permissive()||!strncmp(store->key, "dbg.", 4)){
+					warning("%s is not recognized, value is %s.%s\n", store->key, store->data, hint);
+				} else{//reported together after all are listed (see close_config())
+					logerr(-4, RED, "Error: %s is not recognized, value is %s.%s\n", store->key, store->data, hint);
+					nbad++;
 				}
 			} else if(store->flag>1){
-				if(PERMISSIVE){
+				if(permissive()){
 					warning("%s is used %d times\n", store->key, store->flag);
 				} else{
-					error("%s is used %d times. Set env MAOS_PERMISSIVE=1 to ignore the error.\n", store->key, store->flag);
+					logerr(-4, RED, "Error: %s is used %d times.\n", store->key, store->flag);
+					nbad++;
 				}
 			}
 		}
 	}
 }
 /**
-   twalk() callback that deletes and frees leaf records.
+   twalk() callback that collects the arrays of groups as read (see merged_add()) to save (see save_records()).
+
+   @param[in] key Pointer to the STORE_T pointer of the node.
+   @param[in] which The node visit order.
+   @param[in] level Unused.
+*/
+static void print_merged(const void *key, VISIT which, int level){
+	(void)level;
+	if(which==leaf||which==postorder){
+		save_add(*((const STORE_T **)key));
+	}
+}
+static void **delete_root=NULL;//the tree of delete_leaf()
+/**
+   twalk() callback that deletes and frees leaf records of the tree delete_root.
 
    @param[in] key Pointer to the STORE_T pointer of the node.
    @param[in] which The node visit order.
@@ -227,7 +390,7 @@ static void delete_leaf(const void* key, VISIT which, int level){
 	(void)level;
 	if(which==leaf){
 		STORE_T* store=*((STORE_T**)key);
-		tdelete(store, &MROOT, key_cmp);
+		tdelete(store, delete_root, key_cmp);
 		free(store->key);
 		free(store->data);
 		free(store);
@@ -237,9 +400,18 @@ static void delete_leaf(const void* key, VISIT which, int level){
    Delete all configuration records and reset the readcfg state.
 */
 void erase_config(){
+	delete_root=&MROOT;
 	while(MROOT){
 		twalk(MROOT, delete_leaf);
 	}
+	delete_root=&MERGED;
+	while(MERGED){
+		twalk(MERGED, delete_leaf);
+	}
+	delete_root=NULL;
+	free_strarr(file_keys, nfile_key);
+	file_keys=NULL;
+	nfile_key=0;
 	nused=0;
 	nstore=0;
 	changes_loaded=0;
@@ -252,13 +424,16 @@ void erase_config(){
 	blk_group=-1;
 	blk_nested=0;
 	cfg_depth=0;
+	free_strarr(once_files, nonce); once_files=NULL;
+	free_strarr(once_by, nonce); once_by=NULL;
+	nonce=0;
 }
 /**
-   Whether record a overrides record b: higher priority, or the same priority
-   and entered later.
+   Whether record a overrides record b: read later. The level (priority) does
+   not matter: the main config file is read before the command line.
 */
 static int store_newer(const STORE_T *a, const STORE_T *b){
-	return a->priority>b->priority||(a->priority==b->priority&&a->index>b->index);
+	return a->index>b->index;
 }
 /**
    Find a group by name.
@@ -328,6 +503,7 @@ static void group_reset(int ig){
 	groups[ig].n=0;
 	groups[ig].reset=1;
 	groups[ig].appended=0;
+	groups[ig].arrays=0;
 }
 /**
    Handle the lines that start, end, or reset a block: group.new=name,
@@ -338,9 +514,10 @@ static void group_reset(int ig){
    @param[in] var The key (or the whole line if there is no =).
    @param[in] value The value.
    @param[in] eql Whether the line has =.
+   @param[in] priority The priority of the line: group_t.user is set if positive.
    @return 1 if the line is handled, 0 otherwise.
 */
-static int block_marker(const char *var, const char *value, int eql){
+static int block_marker(const char *var, const char *value, int eql, int priority){
 	const char *dot=var?strchr(var, '.'):NULL;
 	if(!dot||dot==var||strchr(dot+1, '.')) return 0;
 	const char *what=dot+1;
@@ -364,6 +541,7 @@ static int block_marker(const char *var, const char *value, int eql){
 		grp->names=myrealloc(grp->names, grp->n+1, char *);
 		grp->names[grp->n]=value?strextract(value):strdup("");
 		grp->n++;
+		if(priority>0) grp->user=1;
 		blk_group=ig;
 		blk_depth=cfg_depth;
 		blk_nested=0;
@@ -389,14 +567,24 @@ static int block_marker(const char *var, const char *value, int eql){
 		}else{
 			int ig=group_find(var, len, 0);
 			if(ig<0) ig=group_find(var, len, 1);
-			if(ig>=0) group_reset(ig);
+			if(ig>=0){
+				group_reset(ig);
+				if(priority>0) groups[ig].user=1;
+			}
 		}
 		return 1;
 	}
 	return 0;
 }
 /**
-   Save all configs to file and check for unused config options.
+   Save all configs to file and check for unused config options. The file has
+   all the records, so that it reproduces the simulation by itself, after the
+   inclusion of the main config file commented out; those that override the
+   main config file are marked by ##override. The arrays of a group with blocks
+   (e.g., powfs.dsa) are saved as read, with one element for each block,
+   instead of the records of the blocks. A group whose blocks are defined or
+   which is reset by other input is reset first, for use with the main config
+   file included.
 
    @param[in] format The printf style format of the output file name, followed by its arguments. NULL to skip saving.
 */
@@ -406,22 +594,61 @@ void close_config(const char* format, ...){
 	if(MROOT){
 		dbg("Used %ld of %ld supplied keys\n", nused, nstore);
 		if(fnout&&strlen(fnout)>0&&!disable_save) fpout=fopen(fnout, "w");
-		if(fpout && default_config) fprintf(fpout, "include=%s\n", default_config);
+		if(fpout){
+			fprintf(fpout, "include=once #a complete configuration: may be given first on the command line without -c\n");
+			if(default_config) fprintf(fpout, "#include=%s\n", default_config);
+			for(int ig=0; ig<ngroup; ig++){//the blocks are saved as arrays (see print_merged()), which follow the reset
+				if(groups[ig].user) fprintf(fpout, "%s.reset\n", groups[ig].name);
+			}
+		}
+		nbad=0;
 		twalk(MROOT, print_key);
+		if(fpout){
+			if(MERGED) twalk(MERGED, print_merged);
+			save_records();
+		}
 		if(fpout){ fclose(fpout); fpout=NULL; }
 	}
+	const int nbad2=nbad;
+	nbad=0;
 	erase_config();
+	if(nbad2){
+		error("%d config %s not recognized or used more than once (listed above). Set env MAOS_PERMISSIVE=1 to ignore the error.\n",
+			nbad2, nbad2>1?"entries are":"entry is");
+	}
 }
 
 /**
+   An entry of a file named by a key (prefixed, e.g., powfs0.llt.focus from
+   llt_CL.conf of powfs0.fnllt) replaces old, which is set before that key: the
+   file is read at the place of the key. An error if old has the same level
+   (set it after the key instead), a warning if old is at a lower level (the
+   file is named on the command line) and has another value.
+
+   @param[in] old The record set before the key that names the file.
+   @param[in] store The entry of the file.
+   @param[in] file The file.
+*/
+static void prefix_before(const STORE_T *old, const STORE_T *store, const char *file){
+	if(old->priority>=store->priority){
+		error("%s is set before the key that names the file of %s (here %s), which is read at the place of that key and would replace it. Set %s after that key.\n",
+			old->key, store->key, file, old->key);
+	}else if(((old->data==NULL)!=(store->data==NULL))||(old->data&&store->data&&strcmp(old->data, store->data))){
+		warning("%s=%s is replaced by %s=%s (from %s) of the file named later on the command line.\n",
+			old->key, old->data?old->data:"", store->key, store->data?store->data:"", file);
+	}
+}
+/**
    Start the read config process by opening .conf files and fill the entries in
-   a hash table. A key has a priority or 0 or higher. A new key with same or
-   higher priority can override previous entry. priority is 0 for default configurations. -1 indicates optional configuration file that fails silently.
+   a hash table. The entry read last wins (index, the reading position). The
+   priority is the level of the entry, used only for the checks: 0 for the main
+   configuration file, positive for the command line (set by the user); -1
+   marks replacement entries.
 
    @param[in] config_in The .conf file to read, or a string of key=value entries.
    @param[in] prefix If not NULL, prefix the key with this.
-   @param[in] priority Priorities of keys.
-   @param[in] index Only when prefix is set. Initial entry index.
+   @param[in] priority Level of the entries (one more for a string of key=value entries).
+   @param[in] index Only when prefix is set: the position of the entries, that of the key naming the file (-1: before all others, see open_config_base()).
    @param[in] level Embedding level.
 */
 static void open_config_full(const char* config_in, const char* prefix, int priority, const int index, const unsigned int level){
@@ -454,7 +681,7 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 			//if(priority==1) priority=0;//default config has priority=0
 		}
 	} else{
-		priority++;//make direct entries higher priority
+		priority++;//direct entries are one level higher
 		while(isspace((unsigned char)config_in[0])){
 			config_in++;//skip leading space.
 		}
@@ -506,6 +733,27 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 	char line[MAXLN];//line concatenates to ssline if ends with /
 	char* config_line=config_file;//contains config lines
 	const int depth=++cfg_depth;
+	if(depth<CFG_MAXDEPTH){
+		cfg_files[depth]=fd?config_file:NULL;
+		for(int id=1; fd&&id<depth; id++){
+			if(cfg_files[id]&&!strcmp(cfg_files[id], config_file)){
+				char chain[2048]={0};
+				for(int jd=id; jd<=depth; jd++){
+					if(!cfg_files[jd]) continue;
+					const char *base=strrchr(cfg_files[jd], '/');
+					strncat(chain, base?base+1:cfg_files[jd], sizeof(chain)-strlen(chain)-5);
+					if(jd<depth) strncat(chain, " -> ", sizeof(chain)-strlen(chain)-1);
+				}
+				error("Include cycle: %s.\n", chain);
+				cfg_depth--;
+				fclose(fd); free(config_file); free(config_dir);
+				return;
+			}
+		}
+	}else{
+		error("Configuration files are included more than %d levels deep.\n", CFG_MAXDEPTH);
+	}
+	int nline=0;//entries read from this file, for include=once
 	while(1){
 		if(fd){/*read from file*/
 			if(!fgets(line, MAXLN, fd)) break;
@@ -553,7 +801,7 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 			}else if(!prefix&&!check_suffix(ssline, ".conf")){
 				char *line2=ssline;
 				strtrim(&line2);
-				if(!block_marker(line2, NULL, 0)){
+				if(!block_marker(line2, NULL, 0, priority)){
 					error("Input (%s) is not valid.\n", ssline);
 				}
 				ssline[0]='\0';
@@ -596,7 +844,7 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 
 		if(!var||strlen(var)==0){
 			error("Line '%s' is invalid\n", line);
-		} else if(eql&&!prefix&&!append&&!replace&&block_marker(var, value, 1)){
+		} else if(eql&&!prefix&&!append&&!replace&&block_marker(var, value, 1, priority)){
 			//started a block
 		} else if(!strcmp(var, "path")||!strcmp(var, "PATH")){
 			char* val2=strextract(value);
@@ -616,13 +864,41 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 				setenv(var, value, 1);
 				read_sys_env();
 			}
+		} else if(!strcmp(var, "include")&&eql&&!mystrcmp(value, "once")&&strlen(value)==4){
+			//include=once: this file may be included only once
+			if(!fd||nline>0){
+				error("%s: include=once must be the first entry of a .conf file.\n", fd?config_file:"input");
+			}else{
+				const char *name=strrchr(config_file, '/'); name=name?name+1:config_file;
+				const char *by=NULL;
+				for(int id=depth-1; id>0&&!by; id--){
+					if(id<CFG_MAXDEPTH&&cfg_files[id]){ by=strrchr(cfg_files[id], '/'); by=by?by+1:cfg_files[id]; }
+				}
+				if(!by) by="the command line";
+				int found=-1;
+				for(int io=0; io<nonce; io++){
+					if(!strcmp(once_files[io], config_file)) found=io;
+				}
+				if(found>=0){//skip the file: reading it again would reset the values changed since
+					warning("%s is included again by %s, but only once is allowed (include=once; first by %s). Skipped.\n",
+						name, by, once_by[found]);
+					ssline[0]='\0';
+					break;
+				}else{
+					once_files=myrealloc(once_files, nonce+1, char*);
+					once_by=myrealloc(once_by, nonce+1, char*);
+					once_files[nonce]=mystrdup(config_file);
+					once_by[nonce]=mystrdup(by);
+					nonce++;
+				}
+			}
 		} else if(!strcmp(var, "include")){//also covers !eql case
 			/*dbg("Opening embeded config file %s\n",value); */
 			char* embeded=strextract(value);
 			if(embeded){
 				if(strcmp(embeded, config_in)){
-					//if conf file is included from command line, reduce its priority
-					open_config_full(embeded, prefix, fd?priority:priority-1, index, fd?level+1:level);
+					//a file included from the command line has the same level as its key=value entries
+					open_config_full(embeded, prefix, priority, index, fd?level+1:level);
 				}else{
 					warning("Recursive inclusion: %s includes %s. Ignored.\n", config_in, embeded);
 				}
@@ -656,11 +932,15 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 				store->key=strdup(var);
 				const char *dot=strchr(var, '.');
 				int ig;
-				if(append&&dot&&(ig=group_find(var, dot-var, 0))!=-1){
-					if(groups[ig].n){
-						error("%s: cannot use += or -= for %s, which is set in blocks (%s.new).\n", var, groups[ig].name, groups[ig].name);
+				if(dot&&(ig=group_find(var, dot-var, 0))!=-1){
+					if(append){
+						if(groups[ig].n){
+							error("%s: cannot use += or -= for %s, which is set in blocks (%s.new).\n", var, groups[ig].name, groups[ig].name);
+						}
+						groups[ig].appended=1;
+					}else if(!replace&&priority!=-1&&groups[ig].reset&&!groups[ig].n){
+						groups[ig].arrays=1;
 					}
-					groups[ig].appended=1;
 				}
 			}
 
@@ -676,10 +956,20 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 				store->flag=0;
 			}
 			store->priority=priority;
-			if(prefix){
-				store->index=index;
+			if(prefix||index<0){//a file named by a key (at its position), or a base read before all (position 0)
+				store->index=index<0?0:index;
 			}else if(priority!=-1){
 				store->index=++current_index;
+			}
+			store->vindex=store->index;
+			if(prefix&&store->key){//the key without the prefix (e.g., llt.focus outside the blocks) set before the file is named
+				STORE_T tmp2;
+				tmp2.key=(char *)var;
+				void *found2=tfind(&tmp2, &MROOT, key_cmp);
+				const STORE_T *old2=found2?*(STORE_T **)found2:NULL;
+				if(old2&&!old2->prefix&&old2->flag!=-1&&old2->index<store->index){
+					prefix_before(old2, store, config_in);
+				}
 			}
 			void* entryfind=tfind(store, &MROOT, key_cmp);
 			if(entryfind && priority!=-1){/*key found, check whether it is renamed.*/
@@ -704,6 +994,9 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 			}
 			if(entryfind){
 				STORE_T *oldstore=*(STORE_T **)entryfind;
+				if(prefix&&!oldstore->prefix&&oldstore->flag!=-1&&oldstore->index<store->index){
+					prefix_before(oldstore, store, config_in);
+				}
 			 	if(append){
 					/*append (append=1) or remove (append=-1) new value with/from old value for arrays. 
 					both have to start/end with [/] */
@@ -737,10 +1030,14 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 							error("Invalid value: append=%d\n", append);
 						}
 					}
+					//the result takes the position and level of the entry that changes it
+					oldstore->index=oldstore->vindex=store->index;
+					oldstore->priority=store->priority;
+					oldstore->prefix=store->prefix;
 				} else if(!append){//check if the values are identical
 					if(((oldstore->data==NULL||store->data==NULL)&&(oldstore->data!=store->data))||
 							((oldstore->data!=NULL&&store->data!=NULL)&&strcmp(oldstore->data, store->data))){
-						if(oldstore->priority>priority || (oldstore->priority==priority && oldstore->index>store->index)){//Entry with higher priority, or the same priority and entered later, prevails.
+						if(store_newer(oldstore, store)){//the entry read later prevails (only for a file named by a key, read at the position of that key)
 							if(!fd){
 								dbg("Not overriding %-20s\t%10s by %s\n", store->key, oldstore->data, store->data);
 							}
@@ -751,18 +1048,17 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 							free(oldstore->data);/*free old value */
 							oldstore->data=store->data; store->data=NULL;/*move pointer of new value. */
 							oldstore->priority=store->priority;
-							oldstore->index=store->index;
+							oldstore->index=oldstore->vindex=store->index;
+							oldstore->prefix=store->prefix;
 							oldstore->dflt=0;
 						}
-					}else if(!fd&&!(oldstore->priority>priority||(oldstore->priority==priority&&oldstore->index>store->index))){
-						//The same value given again directly (key=value, not in a file, so that a file that
-						//includes the defaults again does not make them set by the user) with higher priority
-						//or later: it takes the place of the old entry, so that it still prevails over the
-						//records compared with it (e.g., powfs0.nwfs given with the value of its block over a
-						//later array powfs.nwfs in a conf file).
-						oldstore->priority=store->priority;
+					}else if(!store_newer(oldstore, store)){
+						//The same value given again later: it takes the new position, so that it still prevails over the
+						//records read before it (e.g., powfs0.nwfs given with the value of its block over a later array
+						//powfs.nwfs in a conf file). It keeps its level, so that a file that includes the defaults again
+						//does not make them set by the user, and the position of its value (vindex), where a file named
+						//by it is read.
 						oldstore->index=store->index;
-						oldstore->dflt=0;
 					}
 				}
 				countold++;
@@ -783,6 +1079,7 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 			}
 		}
 		ssline[0]='\0';
+		nline++;
 	}
 	/*
 	if(strcmp(config_in, "changes.conf")){
@@ -796,6 +1093,7 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 			groups[blk_group].names[groups[blk_group].n-1], groups[blk_group].name, groups[blk_group].name);
 		blk_group=-1;
 	}
+	if(depth<CFG_MAXDEPTH) cfg_files[depth]=NULL;
 	cfg_depth--;
 	if(fd){
 		fclose(fd);
@@ -815,13 +1113,29 @@ void open_config(const char *config_in, int priority){
 	open_config_full(config_in, NULL, priority, 0, 0);
 }
 /**
+   Open a config file as a base of the entries read so far: its entries are
+   placed before all others (see store_newer()), so that those override it, as
+   if it had been read first. Used by skyc to complete a partial config file
+   given with -c by maos.conf.
+
+   @param[in] config_in The .conf file to read.
+   @param[in] priority Level of its keys.
+*/
+void open_config_base(const char *config_in, int priority){
+	open_config_full(config_in, NULL, priority, -1, 0);
+}
+/**
    Load config_in, the file given by element i of the array prekey (e.g., the
    laser launch telescope file of WFS type i in powfs.fnllt), with each key
    prefixed by prefix (e.g., powfs1. for llt.d -> powfs1.llt.d). The entries
-   have the priority of the record that sets the element (powfs1.fnllt, e.g.,
-   from the block of the type, or powfs.fnllt) and are entered before all
-   others, so that an entry with the same key and the same or higher priority
-   overrides them (e.g., llt.d in the block of the type, or powfs1.llt.d).
+   have the level of the record that sets the element (powfs1.fnllt, e.g.,
+   from the block of the type, or powfs.fnllt) and are placed where its value
+   was set, as if the file were included there: an entry read after it
+   overrides them (e.g., llt.d in the block of the type after powfs.fnllt, or
+   powfs1.llt.d on the command line). An entry of the same level read before it
+   is an error; of a lower level, it is replaced with a warning (the file is
+   named on the command line).
+   close_config() saves the entries and comments out prekey.
 
    @param[in] config_in The .conf file to read, or a string of key=value entries.
    @param[in] prefix Prefix of each key.
@@ -842,7 +1156,15 @@ void open_config_prefix(const char *config_in, const char *prefix, const char *p
 		const STORE_T *elem=found?*(STORE_T **)found:NULL;
 		if(elem&&(!base||store_newer(elem, base))) base=elem;
 	}
-	open_config_full(config_in, prefix, base?base->priority:0, 0, 0);
+	open_config_full(config_in, prefix, base?base->priority:0, base?base->vindex:0, 0);
+	if(config_in&&config_in[0]&&dot){
+		int i2=0;
+		while(i2<nfile_key&&strcmp(file_keys[i2], prekey)) i2++;
+		if(i2==nfile_key){
+			file_keys=myrealloc(file_keys, nfile_key+1, char *);
+			file_keys[nfile_key++]=strdup(prekey);
+		}
+	}
 }
 /**
    Old keys of the files loaded with a prefix, e.g., powfs0_llt.d: give the new
@@ -902,7 +1224,11 @@ static const STORE_T* getrecord(char* key, int mark){
 			return refed;
 		}
 	} else if(mark){
-		warning("%s not found\n", key);
+		if(permissive()){
+			warning("%s is not set in any .conf. Taken as 0 or empty (MAOS_PERMISSIVE=1).\n", key);
+		}else{
+			error("%s is not set in any .conf. Set MAOS_PERMISSIVE=1 to take it as 0 or empty.\n", key);
+		}
 	}
 	return found?(*(STORE_T**)found):0;
 }
@@ -920,8 +1246,7 @@ static char *getrecord_data(char* key, int mark){
 /**
    Get the record that overrides element i of the array key: the index follows
    the first component of the key, e.g., powfs1.dsa for element 1 of
-   powfs.dsa. It applies if it has higher priority than the array, or the same
-   priority and is entered later. It is marked as read either way.
+   powfs.dsa. It applies if it is read after the array. It is marked as read either way.
 
    @param[in] key The key of the array, already trimmed.
    @param[in] i The element index (0 based).
@@ -938,8 +1263,12 @@ static const STORE_T *getrecord_elem(const char *key, int i){
 	char key3[512];
 	strscpy(key3, key, sizeof(key3));
 	const STORE_T *base=getrecord(key3, 0);
-	if(base&&(base->priority>elem->priority||(base->priority==elem->priority&&base->index>elem->index))){
-		dbg("Not overriding element %d of %s by %s=%s\n", i, key, key2, elem->data);
+	if(base&&store_newer(base, elem)){
+		if(elem->priority>0){//set by the user
+			warning("%s=%s is replaced by %s, which is set after it.\n", key2, elem->data?elem->data:"", key);
+		}else{
+			dbg("Not overriding element %d of %s by %s=%s\n", i, key, key2, elem->data);
+		}
 		return NULL;
 	}
 	return elem;
@@ -1012,13 +1341,50 @@ static int value_append(entries_t *out, const char *key, const char *data, int i
 		for(int i=0; i<count; i++){
 			if(out&&(pick<0||pick==i)){
 				char entry[40];
-				snprintf(entry, sizeof(entry), "%.17g", val[i]);
+				const double inv=1./val[i];
+				if(fabs(inv)>1&&fabs(inv)<1e15&&inv==round(inv)&&1./inv==val[i]){//the inverse of an integer, as written in .conf files
+					snprintf(entry, sizeof(entry), "%s1/%.0f", inv<0?"-":"", fabs(inv));
+				}else{
+					snprintf(entry, sizeof(entry), "%.15g", val[i]);
+					if(strtod(entry, NULL)!=val[i]){//the shortest that reads back the same
+						snprintf(entry, sizeof(entry), "%.17g", val[i]);
+					}
+				}
 				entries_add(out, entry);
 			}
 		}
 		free(val);
 	}
 	return count<0?0:count;
+}
+/**
+   Keep the array of a group as read, which close_config() saves instead of
+   the records it is assembled from.
+
+   @param[in] key The key of the array.
+   @param[in] data The value.
+   @param[in] priority The highest priority of the records it is assembled from.
+   @param[in] ig The index of the group.
+*/
+static void merged_add(const char *key, const char *data, int priority, int ig){
+	STORE_T tmp;
+	tmp.key=(char *)key;
+	void *found=tfind(&tmp, &MERGED, key_cmp);
+	STORE_T *store;
+	if(found){
+		store=*(STORE_T **)found;
+		free(store->data);
+	}else{
+		store=mycalloc(1, STORE_T);
+		store->key=strdup(key);
+		if(!tsearch(store, &MERGED, key_cmp)){
+			error("Error inserting to tree\n");
+		}
+	}
+	store->data=strdup(data);
+	store->priority=priority;
+	store->index=ig;
+	store->merged=2;
 }
 /**
    Assemble the value of an array from the blocks of a group (see group_t):
@@ -1037,7 +1403,9 @@ static int value_append(entries_t *out, const char *key, const char *data, int i
    from the values). The values are parsed by the parsers of the readers and
    the entries written back, so factors and repeats (n@m) are handled.
    A single entry of a group key that is not set in the blocks is returned as
-   is: the readers use it for all elements (see getrecord_value()).
+   is: the readers use it for all elements (see getrecord_value()). With mark,
+   the records are marked as merged and the value kept for close_config()
+   (see merged_add()).
    @return The newly allocated value, or NULL if not found or on error.
 */
 static char *getrecord_block(const char *key, int mark, int *found, int isstr){
@@ -1047,11 +1415,15 @@ static char *getrecord_block(const char *key, int mark, int *found, int isstr){
 	char key2[512];
 	int ig=group_find(key, dot-key, 0);
 	int member=0;
-	if(ig>=0&&!groups[ig].n&&groups[ig].reset&&!groups[ig].appended){//reset and no element: empty unless set since
+	if(ig>=0&&!groups[ig].n&&groups[ig].reset&&!groups[ig].appended&&!groups[ig].arrays){//reset and no element: empty unless set since
 		strscpy(key2, key, sizeof(key2));
 		const STORE_T *base=getrecord(key2, 0);
 		if(!base||base->dflt){
 			if(base&&mark) getrecord(key2, 1);
+			if(mark){
+				if(base) ((STORE_T *)base)->merged=1;
+				merged_add(key2, "[]", base?base->priority:0, ig);
+			}
 			*found=1;
 			return strdup("[]");
 		}
@@ -1090,6 +1462,7 @@ static char *getrecord_block(const char *key, int mark, int *found, int isstr){
 	}
 	const STORE_T **elem=mycalloc(n, const STORE_T *);
 	int nnewer=0;
+	int priority=base?base->priority:0;//of the records it is assembled from
 	for(int i=0; i<n; i++){
 		if(member){
 			snprintf(key2, sizeof(key2), "%s%d.%s", grp->name, i, key);
@@ -1098,10 +1471,15 @@ static char *getrecord_block(const char *key, int mark, int *found, int isstr){
 		}
 		elem[i]=getrecord(key2, 0);
 		if(!elem[i]) continue;
+		if(mark) ((STORE_T *)elem[i])->merged=1;
 		if(!base||store_newer(elem[i], base)){
 			nnewer++;
+			if(elem[i]->priority>priority) priority=elem[i]->priority;
 			if(mark) getrecord(key2, 1);
 		}else if(mark&&elem[i]->flag<=0){//overridden by base: may be marked already (readcfg_ignore())
+			if(elem[i]->priority>0&&!elem[i]->block){//an element set by the user
+				warning("%s=%s is replaced by %s, which is set after it.\n", key2, elem[i]->data?elem[i]->data:"", keyb);
+			}
 			getrecord(key2, 1);
 		}
 	}
@@ -1110,9 +1488,13 @@ static char *getrecord_block(const char *key, int mark, int *found, int isstr){
 		return NULL;
 	}
 	*found=1;
-	if(base&&mark) getrecord(keyb, 1);
+	if(base&&mark){
+		getrecord(keyb, 1);
+		((STORE_T *)base)->merged=1;
+	}
 	if(base&&!nnewer){//not set in the blocks, or overrides all of them
 		char *ans=strdup(bdata?bdata:"");
+		if(mark) merged_add(keyb, ans, priority, ig);
 		free(elem); free(bref);
 		return ans;
 	}
@@ -1142,6 +1524,7 @@ static char *getrecord_block(const char *key, int mark, int *found, int isstr){
 	}
 	char *ans=(char *)malloc(out.n+3);
 	sprintf(ans, "[%s]", out.p?out.p:"");
+	if(mark) merged_add(keyb, ans, priority, ig);
 	free(out.p); free(elem); free(bref);
 	return ans;
 }
@@ -1257,7 +1640,7 @@ int readcfg_peek_n(const char* format, ...){
 		}
 		free(ret);
 	} else{/*this is numerical array */
-		void* ret;
+		void* ret=NULL;
 		count=readstr_numarr(&ret, NULL, NULL, 0, 0, M_REAL, key, sdata);
 		free(ret);
 	}
@@ -1269,7 +1652,7 @@ int readcfg_peek_n(const char* format, ...){
 
    @param[in] key1 The first key.
    @param[in] key2 The second key.
-   @return 1 if key1 exists and key2 does not or has lower priority or the same priority and is entered earlier.
+   @return 1 if key1 exists and key2 does not or is read earlier.
 */
 int readcfg_peek_override(const char *key1, const char *key2){
 	char k1[512], k2[512];
@@ -1283,11 +1666,12 @@ int readcfg_peek_override(const char *key1, const char *key2){
    Number of blocks of a group (see group_t), e.g., the WFS types (powfs).
 
    @param[in] group The name of the group, e.g., powfs.
-   @return The number of blocks, or -1 if the group does not use blocks (and is not reset without +=).
+   @return The number of blocks, or -1 if the group does not use blocks (and
+   is not reset without setting its arrays with = or +=).
 */
 int readcfg_peek_nblock(const char *group){
 	int ig=group_find(group, strlen(group), 0);
-	if(ig<0||(!groups[ig].n&&(!groups[ig].reset||groups[ig].appended))) return -1;
+	if(ig<0||(!groups[ig].n&&(!groups[ig].reset||groups[ig].appended||groups[ig].arrays))) return -1;
 	return groups[ig].n;
 }
 /**
@@ -1307,30 +1691,65 @@ void readcfg_ignore(const char *format, ...){
 		getrecord(key, 1);//mark as used.
 	}//else: silently ignore non-existant input.
 }
-static const char *ignore_pattern=NULL;//pattern of readcfg_ignore_match().
+static const char *match_pattern=NULL;//pattern of readcfg_ignore_match() and readcfg_unused_match().
+static char *match_found=NULL;//the keys found by readcfg_unused_match(), separated by ", ".
 /**
-   twalk() callback that marks the unused records that match ignore_pattern as used.
+   twalk() callback that marks the unused default records (priority 0) that match match_pattern as used.
 */
 static void ignore_match(const void *key, VISIT which, int level){
 	(void)level;
 	if(which==leaf||which==postorder){
 		STORE_T *store=*((STORE_T **)key);
-		if(!store->flag&&!fnmatch(ignore_pattern, store->key, 0)){
+		if(!store->flag&&!store->priority&&!fnmatch(match_pattern, store->key, 0)){
 			store->flag=1;
 			nused++;
 		}
 	}
 }
 /**
-   Ignore all unused entries whose keys match a shell wildcard pattern (fnmatch()),
-   e.g., the parameters of a component that is not present.
+   Ignore all unused default entries (priority 0: the default and main config
+   files) whose keys match a shell wildcard pattern (fnmatch()), e.g., the
+   parameters of a component that is not present. Those set by the user are kept
+   unused (see readcfg_unused_match()).
 
    @param[in] pattern The pattern, e.g., "powfs*.llt.*".
 */
 void readcfg_ignore_match(const char *pattern){
-	ignore_pattern=pattern;
+	match_pattern=pattern;
 	if(MROOT) twalk(MROOT, ignore_match);
-	ignore_pattern=NULL;
+	match_pattern=NULL;
+}
+/**
+   twalk() callback that collects the unused records set by the user (priority>0) that match match_pattern.
+*/
+static void unused_match(const void *key, VISIT which, int level){
+	(void)level;
+	if(which==leaf||which==postorder){
+		const STORE_T *store=*((STORE_T **)key);
+		if(!store->flag&&store->priority>0&&!fnmatch(match_pattern, store->key, 0)){
+			char *tmp=match_found?stradd(match_found, ", ", store->key, NULL):strdup(store->key);
+			free(match_found);
+			match_found=tmp;
+		}
+	}
+}
+/**
+   Find the unused entries set by the user (priority>0) whose keys match a shell
+   wildcard pattern (fnmatch()), e.g., the parameters of a component that is not
+   present, to report them before close_config().
+
+   @param[in] format The printf style format of the pattern, followed by its arguments.
+   @return The keys of such entries in key order, separated by ", " (to be freed), or NULL if none.
+*/
+char *readcfg_unused_match(const char *format, ...){
+	format2key;
+	match_pattern=key;
+	match_found=NULL;
+	if(MROOT) twalk(MROOT, unused_match);
+	char *ans=match_found;
+	match_pattern=NULL;
+	match_found=NULL;
+	return ans;
 }
 /**
    Return priority value of the record
@@ -1405,6 +1824,8 @@ lmat *readcfg_lmat(int n, int relax, const char *format, ...){
 	if(nx && ny){
 		res=lnew_do(nx, ny, val, mem_new(val));
 		if(!block && n>0 && PN(res)==n) readcfg_elem_num(P(res), n, M_LONG, key);
+	}else{
+		free(val);//empty, or invalid if error() returned
 	}
 	free(block);
 	return res;
@@ -1446,6 +1867,8 @@ dmat* readstr_dmat(int n, int relax, const char *key, const char *str){
 		readstr_numarr((void**)&val, &nx, &ny, n, relax, M_REAL, key, fn);
 		if(nx&&ny){
 			res=dnew_do(nx, ny, val, mem_new(val));
+		}else{
+			free(val);//empty, or invalid if error() returned
 		}
 	}
 	free(fn);
@@ -1527,7 +1950,7 @@ int readcfg_dblarr(real **ret, int len, int relax, const char *format, ...){
 	return count;
 }
 /**
-   Read integer value of the key specified by format. Warns and returns 0 if not found.
+   Read integer value of the key specified by format. If not found, an error, or 0 with MAOS_PERMISSIVE=1.
    Errors if the value is not an integer.
 
    @param[in] format The printf style format of the key, followed by its arguments.
@@ -1539,8 +1962,7 @@ int readcfg_int(const char* format, ...){
 	char* endstr;
 	double ans=0;//double, not real, so that the range check is exact in single precision
 	if(!(val=getrecord_data(key, 1))){
-		warning("%s not found, assume 0.\n", key);
-		ans=0;
+		ans=0;//getrecord_data() reported it
 	}else if(isnan(ans=readstr_num(key, val, &endstr))||endstr[0]!='\0'||!(fabs(ans)<=INT_MAX)||(ans-(int)ans)!=0){
 		error("Invalid data: %s=%s\n", key, val);
 		ans=0;
@@ -1548,7 +1970,7 @@ int readcfg_int(const char* format, ...){
 	return (int)ans;
 }
 /**
-   Read real value of the key specified by format. Warns and returns 0 if not found.
+   Read real value of the key specified by format. If not found, an error, or 0 with MAOS_PERMISSIVE=1.
 
    @param[in] format The printf style format of the key, followed by its arguments.
    @return The real value.
@@ -1559,10 +1981,42 @@ real readcfg_dbl(const char* format, ...){
 	char *endstr;
 	real ans=0;
 	if(!(data=getrecord_data(key, 1))){
-		warning("%s not found, assume 0.\n", key);
-		ans=0;
+		ans=0;//getrecord_data() reported it
 	}else if(isnan(ans=readstr_num(key, data, &endstr))||endstr[0]!='\0'){
 		error("Invalid data: %s=%s\n", key, data);
+	}
+	return ans;
+}
+
+/**
+   Read a number that may be followed by a unit, e.g., 10s.
+
+   @param[in] unit The unit accepted after the number (blanks allowed in between).
+   @param[out] has_unit Set to 1 if the value has the unit, 0 otherwise.
+   @param[in] format The printf style format of the key, followed by its arguments.
+   @return The number without the unit, or 0 if the key is not found.
+*/
+real readcfg_dbl_unit(const char *unit, int *has_unit, const char* format, ...){
+	format2key;
+	char *data;
+	char *endstr=NULL;
+	real ans=0;
+	*has_unit=0;
+	if(!(data=getrecord_data(key, 1))){
+		return 0;//getrecord_data() reported it
+	}
+	ans=readstr_num(key, data, &endstr);
+	if(!isnan(ans)){
+		while(isspace((unsigned char)endstr[0])) endstr++;
+		const size_t nunit=unit?strlen(unit):0;
+		if(nunit&&!strncmp(endstr, unit, nunit)){
+			*has_unit=1;
+			endstr+=nunit;
+			while(isspace((unsigned char)endstr[0])) endstr++;
+		}
+	}
+	if(isnan(ans)||endstr[0]!='\0'){
+		error("Invalid data: %s=%s (a number, optionally followed by %s)\n", key, data, unit?unit:"");
 	}
 	return ans;
 }
@@ -1582,4 +2036,66 @@ dcell* readcfg_dcell(const char* format, ...){
 	} else{
 		return NULL;
 	}
+}
+/**
+   Whether the .conf file fn, or a file it includes, starts with include=once,
+   which marks the base files of a complete configuration (e.g., sim.conf). Only
+   the include= entries are read.
+*/
+static int config_has_once(const char *fn, int depth){
+	if(depth>CFG_MAXDEPTH) return 0;
+	char *path=search_file(fn, 0);
+	if(!path) return 0;
+	FILE *fp=fopen(path, "r");
+	free(path);
+	if(!fp) return 0;
+	int ans=0;
+	char line[4096];
+	while(!ans&&fgets(line, sizeof(line), fp)){
+		char *hash=strchr(line, '#'); if(hash) *hash='\0';
+		char *p=line;
+		while(isspace((int)*p)) p++;
+		if(strncmp(p, "include", 7)) continue;
+		p+=7;
+		while(isspace((int)*p)) p++;
+		if(*p!='=') continue;
+		p++;
+		while(isspace((int)*p)||*p=='"'||*p=='\'') p++;
+		char *e=p+strlen(p);
+		while(e>p&&(isspace((int)e[-1])||e[-1]=='"'||e[-1]=='\'')) e--;
+		*e='\0';
+		if(!strcmp(p, "once")){
+			ans=1;
+		}else if(check_suffix(p, ".conf")){
+			ans=config_has_once(p, depth+1);
+		}
+	}
+	fclose(fp);
+	return ans;
+}
+/**
+   A complete .conf file given first on the command line, without -c, is the
+   main .conf file in place of the default one: it is complete if it, or a file it
+   includes, has include=once (see docs/30_run.md).
+
+   @param[in] cmd  The command line options, one per line, as parse_argopt() leaves them.
+   @param[out] rest The options after the main .conf file, if one is returned.
+   @return The main .conf file (to free), or NULL if the command line does not start with a complete one.
+*/
+char *readcfg_cmd_main(const char *cmd, const char **rest){
+	if(!cmd) return NULL;
+	while(isspace((int)*cmd)) cmd++;
+	const char *end=strchr(cmd, '\n');
+	const size_t n=end?(size_t)(end-cmd):strlen(cmd);
+	if(n<=5||strncmp(cmd+n-5, ".conf", 5)) return NULL;
+	char *fn=mystrndup(cmd, n);
+	char *p=fn;
+	strtrim(&p);
+	if(p!=fn) memmove(fn, p, strlen(p)+1);
+	if(strchr(fn, ' ')||strchr(fn, '=')||!config_has_once(fn, 0)){
+		free(fn);
+		return NULL;
+	}
+	if(rest) *rest=end?end+1:NULL;
+	return fn;
 }

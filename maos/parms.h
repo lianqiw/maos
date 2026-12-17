@@ -538,7 +538,7 @@ typedef struct recon_cfg_t{
 	int petal_tt;    /**<whether include t/t modes in the reconstruction*/
 	int petal_async; /**<1: reconstruct in a background thread and apply the result when done. 0: reconstruct and apply at the step it is due (deterministic)*/
 	int segment;     /**<1: enable segment piston control with high order WFS gradients. 2: also segment tip/tilt*/
-	real segment_nframe;/**<how many frames of the high order WFS to average for segment control. Converted from seconds if negative in the configuration.*/
+	real segment_nframe;/**<how many frames of the high order WFS to average for segment control. A time given with unit s (e.g., 1s) is converted to frames.*/
 	int segment_step; /**<simulation step to enable segment control*/
 	real segment_gain;/**<integrator gain of segment control*/
 	real segment_clip;/**<limit of the segment piston command in units of the shortest wavelength of the WFS used. 0: no limit*/

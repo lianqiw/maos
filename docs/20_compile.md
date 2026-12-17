@@ -640,7 +640,7 @@ The jobs run in parallel, and a newer push to the same branch cancels them:
 - Linux, `docs`: GCC with `--enable-gcov`, then `make doc`, which runs the unit
   tests and includes the coverage report. The manual is published to the
   `gh-pages` branch from `master` and `dev`.
-- Linux, `ubsan`: Clang with the undefined behavior sanitizer, then
+- Linux, `ubsan`: Clang with the address and undefined behavior sanitizers, then
   `make check` and the scheduler tests.
 - macOS, `cpp`: `CC=clang++ --disable-binary` (the C code compiled as C++),
   then `make check`.

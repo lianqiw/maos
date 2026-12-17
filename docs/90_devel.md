@@ -262,7 +262,7 @@ the same branch cancels them (except publishing the manual):
   \c make \c doc, which runs the unit tests and includes the code coverage
   report. Pushes to \c master and \c dev publish the manual to the
   \c gh-pages branch.
-- \c linux.yml, job \c ubsan: builds with clang and the undefined behavior
-  sanitizer, and runs \c make \c check and the scheduler tests.
+- \c linux.yml, job \c ubsan: builds with clang and the address and undefined
+  behavior sanitizers, and runs \c make \c check and the scheduler tests.
 - \c macos.yml, job \c cpp: builds on macOS with \c CC=clang++ and runs
   \c make \c check. The code must therefore also compile as C++.

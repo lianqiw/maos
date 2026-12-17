@@ -88,7 +88,7 @@ maos -c scao_ngs.conf sim.seeds=[1 10] -d -o scao_ngs override.conf
 | Option | Description |
 |--------|-------------|
 | `-h`, `--help` | Print the help message and exit. |
-| `-c FILE.conf`, `--conf=FILE.conf` | Use `FILE.conf` as the baseline (main) configuration instead of `default.conf`. |
+| `-c FILE.conf`, `--conf=FILE.conf` | Use `FILE.conf` as the baseline (main) configuration instead of `default.conf`. A complete configuration given first on the command line is used so without `-c`. |
 | `-o DIR`, `--output=DIR` | Save results to `DIR` (created if needed). maos changes into `DIR` before running. Without `-o`, nothing is saved, and options that require saving (`save.setup`, `save.all`, `sim.skysim`, `evl.psfmean`, `evl.psfhist`) cause an error. |
 | `-n N`, `--nthread=N` | Use `N` threads. The default is the number of physical CPU cores (hyperthreads are not counted), or `OMP_NUM_THREADS` if it is set and smaller than the number of online processors. The best value depends on the configuration: more threads than needed add synchronization overhead. |
 | `-g i`, `--gpu=i` | Use GPU `i` (in `nvidia-smi` order). Repeat to use several GPUs, e.g. `-g0 -g2`. `-g-1` disables the GPU. Default: automatic. |
@@ -130,6 +130,9 @@ maos -c nfiraos_ngs.conf       # TMT NFIRAOS NGS AO with a pyramid WFS
 
 The default case starts with `default.conf`, which includes \ref mcao_lgs. Put
 your own `~/.aos/default.conf` to change the default (see \ref sect-config-path).
+`-c` is optional for a complete configuration given first on the command line:
+`maos scao_ngs.conf` is the same as `maos -c scao_ngs.conf` (see `include=once`
+in \ref sect-config).
 
 To customize the number of components
 
@@ -187,9 +190,13 @@ With `-o DIR`, maos writes the following in `DIR`:
 - `Res_<seed>.done`: marks a finished seed.
 - `extra/`: additional results when `save.extra=1` (the default).
 - `maos_<host>_<pid>.conf`: every configuration key with the value used. It
-  starts with `include=` the main `.conf` file followed by all the keys; keys
-  that keep the value from the main configuration are commented out. Rerun the
-  same configuration with
+  starts with the inclusion of the main `.conf` file, commented out, followed
+  by all the keys; keys that override the main configuration end with the
+  comment `##override`. The laser launch telescope (`powfs.fnllt`) and pyramid
+  WFS (`powfs.pywfs`) files are also saved by their keys (`powfs0.llt.d`,
+  etc.), and the line that names them is commented out after an empty value;
+  if it is uncommented, the files are read again and the keys override them.
+  Rerun the same configuration with
   `maos -c maos_done.conf -o newdir`.
 - `maos_<host>_<pid>.yaml`: every member of the parameter struct (`parms_t`) in
   YAML format after maos has checked and processed the input, so it
@@ -238,7 +245,8 @@ lock file). Therefore:
   maos prints `There are no seed to run. Use -O to override.` and exits.
 
 `sim.start` and `sim.end` (default `0` and `500` in \ref sim) set the first and
-last (exclusive) time step. With `sim.end=0`, maos only does the setup; with
+last (exclusive) time step, or, with the unit `s`, the time in seconds
+(`sim.end=10s` ends at 10 s, converted to the nearest step of `sim.dt`). With `sim.end=0`, maos only does the setup; with
 `sim.end=-1`, it only processes the parameters and writes `maos_done.yaml`. `sim.dt` (default `1/600` s) is the loop time step.
 
 \subsection sect-config Configuration files
@@ -259,12 +267,23 @@ be in the form `wfs.thetax=value`.
 - Anything after `#` is a comment.
 - A line ending with `\` continues on the next line.
 - `include=file.conf` (or a line with only `file.conf`) reads another file at
-  that place. `path=DIR` adds `DIR` (relative to the folder of the current file)
+  that place. A file that includes itself, directly or through others, is an
+  error. `path=DIR` adds `DIR` (relative to the folder of the current file)
   to the search path.
-- `key=value` sets a value. The same key can be set many times. Within the same
-  level (see below), the value read last wins.
-- `key+=[...]` appends to an existing array and `key-=[...]` removes the given
-  values from the end of the array. Both values must be enclosed in `[]`.
+- `include=once` as the first entry of a file means that the file is read only
+  once; where it is included again, it is skipped with a warning that names both
+  includers. `sim.conf`, `recon.conf`, and `dbg.conf` have it, since reading
+  them again would silently reset the values set after them, and so do
+  `maos_recent.conf` and skyc's `skyc.conf`. The WFS and DM files do not:
+  including them again is how WFS types and DMs are added. It also marks a
+  complete configuration: a `.conf` that has it, or includes a file that has
+  it, given first on the command line without `-c` is the main `.conf` in place
+  of `default.conf` (`maos scao_ngs.conf` is `maos -c scao_ngs.conf`).
+- `key=value` sets a value. The same key can be set many times; the value read
+  last wins (see \ref sect-config-override).
+- `key+=[...]` appends to the array read so far and `key-=[...]` removes the
+  given values from its end. Both values must be enclosed in `[]`. The result
+  counts as set at that place, like `key=value`.
 - `key=ref:other.key` uses the value of another key, e.g.,
   `sim.aplo=ref:sim.aphi`.
 - Numbers can be written as simple expressions without spaces, such as `1/600`,
@@ -306,17 +325,21 @@ be in the form `wfs.thetax=value`.
   or `wfs.thetax=[...]`, replaces the values of all types. On the command line,
   write `powfs.end=` and `powfs.reset=`. Files that define a type by appending
   to each array (`powfs.dsa+=[...]` after `powfs_none.conf`) still work, but a
-  key cannot be set both ways. In a block, `llt.key=value` and
+  key cannot be set both ways. Without blocks, the arrays give the types, as
+  `maos_recent.conf` saves them (after `powfs.reset` if the types differ from
+  the main config file): `powfs.type` has one entry for each type and sets their
+  number (it has no default: each block sets it); the other arrays may have a single entry for all types. In a block, `llt.key=value` and
   `pywfs.key=value` set the laser launch telescope (`powfs.fnllt`) and pyramid
-  WFS (`powfs.pywfs`) parameters of this type, overriding those of the file
-  (see \ref sect-sodium). Elsewhere they are given as `powfs1.llt.key=value`
+  WFS (`powfs.pywfs`) parameters of this type (see \ref sect-sodium). The file
+  is read as if included at the place where its key is set, so these keys must
+  come after it. Elsewhere they are given as `powfs1.llt.key=value`
   (`powfs1_llt.key` is the old name).
 - A single element of such an array is set by putting its index (from 0) after
   the first part of the key: `powfs1.dsa=-3` sets `powfs.dsa` of WFS type 1,
   and `wfs6.thetax=12` sets `wfs.thetax` of WFS 6, leaving the other elements
-  as they are. It overrides the array by the same rules as setting the array
-  (see below): a level higher than the array's, or the same level and read after
-  it. An index out of range is an error (the key is not recognized). Keys whose
+  as they are. It overrides the array if it is read after it; an array read
+  later replaces it (with a warning if the element was given on the command
+  line). An index out of range is an error (the key is not recognized). Keys whose
   number of values per type varies, such as `powfs.wvl`, take only the whole
   array; changing `powfs.nwfs` or `powfs.nwvl` this way also needs the
   matching `wfs.*` or `powfs.wvl` arrays.
@@ -326,25 +349,32 @@ converted automatically, with a warning if the key was renamed with `=>`.
 
 \subsubsection sect-config-override Overriding and checking keys
 
-Configuration is read in three levels, from low to high priority:
+Configuration is read in this order, and the value read last wins:
 
 1. The main `.conf` file (`-c FILE.conf`, or `default.conf`) and all files it includes.
-2. `.conf` files given on the command line, and the files they include.
-3. `key=value` entries given on the command line.
+2. The command line, from left to right: `key=value` entries and `.conf` files
+   (with the files they include) alike.
 
-A value from a higher level always overrides a lower one, no matter in which
-order they appear on the command line. Within the same level, the value read
-last wins.
+So `maos a.conf x=1` uses `x=1`, while `maos x=1 a.conf` uses the value of `x`
+in `a.conf` if it sets one. Setting a key again to the value it has still
+counts as setting it there. The two parts differ only in how keys are checked
+(below). A file named by a key, such as the laser launch telescope file of
+`powfs.fnllt` or the pyramid WFS file of `powfs.pywfs`, is read as if included
+where that key is set: its keys (`llt.*`, `pywfs.*`) set before that place are
+an error, or, if the file is named on the command line and they are in the main
+`.conf` file, replaced with a warning.
 
 maos checks that every supplied key is used:
 
-- A key in level 2 or 3 that maos does not recognize is an error, so a
-  misspelled key cannot silently be ignored. In level 1, and for `dbg.*`
+- A key on the command line that maos does not recognize is an error, so a
+  misspelled key cannot silently be ignored. In the main `.conf` file, and for `dbg.*`
   keys, it is only a warning. Set `MAOS_PERMISSIVE=1` to make all of these
   warnings.
-- A key that maos reads but is not defined anywhere gives a warning and is
-  assumed to be 0 or empty. The supplied `.conf` files define every key, so this
-  only happens with incomplete custom main `.conf` files.
+- A key that maos reads but is not set in any `.conf` file is an error. The
+  supplied `.conf` files set every key, so this only happens with incomplete
+  custom main `.conf` files, e.g., an old one used with a newer maos.
+  `MAOS_PERMISSIVE=1` takes such keys as 0 or empty with a warning instead.
+  `MAOS_PERMISSIVE` may be set in the shell, on the command line, or in a `.conf` file.
 - Invalid values or array lengths are errors.
 
 The full list of keys and values supplied is saved to `maos_done.conf` in the
@@ -569,12 +599,29 @@ are multiplied by it, so the asterism is given with a radius of 0.5 and
 `powfs.astscale` is its diameter in arcsec (maos checks the radius unless all
 WFS of the powfs are on axis).
 
+Instead of a list of points, `evl.thetax` or `fit.thetax` can describe the
+field, e.g., `fit.thetax='type=cir; nring=5'` with `fit.fov=408` (the value
+must start with `type=`; unknown entries are an error):
+
+- `type=cir`: the center and `nring-1` rings of 8 points (the outer ring at the
+  edge). `type=rect` or `type=square`: a grid of `2*nring-1` points per side,
+  `clip=1` removes the points outside the inscribed circle (or ellipse).
+- `ratio` (default 1): the aspect ratio y/x of the field; `fov` is the larger
+  dimension.
+- `wt=uniform` (default): every point has the same weight (as `fit_cir60.conf`,
+  for a uniform correction). `wt=area`: each point is weighted by the area it
+  represents (annuli for `cir`, cells with half weight at the edges for
+  `rect`), as for a field average in `evl`.
+- `fov` must be larger than 1 (the diameter in arcsec). The values of
+  `thetay` and `wt` set before (e.g., by `fit_oa.conf`) are ignored; setting
+  them non-empty after the description is an error.
+
 \subsection sect-run-env Environment variables
 
 The following environment variables are read by maos. Variables starting with
 `MAOS_` can also be given as `MAOS_X=value` in a `.conf` file or on the command
 line, which sets the environment variable before it is used. This does not
-work for `MAOS_CONFIG_PATH`, `MAOS_PERMISSIVE`, and the low level flags at the
+work for `MAOS_CONFIG_PATH` and the low level flags at the
 end of this section, which are read before the configuration is loaded; set
 them in the shell.
 
@@ -582,7 +629,7 @@ them in the shell.
 |----------|---------|-------------|
 | `MAOS_CONFIG_PATH` | (unset) | Folder that contains the configuration files: `$MAOS_CONFIG_PATH/config/maos` or `$MAOS_CONFIG_PATH/maos`. See \ref sect-config-path. |
 | `MAOS_LOG_LEVEL` | 0 | Amount of output, from -5 to 5. -3: errors and warnings only; -2: also the most important information; -1: also useful information; 0: all information; 1, 2, 3: increasing amount of debugging output. |
-| `MAOS_PERMISSIVE` | 0 | Set to 1 to turn the errors for unrecognized keys (or keys used more than once) into warnings. |
+| `MAOS_PERMISSIVE` | 0 | Set to 1 to turn the errors for unrecognized keys (or keys used more than once) into warnings, and to take keys not set in any `.conf` as 0 or empty. |
 | `MAOS_NO_WFS` | 0 | Set to 1 to skip all WFS calls (for debugging and timing). |
 | `MAOS_NO_EVL` | 0 | Set to 1 to skip performance evaluation calls. |
 | `MAOS_NO_RECON` | 0 | Set to 1 to skip reconstruction calls. |
@@ -838,7 +885,7 @@ non-zero RMS:
 Segment piston (and tip/tilt) is controlled with
 
       recon.segment=1           #1: piston, 2: piston and tip/tilt
-      recon.segment_nframe=-1    #number of WFS frames to average the gradients for each update. Negative: in seconds
+      recon.segment_nframe=1s    #number of WFS frames to average the gradients for each update, or the time with unit s
       recon.segment_step=10      #simulation step to start segment control
       recon.segment_gain=0.5     #integrator gain
       recon.segment_prior=[100 50] #expected segment piston (nm) and tip/tilt (nrad) RMS
@@ -919,9 +966,8 @@ llt.fnrange in \ref llt_CL or \ref llt_SL, which is selected by
 type, or use \c powfs0.llt.fnrange, where `0` is the index of the LGS powfs.
 \c llt.fnrange outside of the blocks applies to the only LGS WFS type (an error
 if there are several). The same applies to the keys of the pyramid WFS
-(`pywfs.*`, from `powfs.pywfs`). Values set this way override those of the file,
-unless the file is selected with a higher priority (see
-\ref sect-config-override). The file should contain additional change (wrt fnprof) of
+(`pywfs.*`, from `powfs.pywfs`). Values set this way, after the key that names
+the file, override those of the file (see \ref sect-config-override). The file should contain additional change (wrt fnprof) of
 sodium height in meters with dimension nx1 or nxnLGS where \c n can be less
 than, equal to or greater than the length of simulation and nLGS is the
 number of LGS in this powfs (6 for NFIRAOS).

@@ -404,6 +404,22 @@ static void readstr_keyword(void **state){
 	assert_float_equal(search_keyword_num_valid(kw, "dz"), 3, 0);
 	assert_true(isnan(search_keyword_num_valid(kw, "name")));//error
 }
+/** search_keyword_unknown() points to the first entry whose key is not allowed or that is not key=value. */
+static void readstr_keyword_unknown(void **state){
+	(void)state;
+	const char *kw=" dx=1/64 dy = 2;Dz=3,name='x y'\nscale=2*3 ";
+	assert_null(search_keyword_unknown(kw, "dx dy dz name scale"));
+	assert_null(search_keyword_unknown(kw, "DX DY DZ NAME SCALE extra"));//case is ignored
+	assert_ptr_equal(search_keyword_unknown(kw, "dx dy name scale"), strstr(kw, "Dz"));
+	assert_ptr_equal(search_keyword_unknown(kw, "d dy dz name scale"), strstr(kw, "dx"));//prefix is not a match
+	const char *kw1="type=cir; nring";
+	assert_ptr_equal(search_keyword_unknown(kw1, "type nring"), kw1+10);//no value
+	const char *kw2="type=cir; nring 3";
+	assert_ptr_equal(search_keyword_unknown(kw2, "type nring"), kw2+10);//no =
+	assert_null(search_keyword_unknown(NULL, "dx"));
+	assert_null(search_keyword_unknown("  ", "dx"));
+	assert_non_null(search_keyword_unknown("dx=1", ""));
+}
 
 UNITTEST_MAIN(
 	cmocka_unit_test(readstr_basic),
@@ -415,4 +431,5 @@ UNITTEST_MAIN(
 	cmocka_unit_test(readstr_strarr_test),
 	cmocka_unit_test(readstr_trim),
 	cmocka_unit_test(readstr_keyword),
+	cmocka_unit_test(readstr_keyword_unknown),
 )

@@ -153,22 +153,30 @@ static void cfg_relax(void **state){
 	assert_int_equal(close_check(), 0);
 }
 
-/** Overrides follow priority and input order. */
+/** The entry read last wins, whatever its level, which only says whether it is set by the user. */
 static void cfg_priority(void **state){
 	(void)state;
-	open_config("x=1 y=[1]", 0);//priority 1
-	open_config("x=2", 0);//same priority, later: overrides
-	open_config("x=3", -1);//lower priority: ignored
-	assert_int_equal(readcfg_peek_priority("x"), 1);
-	open_config("y=[5]", 4);//higher priority
+	open_config("x=1 y=[1]", 0);//level 1 (string entries get one more than given)
+	open_config("x=2", 0);//later: overrides
+	open_config("x=3", -1);//later, lower level: also overrides, and gives its level
+	assert_int_equal(readcfg_peek_priority("x"), 0);
+	open_config("y=[5]", 4);//level 5
 	assert_int_equal(readcfg_peek_priority("y"), 5);
-	open_config("y=[6]", 0);//lower priority: ignored
-	open_config("y=[5]", 0);//same value: nothing changes
-	assert_int_equal(readcfg_peek_priority("y"), 5);
-	assert_int_equal(readcfg_int("x"), 2);
+	open_config("y=[6]", 0);//later: overrides
+	assert_int_equal(readcfg_peek_priority("y"), 1);
+	const int iy=readcfg_peek_index("y");
+	open_config("y=[6]", 4);//the same value again: it moves to the new position, but keeps its level
+	assert_int_equal(readcfg_peek_priority("y"), 1);
+	assert_true(readcfg_peek_index("y")>iy);
+	assert_int_equal(readcfg_int("x"), 3);
 	dmat *y=readcfg_dmat(1, 0, "y");
-	assert_float_equal(P(y, 0), 5, 0);
+	assert_float_equal(P(y, 0), 6, 0);
 	dfree(y);
+	//a base is placed before the entries read so far, which override it (skyc completes a partial file with maos.conf)
+	open_config("b=2", 0);
+	open_config_base("b=5 c=4", 0);
+	assert_int_equal(readcfg_int("b"), 2);
+	assert_int_equal(readcfg_int("c"), 4);
 	//leading slashes and spaces are skipped. Empty strings are ignored.
 	open_config(" //z=9", 0);
 	open_config("   ", 0);
@@ -182,6 +190,44 @@ static void cfg_priority(void **state){
 	assert_int_equal(close_check(), 0);
 }
 
+/** Anything after # is a comment, as the ##override mark of maos_recent.conf. */
+static void cfg_comment(void **state){
+	(void)state;
+	open_config("a=1 #x\nb=[2 3] ##override\n##c=4\n#d=5", 0);
+	assert_int_equal(readcfg_int("a"), 1);
+	assert_int_equal(readcfg_peek_n("b"), 2);
+	readcfg_ignore("b");
+	assert_int_equal(readcfg_peek("c"), 0);
+	assert_int_equal(readcfg_peek("d"), 0);
+	assert_int_equal(close_check(), 0);
+}
+
+/** Ignoring by a pattern skips the entries set by the user, which are found by readcfg_unused_match(). */
+static void cfg_unused(void **state){
+	(void)state;
+	open_config("powfs0.llt.d=1 llt.focus=2 lltx=3", -1);//priority 0: default
+	open_config("powfs1.llt.d=4 powfs1.llt.ox=[0]", 0);//priority 1: set by the user
+	assert_int_equal(readcfg_int("powfs1.llt.d"), 4);
+	readcfg_ignore_match("powfs*.llt.*");
+	readcfg_ignore_match("llt.*");
+	char *key=readcfg_unused_match("powfs%d.llt.*", 1);
+	assert_string_equal(key, "powfs1.llt.ox");//the used one is skipped
+	free(key);
+	assert_null(readcfg_unused_match("powfs0.llt.*"));//ignored default
+	readcfg_ignore("powfs1.llt.ox");
+	assert_null(readcfg_unused_match("*llt.*"));//"lltx": no dot after llt
+	readcfg_ignore("lltx");
+	assert_null(readcfg_unused_match("*"));
+	assert_int_equal(close_check(), 0);
+	//all are listed
+	open_config("powfs2.llt.d=1 powfs2.llt.focus=2", 0);
+	key=readcfg_unused_match("powfs2.llt.*");
+	assert_string_equal(key, "powfs2.llt.d, powfs2.llt.focus");
+	free(key);
+	//close_config() lists all unrecognized entries, then errors once
+	assert_int_equal(close_check(), 1);
+}
+
 /** += appends to and -= removes from arrays. */
 static void cfg_append(void **state){
 	(void)state;
@@ -189,6 +235,7 @@ static void cfg_append(void **state){
 	open_config("v+=[3 4]", 0);
 	open_config("w+=[5]", 0);
 	open_config("u-=[3 4]", 0);
+	assert_int_equal(readcfg_peek_priority("v"), 1);//+= gives the level of the entry
 	dmat *v=readcfg_dmat(0, 0, "v");
 	assert_int_equal(PN(v), 4);
 	assert_float_equal(P(v, 3), 4, 0);
@@ -225,10 +272,10 @@ static void cfg_append(void **state){
 static void cfg_elem(void **state){
 	(void)state;
 	open_config("powfs.dsa=[1 2 3] powfs.n=[1 2 3] powfs.s=[a,b,c] powfs.l=[1 2 3] powfs.d=[1 2 3] powfs.r=[4] powfs.f=[1 2 3]", 0);
-	open_config("powfs.e=[1 2 3]", 3);//higher priority than the overrides
+	open_config("powfs.e=[1 2 3]", 3);//a higher level than the overrides, read before them: they apply
 	open_config("powfs1.dsa=20 powfs0.n=10 powfs2.s='x y' powfs0.l=7 powfs1.r=5 powfs1.e=9 powfs0.f=[1 2]", 0);
 	open_config("powfs1.d=6", 0);
-	open_config("powfs.d=[4 5 6]", 0);//same priority, entered later than powfs1.d: replaces it
+	open_config("powfs.d=[4 5 6]", 0);//read later than powfs1.d: replaces it (with a warning)
 	open_config("powfs2.d=1/4", 0);//entered later than the array: applies
 	real *dsa=NULL; int *n=NULL; char **s=NULL; real *e=NULL;
 	assert_int_equal(readcfg_dblarr(&dsa, 3, 0, "powfs.dsa"), 3);
@@ -250,9 +297,8 @@ static void cfg_elem(void **state){
 	dmat *r=readcfg_dmat(2, 1, "powfs.r");
 	assert_float_equal(P(r, 0), 4, 0);
 	assert_float_equal(P(r, 1), 5, 0);
-	//the array has higher priority: not overridden
 	assert_int_equal(readcfg_dblarr(&e, 3, 0, "powfs.e"), 3);
-	assert_float_equal(e[1], 2, 0);
+	assert_float_equal(e[1], 9, 0);
 	//only a single value is accepted
 	signal_caught=0;
 	dmat *f=readcfg_dmat(3, 0, "powfs.f");
@@ -353,7 +399,7 @@ static void cfg_block(void **state){
 	assert_int_equal(close_check(), 0);
 
 	//values are parsed by the readers' parsers: factors, repeats, and commas mixed with spaces
-	open_config("powfs.a=[1@2]\npowfs.b=2*[1 2]\npowfs.new=x\npowfs.c=[1 2,3]\npowfs.end=\npowfs.new=y\npowfs.c=[0.5@2]*2\npowfs.end=", 0);
+	open_config("powfs.a=[1@2]\npowfs.b=2*[1 2]\npowfs.new=x\npowfs.c=[1 2,3]\npowfs.f=1/3\npowfs.end=\npowfs.new=y\npowfs.c=[0.5@2]*2\npowfs.f=-0.1\npowfs.end=", 0);
 	dsa=NULL;
 	assert_int_equal(readcfg_dblarr(&dsa, 2, 0, "powfs.a"), 2);//one entry per block, written with a repeat
 	assert_float_equal(dsa[1], 1, 0);
@@ -366,6 +412,11 @@ static void cfg_block(void **state){
 	assert_float_equal(P(w, 2), 3, 0);
 	assert_float_equal(P(w, 4), 1, 0);
 	dfree(w);
+	dsa=NULL;
+	assert_int_equal(readcfg_dblarr(&dsa, 2, 0, "powfs.f"), 2);//written as 1/3 and -1/10: exact
+	assert_true(dsa[0]==(real)(1./3));
+	assert_true(dsa[1]==(real)-0.1);
+	free(dsa);
 	assert_int_equal(close_check(), 0);
 
 	//errors: block not ended, end without block, += in a block or for a key of blocks
@@ -440,6 +491,23 @@ static void cfg_rename(void **state){
 /** Unknown, unused or multiply used entries are reported. */
 static void cfg_errors(void **state){
 	(void)state;
+	//a key read but set nowhere: an error, or 0 with MAOS_PERMISSIVE=1
+	open_config("a=1", 0);
+	signal_caught=0;
+	assert_int_equal(readcfg_int("missing.key"), 0);
+	assert_int_equal(signal_caught, SIGUSR2);
+	open_config("MAOS_PERMISSIVE=1", 0);
+	signal_caught=0;
+	assert_int_equal(readcfg_int("missing.key2"), 0);
+	assert_float_equal(readcfg_dbl("missing.key3"), 0, 0);
+	assert_int_equal(signal_caught, 0);
+	open_config("MAOS_PERMISSIVE=", 0);//unset
+	signal_caught=0;
+	readcfg_dbl("missing.key4");
+	assert_int_equal(signal_caught, SIGUSR2);
+	readcfg_ignore("a");
+	signal_caught=0;
+	assert_int_equal(close_check(), 0);
 	//unused entry with priority 0 (default) is only a warning
 	open_config("unused.key=1", -1);
 	assert_int_equal(close_check(), 0);
@@ -485,15 +553,15 @@ static void cfg_errors(void **state){
 	assert_int_equal(close_check(), 0);
 }
 
-/** Prefixed entries take the priority and index of an existing key. */
+/** A file named by a key (as powfs.fnllt) is read where the key is set, with its level. */
 static void cfg_prefix(void **state){
 	(void)state;
 	open_config("powfs.order=[4]", 3);
-	open_config("powfs0.llt.extra=7", 4);//same priority as the entries of the file below: overrides them
+	open_config("powfs0.llt.extra=7", 4);//read after the key that names the file below: overrides it
 	open_config_prefix("llt.order=8 llt.extra=2", "powfs0.", "powfs.order", 0);
-	//string entries get one higher priority than given. The entries are entered before all others.
+	//string entries get one higher level than given. The entries are placed where the key was set.
 	assert_int_equal(readcfg_peek_priority("powfs0.llt.order"), readcfg_peek_priority("powfs.order")+1);
-	assert_int_equal(readcfg_peek_index("powfs0.llt.order"), 0);
+	assert_int_equal(readcfg_peek_index("powfs0.llt.order"), readcfg_peek_index("powfs.order"));
 	assert_int_equal(readcfg_int("powfs0.llt.order"), 8);
 	assert_int_equal(readcfg_int("powfs0.llt.extra"), 7);
 	lmat *order=readcfg_lmat(1, 0, "powfs.order");
@@ -509,6 +577,45 @@ static void cfg_prefix(void **state){
 	signal_caught=0;
 	open_config_prefix("nonexistent_unittest.conf", "powfs1.", "powfs.order", 1);
 	assert_int_equal(signal_caught, 0);
+	assert_int_equal(close_check(), 0);
+
+	//a key of the file set before the key that names it: an error at the same level
+	open_config("powfs.order=[4 4 4 4]", 2);//level 3
+	open_config("powfs2.llt.extra=1", 3);//level 4, as the string entries of the file below
+	open_config("powfs2.order=9", 2);
+	signal_caught=0;
+	open_config_prefix("llt.extra=3", "powfs2.", "powfs.order", 2);
+	assert_int_equal(signal_caught, SIGUSR2);
+	//also the key without the prefix (for the only type that has it)
+	open_config("llt.focus=1", 3);
+	open_config("powfs3.order=9", 2);
+	signal_caught=0;
+	open_config_prefix("llt.focus=3", "powfs3.", "powfs.order", 3);
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	close_check();
+	//at a lower level, it is replaced (with a warning): the file is named on the command line
+	open_config("powfs.order=[4]", 2);
+	open_config("powfs0.llt.extra=1", 0);//level 1
+	open_config("powfs0.order=9", 2);//level 3
+	signal_caught=0;
+	open_config_prefix("llt.extra=3", "powfs0.", "powfs.order", 0);//level 4
+	assert_int_equal(signal_caught, 0);
+	assert_int_equal(readcfg_int("powfs0.llt.extra"), 3);
+	readcfg_ignore("powfs.order");
+	readcfg_ignore("powfs0.order");
+	assert_int_equal(close_check(), 0);
+	//the key that names the file given again with the same value does not move it
+	open_config("powfs.order=[4]", 0);
+	open_config("powfs0.order=9", 0);
+	open_config("powfs0.llt.extra=1", 0);//after the key
+	open_config("powfs0.order=9", 0);//the same value again
+	signal_caught=0;
+	open_config_prefix("llt.extra=3", "powfs0.", "powfs.order", 0);
+	assert_int_equal(signal_caught, 0);
+	assert_int_equal(readcfg_int("powfs0.llt.extra"), 1);
+	readcfg_ignore("powfs.order");
+	readcfg_ignore("powfs0.order");
 	assert_int_equal(close_check(), 0);
 	//old keys of the files loaded with a prefix are renamed
 	open_config("powfs0_llt.d=0.5", 0);
@@ -535,7 +642,7 @@ static void cfg_files(void **state){
 	//files in the sub-folders are found by name, so include= works.
 	//(A string that ends with .conf is treated as a file name.)
 	//file entries can be overriden by the command line
-	open_config("include=dm_single.conf dm.offset=[0.5]", 0);
+	open_config("include=dm_single.conf dm.offset=[0.5]", -1);//level 0, as the main config file
 	assert_int_equal(readcfg_peek_n("dm.ht"), 1);
 	assert_int_equal(readcfg_peek_priority("dm.ht"), 0);
 	dmat *off=readcfg_dmat(1, 0, "dm.offset");
@@ -594,10 +701,39 @@ static int teardown(void **state){
 	return 0;
 }
 #define TEST(f) cmocka_unit_test_teardown(f, teardown)
+/** A file with include=once may be included only once; include=once must be its first entry. */
+static void cfg_once(void **state){
+	(void)state;
+	open_config(CONFDIR "/dbg.conf", 0);
+	open_config("dbg.atm_method=7", 1);
+	signal_caught=0;
+	open_config(CONFDIR "/dbg.conf", 1);//again: skipped with a warning, so it does not reset dbg.atm_method
+	assert_int_equal(signal_caught, 0);
+	assert_int_equal(readcfg_int("dbg.atm_method"), 7);
+	close_config("%s", "");
+	open_config(CONFDIR "/dbg.conf", 0);//after close_config(), it is a new configuration
+	assert_int_equal(readcfg_int("dbg.atm_method"), 0);
+	open_config("a=1\ninclude=once", 0);//not in a file
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	close_config("%s", "");
+	signal_caught=0;
+	//a complete .conf first on the command line replaces the default one
+	const char *rest=NULL;
+	char *fn=readcfg_cmd_main(CONFDIR "/dbg.conf\nsim.end=1", &rest);
+	assert_non_null(fn);
+	assert_string_equal(rest, "sim.end=1");
+	free(fn);
+	assert_null(readcfg_cmd_main("sim.end=1\n" CONFDIR "/dbg.conf", &rest));//not first
+	assert_null(readcfg_cmd_main(CONFDIR "/changes.conf", &rest));//no include=once
+}
+
 UNITTEST_MAIN(
 	TEST(cfg_basic),
 	TEST(cfg_relax),
 	TEST(cfg_priority),
+	TEST(cfg_comment),
+	TEST(cfg_unused),
 	TEST(cfg_append),
 	TEST(cfg_elem),
 	TEST(cfg_block),
@@ -605,5 +741,6 @@ UNITTEST_MAIN(
 	TEST(cfg_rename),
 	TEST(cfg_errors),
 	TEST(cfg_prefix),
-	TEST(cfg_files)
+	TEST(cfg_files),
+	TEST(cfg_once)
 )

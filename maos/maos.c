@@ -451,6 +451,8 @@ int maos_signal_handler(int sig){
 
    for scao LGS simulations.  With -c switch, default.conf will not be read,
    instead scao_ngs.conf or scao_lgs.conf are read as the master config file.
+   A complete .conf file given first on the command line, without -c, is also
+   read as the master config file (see readcfg_cmd_main()).
    Do not specify any parameter that are not understood by the code, otherwise
    maos will complain and exit to prevent accidental mistakes.
 

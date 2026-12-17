@@ -19,5 +19,12 @@ if ! "$py" -c 'import numpy, scipy' 2>/dev/null;then
 	echo "Skipped: $py with numpy and scipy is required (set PYTHON)"
 	exit 77
 fi
+#With AddressSanitizer, its runtime must be loaded before Python; Python's own
+#allocations are not leak checked.
+asan=$(ldd "$aolib" 2>/dev/null | awk '/libclang_rt\.asan|libasan\./{print $3; exit}')
+if [ -n "$asan" ];then
+	export LD_PRELOAD="$asan${LD_PRELOAD:+:$LD_PRELOAD}"
+	export ASAN_OPTIONS="detect_leaks=0${ASAN_OPTIONS:+:$ASAN_OPTIONS}"
+fi
 #A few threads: the WFS are small, and more threads only add synchronization.
 OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} MAOS_AOLIB="$aolib" exec "$py" "$src/python_wfs.py"
