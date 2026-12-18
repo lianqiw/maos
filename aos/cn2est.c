@@ -286,7 +286,6 @@ cn2est_t* cn2est_new(const dmat* wfspair, const dmat* wfstheta, const loc_t* sal
 		/*initialize */
 		cmat* mc=cnew(nm, nm);
 		/*create 2-d pointers */
-		cmat* pmc=mc;
 		/*the forward operator from layer weights to cross-covariance */
 		dmat* Pnk=dnew(nsep, pair->nht);
 		info("Pair %d: hk=[", iwfspair);
@@ -326,7 +325,7 @@ cn2est_t* cn2est_new(const dmat* wfspair, const dmat* wfstheta, const loc_t* sal
 					const real psd=psd_coef*pow((fx*fx+fy*fy)*zetan2+L02, -11./6.);
 					/*gx diff is along x, gy diff is along y to form real curvature */
 					const real cur=pow(2*fx*(cos(2*M_PI*dsa*fx)-1)+2*fy*(cos(2*M_PI*dsa*fy)-1), 2);
-					P(pmc, ix, iy)=pow(sincfy*sincfx, 2)*psd*cur;
+					P(mc, ix, iy)=pow(sincfy*sincfx, 2)*psd*cur;
 				}/*ix */
 			}/*iy */
 			/*doing fft */
@@ -353,13 +352,13 @@ cn2est_t* cn2est_new(const dmat* wfspair, const dmat* wfstheta, const loc_t* sal
 			/*Do interpolation using nearest neighbor */
 					int ixx=(int)round(xx);
 					int iyy=(int)round(yy);
-					real imc=creal(P(pmc, ixx, iyy));
+					real imc=creal(P(mc, ixx, iyy));
 #else
 			/*Do interpolation using bilinear spline interp. */
 					int ixx=(int)floor(xx); xx=xx-ixx;
 					int iyy=(int)floor(yy); yy=yy-iyy;
-					real imc=creal((P(pmc, ixx, iyy)*(1-xx)+P(pmc, ixx+1, iyy)*(xx))*(1-yy)
-						+(P(pmc, ixx, iyy+1)*(1-xx)+P(pmc, ixx+1, iyy+1)*(xx))*yy);
+					real imc=creal((P(mc, ixx, iyy)*(1-xx)+P(mc, ixx+1, iyy)*(xx))*(1-yy)
+						+(P(mc, ixx, iyy+1)*(1-xx)+P(mc, ixx+1, iyy+1)*(xx))*yy);
 #endif
 					P(Pnk, isep, iht-pair->iht0)=imc;
 				}
@@ -683,14 +682,14 @@ void cn2est_free(cn2est_t* cn2est){
    @param[in,out] grad Open loop gradients of each WFS. Reshaped to a column if it is a row.
    @return Newly allocated cn2est_t with the estimation result. Free with cn2est_free().
 */
-cn2est_t* cn2est_all(const dmat* wfspair, dmat* wfstheta, const loc_t* saloc,
+cn2est_t* cn2est_all(const dmat* wfspair, const dmat* wfstheta, const loc_t* saloc,
 	const dmat* saa, const real saat,
 	const dmat* hs, const dmat* htrecon, int keepht, real l0, dcell* grad){
 	dmat* wfstheta2=NULL;
 	if(dabsmax(wfstheta)>1){
 		//Don't scale the caller's array.
 		wfstheta=wfstheta2=ddup(wfstheta);
-		dscale(wfstheta, 1.*AS2RAD);
+		dscale(wfstheta2, 1.*AS2RAD);
 	}
 	if(NX(grad)==1&&NY(grad)>1){
 		reshape(grad, NY(grad), 1);

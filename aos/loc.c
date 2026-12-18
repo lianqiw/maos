@@ -813,7 +813,7 @@ dcell* pts_mcc_ptt(const pts_t* pts, const real* amp){
    @param[in] inn The weighted inner products with piston, x, and y (3 elements).
    @return 1 if a variance is negative beyond round off (inconsistent inputs), otherwise 0.
 */
-int loc_ptt_post(real* rmsout, real* coeffout, real ipcc, const dmat* imcc, real tot, const real* inn){
+int loc_ptt_post(real rmsout[3], real coeffout[3], real ipcc, const dmat* imcc, real tot, const real inn[3]){
 	assert(imcc&&imcc->nx==3&&imcc->ny==3);
 	real coeff[3]={inn[0], inn[1], inn[2]};
 	if(coeffout){
@@ -955,7 +955,7 @@ void loc_calc_mod(real rmsout[], real coeffout[], const dmat* mod, const real* a
    @param[in] ptt Piston, tip, and tilt coefficients.
    @param[in] loc The loc.
 */
-void loc_sub_ptt(dmat* opd, const real* ptt, const loc_t* loc){
+void loc_sub_ptt(dmat* opd, const real ptt[3], const loc_t* loc){
 	if(!opd||!ptt||!loc) return;
 	real ptt1[3];
 	ptt1[0]=-ptt[0];
@@ -987,7 +987,7 @@ void loc_add_ptt_stride(real *opd, long stride, const real *ptt, const loc_t *lo
    @param[in] ptt Piston, tip, and tilt coefficients.
    @param[in] loc The loc.
 */
-void loc_add_ptt(dmat* opd, const real* ptt, const loc_t* loc){
+void loc_add_ptt(dmat* opd, const real ptt[3], const loc_t* loc){
 	if(!opd||!ptt||!loc) return;
 	if(loc->nloc!=opd->nx*opd->ny){
 		error("Invalid dimensions. loc has %ld, opd has %ldx%ld\n", loc->nloc, opd->nx, opd->ny);
@@ -1493,7 +1493,7 @@ void loc_add_focus(dmat* opd, const loc_t* loc, const real val){
    @param[in] piston Prepend a column of 1 for piston.
    @return Newly allocated nloc*2 (or nloc*3 with piston) matrix; the caller frees it. NULL if loc is NULL.
 */
-dmat* loc2mat(loc_t* loc, int piston){
+dmat* loc2mat(const loc_t* loc, int piston){
 	if(!loc) return NULL;
 	dmat* out=NULL;
 	real* ptt=NULL;
@@ -2093,7 +2093,7 @@ void loc_keywords(cell *p){
    @param[in,out] dead n*2 or n*3 matrix containing dead actuator coordinates (m) and optionally the stuck value (m). A row vector is reshaped in place.
    @return Newly allocated nloc vector; nonzero marks a dead actuator with value 1 or the stuck value in nm. The caller frees it.
 */
-lmat* loc_coord2ind(loc_t* aloc, dmat* dead){
+lmat* loc_coord2ind(const loc_t* aloc, dmat* dead){
 	if(NY(dead)==1 && NX(dead)>1){
 		dead->ny=dead->nx;
 		dead->nx=1;

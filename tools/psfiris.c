@@ -247,12 +247,10 @@ int main(int argc, char* argv[]){
 		if(skycres->nx!=3||skycres->ny!=7){
 			error("format is wrong\n");
 		}
-		dcell* pskycres=skycres;
-		dmat* skyresi=P(pskycres, iza, ingscount);
-		dmat* pskyresi=skyresi;
+		dmat* skyresi=P(skycres, iza, ingscount);
 		int ind=(int)round(skyp*(nsky/100.))-1;
-		tt=P(pskyresi, ind, 1)+P(pskyresi, ind, 2);
-		ps=P(pskyresi, ind, 0)-tt;
+		tt=P(skyresi, ind, 1)+P(skyresi, ind, 2);
+		ps=P(skyresi, ind, 0)-tt;
 		if(ps<0) ps=0;
 		dcellfree(skycres);
 	}
@@ -293,9 +291,8 @@ int main(int argc, char* argv[]){
 	cellfree(aloc);
 	dcellfree(mode_aloc);
 	dmat* cc_mode=dnew(5, 5);
-	dmat* pcc_mode=cc_mode;
-	P(pcc_mode, 0, 0)=P(pcc_mode, 1, 1)=tt/2.;
-	P(pcc_mode, 2, 2)=P(pcc_mode, 3, 3)=P(pcc_mode, 4, 4)=ps/3.;
+	P(cc_mode, 0, 0)=P(cc_mode, 1, 1)=tt/2.;
+	P(cc_mode, 2, 2)=P(cc_mode, 3, 3)=P(cc_mode, 4, 4)=ps/3.;
 	long nploc=ploc->nloc;
 	dmat* tmp=NULL;
 	dmat* cc_opd=NULL;

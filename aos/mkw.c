@@ -42,7 +42,7 @@
    @param[out] W0 The sparse W0. Newly allocated.
    @param[out] W1 The dense W1. Newly allocated.
 */
-void mkw_amp(loc_t* loc, real* amp, dsp** W0, dmat** W1){
+void mkw_amp(const loc_t* loc, const real* amp, dsp** W0, dmat** W1){
 
 	long nloc=loc->nloc;
 	real constamp=0;
@@ -64,7 +64,7 @@ void mkw_amp(loc_t* loc, real* amp, dsp** W0, dmat** W1){
 	spint* W0i=(*W0)->pi;
 	real* W0x=(*W0)->px;
 	long count=0;
-	real* amp0=NULL;
+	const real* amp0=NULL;
 	if(amp){
 		amp0=amp-1;/*offset by -1 */
 	}
@@ -408,7 +408,7 @@ static real calcwtcenter(int ix, int iy, int jx, int jy,
    @param[out] W1 The dense W1. Newly allocated.
    @param[in] norm Whether to normalize W1 to sum to 1.
 */
-static void mkw_circular_do(loc_t* loc, real cx, real cy, real cr, dsp** W0, dmat** W1, int norm){
+static void mkw_circular_do(const loc_t* loc, real cx, real cy, real cr, dsp** W0, dmat** W1, int norm){
 	long nloc=loc->nloc;
 	*W0=dspnew(nloc, nloc, 9*nloc);
 	loc_create_map(loc);
@@ -497,7 +497,7 @@ static void mkw_circular_do(loc_t* loc, real cx, real cy, real cr, dsp** W0, dma
    @param[out] W0 The sparse W0. Newly allocated.
    @param[out] W1 The dense W1. Newly allocated.
 */
-void mkw_circular(loc_t* loc, real cx, real cy, real cr, dsp** W0, dmat** W1){
+void mkw_circular(const loc_t* loc, real cx, real cy, real cr, dsp** W0, dmat** W1){
 	mkw_circular_do(loc, cx, cy, cr, W0, W1, 1);
 }
 /**
@@ -512,7 +512,7 @@ void mkw_circular(loc_t* loc, real cx, real cy, real cr, dsp** W0, dmat** W1){
    @param[out] W0 The sparse W0. Newly allocated.
    @param[out] W1 The dense W1. Newly allocated.
 */
-void mkw_annular(loc_t* loc, real cx, real cy, real cri, real cro, dsp** W0, dmat** W1){
+void mkw_annular(const loc_t* loc, real cx, real cy, real cri, real cro, dsp** W0, dmat** W1){
 	if(cri<loc->dx){/*filled aperture */
 		mkw_circular(loc, cx, cy, cro, W0, W1);
 	} else{

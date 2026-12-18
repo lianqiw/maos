@@ -49,9 +49,9 @@ void spatial_psd(dmat **out, long nx, long ny, real dx, real strength, real L0,
 		 real fmin, real fmax, real slope, real power);
 dmat* turbpsd(long nx, long ny, real dx, real r0, real L0, real slope, real power);
 
-real turb_theta0(real r0, int nht, real *ht, real *wt);
-real turb_greenwood(real r0, int nps, real *ws, real *wt);
-real turb_theta2(real r0, int nht, real *ht, real *wt, real hc1, real hc2);
+real turb_theta0(real r0, int nht, const real *ht, const real *wt);
+real turb_greenwood(real r0, int nps, const real *ws, const real *wt);
+real turb_theta2(real r0, int nht, const real *ht, const real *wt, real hc1, real hc2);
 /**
    Interpolation of the turbulence between the frames of atm_interp().
 */

@@ -311,7 +311,7 @@ long shwfs_sa_reduce(pts_t *pts, loc_t *saloc, loc_t *loc, dcell *amp, dcell *sa
    @param[in] saat Subapertures with saa below saat have no gradient.
    @return The operator for each WFS, which gives x gradients of all subapertures followed by y. Newly allocated; the caller frees it.
 */
-dspcell* shwfs_mkg(loc_t* loc, dcell* amp, const loc_t* saloc, const dcell* saa, real saat){
+dspcell* shwfs_mkg(const loc_t* loc, const dcell* amp, const loc_t* saloc, const dcell* saa, real saat){
 	dspcell* GS0=dspcellnew(NX(amp), 1);
 OMP_FOR(NX(amp))
 	for(int jwfs=0; jwfs<(int)NX(amp); jwfs++){
@@ -1136,7 +1136,7 @@ dsp *shwfs_mkg_phy(const shwfs_mkg_phy_cfg_t *cfg){
    @param[in] bkgrnd2ic Removed background in PDEs of each pixel per frame. May be NULL.
    @param[in] rne Read out noise per pixel per read.
 */
-void shwfs_cog_nea_sa(real* nea, const dmat* ints, const dmat* cogmask, real cogthres, real cogoff, int ntry,
+void shwfs_cog_nea_sa(real nea[4], const dmat* ints, const dmat* cogmask, real cogthres, real cogoff, int ntry,
 	rand_t* rstat, real bkgrnd, real bkgrndc, const dmat* bkgrnd2i, const dmat* bkgrnd2ic, real rne
 ){
 	dmat* ints2=dnew(NX(ints), NY(ints));

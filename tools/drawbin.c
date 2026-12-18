@@ -133,7 +133,10 @@ int main(int argc, char* argv[]){
 					draw_map("map", data, (plot_opts_t){.title=title1, .xlabel="x", .ylabel="y"}, "%s[%02d]", figname, id++);
 					mapfree(data);
 				}else{
-					draw("points", (plot_data){.dd=&p1}, (plot_opts_t){.title=title1, .xlabel="x", .ylabel="y"}, "%s[%02d]", figname, id++);
+					dcell* c1=dcellnew(1, 1);
+					P(c1, 0)=dref(p1);
+					draw("points", (plot_data){.dc=c1}, (plot_opts_t){.title=title1, .xlabel="x", .ylabel="y"}, "%s[%02d]", figname, id++);
+					dcellfree(c1);
 				}
 			}else{//two parameter
 				if(loc&&p2&&p2->nx&&p2->ny){

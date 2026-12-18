@@ -24,7 +24,7 @@
    atmosphere turbulence.
 */
 void genotf(ccell **potf,    /**<The otf array for output*/
-	    loc_t *loc,    /**<the common aperture grid*/
+	    const loc_t* loc,    /**<the common aperture grid*/
 	    const dmat *amp,     /**<The amplitude map of all the (sub)apertures*/
 	    const dmat *opdbias, /**<The static OPD bias. */
 	    const dmat *area,    /**<normalized area of the (sub)apertures*/
@@ -39,6 +39,6 @@ void genotf(ccell **potf,    /**<The otf array for output*/
 	    long pttr      /**<Remove piston/tip/tilt*/
 	    );
 
-dmat* mk2dcov(loc_t *loc, const dmat *amp, real ampthres, const dmat *cov, int norm);
+dmat* mk2dcov(const loc_t* loc, const dmat *amp, real ampthres, const dmat *cov, int norm);
 
 #endif

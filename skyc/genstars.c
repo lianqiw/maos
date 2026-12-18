@@ -114,14 +114,13 @@ dcell* genstars(long nsky, real lat, real lon, real catscl, real fov, int nwvl, 
 			long nstar=randp(rstat, navg0);
 			if(nstar==0) continue;
 			dmat* tmp=dnew(nwvl+2, nstar);
-			dmat* pres=tmp;
 			int J19c=0;
 			for(long istar=0; istar<nstar; istar++){
 				long ind=round((ntot-1)*randu(rstat));
 				for(int iwvl=0; iwvl<nwvl; iwvl++){
-					P(pres, 2+iwvl, istar)=P(catalog, ind, iwvl);
+					P(tmp, 2+iwvl, istar)=P(catalog, ind, iwvl);
 				}
-				if(P(pres, 2+Jind, istar)<=19){
+				if(P(tmp, 2+Jind, istar)<=19){
 					J19c++;
 				}
 			}

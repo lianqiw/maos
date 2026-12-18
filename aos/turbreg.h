@@ -61,7 +61,7 @@ typedef struct fractal_t{
 	long ninit;         /**<Size of the initial screen made from the covariance. At least 2.*/
 	dcell *imcc;        /**<Inverse of the piston/tip/tilt mode covariance of each layer, to remove them.*/
 }fractal_t;
-dcell *invpsd_layers(loccell *xloc, real r0, real L0, const dmat *wt);
+dcell *invpsd_layers(const loccell* xloc, real r0, real L0, const dmat *wt);
 invpsd_t *invpsd_new(loccell *xloc, const dcell *invpsd, int square);
 void invpsd_free(invpsd_t *A);
 void invpsd_apply(dcell **xout, const void *A, const dcell *xin, real alpha, int xb, int yb);

@@ -884,7 +884,7 @@ typedef float dtype;
    Connects to drawdaemon if not yet.
 
    @param[in] fig Category of the figure
-   @param[in] data The data to plot: image, points (loc), curves (dc or dd), circles.
+   @param[in] data The data to plot: image, points (loc), curves (dc), circles.
    @param[in] opts The options: value limits, axis limits, style, legend, title, labels, always, etc.
    @param[in] format printf style format of the subcategory (name) of the plot, followed by its arguments.
    @return 0 if succeeded or nothing to draw, -1 if sending failed, 1 if serialization failed.
@@ -1017,9 +1017,9 @@ switch(ctype){\
 					if(data.dc){
 						warning("both loc and dc are specified, ignore dc.\n");
 					}
-				} else if(data.dc || data.dd){
+				} else if(data.dc){
 					for(int ig=0; ig<ngroup; ig++){
-						dmat* p=data.dc?P(data.dc, ig):data.dd[ig];
+						dmat* p=P(data.dc, ig);
 						long nx=NX(p);
 						long ny=NY(p);
 						if(nx==1 && ny>1){
@@ -1147,7 +1147,7 @@ int draw_map(const char* fig, const map_t* map, plot_opts_t opts, const char* fo
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int draw_loc(const char* fig, loc_t* loc, plot_opts_t opts, const char* format, ...){
+int draw_loc(const char* fig, const loc_t* loc, plot_opts_t opts, const char* format, ...){
 	format2fn;
 	if(!loc || (!opts.always && !draw_current(fig, fn))) return 0;
 	loc_create_map(loc);
@@ -1182,7 +1182,7 @@ int draw_loc(const char* fig, loc_t* loc, plot_opts_t opts, const char* format, 
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int draw_opd(const char* fig, loc_t* loc, const dmat* opd, plot_opts_t opts, const char* format, ...){
+int draw_opd(const char* fig, const loc_t* loc, const dmat* opd, plot_opts_t opts, const char* format, ...){
 	format2fn;
 	if(!loc || !opd || (!opts.always && !draw_current(fig, fn))) return 0;
 	if(loc->nloc!=PN(opd)){
@@ -1270,7 +1270,7 @@ static dmat* grad_prep(const dmat *gradin, const dmat *saa, long nsa, int trs){
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int draw_grad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* gradin, int grad2opd, int trs, plot_opts_t opts,
+int draw_grad(const char* fig, const loc_t* saloc, const dmat *saa, const dmat* gradin, int grad2opd, int trs, plot_opts_t opts,
 	const char* format, ...){
 	format2fn;
 	if(!saloc || !gradin || (!opts.always && !draw_current(fig, fn))) return 0;
@@ -1322,7 +1322,7 @@ int draw_grad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* gradin
    @param[in] format printf style format of the plot name, followed by its arguments.
    @return 1 if the plot is sent to draw(), 0 if skipped (not current page or invalid input).
 */
-int draw_opdamp(const char* fig, loc_t* loc, const dmat* opd, const dmat* amp, plot_opts_t opts, const char* format, ...){
+int draw_opdamp(const char* fig, const loc_t* loc, const dmat* opd, const dmat* amp, plot_opts_t opts, const char* format, ...){
 	format2fn;
 	if(!loc || !opd || !amp || (!opts.always && !draw_current(fig, fn))) return 0;
 	if(loc->nloc!=NX(amp)||loc->nloc!=PN(opd)){

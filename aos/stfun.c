@@ -38,7 +38,7 @@ struct stfun_t{
    @param[in] amp Amplitude map of nx*ny points. If NULL, a uniform amplitude of 1 is used.
    @return Newly allocated stfun_t. It is freed by stfun_result().
 */
-stfun_t* stfun_new(long nx, long ny, real* amp){
+stfun_t* stfun_new(long nx, long ny, const real* amp){
 	stfun_t* A=mycalloc(1, struct stfun_t);
 	A->count=0;
 	A->hat0=cnew(nx*2, ny*2);
@@ -161,12 +161,11 @@ dmat* stfun_kolmogorov(const loc_t* loc, real r0){
 	real* locx=loc->locx;
 	real* locy=loc->locy;
 	dmat* st=dnew(nloc, nloc);
-	dmat* B=st;
 	real coeff=6.88*pow(r0, -5./3.)*pow(0.5e-6/(2.*M_PI), 2);
 	for(int i=0; i<nloc; i++){
 		for(int j=i; j<nloc; j++){
 			real rdiff2=pow(locx[i]-locx[j], 2)+pow(locy[i]-locy[j], 2);
-			P(B, i, j)=P(B, j, i)=coeff*pow(rdiff2, 5./6.);
+			P(st, i, j)=P(st, j, i)=coeff*pow(rdiff2, 5./6.);
 		}
 	}
 	return st;

@@ -34,7 +34,7 @@ int draw_current(const char* fig, const char* fn);
 int draw_current_format(const char *fig, const char *format, ...) CHECK_ARG(2);
 
 /**
-   The data to plot with draw(): an image, points (loc), or lines (dc or dd), and optionally circles.
+   The data to plot with draw(): an image, points (loc), or lines (dc), and optionally circles.
 */
 typedef struct {
   //For 2-d images
@@ -43,9 +43,8 @@ typedef struct {
     const cmat* cimage;//2-d image. complex value. plot_opts_t.ctype determines how to convert to real value
   };
   //For lines or points
-  dmat** dd;//array of dmat
   loc_t** loc;//2-d grid points to plot.
-  const dcell* dc;//dcell. takes priority over dd
+  const dcell* dc;//lines: one per cell element
   int ngroup;///number of lines. 0: automatic
   int maxlen;///maximum nx to plot
   real dx;//spacing of x if only y is provided.
@@ -77,10 +76,10 @@ typedef struct {
 int draw(const char* fig, const plot_data data, const plot_opts_t opts, const char* format, ...) CHECK_ARG(4);
 
 int draw_map(const char *fig, const map_t *map, plot_opts_t opts, const char* format, ...) CHECK_ARG(4);
-int draw_loc(const char *fig, loc_t *loc, plot_opts_t opts, const char* format, ...) CHECK_ARG(4);
-int draw_opd(const char *fig, loc_t *loc, const dmat *opd, plot_opts_t opts, const char* format, ...) CHECK_ARG(5);
-int draw_grad(const char* fig, loc_t* saloc, const dmat *saa, const dmat* grad, int grad2opd, int trs, plot_opts_t opts,
+int draw_loc(const char *fig, const loc_t* loc, plot_opts_t opts, const char* format, ...) CHECK_ARG(4);
+int draw_opd(const char *fig, const loc_t* loc, const dmat *opd, plot_opts_t opts, const char* format, ...) CHECK_ARG(5);
+int draw_grad(const char* fig, const loc_t* saloc, const dmat *saa, const dmat* grad, int grad2opd, int trs, plot_opts_t opts,
 	const char* format, ...) CHECK_ARG(8);
-int draw_opdamp(const char *fig, loc_t *loc, const dmat *opd, const dmat *amp, plot_opts_t opts, const char* format, ...) CHECK_ARG(6);
+int draw_opdamp(const char *fig, const loc_t* loc, const dmat *opd, const dmat *amp, plot_opts_t opts, const char* format, ...) CHECK_ARG(6);
 int draw_ints(const char *fig, const loc_t *saloc, const dcell *ints, plot_opts_t opts, const char* format, ...) CHECK_ARG(5);
 #endif

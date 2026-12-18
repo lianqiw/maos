@@ -79,15 +79,14 @@ dcell* act_coupling(const_anyarray HA_, const dmat* W1){
    @param[in] mode Mode of operation (1, 2, or 3 as described above; 4 is experimental).
    @return Newly allocated block diagonal slaving regularization matrix S=H'*H. The caller frees it.
 */
-dspcell* slaving(loccell* aloc, dcell* actcplc, const lcell* actstuck, const lcell* actfloat, const real thres,
+dspcell* slaving(const loccell* aloc, dcell* actcplc, const lcell* actstuck, const lcell* actfloat, const real thres,
 	const real sclsq, const int mode){
 	if(!actcplc){
 		error("actcplc is not supplied\n");
 		return NULL;
 	}
 	int ndm=(int)NX(aloc);
-	dspcell* actslavec=(dspcell*)cellnew(ndm, ndm);/*block diagonal. */
-	dspcell* actslave=actslavec;
+	dspcell* actslave=(dspcell*)cellnew(ndm, ndm);/*block diagonal. */
 	//int nslavetot=0;
 	/*Next process stuck and floating actuators. Adjust actcplc and compute slaving matrix.*/
 	for(int idm=0; idm<ndm; idm++){
@@ -389,7 +388,7 @@ dspcell* slaving(loccell* aloc, dcell* actcplc, const lcell* actstuck, const lce
 		dspfree(slavet);
 	}/*idm */
 
-	return actslavec;
+	return actslave;
 }
 /**
    When some actuators are stuck, zero the corresponding column in HA
@@ -479,11 +478,10 @@ void act_zero(const loccell* aloc, dcell* HB, const lcell* dead){
 				error("hb: Invalid format\n");
 				continue;
 			}
-			dmat* phb=hb;
 			for(long iact=0; iact<nact; iact++){
 				if(P(P(dead,idm),iact)){
 					for(int iy=0; iy<NY(hb); iy++){
-						P(phb, iact, iy)=0;
+						P(hb, iact, iy)=0;
 					}
 				}
 			}
@@ -501,7 +499,7 @@ void act_zero(const loccell* aloc, dcell* HB, const lcell* dead){
    @param[in,out] HB Dense matrix to modify in place.
    @param[in] actfloat Floating actuator mask.
 */
-void act_float(loccell* aloc, dspcell** HA, dcell* HB, const lcell* actfloat){
+void act_float(const loccell* aloc, dspcell** HA, dcell* HB, const lcell* actfloat){
 	if(!actfloat||((!HA||!*HA)&&!HB)){
 		warning("Nothing to do\n");
 		return;
@@ -557,17 +555,16 @@ void act_float(loccell* aloc, dspcell** HA, dcell* HB, const lcell* actfloat){
 		}
 		if(HA&&*HA){
 			dspcell* pHA=*HA;
-			dspcell* pdHA=dHA;
 			/*Create dHA to assign weights of floating actuators to neighbors. */
 			for(int ifit=0; ifit<(*HA)->nx; ifit++){
 				spint* pp=P(pHA, ifit, idm)->pp;
 				spint* pi=P(pHA, ifit, idm)->pi;
 				real* px=P(pHA, ifit, idm)->px;
 
-				P(pdHA, ifit, idm)=dspnew(P(pHA, ifit, idm)->nx, P(pHA, ifit, idm)->ny, nzmax);
-				spint* pp2=P(pdHA, ifit, idm)->pp;
-				spint* pi2=P(pdHA, ifit, idm)->pi;
-				real* px2=P(pdHA, ifit, idm)->px;
+				P(dHA, ifit, idm)=dspnew(P(pHA, ifit, idm)->nx, P(pHA, ifit, idm)->ny, nzmax);
+				spint* pp2=P(dHA, ifit, idm)->pp;
+				spint* pi2=P(dHA, ifit, idm)->pi;
+				real* px2=P(dHA, ifit, idm)->px;
 				long count=0;
 				for(long iact=0; iact<nact; iact++){
 					pp2[iact]=count;
@@ -578,10 +575,10 @@ void act_float(loccell* aloc, dspcell** HA, dcell* HB, const lcell* actfloat){
 							for(long ie=pp[jact]; ie<pp[jact+1]; ie++){
 								if(count>=nzmax){
 									nzmax*=2;
-									dspsetnzmax(P(pdHA, ifit, idm), nzmax);
-									pp2=P(pdHA, ifit, idm)->pp;
-									pi2=P(pdHA, ifit, idm)->pi;
-									px2=P(pdHA, ifit, idm)->px;
+									dspsetnzmax(P(dHA, ifit, idm), nzmax);
+									pp2=P(dHA, ifit, idm)->pp;
+									pi2=P(dHA, ifit, idm)->pi;
+									px2=P(dHA, ifit, idm)->px;
 								}
 								pi2[count]=pi[ie];
 								px2[count]=px[ie]*scale;//move weight from floating to active actuator
@@ -591,7 +588,7 @@ void act_float(loccell* aloc, dspcell** HA, dcell* HB, const lcell* actfloat){
 					}
 				}
 				pp2[nact]=count;
-				dspsetnzmax(P(pdHA, ifit, idm), count);
+				dspsetnzmax(P(dHA, ifit, idm), count);
 				/*Remove weights of floating actuatorsf from HA. */
 				for(long iact=0; iact<nact; iact++){
 					if(isfloat[iact]){
@@ -649,12 +646,11 @@ void act_stuck_cmd(const loccell* aloc, dcell* adm, const lcell* stuck){
 		const long nact=P(aloc,idm)->nloc;
 		for(int iy=0; iy<NY(adm); iy++){
 			dmat* pai=P(adm, idm, iy);
-			dmat* px=pai;
 			assert(NX(pai)==P(aloc,idm)->nloc);
 			for(int icol=0; icol<NY(pai); icol++){
 				for(long iact=0; iact<nact; iact++){
 					if(P(P(stuck,idm),iact)){
-						P(px, iact, icol)=0;
+						P(pai, iact, icol)=0;
 					}
 				}
 			}
@@ -668,7 +664,7 @@ void act_stuck_cmd(const loccell* aloc, dcell* adm, const lcell* stuck){
    @param[in] actfloat List of floating actuators.
    @return Newly allocated block diagonal interpolation matrix. The caller frees it.
 */
-dspcell* act_float_interp(loccell* aloc, const lcell* actfloat){
+dspcell* act_float_interp(const loccell* aloc, const lcell* actfloat){
 	int ndm=(int)NX(aloc);
 	dspcell* out=dspcellnew(ndm, ndm);
 	for(int idm=0; idm<ndm; idm++){
@@ -682,7 +678,7 @@ dspcell* act_float_interp(loccell* aloc, const lcell* actfloat){
 		const real* locy=P(aloc,idm)->locy;
 		long nact=P(aloc,idm)->nloc;
 		/*actuator that is floating */
-		long* isfloat=(actfloat&&P(actfloat,idm))?P(P(actfloat,idm)):0;
+		const long* isfloat=(actfloat&&P(actfloat,idm))?P(P(actfloat,idm)):0;
 		dsp* outit=dspnew(nact, nact, nact*4);
 		real* px=outit->px;
 		spint* pp=outit->pp;
@@ -735,7 +731,7 @@ dspcell* act_float_interp(loccell* aloc, const lcell* actfloat){
    @param[in] thres Threshold of coupling to turn on interpolation.
    @return Newly allocated extrapolation matrix. The caller frees it.
 */
-dsp* act_extrap_each(loc_t* aloc, const dmat* actcplc, const real thres){
+dsp* act_extrap_each(const loc_t* aloc, const dmat* actcplc, const real thres){
 	//TIC;tic;
 	loc_create_map(aloc);
 	map_t *map=aloc->map;
@@ -898,7 +894,7 @@ dsp* act_extrap_each(loc_t* aloc, const dmat* actcplc, const real thres){
    @param[in] thres Threshold of coupling above which an actuator is active.
    @return Newly allocated extrapolation matrix. The caller frees it.
 */
-dsp *act_extrap_lor(loc_t *aloc, const dmat *actcplc, const real thres){
+dsp *act_extrap_lor(const loc_t* aloc, const dmat *actcplc, const real thres){
 	//step1: reduce to active actuators
 	dmat *mask=dnew(NX(actcplc), NY(actcplc));
 	for(long i=0; i<PN(actcplc); i++){
@@ -954,7 +950,7 @@ dsp *act_extrap_lor(loc_t *aloc, const dmat *actcplc, const real thres){
    @param[in] lor Low order mode removal before extrapolation.
    @return Newly allocated block diagonal extrapolation matrix. The caller frees it.
 */
-dspcell* act_extrap(loccell* aloc, const dcell* actcplc, real thres, int lor){
+dspcell* act_extrap(const loccell* aloc, const dcell* actcplc, real thres, int lor){
 	int ndm=(int)NX(actcplc);
 	dspcell* out=dspcellnew(ndm, ndm);
 	for(int idm=0; idm<ndm; idm++){

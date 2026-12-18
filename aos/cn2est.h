@@ -90,7 +90,7 @@ cn2est_t* cn2est_new(const dmat* wfspair,const dmat* wfstheta,const loc_t* saloc
 void cn2est_est(cn2est_t* cn2est,int verbose);
 void cn2est_free(cn2est_t* cn2est);
 void cn2est_push(cn2est_t* cn2est,const dcell* gradol);
-cn2est_t* cn2est_all(const dmat* wfspair,dmat* wfstheta,const loc_t* saloc,
+cn2est_t* cn2est_all(const dmat* wfspair,const dmat* wfstheta,const loc_t* saloc,
    const dmat* saa,const real saat,
    const dmat* hs,const dmat* htrecon,int keepht,real l0,dcell* grad);
 void cn2est_reset(cn2est_t* cn2est);

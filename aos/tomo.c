@@ -615,6 +615,7 @@ fdpcg_t *tomo_geom_fdpcg(const tomo_geom_t *geom, int half){
 	}
 	csp *Mhat=fdpcg_mhat(nps, P(nx), P(ny), P(nx, 0), P(ny, 0), geom->ploc->dx, saloc, P(saa), invpsd, nwfs, dispx, dispy, P(nea), NULL, 0);
 	fdpcg_t *fdpcg=fdpcg_new(Mhat, nps, P(nx), P(ny), P(os), half, geom->xloc, 1, 0);
+	cspfree(Mhat);
 	cfree(invpsd); dfree(dispx); dfree(dispy); dfree(nea); dfree(saa); dfree(os); lfree(nx); lfree(ny);
 	return fdpcg;
 }

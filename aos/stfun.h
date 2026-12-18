@@ -24,7 +24,7 @@
    Routine to compute structure function.
 */
 typedef struct stfun_t stfun_t;
-stfun_t* stfun_new(long nx, long ny, real *amp);
+stfun_t* stfun_new(long nx, long ny, const real *amp);
 void stfun_push(stfun_t *A, const dmat *opd);
 dmat *stfun_result(stfun_t *A);
 dmat *stfun_batch(const_anyarray opd, const dmat *amp);

@@ -120,8 +120,7 @@ static vkcov_t* vkcov_calc(real r0, real L0, real dx, long n, long ninit){
 	real D=(n-1)*dx;
 	node->cov=turbcov(r, D*sqrt(2), r0, L0);
 	dfree(r);
-	dmat* rc0=dnew(ninit*ninit, ninit*ninit);
-	dmat* rc=rc0;
+	dmat* rc=dnew(ninit*ninit, ninit*ninit);
 	real dx2=dx*(n-1)/(ninit-1);
 	for(long j=0; j<ninit; j++){
 		real y=dx2*j;
@@ -138,8 +137,8 @@ static vkcov_t* vkcov_calc(real r0, real L0, real dx, long n, long ninit){
 			}
 		}
 	}
-	node->C=turbcov(rc0, D*sqrt(2), r0, L0);
-	dfree(rc0);
+	node->C=turbcov(rc, D*sqrt(2), r0, L0);
+	dfree(rc);
 	dmat* u=NULL, * s=NULL, * v=NULL;
 	dsvd(&u, &s, &v, node->C);
 	dcwpow(s, 1./2.);

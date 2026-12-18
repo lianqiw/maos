@@ -56,6 +56,7 @@ lib_loaded is False), and calling a C routine raises OSError with the reason.
 
 #TODO: investigate whether CFFI is a better solution.
 import os
+import inspect
 import shutil
 import warnings
 import weakref
@@ -260,7 +261,24 @@ def _field_tid(ctype):
         if base in ('d', 'c', 's', 'z', 'l', 'i'):
             base+='mat'
     return _ctype2id.get(base, 0)
-def py2cell(arr, tid=0):
+def as_cell(arr):
+    '''An argument of a typed cell (dcell, lcell, ...) as a cell: a list or
+    tuple is a cell of its elements (also when they have the same size, which
+    np.asarray() would stack into one matrix), and a numeric array of at most
+    2 dimensions a cell of one element. Arrays of more dimensions (see
+    arr2object()), object arrays, and other objects are returned unchanged.'''
+    if type(arr) in (list, tuple):
+        obj=np.empty(len(arr), dtype=object)
+        for i, a in enumerate(arr):
+            obj[i]=np.asarray(a) if type(a) in (list, tuple) else a
+        return obj
+    if isinstance(arr, np.ndarray) and arr.dtype.kind!='O' and arr.ndim<=2 and arr.size>0:
+        obj=np.empty(1, dtype=object)
+        obj[0]=arr
+        return obj
+    return arr
+
+def py2cell(arr, tid=0, inout=0, iscell=0):
     '''Convert numpy array to C array adaptively (based on its type).
 
     Args:
@@ -269,6 +287,11 @@ def py2cell(arr, tid=0):
             pointers used for output arguments) are returned unchanged.
         tid: expected MAOS type id (e.g., 0x6402 for dmat, 0x6421 for any
             cell; 0 for any). Dense data is converted to it if needed.
+        inout: C may modify the data (an argument that is not const). A
+            number or a list of numbers cannot receive the change (TypeError);
+            a list of arrays is a cell whose elements are written back; a
+            sparse matrix cannot receive a change (TypeError).
+        iscell: the argument is a typed cell (dcell, ...): see as_cell().
 
     Returns:
         cell or csr object (borrowing the numpy memory; keep arr alive while it
@@ -279,6 +302,17 @@ def py2cell(arr, tid=0):
     '''
     if arr is None:
         return None
+    if iscell:
+        arr=as_cell(arr)
+    if inout and (type(arr) in (list, tuple) or isinstance(arr, (int, float, complex, np.number))):
+        if type(arr) not in (list, tuple) or not all(a is None or isinstance(a, np.ndarray) for a in arr):
+            raise TypeError('the C routine may modify this argument: pass a numpy array (a number or a list of numbers cannot receive the change)')
+        obj=np.empty(len(arr), dtype=object) #a cell: keep the arrays, which are written back
+        for i, a in enumerate(arr):
+            obj[i]=a
+        arr=obj
+    if inout and sp.issparse(arr):
+        raise TypeError('the C routine may change this sparse matrix in place, which cannot be passed back to scipy: not supported from Python')
     if type(arr) is list:
         arr=np.asarray(arr)
     elif isinstance(arr, (int, float, complex, np.number)) and not isinstance(arr, bool):
@@ -292,11 +326,13 @@ def py2cell(arr, tid=0):
             arr=cell(arr, tid)
     return arr
 
-def py2voidp(arr):
+def py2voidp(arr, inout=0):
     '''Convert to a void* argument: a C object (ctypes pointer or structure)
     is passed as is (by reference for a structure), a GPU array (with
     __cuda_array_interface__, e.g., CuPy or PyTorch) by its device pointer, a
-    numpy array by its data, and None as NULL.'''
+    numpy array by its data, and None as NULL. If inout (C may write the
+    data), a numpy array must be C contiguous and writable: a copy would lose
+    the change (TypeError).'''
     if arr is None or isinstance(arr, (ctypes._Pointer, c_void_p)):
         return arr
     if isinstance(arr, Structure):
@@ -304,7 +340,30 @@ def py2voidp(arr):
     cai=getattr(arr, '__cuda_array_interface__', None)
     if cai is not None:
         return c_void_p(cai['data'][0])
+    if inout:
+        if not (isinstance(arr, np.ndarray) and arr.flags.c_contiguous and arr.flags.writeable):
+            raise TypeError('the C routine writes this argument: pass a C contiguous, writable numpy array (np.ascontiguousarray())')
+        return arr.ctypes.data_as(c_void_p)
     return np.ascontiguousarray(arr).ctypes.data_as(c_void_p)
+
+def py2fixed(arr, ctype, n):
+    '''Input array of n numbers (const real x[n] in C), converted to ctype.'''
+    a=np.ascontiguousarray(arr, dtype=ctype)
+    if a.size!=n:
+        raise ValueError(f'expect {n} numbers, got {a.size}')
+    return a.ctypes.data_as(c_void_p)
+
+def py2ptrinout(arr, ctype):
+    '''Array of numbers that C may modify (real* that is not const). It is
+    passed without a copy, so it must be a C contiguous, writable numpy array
+    of the type of ctype (a copy would lose the change: TypeError). None is
+    NULL.'''
+    if arr is None:
+        return None
+    dt=np.dtype(ctype)
+    if not (isinstance(arr, np.ndarray) and arr.dtype==dt and arr.flags.c_contiguous and arr.flags.writeable):
+        raise TypeError(f'the C routine may modify this argument: pass a C contiguous, writable {dt.name} array (np.ascontiguousarray(x, dtype=np.{dt.name}))')
+    return arr.ctypes.data_as(c_void_p)
 
 def py2loccell(arr):
     '''Convert grids to a C cell array of loc_t (loccell).
@@ -331,9 +390,16 @@ def py2loccellref(arr):
     arr=py2loccell(arr)
     return None if arr is None else byref(arr)
 
-def py2locref(arr):
-    '''Reference (pointer) to arr converted to loc_t (see loc), or None (NULL) if arr is None.'''
-    return None if arr is None else byref(loc(arr))
+def py2locref(arr, inout=0):
+    '''Reference (pointer) to arr converted to loc_t (see loc), or None (NULL)
+    if arr is None. If inout (C may change the coordinates), arr must be used
+    without a copy (TypeError otherwise), so that the change is seen.'''
+    if arr is None:
+        return None
+    if inout and isinstance(arr, np.ndarray) and not isinstance(arr, loc) and not (
+        arr.dtype==np_real and arr.flags.c_contiguous and arr.flags.writeable):
+        raise TypeError(f'the C routine may change the coordinates: pass a C contiguous, writable {np.dtype(np_real).name} array of shape (2, n)')
+    return byref(loc(arr))
 
 def py2charp(s):
     '''Convert a str (or bytes) to a char* argument, or None (NULL) if s is None.'''
@@ -346,13 +412,13 @@ def py2ref(obj):
         return obj
     return byref(obj)
 
-def py2cellin(arr, tid=0):
+def py2cellin(arr, tid=0, iscell=0):
     '''Input array argument: a ctypes pointer to a C array (e.g., a struct
     field such as lgs.contents.srot) is passed as is; otherwise as
     py2cellref().'''
     if isinstance(arr, ctypes._Pointer):
         return arr
-    return py2cellref(arr, tid)
+    return py2cellref(arr, tid, iscell)
 
 def field_ref(ptr, name):
     '''Reference to the field name of the struct that ptr (a ctypes pointer)
@@ -372,18 +438,96 @@ def py2structpp(arg, struct):
         return arg, byref(arg)
     return arg, arg
 
+def _array_snapshot(addr, depth=0):
+    """The content of the C array (cell, dense, sparse, loc_t, map_t) at
+    address addr, for strict_lib(): type, dimensions, data pointer, data
+    bytes, recursively for cells. None for NULL."""
+    if not addr or depth>8:
+        return None
+    head=cell.from_address(addr)
+    info=id2ctype.get(head.id&0xFFFF)
+    if info is None:
+        return (head.id,)
+    ctype, pair, kind=info
+    if kind==10: #cell: the elements
+        n=head.nx*head.ny
+        ptrs=(c_void_p*n).from_address(head.p) if (n>0 and head.p) else []
+        return (head.id, head.nx, head.ny, head.p, tuple(_array_snapshot(p, depth+1) for p in ptrs))
+    if kind in (2, 3): #sparse: the values and the indices
+        sp_=csr.from_address(addr)
+        ni=sizeof(c_long) if kind==2 else sizeof(c_int)
+        nz=sp_.nzmax
+        data=string_at(sp_.x, nz*sizeof(ctype)*(1+pair)) if (sp_.x and nz>0) else b''
+        ind=string_at(sp_.i, nz*ni) if (sp_.i and nz>0) else b''
+        return (head.id, sp_.nx, sp_.ny, sp_.x, data, ind)
+    n=head.nx*head.ny #dense, loc_t (locx and locy follow each other), map_t
+    data=string_at(head.p, n*sizeof(ctype)*(1+pair)) if (head.p and n>0) else b''
+    return (head.id, head.nx, head.ny, head.p, data)
+
+def _arg_address(arg):
+    """The address of the C object of a converted argument (byref(), structure,
+    or pointer), 0 if None or not a C object."""
+    if arg is None:
+        return 0
+    obj=getattr(arg, '_obj', None) #byref()
+    if obj is not None:
+        arg=obj
+    if isinstance(arg, Structure):
+        return addressof(arg)
+    if isinstance(arg, ctypes._Pointer):
+        return cast(arg, c_void_p).value or 0
+    if isinstance(arg, c_void_p):
+        return arg.value or 0
+    return 0
+
+strict_calls={} #number of calls of each function checked by strict_lib()
+class _StrictFunc:
+    """A C function of lib that checks that its const array arguments are
+    unchanged by the call (see strict_lib())."""
+    def __init__(self, fun, name, pos):
+        object.__setattr__(self, '_fun', fun)
+        object.__setattr__(self, '_name', name)
+        object.__setattr__(self, '_pos', pos)
+    def __getattr__(self, key):
+        return getattr(self._fun, key)
+    def __setattr__(self, key, val): #restype, argtypes
+        setattr(self._fun, key, val)
+    def __call__(self, *args):
+        strict_calls[self._name]=strict_calls.get(self._name, 0)+1
+        before=[(i, _array_snapshot(_arg_address(args[i]))) for i in self._pos if i<len(args)]
+        out=self._fun(*args)
+        for i, snap in before:
+            if _array_snapshot(_arg_address(args[i]))!=snap:
+                raise ValueError(f'{self._name}: argument {i+1} is declared const but the C routine changed it')
+        return out
+
+def strict_lib(const_args):
+    """Make the functions of lib check that the arrays of their const
+    arguments (also the elements of a const cell, which C does not protect)
+    are unchanged by the call: ValueError otherwise. const_args maps the C
+    function name to the positions of those arguments. Enabled by the
+    environment variable AOLIB_STRICT=1 when libaos is imported (make check
+    sets it for test/python_wfs.py). It costs a copy of the inputs per call."""
+    for name, pos in const_args.items():
+        try:
+            fun=getattr(lib, name)
+        except AttributeError: #not in this build
+            continue
+        if not isinstance(fun, _StrictFunc):
+            setattr(lib, name, _StrictFunc(fun, name, pos))
+
 def writeback(obj):
     '''Call obj.writeback() if obj has it (cell from py2cell()), see cell.writeback().'''
     if hasattr(obj, 'writeback'):
         obj.writeback()
 
-def py2cellref(arr, tid=0):
+def py2cellref(arr, tid=0, iscell=0):
     '''Convert numpy array to a reference (pointer) to C array, see py2cell.
 
     Returns None (NULL pointer) if arr is None or empty. Used for both input
     and output arguments (arr is a ctypes POINTER(cell)() for output).
     '''
-    arr=py2cell(arr, tid)
+    arr=py2cell(arr, tid, iscell=iscell)
     if arr is None:
         return None
     else:
@@ -598,6 +742,7 @@ class cell(Structure):
         self.dummy_make_keywords=None
         self.python=True
         self.src=None #the input array when arr is a converted copy of it (see writeback())
+        self.ro_src=None #the input array when it is not writable (see writeback())
         src=arr if isinstance(arr, np.ndarray) else None
         if isinstance(arr, list):
             arr=np.asarray(arr)
@@ -639,6 +784,10 @@ class cell(Structure):
             elif arr.dtype.kind != 'O':
                 if arr.flags['C']==False:
                     arr=arr.copy(order='C')
+                if src is not None and not src.flags.writeable:
+                    self.ro_src=src #C may not write it: give C a copy, and writeback() checks it
+                    if np.may_share_memory(arr, src):
+                        arr=arr.copy(order='C')
                 self.p=arr.ctypes.data_as(c_void_p)
             else:
                 self.qarr=np.zeros(self.shape(1), dtype=object) #stores objects
@@ -671,7 +820,17 @@ class cell(Structure):
     def writeback(self):
         '''Copy the data back to the input array if it was converted (copied)
         to pass to C (data type or memory order), recursively for cells, so
-        that changes made by C are seen in the input array.'''
+        that changes made by C are seen in the input array.
+
+        Raises:
+            ValueError: if C changed the data of an input array that is not
+                writable (e.g., a read-only memory map or a broadcast view),
+                which would otherwise be lost.
+        '''
+        if self.ro_src is not None:
+            orig=self.ro_src.astype(self.arr.dtype, copy=False).reshape(self.arr.shape)
+            if not np.array_equal(self.arr, orig, equal_nan=self.arr.dtype.kind in 'fc'):
+                raise ValueError('the C routine modified an input array that is not writable: pass a writable copy (e.g., arr.copy())')
         if self.src is not None:
             np.copyto(self.src, self.arr.reshape(self.src.shape), casting='unsafe')
         for elem in np.ravel(getattr(self, 'qarr', ())):
@@ -928,6 +1087,21 @@ def dict_to_struct_type(data, name='struct'):
     
     struct=type(name, (Structure,), {"_fields_": fields})
     return struct
+class _CopyBack:
+    """A converted copy of an array, see writeback_struct()."""
+    def __init__(self, src, copy):
+        self.src=src
+        self.copy=copy
+    def writeback(self):
+        np.copyto(self.src, self.copy.reshape(self.src.shape), casting='unsafe')
+
+def writeback_struct(obj):
+    """After C used a struct made by dict_to_struct() (obj) that it may
+    change, copy the changes of its converted arrays back to the arrays of
+    the dict (see cell.writeback()). None does nothing."""
+    for ref in getattr(obj, '_refs', ()):
+        writeback(ref)
+
 def dict_to_struct(data, struct=None, name='struct'):
     '''Convert a dictionary to a ctypes Structure instance.
 
@@ -968,7 +1142,10 @@ def dict_to_struct(data, struct=None, name='struct'):
             #pointer to numbers such as real*: pass the data in the type of the field
             dtype=_cptr2dtype.get(getattr(struct, '_ctype_', {}).get(k, ''), np.double)
             if v.dtype!=dtype or not v.flags['C']:
+                src=v
                 v=np.ascontiguousarray(v, dtype=dtype)
+                if src.flags.writeable:
+                    refs.append(_CopyBack(src, v)) #writeback_struct() copies changes made by C back
             refs.append(v)
             values[k]=v.ctypes.data_as(c_void_p)
         elif vtype is c_void_p or issubclass(vtype, ctypes._Pointer):
@@ -1063,4 +1240,8 @@ def generic_function(name, info, getfun):
     names=', '.join(types.values())
     fun.__doc__=(f'Calls {names} by the type of {key}.' if key else f'Calls {names} (d by default).')+'\n\n'+\
         '\n'.join((getfun(c).__doc__ or '').strip() for c in types.values())
+    try: #the arguments of the typed routines, for help() and inspect.signature()
+        fun.__signature__=inspect.signature(getfun(next(iter(types.values()))))
+    except (TypeError, ValueError):
+        pass
     return fun

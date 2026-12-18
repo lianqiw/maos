@@ -80,6 +80,126 @@ class Bindings(unittest.TestCase):
         self.assertFalse(lgs.contents.etfsim)
         self.assertFalse(aos.shwfs_lgs_etf_release(lgs, None))
         w.close()
+    def test_generic_names(self):
+        #a math routine of several types is called by its generic name only
+        with self.assertRaises(AttributeError):
+            aos.dshift2center
+        self.assertNotIn('dshift2center', dir(aos))
+        self.assertIn('shift2center', aos.__all__)
+    def test_inplace_converted(self):
+        #an in place routine changes the caller's array also when it is converted (dtype or memory order)
+        for dt in (np.float64, np.float32, np.int64):
+            for order in 'CF':
+                a=np.zeros((16, 16), dtype=dt, order=order); a[2, 5]=1
+                if dt==np.int64: #no integer routine: converted to double and back
+                    a[2, 5]=4
+                aos.shift2center(a, 0.5, 0.5)
+                self.assertEqual(a.dtype, dt)
+                self.assertEqual(np.unravel_index(np.argmax(a), a.shape), (8, 8), f'{np.dtype(dt).name} {order}')
+    def test_inplace_cell(self):
+        #the elements of a cell are written back
+        A=np.empty(1, dtype=object)
+        A[0]=np.asfortranarray(np.eye(3)*2) #copied to C order
+        aos.cellsvd_pow(A, -1)
+        self.assertTrue(np.allclose(A[0], np.eye(3)*0.5))
+    def test_strict_const(self):
+        #AOLIB_STRICT=1 (set by make check): C functions with const array arguments check them
+        import interface
+        if os.environ.get('AOLIB_STRICT', '0') in ('', '0'):
+            self.skipTest('AOLIB_STRICT is not set')
+        self.assertIsInstance(interface.lib.muv_direct_solve_mat, interface._StrictFunc)
+        #a change of the data, or of an element of a cell, is seen
+        a=np.zeros((4, 3)); c=interface.cell(a)
+        s0=interface._array_snapshot(ctypes.addressof(c))
+        a[1, 2]=1
+        self.assertNotEqual(interface._array_snapshot(ctypes.addressof(c)), s0)
+        b=np.empty(2, dtype=object); b[0]=np.zeros(3); b[1]=np.ones((2, 2))
+        cb=interface.cell(b)
+        s0=interface._array_snapshot(ctypes.addressof(cb))
+        b[1][0, 1]=5
+        self.assertNotEqual(interface._array_snapshot(ctypes.addressof(cb)), s0)
+        #a const input is unchanged by a correct routine
+        loc=np.array(np.meshgrid(np.arange(4.), np.arange(4.))).reshape(2, -1)*0.5
+        aos.loc_mcc_ptt(loc, np.ones(16)) #does not raise
+        self.assertIsInstance(interface.lib.loc_mcc_ptt, interface._StrictFunc)
+    def test_const_inputs(self):
+        #routines with const array arguments: AOLIB_STRICT (set by make check) checks that they do not change them
+        x, y=np.meshgrid(np.arange(17.), np.arange(17.))
+        loc=np.vstack((x.ravel(), y.ravel()))*0.25-2
+        amp=(np.hypot(loc[0], loc[1])<2.1)*1.
+        sx, sy=np.meshgrid(np.arange(4.), np.arange(4.))
+        saloc=np.vstack((sx.ravel(), sy.ravel()))-2
+        saa=np.ones(16)
+        self.assertEqual(aos.mkg(loc, loc, amp, saloc, saa, 0.3, 1., 0., 0., 1).shape, (289, 32)) #Python shape: transposed
+        aos.mkz(loc, np.ones(289), saloc, 0, 1., 0., 0.) #every subaperture illuminated
+        aos.mkw_amp(loc, amp/amp.sum())
+        aos.mkw_annular(loc, 0., 0., 0., 2.)
+        imcc=np.linalg.inv(aos.loc_mcc_ptt(loc, amp))
+        opd=loc[0]*0.1+1
+        aos.loc_remove_ptt(opd, loc, amp, imcc, 0)
+        self.assertLess(np.abs(opd*amp).max(), 1e-10)
+        aos.loc_circle_add(opd, loc, 0., 0., 1., 0., 1.)
+        aos.laplacian_loc(loc, 0.2, 1.)
+        aos.loc2mat(loc, 1)
+        aos.stfun_kolmogorov(loc, 0.2)
+        aos.zernike(loc, 4., 0, 3, 0)
+        aos.zernike_remove([loc[0].copy()], loc, 4., amp, 3)
+        actcpl=[np.ones(289)]; actcpl[0][:3]=0
+        aos.slaving([loc], actcpl, None, None, 0.5, 1., 1)
+        aos.act_extrap([loc], actcpl, 0.5, 0)
+        isfloat=np.zeros(289, dtype=np.int64); isfloat[5]=1
+        aos.act_float_interp([loc], [isfloat])
+        aos.invpsd_layers([loc], 0.2, 30., np.ones(1))
+        aos.kl_vonkarman(loc, 0, 30.)
+        aos.turbcov(np.arange(10.), 10., 0.2, 30.)
+        aos.psd1d(np.random.default_rng(1).standard_normal(256), 4)
+    def test_struct_writeback(self):
+        #a dict for a struct that C may change: its converted arrays are written back
+        import interface
+        x, y=np.meshgrid(np.arange(8.), np.arange(8.))
+        loc=np.vstack((x.ravel(), y.ravel()))*0.5
+        other=np.float32 if np.dtype(interface.np_real)==np.float64 else np.float64
+        phiout=np.zeros(64, dtype=other) #converted for the real* field
+        aos.prop({'locin':loc, 'phiin':loc[0].copy(), 'locout':loc, 'phiout':phiout, 'alpha':1.})
+        self.assertTrue(np.allclose(phiout, loc[0], atol=1e-5))
+    def test_sparse_inout(self):
+        #a sparse matrix that C may change in place cannot be passed back to scipy
+        import scipy.sparse as sps
+        x, y=np.meshgrid(np.arange(4.), np.arange(4.))
+        loc=np.vstack((x.ravel(), y.ravel()))
+        with self.assertRaises(TypeError):
+            aos.loc_reduce_sp(loc, sps.csr_array(np.eye(16)), 1, 0)
+    def test_inplace_readonly(self):
+        #C may not change an array that is not writable: an error instead of a lost change
+        a=np.zeros((16, 16)); a[2, 5]=1; a.flags.writeable=False
+        with self.assertRaises(ValueError):
+            aos.shift2center(a, 0.5, 0.5)
+        self.assertEqual(a[2, 5], 1)
+        b=np.zeros((16, 16)); b.flags.writeable=False
+        aos.shift2center(b, 0.5, 0.5) #not changed: no error
+    def test_fixed_arrays(self):
+        #outputs of fixed size (real grad[2]) are returned as arrays, also by the float routines
+        for dt in (np.float64, np.float32):
+            a=np.zeros((8, 8), dtype=dt); a[3, 5]=1
+            sum_, grad=aos.cog(a, 0, 0, 0, 0, 0, None)
+            self.assertEqual(len(grad), 2)
+            self.assertAlmostEqual(float(grad[0]), 5-3.5, 5); self.assertAlmostEqual(float(grad[1]), 3-3.5, 5) #from the center (n-1)/2
+        #a const input of fixed size is checked
+        with self.assertRaises(ValueError):
+            aos.loc_add_ptt(np.zeros(4), [1, 2], np.zeros((2, 4)))
+    def test_inout_no_copy(self):
+        #an argument that C may change cannot be a copy: coordinates, numbers, lists of numbers
+        rdt=np.float32 if SINGLE else np.float64 #the type of the library
+        loc=np.array([[0., 1, 0, 1], [0, 0, 1, 1]], dtype=rdt)
+        aos.loc_shift(loc, 1, 2)
+        self.assertTrue(np.allclose(loc[0], [1, 2, 1, 2])); self.assertTrue(np.allclose(loc[1], [2, 2, 3, 3]))
+        with self.assertRaises(TypeError):
+            aos.loc_shift(loc.astype(np.float64 if SINGLE else np.float32), 1, 2)
+        with self.assertRaises(TypeError):
+            aos.shift2center([[0., 1], [0, 0]], 0.5, 0.5)
+        A=[np.asfortranarray(np.eye(3)*2)] #a list of arrays is a cell: the elements are written back
+        aos.cellsvd_pow(A, -1)
+        self.assertTrue(np.allclose(A[0], np.eye(3)*0.5))
 
 class ShwfsCpu(unittest.TestCase):
     def check_tilt(self, kw, algos, tol):

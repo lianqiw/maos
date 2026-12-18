@@ -23,10 +23,10 @@
    \file mkw.h
    Contains functions that computes the bilinear weighting function W0, W1
 */
-void mkw_amp(loc_t *loc,real *amp,dsp **W0,dmat **W1);
-void mkw_circular(loc_t *loc,real cx, real cy,
+void mkw_amp(const loc_t* loc, const real *amp, dsp **W0, dmat **W1);
+void mkw_circular(const loc_t* loc,real cx, real cy,
 		   real r,dsp **W0,dmat **W1);
-void mkw_annular(loc_t *loc, real cx, real cy, real cri, real cro, 
+void mkw_annular(const loc_t* loc, real cx, real cy, real cri, real cro, 
 		 dsp **W0, dmat **W1);
 void mkw_apply(dcell *x, const dsp *W0, const dmat *W1, const dmat *wt);
 dcell *mkw_mcc(const dcell *A, const dcell *B, const dsp *W0, const dmat *W1, const dmat *wt);

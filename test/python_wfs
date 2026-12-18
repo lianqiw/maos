@@ -27,4 +27,5 @@ if [ -n "$asan" ];then
 	export ASAN_OPTIONS="detect_leaks=0${ASAN_OPTIONS:+:$ASAN_OPTIONS}"
 fi
 #A few threads: the WFS are small, and more threads only add synchronization.
-OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} MAOS_AOLIB="$aolib" exec "$py" "$src/python_wfs.py"
+#AOLIB_STRICT=1: every call checks that C does not change its const array arguments.
+AOLIB_STRICT=${AOLIB_STRICT:-1} OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} MAOS_AOLIB="$aolib" exec "$py" "$src/python_wfs.py"

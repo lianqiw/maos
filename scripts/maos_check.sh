@@ -53,8 +53,8 @@ case $D in
     10)
 	REF_GPU=(1494 110.7 110.7 125.8 117.7 121.9 110.8 193.2 202 768.9 149.4 136.3 141.7 116.7 127.9 138.9 149.8 158.4 161.5 153.4 153.5 152.1 146.5 153.5 159.3 1.622 21.27 1.546 12.04 12 2.916 4.128 152.7) #2026-12-16 hesperus D=10
 	REF_GPU_TT=(1134 24.78 24.6 21.99 22.91 24.08 22.62 50.6 41.97 514.7 31.52 44.7 30.24 18.81 12.53 17.18 20.11 48.2 55.09 33.05 33.24 34.72 21.09 33.78 39.66 0.791 3.532 0.6798 2.438 2.626 0.06069 0.06714 33.89) #2026-12-16 hesperus D=10
-	REF_CPU=(1494 111.3 111.3 126 117.9 121.8 110.5 195.3 202.5 769.6 149.1 135.5 141.5 116.3 127.9 138.7 150 158.4 163.8 153.5 153.6 151.3 146.3 152.9 158.7 1.624 21.01 1.545 12.02 11.96 4.449 5.823 0) #2026-12-16 hesperus D=10
-	REF_CPU_TT=(1134 26.89 26.86 22.91 24.23 23.05 22.3 53.78 43.74 514.7 31.23 43.92 29.7 18 12.54 17.37 20.1 48.97 62.73 32.63 32.36 31.38 20.85 31.89 37.44 0.7764 3.484 0.6789 2.427 2.642 0.08494 0.09905 0) #2026-12-16 hesperus D=10
+	REF_CPU=(1494 111.3 111.3 126 117.9 121.8 110.5 195.3 202.5 769.6 149.1 135.5 141.5 116.7 127.9 138.7 150 158.4 163.8 153.5 153.6 151.8 146.3 152.9 158.7 1.624 21.01 1.545 12.02 11.96 4.449 5.823 0) #2026-12-16 hesperus D=10
+	REF_CPU_TT=(1134 26.89 26.86 22.91 24.23 23.05 22.3 53.78 43.74 514.7 31.23 43.92 29.7 19.03 12.54 17.37 20.1 48.97 62.73 32.63 32.36 33.01 20.85 31.89 37.44 0.7764 3.484 0.6789 2.427 2.642 0.08494 0.09905 0) #2026-12-16 hesperus D=10
 	REF_CPU_SR=(0.011 0.732 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.789 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-16 hesperus D=10
 	REF_GPU_SR=(0.011 0.734 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.788 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #2026-12-16 hesperus D=10
 	;;
@@ -285,6 +285,7 @@ run_maos "LGS MOAO (ahst): " -cmcao_lgs.conf recon.split=1 evl.moao=0 moao.dx=[1
 
 run_maos "NGS MCAO (ahst): " -cmcao_ngs.conf recon.split=1
 
+#recon.split=0 (here and LGS MCAO (MVM)): tip/tilt comes only from the noisy LGS and TT loops, so rounding differences of the compiled code change it by a few %
 run_maos "LGS MCAO (tomo): " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] recon.split=0 tomo.assemble=1 fit.assemble=1 powfs.dtrat=[2 2 2] evl.tomo=1 #also test assembled matrices, pseudo open loop with dtrat>1, and the science evaluated with the tomography output instead of the DM (no fitting error)
 
 run_maos "LGS MCAO (fit):  " -cmcao_lgs.conf powfs.astscale=[1 0.5 0.5] sim.idealtomo=1

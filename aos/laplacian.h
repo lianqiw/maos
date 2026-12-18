@@ -24,6 +24,6 @@
 */
 void laplacian_apply_map(dmat *opdout, const dmat *opd, real dx, real r0, real weight);
 dsp* laplacian_map(long nx, long ny, real dx, real r0, real weight);
-dsp* laplacian_loc(loc_t *loc, real r0, real weight);
+dsp* laplacian_loc(const loc_t* loc, real r0, real weight);
 real laplacian_coef(real r0, real weight, real dx);
 #endif

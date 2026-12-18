@@ -337,8 +337,8 @@ static void test_mhat(void **state){
 		cspfree(diff);
 		cspfree(MhatH);
 	}
-	//the preconditioner as created by maos (fdpcg_new frees its input)
-	fdpcg_t *fdpcg=fdpcg_new(cspdup(Mhat), nps, nx, nx, os, 1, NULL, 1, 0);
+	//the preconditioner as created by maos
+	fdpcg_t *fdpcg=fdpcg_new(Mhat, nps, nx, nx, os, 1, NULL, 1, 0);
 	const long bs=4*nps;//4 aliases times nps layers
 	assert_int_equal(fdpcg->bs, bs);
 	assert_int_equal(fdpcg->nxtot, nxtot);

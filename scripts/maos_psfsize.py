@@ -329,14 +329,14 @@ def proc_psf(fn, fn_cache=None, EEs=(0.5, 0.8), **kargs):
             nx, ny=img.shape
             #if nx!=datas[iwvl].shape[0]:
                 #print(f'size reduced from {datas[iwvl].shape[0]} to {nx}')
-            aos.dshift2center(img, 0.5, 0.5) #make CoG at FFT zero frequency
+            aos.shift2center(img, 0.5, 0.5) #make CoG at FFT zero frequency
             r=np.arange(0, nx/2, 1)
-            azavg=aos.denc(img, r, -1, 0)
+            azavg=aos.enc(img, r, -1, 0)
             azavg/=azavg[0]
 
-            #enslit=(aos.denc(img, r*2, 2, 0)+aos.denc(img.T, r*2, 2, 0))/(2*sums[iwvl])
+            #enslit=(aos.enc(img, r*2, 2, 0)+aos.enc(img.T, r*2, 2, 0))/(2*sums[iwvl])
             enslit=None
-            ensquare=aos.denc(img, r*2, 0, 0)/sums[iwvl];
+            ensquare=aos.enc(img, r*2, 0, 0)/sums[iwvl];
             #plain arrays: the cache does not depend on the array classes of the scripts
             enc[iwvl]={'r':np.asarray(r), 'azavg':np.asarray(azavg), 'ensquare':np.asarray(ensquare), 'enslit':enslit}
         if fn_cache is not None:

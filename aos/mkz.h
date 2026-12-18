@@ -22,8 +22,8 @@
    \file mkz.h
    Contains function that creates ztilt gradient operator
 */
-dsp * mkzt(loc_t* xloc, real *amp,const loc_t *saloc, 
+dsp * mkzt(const loc_t* xloc, const real *amp,const loc_t *saloc, 
 	   int saorc, real scale, real dispx, real dispy);
-dsp *mkz(loc_t* xloc, real *amp,const loc_t *saloc, 
+dsp *mkz(const loc_t* xloc, const real *amp,const loc_t *saloc, 
 	 int saorc, real scale, real dispx, real dispy);
 #endif

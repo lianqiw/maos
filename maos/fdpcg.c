@@ -160,6 +160,7 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 	dfree(dispx);
 	dfree(dispy);
 	fdpcg_t* fdpcg=fdpcg_new(Mhat, nps, nx, ny, os, parms->gpu.tomo, recon->xloc, parms->tomo.square, parms->save.fdpcg);
+	cspfree(Mhat);
 	toc2("fdpcg_prepare");
 	return fdpcg;
 }

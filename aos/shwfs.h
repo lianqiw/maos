@@ -235,7 +235,7 @@ dmat* shwfs_saa(const dmat* amp, long npsa);
 dmat* shwfs_saa_max(const dcell* saa, real alpha);
 void shwfs_sa_isolated(pts_t* pts, dmat* saa, real saat);
 long shwfs_sa_reduce(pts_t *pts, loc_t *saloc, loc_t *loc, dcell *amp, dcell *saa, loccell *loc_tel, real saat);
-dspcell* shwfs_mkg(loc_t* loc, dcell* amp, const loc_t* saloc, const dcell* saa, real saat);
+dspcell* shwfs_mkg(const loc_t* loc, const dcell* amp, const loc_t* saloc, const dcell* saa, real saat);
 dccell* shwfs_saimcc(const pts_t* pts, const dcell* amp);
 void shwfs_grad_geom(dmat** grad, const pts_t* pts, const dmat* opd, const dmat* amp, const dsp* GS0, const dcell* imcc);
 void shwfs_srot(dmat **srot, dmat **srsa, const loc_t *saloc, real dsa, real ox, real oy);
@@ -341,7 +341,7 @@ shwfs_ints_work_t *shwfs_ints_work_new(void);
 void shwfs_ints_work_free(shwfs_ints_work_t *work);
 void shwfs_ints(dcell *ints, ccell *psfout, dcell *pistat, const shwfs_ints_cfg_t *cfg,
 	long isa0, long isa1, shwfs_ints_work_t *work);
-void shwfs_cog_nea_sa(real* nea, const dmat* ints, const dmat* cogmask, real cogthres, real cogoff, int ntry,
+void shwfs_cog_nea_sa(real nea[4], const dmat* ints, const dmat* cogmask, real cogthres, real cogoff, int ntry,
   rand_t* rstat, real bkgrnd, real bkgrndc, const dmat* bkgrnd2i, const dmat* bkgrnd2ic, real rne
 );
 void shwfs_ints_frames(dmat **pints, const shwfs_ints_cfg_t *cfg, const dmat *opds, rand_t *rstat, int icol,

@@ -933,7 +933,6 @@ dmat* servo_test(dmat* input, real dt, int dtrat, const dmat* sigma2n, const dma
 		reshape(input, 1, NX(input));
 	}
 	long nmod=NX(input);
-	dmat* pinput=input;
 	dmat* merr=dnew(nmod, 1);
 	dcell* mreal=dcellnew(1, 1);
 	dmat* mres=dnew(nmod, NY(input));
@@ -946,12 +945,11 @@ dmat* servo_test(dmat* input, real dt, int dtrat, const dmat* sigma2n, const dma
 	servo_t* st2t=servo_new(NULL, NULL, 0, dt*dtrat, gain);
 	rand_t rstat;
 	seed_rand(&rstat, 1);
-	dmat* pmres=mres;
 	/*two step delay is ensured with the order of using, copy, acc*/
 	for(int istep=0; istep<NY(input); istep++){
-		memcpy(P(merr), PCOL(pinput, istep), nmod*sizeof(real));
+		memcpy(P(merr), PCOL(input, istep), nmod*sizeof(real));
 		dadd(&merr, 1, P(mreal,0), -1);
-		memcpy(PCOL(pmres, istep), P(merr), sizeof(real)*nmod);
+		memcpy(PCOL(mres, istep), P(merr), sizeof(real)*nmod);
 		if(istep%dtrat==0){
 			dzero(P(meas,0));
 		}

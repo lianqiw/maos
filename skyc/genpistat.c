@@ -103,8 +103,6 @@ static void* calc_pistat(void *pdata){
 			cmat* wvf=cnew(ncomp, ncomp);
 			cmat* wvfc=NULL;
 			//cfft2plan(wvf,-1);
-			dcell* ppistat=pistat;
-			dmat* pphygrad=phygrad;
 			cmat* otf=cnew(ncomp, ncomp);
 			//cfft2plan(otf,1);
 			//cfft2plan(otf,-1);
@@ -118,7 +116,6 @@ static void* calc_pistat(void *pdata){
 				dtheta[iwvl]=wvl/(dxsa*embfac);
 			}
 			dmat* gmean=dnew(2, nsa);
-			dmat* pgmean=gmean;
 			for(long istep=0; istep<nstep; istep++){
 				LOCK(data->mutex_read);
 				ccell* wvfi=ccellreaddata(fp_wvf, 0);
@@ -142,12 +139,12 @@ static void* calc_pistat(void *pdata){
 						dcog(grad, psf, 0.5, 0.5, 0.*pmax, 0.2*pmax, 0, NULL);
 						grad[0]*=dtheta[iwvl];//convert to Radian
 						grad[1]*=dtheta[iwvl];
-						P(pphygrad, isa, istep)+=grad[0]*nwvli;//record the value
-						P(pphygrad, isa+nsa, istep)+=grad[1]*nwvli;
+						P(phygrad, isa, istep)+=grad[0]*nwvli;//record the value
+						P(phygrad, isa+nsa, istep)+=grad[1]*nwvli;
 
 						if(istep>=avgstart){
-							P(pgmean, 0, isa)+=grad[0];//record the average
-							P(pgmean, 1, isa)+=grad[1];
+							P(gmean, 0, isa)+=grad[0];//record the average
+							P(gmean, 1, isa)+=grad[1];
 							//Then remove the CoG from the WVF and accumulate PSF.
 							P(mapply,0)=-grad[0];
 							P(mapply,1)=-grad[1];
@@ -168,7 +165,7 @@ static void* calc_pistat(void *pdata){
 							ngsmod2wvf(wvfc, wvl, mapply, powfs+ipowfs, isa, thetax, thetay, parms);
 							cembed(wvf, wvfc, 0);
 							cfft2(wvf, -1);
-							cabs2_to(&P(ppistat, isa, iwvl), 1, wvf, 1);
+							cabs2_to(&P(pistat, isa, iwvl), 1, wvf, 1);
 						}
 					}
 
@@ -197,7 +194,7 @@ static void* calc_pistat(void *pdata){
 					psf=P(pistat,i);//peak in corner
 					ccp_real(&otf, psf);
 					cfft2(otf, -1);//turn to otf. peak in corner
-					ctilt(otf, P(pgmean, 0, isa)/dtheta[iwvl], P(pgmean, 1, isa)/dtheta[iwvl], 0);
+					ctilt(otf, P(gmean, 0, isa)/dtheta[iwvl], P(gmean, 1, isa)/dtheta[iwvl], 0);
 					cfft2i(otf, 1);//turn to psf, peak in corner
 					creal_to(&psf, 0, otf, 1);
 				}
@@ -423,14 +420,13 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 					}
 				}
 				if(count>0){
-					dcell* pavgpi=avgpi;
 					dcellscale(avgpi, 1./count);
 					dcellzero(i0); dcellzero(gx); dcellzero(gy);
 					for(int isa=0; isa<nsa; isa++){
 					/*Assume each WVL has same weighting*/
 						for(long iwvl=0; iwvl<nwvl; iwvl++){
-							dtf_psf2i0g(P(i0,isa), P(gx,isa), P(gy,isa), powfs[ipowfs].dtf+iwvl, P(pavgpi, isa, iwvl));
-							ccp_real(&P(otf1,isa,iwvl), P(pavgpi, isa, iwvl));
+							dtf_psf2i0g(P(i0,isa), P(gx,isa), P(gy,isa), powfs[ipowfs].dtf+iwvl, P(avgpi, isa, iwvl));
+							ccp_real(&P(otf1,isa,iwvl), P(avgpi, isa, iwvl));
 							cfft2(P(otf1,isa,iwvl), -1);//turn to otf, peak in corner
 						}
 					}

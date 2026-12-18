@@ -32,8 +32,8 @@
     void X(rotvect)(X(mat) *A, const R theta);\
     void X(rotcov)(X(mat) **B0, const X(mat) *A, R theta);\
     void X(corr)(X(mat) **corr, const X(mat) *A, const X(mat) *B);\
-    void X(parabolic_peak_3x3)(R *grad, const X(mat) *corr);\
-    R X(cog)(R *grad,const X(mat) *i0,R offsetx, R offsety, R thres, R bkgrnd, R flux, const X(mat) *mask);\
+    void X(parabolic_peak_3x3)(R grad[2], const X(mat) *corr);\
+    R X(cog)(R grad[2], const X(mat) *i0,R offsetx, R offsety, R thres, R bkgrnd, R flux, const X(mat) *mask);\
     void X(shift_fft)(X(mat) *A, R sx, R sy);\
     void X(shift2center)(X(mat) *A, R offsetx, R offsety);\
     void X(embed)(X(mat) *restrict A, const X(mat) *restrict B, const R theta);\
@@ -49,7 +49,7 @@
 /*real types only*/
 #define AOS_RMATIMAGE_DEF(X,XR,T,R)\
     R X(parabolic_peak_1d)(const X(mat) *corr);\
-    void X(parabolic_peak_sum)(R *grad, const X(mat) *corr, int nbox);\
+    void X(parabolic_peak_sum)(R grad[2], const X(mat) *corr, int nbox);\
     X(mat) *X(enc)(const X(mat) *A, const X(mat) *dvec, int type, int nthread) CHECK_UNUSED_RESULT;
 
 #endif

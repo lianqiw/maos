@@ -395,7 +395,7 @@ dcell* ngsmod_inv_gm(const dcell* GM, const dspcell* saneai, const lmat* wfsmask
 
    @param[out] pttr_out Variance of piston removed, tip/tilt, and piston/tip/tilt removed OPD. May be NULL.
    @param[out] pttrcoeff_out Piston, tip, and tilt coefficients. May be NULL.
-   @param[out] ngsmod_out NGS mode coefficients (nmod elements).
+   @param[out] ngsmod_out NGS mode coefficients (nmod elements, at most 8).
    @param[in] ngsmod NGS mode configuration.
    @param[in] loc The science aperture grid.
    @param[in] ampm The amplitude (weighting) on loc, normalized to sum to 1.
@@ -405,8 +405,8 @@ dcell* ngsmod_inv_gm(const dcell* GM, const dspcell* saneai, const lmat* wfsmask
    @param[in] thetax Evaluation direction along x (radian).
    @param[in] thetay Evaluation direction along y (radian).
 */
-void ngsmod_dot(real* pttr_out, real* pttrcoeff_out,
-	real* ngsmod_out, const ngsmod_t* ngsmod,
+void ngsmod_dot(real pttr_out[3], real pttrcoeff_out[3],
+	real ngsmod_out[8], const ngsmod_t* ngsmod,
 	const loc_t *loc, const dmat *ampm, real ipcc, const dmat *imcc, const real* opd, real thetax, real thetay){
 	const real* restrict amp=P(ampm);
 	const real* restrict locx=loc->locx;
@@ -450,7 +450,7 @@ void ngsmod_dot(real* pttr_out, real* pttrcoeff_out,
 
    @param[out] pttr_out Variance of piston removed, tip/tilt, and piston/tip/tilt removed OPD. May be NULL.
    @param[out] pttrcoeff_out Piston, tip, and tilt coefficients. May be NULL.
-   @param[out] ngsmod_out NGS mode coefficients (nmod elements).
+   @param[out] ngsmod_out NGS mode coefficients (nmod elements, at most 8).
    @param[in] tot Weighted sum of OPD squared.
    @param[in] coeff Weighted sum of OPD times 1, x, y, x*x, y*y, x*y.
    @param[in] ngsmod NGS mode configuration.
@@ -460,8 +460,8 @@ void ngsmod_dot(real* pttr_out, real* pttrcoeff_out,
    @param[in] thetay Evaluation direction along y (radian).
    @return 0 if succeeded, 1 if any computed variance is significantly negative.
 */
-int ngsmod_dot_post(real* pttr_out, real* pttrcoeff_out, real* ngsmod_out,
-	real tot, const real* coeff, const ngsmod_t* ngsmod,
+int ngsmod_dot_post(real pttr_out[3], real pttrcoeff_out[3], real ngsmod_out[8],
+	real tot, const real coeff[6], const ngsmod_t* ngsmod,
 	real ipcc, const dmat *imcc, real thetax, real thetay){
 	const real MCC_fcp=ngsmod->aper_fcp;
 	const real hdm=ngsmod->hdm;

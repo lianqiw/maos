@@ -257,6 +257,7 @@ static void tomo_test_init(tomo_test_t *t, rand_t *rstat){
 	dset(saa, 1);
 	csp *Mhat=fdpcg_mhat(NPS, nx, ny, NXL, NXL, DXP, t->saloc, P(saa), invpsd, nwfs, dispx, dispy, neam, iwfss, 0);
 	t->fdpcg=fdpcg_new(Mhat, NPS, nx, ny, os, 1, t->xloc, 1, 0);
+	cspfree(Mhat);
 	dfree(saa); cfree(invpsd); dfree(dispx); dfree(dispy);
 }
 static void tomo_test_free(tomo_test_t *t){

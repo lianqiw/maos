@@ -143,7 +143,7 @@ dsp* laplacian_map(long nx, long ny, real dx, real r0, real weight){
    @param[in] weight Weight (fraction of Cn2) of this layer.
    @return Newly allocated nloc*nloc sparse laplacian. The caller frees it.
 */
-dsp* laplacian_loc(loc_t* loc, real r0, real weight){
+dsp* laplacian_loc(const loc_t* loc, real r0, real weight){
 	/*
 	  The laplacian here is l=delta^2(u)/4;
 	  There is a scaling factor of 4.

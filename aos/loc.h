@@ -71,7 +71,7 @@ int loc_center(const loc_t* loc);
 loc_t* locnew(long nloc, real dx, real dy);
 loc_t* locref(const loc_t* in);
 pts_t* ptsnew(long nsa, real dsax, real dsay, long nxsa, long nysa, real dx, real dy);
-int loc_ptt_post(real* rmsout, real* coeffout, real ipcc, const dmat* imcc, real tot, const real* inn);
+int loc_ptt_post(real rmsout[3], real coeffout[3], real ipcc, const dmat* imcc, real tot, const real inn[3]);
 void loc_calc_ptt(real rmsout[3], real coeffout[3],
 	const loc_t* loc, real ipcc,
 	const dmat* imcc, const real* amp, const real* opd);
@@ -79,8 +79,8 @@ void loc_calc_mod(real rmsout[], real coeffout[],
 	const dmat* mod, const real* amp, real* opd);
 dmat* loc_mcc_ptt(const loc_t* loc, const real* amp);
 dcell* pts_mcc_ptt(const pts_t* pts, const real* amp);
-void loc_sub_ptt(dmat* opd, const real* ptt, const loc_t* loc);
-void loc_add_ptt(dmat* opd, const real* ptt, const loc_t* loc);
+void loc_sub_ptt(dmat* opd, const real ptt[3], const loc_t* loc);
+void loc_add_ptt(dmat* opd, const real ptt[3], const loc_t* loc);
 void loc_remove_ptt(dmat *opd, const loc_t *loc, const real *amp, const dmat *imcc, int both);
 real loc_remove_focus_grad(dmat *grad, const loc_t *saloc, real factor);
 void pts_ztilt(dmat** out, const pts_t* pts, const dcell* imcc,
@@ -106,7 +106,7 @@ void loc_add_focus(dmat* opd, const loc_t* loc, real val);
 void loc_add_focus_rms(dmat *opd, const loc_t *loc, const dmat *amp, real rms);
 void loc_remove_pttf(dmat *opd, const loc_t *loc, const dmat *wt, int focus);
 void loc_add_focus_offset(dmat* opd, const loc_t* loc, real val, real ox, real oy);
-dmat* loc2mat(loc_t* loc, int piston);
+dmat* loc2mat(const loc_t* loc, int piston);
 loc_t* pts2loc(const pts_t* pts);
 void loc_rotate(loc_t* loc, const real theta);
 real loc_angle(const loc_t* loc1, const loc_t* loc2);
@@ -125,6 +125,6 @@ void dembed_locstat(dmat** out, real alpha, const loc_t* loc, real* oin, real be
 void cembed_locstat(cmat** out, real alpha, const loc_t* loc, real* oin, real beta, int reverse);
 void loc_dxdy(loc_t* loc);
 void loc_keywords(cell *loc);
-lmat* loc_coord2ind(loc_t *aloc, dmat *dead);
+lmat* loc_coord2ind(const loc_t* aloc, dmat *dead);
 dmat* loc_amp(const loc_t* loc, const map_t* aper, real misregx, real misregy, real D, real Din);
 #endif

@@ -23,13 +23,13 @@
    Routines to compute interpolation matrices for stuck and floating actuators.
 */
 dcell *act_coupling(const_anyarray HA, const dmat *W1);
-dspcell *slaving(loccell *aloc, dcell *actcpl, const lcell *actstuck, const lcell *actfloat, real thres, real scale, int mode);
+dspcell *slaving(const loccell* aloc, dcell *actcplc, const lcell *actstuck, const lcell *actfloat, real thres, real sclsq, int mode);
 void act_stuck(const loccell *aloc, anyarray HA, const lcell *stuck);
 void act_zero(const loccell *aloc, dcell *HB, const lcell *dead);
-void act_float(loccell *aloc, dspcell **HA, dcell *HB, const lcell *actfloat);
+void act_float(const loccell* aloc, dspcell **HA, dcell *HB, const lcell *actfloat);
 void act_stuck_cmd(const loccell *aloc, dcell *adm, const lcell *stuck);
-dspcell* act_float_interp(loccell *aloc, const lcell *actfloat);
-dsp* act_extrap_lor(loc_t *aloc,const dmat *actcpl, real scl);
-dsp* act_extrap_each(loc_t *aloc,const dmat *actcpl, real scl);
-dspcell* act_extrap(loccell *aloc,const dcell *actcpl, real scl, int lor);
+dspcell* act_float_interp(const loccell* aloc, const lcell *actfloat);
+dsp* act_extrap_lor(const loc_t* aloc,const dmat *actcpl, real scl);
+dsp* act_extrap_each(const loc_t* aloc,const dmat *actcpl, real scl);
+dspcell* act_extrap(const loccell* aloc,const dcell *actcpl, real scl, int lor);
 #endif

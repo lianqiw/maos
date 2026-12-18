@@ -119,7 +119,7 @@ static void turbreg_apply_ptt(turbreg_fun_t fun, const void *A, const loccell *x
    @param[in] wt Weight of each layer.
    @return The inverse PSD of each layer, nlayer*1. Newly allocated.
 */
-dcell *invpsd_layers(loccell *xloc, real r0, real L0, const dmat *wt){
+dcell *invpsd_layers(const loccell* xloc, real r0, real L0, const dmat *wt){
 	const long npsr=PN(xloc);
 	if(!wt||PN(wt)!=npsr){
 		error("wt should have %ld elements.\n", npsr);

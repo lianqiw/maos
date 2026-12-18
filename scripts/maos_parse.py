@@ -151,12 +151,21 @@ def parse_structs(srcdir, files):
             name=name.lstrip().rstrip()
             structs[name]=dict()
             for fi in fields:
-                tmp=fi.replace('struct','').replace('const','').split()
-                if len(tmp)>=2:
+                fi=fi.replace('struct','').replace('const','')
+                #several fields of one type, e.g. "real thetax, thetay" or "real *a, *b"
+                #(not split inside parentheses, e.g. a function pointer)
+                parts=fi.split(',') if '(' not in fi else [fi]
+                first=parts[0].split()
+                if len(first)<2:
+                    continue
+                for decl in [' '.join(first[1:])]+parts[1:]:
+                    tmp=decl.split()
+                    if not tmp:
+                        continue
                     fname=tmp[-1].lstrip('*')
                     #the stars of a pointer to pointer, e.g. "char *const *p" is char**
-                    stars=''.join(t for t in tmp[1:-1] if set(t)<=set('*'))+'*'*(len(tmp[-1])-len(fname))
-                    structs[name][fname]=tmp[0]+stars
+                    stars=''.join(t for t in tmp[:-1] if set(t)<=set('*'))+'*'*(len(tmp[-1])-len(fname))
+                    structs[name][fname]=first[0]+stars
     return structs
 
 #parse C functions

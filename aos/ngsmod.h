@@ -75,9 +75,9 @@ void ngsmod_free(ngsmod_t *ngsmod);
 dcell *ngsmod_mcc(const ngsmod_t *ngsmod, const loc_t *loc, const dmat *amp, const dmat *mcc, const dmat *thetax, const dmat *thetay);
 void ngsmod_dm(dcell **dmc, const ngsmod_t *ngsmod, const loccell *aloc, const dmat *mode, real gain);
 dcell *ngsmod_mode(const ngsmod_t *ngsmod, const loccell *aloc);
-void ngsmod_dot(real *pttr_out, real *pttrcoeff_out, real *ngsmod_out, const ngsmod_t *ngsmod,
+void ngsmod_dot(real pttr_out[3], real pttrcoeff_out[3], real ngsmod_out[8], const ngsmod_t *ngsmod,
 	const loc_t *loc, const dmat *amp, real ipcc, const dmat *imcc, const real *opd, real thetax, real thetay);
-int ngsmod_dot_post(real *pttr_out, real *pttrcoeff_out, real *ngsmod_out, real tot, const real *coeff,
+int ngsmod_dot_post(real pttr_out[3], real pttrcoeff_out[3], real ngsmod_out[8], real tot, const real coeff[6],
 	const ngsmod_t *ngsmod, real ipcc, const dmat *imcc, real thetax, real thetay);
 void ngsmod_opd(dmat *iopd, const loc_t *loc, const ngsmod_t *ngsmod, real thetax, real thetay, const real *mode, real alpha);
 dcell *ngsmod_inv_gm(const dcell *GM, const dspcell *saneai, const lmat *wfsmask, const ngsmod_t *ngsmod, lmat **pMctrl);

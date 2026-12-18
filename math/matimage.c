@@ -268,7 +268,7 @@ void X(corr)(X(mat)** pout, const X(mat)* A, const X(mat)* B){
    @param[out] grad The peak location (x, y) relative to the center of corr (pixel).
    @param[in] corr The correlation map.
 */
-void X(parabolic_peak_3x3)(R* grad, const X(mat)* corr){
+void X(parabolic_peak_3x3)(R grad[2], const X(mat)* corr){
 	R valmax=0;
 	int jy=0, jx=0;
 	//Find Peak location (jx, jy)
@@ -325,7 +325,7 @@ void X(parabolic_peak_3x3)(R* grad, const X(mat)* corr){
    @param[in] mask Optional weighting mask. Can be NULL.
    @return The sum of the included (thresholded or masked) pixels after background removal.
 */
-R X(cog)(R* grad, const X(mat)* im, R offsetx, R offsety, R thres, R bkgrnd, R flux, const X(mat) *mask){
+R X(cog)(R grad[2], const X(mat)* im, R offsetx, R offsety, R thres, R bkgrnd, R flux, const X(mat) *mask){
 	R sum=0, sumx=0, sumy=0;
 	R iI;
 	const R cx=(R)(im->nx-1)*0.5;
@@ -852,7 +852,7 @@ R X(parabolic_peak_1d)(const X(mat)* corr){
    @param[in] corr The 2-d correlation.
    @param[in] nbox Size of the central box to use. Use the full array if not positive or too large.
 */
-void X(parabolic_peak_sum)(R* grad, const X(mat)* corr, int nbox){
+void X(parabolic_peak_sum)(R grad[2], const X(mat)* corr, int nbox){
 	const long nx=NX(corr);
 	const long ny=NY(corr);
 	if(nbox<=0||nbox>nx) nbox=(int)nx;

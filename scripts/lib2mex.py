@@ -36,7 +36,7 @@ LIB2MEX_VERBOSE is set.
 """
 
 from __future__ import print_function
-import sys,os.path
+import sys,os.path,re
 import io
 import glob
 import maos_parse
@@ -160,6 +160,10 @@ def handle_type(argtype):
         c2mx='unknown'
         free_c=''
     return (mx2c, c2mx,free_c)
+def fixed_array(arg):
+    '''(name, n) if arg is a fixed size array of numbers (real x[3]), else None.'''
+    m=re.fullmatch(r'(\w+)\[(\d+)\]', arg[1])
+    return (m.group(1), int(m.group(2))) if m and arg[0] in ('real', 'double', 'float') else None
 funcalls=list() #usage lines for print_usage()
 exported=list() #names of the exported functions
 for funname in funcs: #loop over functions
@@ -167,7 +171,7 @@ for funname in funcs: #loop over functions
     funargs=funcs[funname][1]
     funname2=funcs[funname][2]
     #skip functions with a type that has no Matlab conversion, or without arguments
-    unknown=[a[0] for a in funargs if a[0]!='number' and 'unknown' in handle_type(a[0])[:2]]
+    unknown=[a[0] for a in funargs if a[0]!='number' and not fixed_array(a) and 'unknown' in handle_type(a[0])[:2]]
     if funname in ('rand_new', 'rand_free'): #Matlab makes the random stream from a seed in each call (mx2rand)
         unknown.append('rand_t*')
     if funtype!='void' and (handle_type(funtype)[1]=='unknown' or (len(funcs[funname])>3 and funcs[funname][3] and funtype[-1]=='*')):
@@ -183,6 +187,7 @@ for funname in funcs: #loop over functions
     fundef_free=''
     pointer_output=''
     funout=''
+    fixed_out=set() #fixed size output arrays (passed to C without &)
     if funtype=='void':
         pointer_output_count=0
     else:
@@ -198,6 +203,25 @@ for funname in funcs: #loop over functions
         argname=arg[1]
         if argtype=='number': #literal number: passed to C, not taken from Matlab
             nargs-=1
+            continue
+        fixed=fixed_array(arg)
+        if fixed: #fixed size array of numbers: input if const, otherwise output
+            name, nel=fixed
+            arg[1]=name
+            if len(arg)>2 and arg[2]: #input
+                fundef+=f'    {argtype} {name}[{nel}];\n'
+                fundef+=f'    if(mxGetNumberOfElements(prhs[{count}])!={nel}) mexErrMsgTxt("{name}: expect {nel} numbers.");\n'
+                fundef+=f'    for(int i_=0; i_<{nel}; i_++) {name}[i_]=({argtype})mxGetPr(prhs[{count}])[i_];\n'
+                count=count+1
+            else: #output
+                fundef+=f'    {argtype} {name}[{nel}]={{0}};\n'
+                pointer_output+=f'    plhs[{pointer_output_count}]=mxCreateDoubleMatrix({nel},1,mxREAL);\n'
+                pointer_output+=f'    for(int i_=0; i_<{nel}; i_++) mxGetPr(plhs[{pointer_output_count}])[i_]={name}[i_];\n'
+                funout+=name+','
+                pointer_output_count+=1
+                nargs-=1
+                arg[1]='&'+name #not a Matlab input (see funcall below)
+                fixed_out.add(name) #the C call takes the array, not its address
             continue
         mx2c, c2mx, free_c=handle_type(argtype)
         if mx2c=='unknown':
@@ -222,6 +246,8 @@ for funname in funcs: #loop over functions
         fundef+='    '+funtype+' '+funname+'_out='+funname2+"("
     for arg in funargs:
         argname=arg[1]
+        if argname[0]=='&' and argname[1:] in fixed_out:
+            argname=argname[1:]
         fundef+=argname+","
     fundef=fundef[0:-1]+');\n'
     mx2c, c2mx, free_c=handle_type(funtype)

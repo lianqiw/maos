@@ -128,6 +128,11 @@ aotype2py={
     'uint64_t':('c_ulonglong',0),
     'void':('',0),
 }
+#Functions with a loc_t* that is not const which do not change its coordinates: they keep a
+#reference to the grid (a copy kept alive with the result is fine) or change only the map or
+#stat of the C object.
+LOC_KEEP={'pywfs_new', 'pywfs_simu', 'locfft_new', 'loc_create_stat_do', 'loc_free_map', 'loc_free_stat'}
+funname_cur='' #the function being wrapped (for LOC_KEEP)
 #process variable type
 def handle_type(argtype, argname, leading, isconst=False):
     """Map one C function argument to Python wrapper code.
@@ -135,8 +140,10 @@ def handle_type(argtype, argname, leading, isconst=False):
     Parameters:
         argtype: C type as returned by maos_parse.parse_func (e.g. "dmat*").
         argname: argument name, possibly with a "[n]" array suffix.
-        leading: true if all preceding arguments were outputs. A real* or
-            double* argument is then taken as a scalar output.
+        leading: true if all preceding arguments were outputs. A real*,
+            double*, or float* argument that is not const is then taken as a
+            scalar output. An array of fixed size (real name[n]) is an output
+            of n numbers, or an input of n numbers if it is const.
         isconst: the argument is declared const. An array argument that is
             not const may be modified by C: it is converted to a variable
             before the call and written back to the Python array after the
@@ -155,11 +162,13 @@ def handle_type(argtype, argname, leading, isconst=False):
         If the type is not supported, every element (or py2c/argname) is
         'Unknown', which makes the caller skip the function.
     """
-    if argname.count('[')>0 and argname[-1]==']' and (argtype=='real' or argtype=='double'):
+    if argname.count('[')>0 and argname[-1]==']' and argtype in ('real', 'double', 'float'):
         nel=argname[argname.find('[')+1:-1]
-        if nel.isdigit(): #fixed size array is output
+        if nel.isdigit(): #fixed size array: input if const, otherwise output
             argname=argname[:argname.find('[')]
-            ctype='c_real' if argtype=='real' else 'c_double'
+            ctype={'real':'c_real', 'double':'c_double', 'float':'c_float'}[argtype]
+            if isconst:
+                return (f'py2fixed({argname},{ctype},{nel})', None, '', '', '', '')
             return (argname, None, '', f'    {argname}=({ctype}*{nel})()\n', f'np.array({argname})', '')
     if argtype=='anyarray':
         argtype='cell*'
@@ -172,7 +181,7 @@ def handle_type(argtype, argname, leading, isconst=False):
         isout=1
         isref=1
         argtype=argtype[:-2]
-    elif (argtype=='real*' or  argtype=='double*') and leading: #leading scalar pointers are output
+    elif argtype in ('real*', 'double*', 'float*') and leading and not isconst: #leading scalar pointers are output
         isout=2
         isref=1
         argtype=argtype[:-1]
@@ -186,7 +195,9 @@ def handle_type(argtype, argname, leading, isconst=False):
 
     if argtype=='loccell' and isref and not isout: #grids
         return (f'py2loccellref({argname})', None, '', '', '', '')
+    iscell=''
     if argtype[-4:]=='cell': #a typed cell (dcell, dccell, lcell, dspcell, ...) gives the type of its elements
+        iscell=',iscell=1' #an array or a list of arrays is a cell of them (as_cell())
         elem=argtype[:-4]
         while len(elem)>1 and elem[-1]=='c': #nested cell: dccell, cccell
             elem=elem[:-1]
@@ -209,7 +220,12 @@ def handle_type(argtype, argname, leading, isconst=False):
             #py2c='pointer(dict_to_struct('+argname+', struct='+argtype+'))'
             py2c=argname
             if isref: #pointer to struct
-                prep_in=f'    if isinstance({argname}, dict): {argname}=pointer(dict_to_struct({argname}, struct={argtype})) \n'
+                if isconst:
+                    prep_in=f'    if isinstance({argname}, dict): {argname}=pointer(dict_to_struct({argname}, struct={argtype})) \n'
+                else: #C may change the arrays of a dict: write back the converted ones
+                    prep_in=(f'    {argname}_s=dict_to_struct({argname}, struct={argtype}) if isinstance({argname}, dict) else None\n'
+                             f'    if {argname}_s is not None: {argname}=pointer({argname}_s)\n')
+                    post_call=f'    writeback_struct({argname}_s)\n'
             else: #struct passed by value
                 prep_in=f'    if isinstance({argname}, dict): {argname}=dict_to_struct({argname}, struct={argtype}) \n'
         else:
@@ -220,30 +236,35 @@ def handle_type(argtype, argname, leading, isconst=False):
         
     elif pytype=='cell':#arbitrary array
         if isref and not isout and not isconst: #C may modify it: write back to a converted copy
-            prep_in=f'    {argname}_c=py2cell({argname},{tid})\n'
+            prep_in=f'    {argname}_c=py2cell({argname},{tid},1{iscell})\n'
             py2c=f'py2ref({argname}_c)'
             post_call=f'    writeback({argname}_c)\n'
         elif isref and isout:
             py2c='py2cellref({},{})'.format(argname, tid)
         elif isref: #input: a C object (ctypes pointer, e.g., a struct field) is passed as is
-            py2c='py2cellin({},{})'.format(argname, tid)
+            py2c='py2cellin({},{}{})'.format(argname, tid, iscell)
         else:
-            py2c='py2cell({},{})'.format(argname, tid)
+            py2c='py2cell({},{}{})'.format(argname, tid, iscell)
     else:
         py2c=pytype+'('+argname+')'
         if isref: #pointer input
             if pytype=='loc' and isout==1: #loc_t** output: C sets the pointer
                 py2c='byref('+argname+')'
             elif pytype=='loc': #None is NULL
-                py2c='py2locref('+argname+')'
+                #C may change the coordinates of a loc_t* that is not const: no copy (the
+                #functions that only keep a reference to the grid take a copy)
+                inout=not isconst and funname_cur not in LOC_KEEP
+                py2c='py2locref('+argname+(', 1)' if inout else ')')
             elif pytype in ('c_double', 'c_float', 'c_real') and isout: #scalar output
                 py2c='byref('+argname+')'
-            elif pytype in ('c_double', 'c_float', 'c_real'): #array input, in the type of the library (c_real: float with --disable-double)
+            elif pytype in ('c_double', 'c_float', 'c_real') and isconst: #array input, in the type of the library (c_real: float with --disable-double)
                 py2c='np.ascontiguousarray({},dtype={}).ctypes.data_as(c_void_p)'.format(argname, pytype)
+            elif pytype in ('c_double', 'c_float', 'c_real'): #array that C may modify: used without a copy
+                py2c='py2ptrinout({},{})'.format(argname, pytype)
             elif pytype=='c_char':
                 py2c='py2charp('+argname+')' #None is NULL
-            elif pytype=='': #void*: a C object or the data of a numpy array
-                py2c='py2voidp('+argname+')'
+            elif pytype=='': #void*: a C object or the data of a numpy array (used without a copy if C may modify it)
+                py2c='py2voidp('+argname+(')' if isconst else ', 1)')
             else:
                 py2c=argname+'.ctypes.data_as(c_void_p)'
 
@@ -313,7 +334,9 @@ def handle_output(funtype, funname):
 strdef={} #definition of structs
 funcalls=list() #(name, code) of each wrapper
 pyargs={} #Python argument names of each wrapper
+constargs={} #C function name: positions of its const array arguments
 for funname in funcs: #loop over functions
+    funname_cur=funname
     funtype=funcs[funname][0]  #function return type
     funargs=funcs[funname][1]  #Function arguments
     funname2=funcs[funname][2] #C function name
@@ -338,7 +361,10 @@ for funname in funcs: #loop over functions
         argout=''
 
     leading=1 #only output arguments so far
-    for arg in funargs: #loop over the arguments
+    const_pos=[] #positions of the const array arguments in the C call (checked by AOLIB_STRICT)
+    docin=[]  #(Python name, direction) of the arguments, for the docstring
+    docout=['the return value'] if funtype!='void' else [] #what the Python function returns
+    for ipos, arg in enumerate(funargs): #loop over the arguments
         argtype=arg[0]
         argname=arg[1]
 
@@ -353,6 +379,16 @@ for funname in funcs: #loop over functions
         else: #variables
             py2c, prep_type, prep_in, prep_out, pyarg_out, post_call=handle_type(argtype, argname, leading, len(arg)>2 and arg[2])
             postcall+=post_call
+            if len(arg)>2 and arg[2] and ('py2cell' in py2c or 'py2loc' in py2c):
+                const_pos.append(ipos)
+            pyname=argname.split('[')[0]
+            if pyarg_out:
+                docout.append(pyname)
+            if not prep_out or len(funargs)==1:
+                conv=py2c+(prep_in or '') #the conversion of the argument
+                inout=not (len(arg)>2 and arg[2]) and ('py2ptrinout(' in conv or 'writeback(' in (post_call or '') or (', 1)' in conv and any(
+                    s in conv for s in ('py2cell(', 'py2locref(', 'py2voidp('))))
+                docin.append((pyname, 'in/out: C may change it in place' if inout else 'in'))
             if not prep_out:
                 leading=0
             argin+=py2c+',' #input argument to C function
@@ -365,7 +401,7 @@ for funname in funcs: #loop over functions
             if pyarg_out:
                 pyargout+=pyarg_out+','
             if not prep_out or len(funargs)==1: #when only 1 argument, assume is also input for Python function
-                pyargin+=argname+','#python function input argument
+                pyargin+=argname.split('[')[0]+','#python function input argument (without the size of a fixed array)
     if verbose:
         print(funname, pyargin)
     if len(pyargin)>0 and pyargin[-1]==',':
@@ -383,7 +419,12 @@ for funname in funcs: #loop over functions
         fundef+=(arg[1] if arg[0]=='number' else ('const ' if len(arg)>2 and arg[2] else '')+arg[0]+' '+arg[1])+', '
     if len(funargs)>0:
         fundef=fundef[:-2]
-    fundef+=');"""'
+    fundef+=');'
+    if docin:
+        fundef+='\n\n    Args: '+'; '.join(f'{n} ({d})' for n, d in docin)
+    if docout:
+        fundef+='\n    Returns: '+', '.join(docout)
+    fundef+='"""'
     if funtype!='void':
         fundef+='\n'+fun_rtn          #C function return type
     if len(prepin)>0:
@@ -412,6 +453,8 @@ for funname in funcs: #loop over functions
         print('skip', funname)
     else:
         funcalls.append((funname, fundef))
+        if const_pos:
+            constargs[funname2]=const_pos
         pyargs[funname]=[a for a in pyargin.split(',') if a]
 
 #Generic names of the math routines: the type of the key argument selects the routine.
@@ -427,28 +470,46 @@ for gname, g in generic.items():
     pygeneric[gname]={'types':types, 'pos':args.index(key) if key else None, 'key':key}
 
 #The code of the module after the wrappers: compiles a wrapper when it is first used, and
-#makes the generic names.
+#makes the generic names. The routines of a generic name are not public: the generic
+#name selects the one for the type of the data, so no data is converted because the
+#name and the type differ.
 RUNTIME='''
+import os as _os
+if _os.environ.get('AOLIB_STRICT', '0') not in ('', '0'):
+    strict_lib(_const_args) #check that const array arguments are not changed by C
+_typed={c:g for g, info in _generic.items() for c in info['types'].values()}
+_private={}
+def _wrapper(name):
+    """The wrapper of name, compiled when it is first used (typed routines in _private)."""
+    if name in _typed:
+        if name not in _private:
+            ns={}
+            exec(_src[name], globals(), ns)
+            _private[name]=ns[name]
+        return _private[name]
+    return __getattr__(name)
 def __getattr__(name):
     """Compile the wrapper of name when it is first used."""
+    if name in _typed:
+        raise AttributeError(f"{name} is not public: use {_typed[name]}, which calls the routine for the type of the data")
     if name in _src:
         exec(_src[name], globals())
         return globals()[name]
     if name in _generic:
-        fun=generic_function(name, _generic[name], __getattr__)
+        fun=generic_function(name, _generic[name], _wrapper)
         globals()[name]=fun
         return fun
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 def __dir__():
-    return sorted(set(globals())|set(_src)|set(_generic))
-__all__=sorted(set(_src)|set(_generic)|{k for k in globals() if not k.startswith('_')})
+    return sorted((set(globals())|set(_src)|set(_generic))-set(_typed))
+__all__=sorted((set(_src)|set(_generic)|{k for k in globals() if not k.startswith('_')})-set(_typed))
 '''
 with open(fnout, 'w', encoding='utf-8', newline='\n') as fpout:
     print("#!/usr/bin/env python3", file=fpout)
     print("\n#Do not modify! This file is automatically generated by lib2py.py.", file=fpout)
     print('"""Python bindings of aolib.so: the functions of MAOS aos/ and the math routines of math/.\n\n'
           'Each C function is a Python function of the same name, compiled when it is first used.\n'
-          'The type generic math routines are also available without the type prefix (e.g., pinv\n'
+          'The type generic math routines are available only without the type prefix (e.g., pinv\n'
           'for dpinv, spinv, cpinv, zpinv), which calls the routine for the type of its data.\n"""', file=fpout)
     print("from interface import *", file=fpout)
     #a struct embedded by value in another (e.g., the cfg of an object) is made first
@@ -471,4 +532,5 @@ with open(fnout, 'w', encoding='utf-8', newline='\n') as fpout:
         print('    '+repr(name)+':'+repr(fundef)+',', file=fpout)
     print('}', file=fpout)
     print('_generic='+repr(pygeneric), file=fpout)
+    print('_const_args='+repr(constargs), file=fpout)
     print(RUNTIME, end='', file=fpout)

@@ -307,7 +307,7 @@ void muv_direct_diag_prep(muv_t* A, real svd){
    @param[in] A The muv_t struct prepared by muv_direct_prep().
    @param[in] xin The input.
 */
-void muv_direct_solve_mat(dmat** xout, const muv_t* A, dmat* xin){
+void muv_direct_solve_mat(dmat** xout, const muv_t* A, const dmat* xin){
 	if(xin->id!=M_REAL){
 		error("xin is invalid\n");
 	}
@@ -368,7 +368,7 @@ void* muv_direct_spsolve(const muv_t* A, const dsp* xin){
    @param[in] xin The input. Nothing is done if NULL.
    @param[in] ib The diagonal block index.
 */
-void muv_direct_diag_solve(dmat** xout, const muv_t* A, dmat* xin, int ib){
+void muv_direct_diag_solve(dmat** xout, const muv_t* A, const dmat* xin, int ib){
 	if(!xin) return;
 	dmat* dotpt=NULL;
 	if(A->UpB&&A->VpB){

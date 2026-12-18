@@ -27,7 +27,7 @@ typedef struct T_VALID{
  Wrap the data to genotf to have multi-thread capability.*/
 typedef struct GENOTF_T{
 	ccell* otf;
-	loc_t* loc;     /**<the common aperture grid*/
+	const loc_t* loc;     /**<the common aperture grid*/
 	const dmat* amp;    /**<The amplitude map of all the (sub)apertures*/
 	const dmat* opdbias;/**<The static OPD bias. */
 	const dmat* area;   /**<area of a (sub)aperture*/
@@ -59,7 +59,7 @@ typedef struct GENOTF_T{
    @param[in] pval Pairs of overlapping points for each OTF separation, from gen_pval().
 */
 static void genotf_do(cmat** otf, long pttr, long npsfx, long npsfy,
-	loc_t* loc, const real* amp, const real* opdbias, real wvl,
+	const loc_t* loc, const real* amp, const real* opdbias, real wvl,
 	const dmat* B, const T_VALID* pval){
 		/*real ampmean=dvecsum(amp, loc->nloc)/loc->nloc;
 		if(ampmean<0.1){
@@ -133,7 +133,7 @@ static void *genotf_wrap(thread_t* info){
 	GENOTF_T* data=(GENOTF_T*)info->data;
 	const long nsa=data->nsa;
 	ccell* otf=data->otf;
-	loc_t* loc=data->loc;
+	const loc_t* loc=data->loc;
 	const long nxsa=loc->nloc;
 	const real wvl=data->wvl;
 	const dmat* area=data->area;
@@ -180,7 +180,7 @@ static void *genotf_wrap(thread_t* info){
    @param[in] loc The aperture grid. Its map is created if not yet.
    @return Newly allocated array of npsfx*npsfy T_VALID. The caller frees pval[0].loc and then the array.
 */
-static T_VALID* gen_pval(long npsfx, long npsfy, loc_t* loc){
+static T_VALID* gen_pval(long npsfx, long npsfy, const loc_t* loc){
 	const long nloc=loc->nloc;
 	const real* locx=loc->locx;
 	const real* locy=loc->locy;
@@ -270,7 +270,7 @@ static dmat* loc_sep(const loc_t* loc){
    @param[in] nsa Number of (sub)apertures
    @param[in] pttr Remove piston/tip/tilt
 */
-void genotf(ccell** potf, loc_t* loc, const dmat* amp, const dmat* opdbias, const dmat* area, real thres, real wvl,
+void genotf(ccell** potf, const loc_t* loc, const dmat* amp, const dmat* opdbias, const dmat* area, real thres, real wvl,
 	const dmat* cov, real r0, real l0, long npsfx, long npsfy, long nsa, long pttr){
 	if(amp&&loc->nloc*nsa!=NX(amp)*NY(amp)){
 		error("loc and amp mismatch. loc->nloc=%ld, amp is %ldx%ld, nsa=%ld\n", loc->nloc, NX(amp), NY(amp), nsa);
@@ -346,7 +346,7 @@ void genotf(ccell** potf, loc_t* loc, const dmat* amp, const dmat* opdbias, cons
    @param[in] norm 1: average to compute the covariance. 0: sum to compute approximate PSD.
    @return Newly allocated 2-d covariance with the peak at the center. The caller frees it.
 */
-dmat* mk2dcov(loc_t* loc, const dmat* amp, real ampthres, const dmat* cov, int norm){
+dmat* mk2dcov(const loc_t* loc, const dmat* amp, real ampthres, const dmat* cov, int norm){
 	if(loc->nloc!=NX(cov)||loc->nloc!=NY(cov)){
 		error("loc and cov does not match. loc->nloc=%ld, cov is %ldx%ld\n", loc->nloc, NX(cov), NY(cov));
 	}

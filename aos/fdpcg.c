@@ -80,7 +80,7 @@ typedef struct fdpcg_work_t{
    @return Newly allocated Fourier domain convolution operator of the selection function. The caller frees it.
 */
 csp*
-fdpcg_saselect(long nx, long ny, real dx, const loc_t* saloc, real* saa){
+fdpcg_saselect(long nx, long ny, real dx, const loc_t* saloc, const real* saa){
 	const long threas=1;
 	cmat* xsel=cnew(nx, ny);
 	//cfft2plan(xsel,-1);
@@ -291,7 +291,7 @@ fdpcg_g(cmat** gx, cmat** gy, long nx, long ny, real dx, real dsa){
    @return Newly allocated transpose of the Fourier domain propagation operator. The caller frees it.
 */
 csp*
-fdpcg_prop_trans(long nps, long nxp, long nyp, long* nx, long* ny, real dx, real* dispx, real* dispy){
+fdpcg_prop_trans(long nps, long nxp, long nyp, const long* nx, const long* ny, real dx, const real* dispx, const real* dispy){
 	long nx2[nps], nx3[nps];
 	long ny2[nps], ny3[nps];
 	long noff[nps];
@@ -388,7 +388,7 @@ fdpcg_prop_trans(long nps, long nxp, long nyp, long* nx, long* ny, real dx, real
    @param[in] save Save the intermediate matrices to files fdpcg_*.
    @return Newly allocated matrix. The caller frees it.
 */
-csp* fdpcg_mhat(long nps, long* nx, long* ny, long nxp, long nyp, real dxp, const loc_t* saloc, real* saa, const cmat* invpsd, long nwfs, const dmat* dispx, const dmat* dispy, const real* neai, const long* iwfs, int save){
+csp* fdpcg_mhat(long nps, const long* nx, const long* ny, long nxp, long nyp, real dxp, const loc_t* saloc, const real* saa, const cmat* invpsd, long nwfs, const dmat* dispx, const dmat* dispy, const real* neai, const long* iwfs, int save){
 	long nxtot=0;
 	for(long ips=0; ips<nps; ips++){
 		nxtot+=nx[ips]*ny[ips];
@@ -434,7 +434,7 @@ csp* fdpcg_mhat(long nps, long* nx, long* ny, long nxp, long nyp, real dxp, cons
 	csp **terms=mycalloc(nwfs, csp*);
 OMP_FOR(nwfs)
 	for(int jwfs=0; jwfs<nwfs; jwfs++){
-		csp* propxt=fdpcg_prop_trans(nps, nxp, nyp, nx, ny, dxp, (real*)PCOL(dispx, jwfs), (real*)PCOL(dispy, jwfs));
+		csp* propxt=fdpcg_prop_trans(nps, nxp, nyp, nx, ny, dxp, PCOL(dispx, jwfs), PCOL(dispy, jwfs));
 		if(save){
 			writebin(propxt, "fdpcg_prop_trans_wfs%ld", iwfs?iwfs[jwfs]:(long)jwfs);
 		}
@@ -462,7 +462,7 @@ OMP_FOR(nwfs)
    matrix is permuted to block diagonal form and each block is inverted with
    truncated SVD.
 
-   @param[in] Mhat The matrix from fdpcg_mhat(). It is freed.
+   @param[in] Mhat0 The matrix from fdpcg_mhat(). Not modified (the caller frees it).
    @param[in] nps Number of layers.
    @param[in] nx Grid size along x of each layer.
    @param[in] ny Grid size along y of each layer.
@@ -473,7 +473,8 @@ OMP_FOR(nwfs)
    @param[in] save Save the intermediate matrices to files fdpcg_*.
    @return Newly allocated preconditioner data. Free with fdpcg_free().
 */
-fdpcg_t* fdpcg_new(csp* Mhat, long nps, const long* nx, const long* ny, const real* os, int half, loccell* xloc, int square, int save){
+fdpcg_t* fdpcg_new(const csp* Mhat0, long nps, const long* nx, const long* ny, const real* os, int half, loccell* xloc, int square, int save){
+	csp* Mhat=cspdup(Mhat0);//scaled and permuted below
 	long nxtot=0;
 	int os0=os[0];
 	int needscale=0;

@@ -64,11 +64,10 @@ void FRACTAL(dmat* p0, real dx, real r0, real L0, long ninit){
 	vkcov_t* node=vkcov_calc(r0, L0, dx, nx, ninit);
 	dmat* cov=node->cov;
 	UNLOCK(mutex_cov);
-	dmat* pcov=cov;
 	const long nx1=nx-1;
 	const long ny1=ny-1;
 	const long norder=ilog2(step0);
-	const double c0=P(pcov, 0, 0);
+	const double c0=P(cov, 0, 0);
 #if FORWARD == 1
 	{
 		dmat* pi=dnew(ninit, ninit);
@@ -87,10 +86,9 @@ void FRACTAL(dmat* p0, real dx, real r0, real L0, long ninit){
 #endif
 	/*reshape to square. */
 		reshape(qi, ninit, ninit);
-		dmat* pqi=qi;
 		for(long iy=0; iy<ninit;iy++){
 			for(long ix=0; ix<ninit; ix++){
-				P(p0, ix*step0, iy*step0)=P(pqi, ix, iy);
+				P(p0, ix*step0, iy*step0)=P(qi, ix, iy);
 			}
 		}
 		dfree(pi);
@@ -133,10 +131,10 @@ void FRACTAL(dmat* p0, real dx, real r0, real L0, long ninit){
 		  (c0/d)^2 of precision when computed from the covariance directly and
 		  makes them negative in single precision. Products like c0*d*d also
 		  underflow in float.*/
-		const double d1=c0-P(pcov, 0, order);
-		const double d2=c0-P(pcov, 1, order);
-		const double d3=c0-P(pcov, 0, order+1);
-		const double d4=c0-P(pcov, 1, order+1);
+		const double d1=c0-P(cov, 0, order);
+		const double d2=c0-P(cov, 1, order);
+		const double d3=c0-P(cov, 0, order+1);
+		const double d4=c0-P(cov, 1, order+1);
 		const double c1=c0-d1;
 		const double c2=c0-d2;
 		/*for case 1: square case */
@@ -233,10 +231,9 @@ void FRACTAL(dmat* p0, real dx, real r0, real L0, long ninit){
 #if FORWARD == 0
 	{
 		dmat* pi=dnew(ninit, ninit);
-		dmat* ppi=pi;
 		for(long iy=0; iy<ninit;iy++){
 			for(long ix=0; ix<ninit; ix++){
-				P(ppi, ix, iy)=P(p0, ix*step0, iy*step0);
+				P(pi, ix, iy)=P(p0, ix*step0, iy*step0);
 			}
 		}
 		/*reshape pi; */
@@ -249,10 +246,9 @@ void FRACTAL(dmat* p0, real dx, real r0, real L0, long ninit){
 #endif
 		/*reshape to square. */
 		reshape(qi, ninit, ninit);
-		dmat* pqi=qi;
 		for(long iy=0; iy<ninit;iy++){
 			for(long ix=0; ix<ninit; ix++){
-				P(p0, ix*step0, iy*step0)=P(pqi, ix, iy);
+				P(p0, ix*step0, iy*step0)=P(qi, ix, iy);
 			}
 		}
 		dfree(pi);

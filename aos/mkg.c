@@ -127,7 +127,7 @@ typedef struct{
    @param[in] do_partial 1: use points that are outside of but close to a subaperture. 0: do not use.
    @return Newly allocated sparse matrix; the caller frees it.
 */
-dsp* mkgt(loc_t* xloc, loc_t* ploc, dmat* pamp, const loc_t* saloc, const dmat *saa, real saat, real scale, real dispx, real dispy,
+dsp* mkgt(const loc_t* xloc, const loc_t* ploc, const dmat* pamp, const loc_t* saloc, const dmat *saa, real saat, real scale, real dispx, real dispy,
 	int do_partial){
 /*
 
@@ -141,7 +141,8 @@ dsp* mkgt(loc_t* xloc, loc_t* ploc, dmat* pamp, const loc_t* saloc, const dmat *
   1: origin (lower left corner),
   0: center.
 */
-	real* ampcopy;
+	real* ampbuf=NULL;/*modified copy of the amplitude, if needed*/
+	const real* ampcopy;
 	real dsa2;
 	real scx, scy;
 	real weight[2];
@@ -219,7 +220,7 @@ dsp* mkgt(loc_t* xloc, loc_t* ploc, dmat* pamp, const loc_t* saloc, const dmat *
 	int valid=1;
 	int iw;
 	long iphi;
-	real* amp=pamp?P(pamp):0;
+	const real* amp=pamp?P(pamp):0;
 	if(!same&&amp){
 		/*
 		Copy and modify amplitude map to fix boundry
@@ -227,8 +228,8 @@ dsp* mkgt(loc_t* xloc, loc_t* ploc, dmat* pamp, const loc_t* saloc, const dmat *
 		generally applies to the case that XLOC is smaller
 		than PLOC.
 		*/
-		ampcopy=mymalloc(ploc->nloc, real);
-		memcpy(ampcopy, amp, sizeof(real)*ploc->nloc);
+		ampcopy=ampbuf=mymalloc(ploc->nloc, real);
+		memcpy(ampbuf, amp, sizeof(real)*ploc->nloc);
 		for(ipix=0; ipix<ploc->nloc; ipix++){
 			plocx=ploc->locx[ipix]*dx2+dispx;
 			plocy=ploc->locy[ipix]*dx2+dispy;
@@ -241,7 +242,7 @@ dsp* mkgt(loc_t* xloc, loc_t* ploc, dmat* pamp, const loc_t* saloc, const dmat *
 			ADDWT(1+nplocx, dplocx, nplocy, 1-dplocy);
 			ADDWT(nplocx, 1-dplocx, 1+nplocy, dplocy);
 			ADDWT(1+nplocx, dplocx, 1+nplocy, dplocy);
-			ampcopy[ipix]*=wtsum;
+			ampbuf[ipix]*=wtsum;
 		}
 	} else{
 		ampcopy=amp;
@@ -466,8 +467,7 @@ dsp* mkgt(loc_t* xloc, loc_t* ploc, dmat* pamp, const loc_t* saloc, const dmat *
 		pp[iw][nsa]=count[iw];
 		dspsetnzmax(GS0t[iw], count[iw]);
 	}
-	if(ampcopy!=amp)
-		free(ampcopy);
+	free(ampbuf);
 		/*concatenate x and y gradient operators together. */
 	dsp* GS0=dspcat(GS0t[0], GS0t[1], 1);
 	dspfree(GS0t[0]); GS0t[0]=NULL;
@@ -493,7 +493,7 @@ dsp* mkgt(loc_t* xloc, loc_t* ploc, dmat* pamp, const loc_t* saloc, const dmat *
    @param[in] do_partial 1: use points that are outside of but close to a subaperture. 0: do not use.
    @return Newly allocated sparse matrix; the caller frees it.
 */
-dsp* mkg(loc_t* xloc, loc_t* ploc, dmat* amp, const loc_t* saloc, const dmat *saa, real saat,
+dsp* mkg(const loc_t* xloc, const loc_t* ploc, const dmat* amp, const loc_t* saloc, const dmat *saa, real saat,
 	real scale, real dispx, real dispy, int do_partial){
 	dsp* GS0T=mkgt(xloc, ploc, amp, saloc, saa, saat, scale, dispx, dispy, do_partial);
 	dsp* GS0=dsptrans(GS0T);

@@ -226,7 +226,6 @@ static lmat* zernike_index(int nr){
 dmat* zernike_cov_kolmogorov(int nr){
 	int nmod=(nr+1)*(nr+2)/2;
 	dmat* res=dnew(nmod, nmod);
-	dmat* pres=res;
 	lmat* zind=zernike_index(nr);
 	for(int ir=0; ir<=nr; ir++){
 		for(int im=0; im<=ir; im++){
@@ -259,15 +258,15 @@ dmat* zernike_cov_kolmogorov(int nr){
 					*(tgamma(14./3.)*tgamma((ir+jr-5./3.)*0.5))
 					/(tgamma((ir-jr+17./3.)*0.5)*tgamma((jr-ir+17./3.)*0.5)*tgamma((ir+jr+23./3.)*0.5));
 				if(im==0){
-					P(pres, ict0, jct0)=P(pres, jct0, ict0)=tmp;
+					P(res, ict0, jct0)=P(res, jct0, ict0)=tmp;
 				} else{
-					P(pres, jctc, ictc)=P(pres, ictc, jctc)=tmp;
-					P(pres, jcts, icts)=P(pres, icts, jcts)=tmp;
+					P(res, jctc, ictc)=P(res, ictc, jctc)=tmp;
+					P(res, jcts, icts)=P(res, icts, jcts)=tmp;
 				}
 			}
 		}
 	}
-	//P(pres,0,0)=0; //piston covariance
+	//P(res,0,0)=0; //piston covariance
 	lfree(zind);
 	return res;
 }

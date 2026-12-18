@@ -112,12 +112,17 @@ Ai=aos.pinv(np.random.rand(40, 30), None)   # pseudo inverse, (30, 40)
 - **Cell arrays** (`dcell`, ...) are numpy object arrays of arrays. Make them
   with `np.empty(n, dtype=object)` and assign the elements:
   `np.array([a, b], dtype=object)` gives a 3-d array of numbers when `a` and
-  `b` have the same shape.
+  `b` have the same shape. For an argument of a typed cell (`dcell*`,
+  `lcell*`, ...), a list of arrays is a cell of them (even of the same shape)
+  and a single array of at most 2 dimensions a cell of one element.
 - **Coordinates** (`loc_t`) are `(2, n)` arrays (x, then y, in meter). A list of
   them is a `loccell`.
-- **Type selection.** A math routine exists for each type (`dpinv`, `spinv`,
-  `cpinv`, `zpinv`) and without the prefix (`pinv`), which selects it by the
-  dtype of the data (float64, float32, complex128, complex64, int64, int32).
+- **Type selection.** A math routine that exists for several types (`dpinv`,
+  `spinv`, `cpinv`, `zpinv` in C) is called without the prefix (`pinv`), which
+  selects it by the dtype of the data (float64, float32, complex128, complex64,
+  int64, int32), so the data is not converted; float32 data uses the double
+  routine (converted) only when there is no float one. The typed names are not
+  available in Python (`aos.dpinv` raises `AttributeError`).
 - **NULL.** Pass `None` for an optional pointer argument (arrays, `loc_t*`,
   structs, strings: `const char*` takes a `str`).
 - **Outputs.** A C output argument (`dmat **out`) is returned instead; several
@@ -126,7 +131,24 @@ Ai=aos.pinv(np.random.rand(40, 30), None)   # pseudo inverse, (30, 40)
   it.
 - **In place.** A non-const array argument that is modified by C is copied
   back if it had to be converted (dtype or memory order), so in place routines
-  work on any array.
+  work on any array (and the elements of a list of arrays, a cell). Where the
+  change cannot be copied back, the call fails instead of losing it: an array
+  that is not writable and that C changed (`ValueError`), a number or a list of
+  numbers (`TypeError`), and, for a non-const `real*`, `void*`, or `loc_t*`
+  (coordinates that C may change), an array that is not C contiguous,
+  writable, and of the type of the library (`TypeError`), and a sparse matrix
+  (`TypeError`: its structure cannot be passed back to scipy). The arrays of a
+  `dict` given for a struct that is not `const` are written back the same way.
+  The docstring of each function (`help(aos.loc_add_ptt)`) shows its C
+  declaration, which arguments C may change in place, and what it returns.
+- **Checking `const`.** With the environment variable `AOLIB_STRICT=1` (set by
+  `make check` for the Python tests), every call checks that C did not change
+  the arrays it takes as `const`, including the elements of a `const` cell,
+  which the C compiler does not protect (`ValueError` otherwise). It copies the
+  inputs at each call, so it is for testing.
+- **Fixed size arrays.** A C argument `real x[n]` is an output returned as an
+  array of `n` numbers (e.g., `sum, grad=aos.cog(img, ...)`), or an input of
+  `n` numbers if it is `const`.
 - **Structs.** A struct of numbers, pointers, and embedded structs (e.g., the
   `*_cfg_t` configuration structs) can be given as a `dict` with its field
   names; the missing fields are zero (or NULL):

@@ -586,7 +586,7 @@ dmat* turbpsd(long nx, long ny, real dx, real r0, real L0, real slope, real powe
    @param[in] wt Layer weights. Layers with weight below 0.01 are ignored.
    @return Isoplanatic angle (radian).
 */
-real turb_theta0(real r0, int nps, real* ht, real* wt){
+real turb_theta0(real r0, int nps, const real* ht, const real* wt){
 	real wh=0;
 	for(int ips=0; ips<nps; ips++){
 		if(wt[ips]>0.01){//only account for positive and significant layers, slodar may give negative results.
@@ -604,7 +604,7 @@ real turb_theta0(real r0, int nps, real* ht, real* wt){
    @param[in] wt Layer weights.
    @return Greenwood frequency (Hz).
 */
-real turb_greenwood(real r0, int nps, real* ws, real* wt){
+real turb_greenwood(real r0, int nps, const real* ws, const real* wt){
 	real wv=0;
 	for(int ips=0; ips<nps; ips++){
 		wv+=pow(fabs(ws[ips]), 5./3.)*wt[ips];
@@ -625,7 +625,7 @@ real turb_greenwood(real r0, int nps, real* ws, real* wt){
    @return Generalized isoplanatic angle (radian). It is the isoplanatic angle
    of a single DM if hc1 equals hc2.
 */
-real turb_theta2(real r0, int nps, real* ht, real* wt, real hc1, real hc2){
+real turb_theta2(real r0, int nps, const real* ht, const real* wt, real hc1, real hc2){
 	real wh=0;
 	real hh=pow(fabs(hc2-hc1), 5./3.);//symmetric in hc1 and hc2
 	for(int ips=0; ips<nps; ips++){
