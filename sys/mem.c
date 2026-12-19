@@ -27,6 +27,7 @@
 #include <sys/stat.h>
 #include <sys/time.h> //setitimer
 #include <errno.h>
+#include <fcntl.h>
 #include <dlfcn.h>
 /**indicate that signal is caught.*/
 int signal_caught=0;
@@ -84,13 +85,17 @@ static size_t memalloc=0, memfree=0;
 typedef struct{
 	void *p;
 	size_t size;
+}memkey_t;
+/**Call location of an allocation, at the same index as in memkey_all.*/
+typedef struct{
 	int nfunc;
 	union{
 		char funtrace[funtrace_len];//new way of recording initial call location (not yet used)
 		void *func[DT];
 	};
-}memkey_t;
+}memtrace_t;
 memkey_t *memkey_all=NULL;
+memtrace_t *memtrace_all=NULL;//only with MEM_DEBUG=1
 unsigned int memkey_len=0; //should be all 1 at lower bits
 unsigned int memkey_thres =0;
 unsigned int memkey_maxadd=0;
@@ -100,7 +105,10 @@ unsigned int memkey_notfound=0;
    Enable or disable MEM_DEBUG. Prints the outstanding allocations if it was
    already enabled.
 
-   @param[in] enabled Nonzero to allocate the memory key table and enable MEM_DEBUG; zero to free it and disable.
+   @param[in] enabled 1: record the address, size, and call location
+   (backtrace or funtrace) of each allocation; 2: record only the address and
+   size, which is faster and uses less memory; 0: free the tables and
+   disable.
 */
 static void memkey_init(int enabled){
 	if(memkey_len){
@@ -112,10 +120,15 @@ static void memkey_init(int enabled){
 		memfree=0;
 		memkey_maxadd=0;
 		memkey_maxdel=0;
-		memkey_len=0x1FFFFFF;
-		dbg("initializing memkey_all for %u of %lu bytes\n", memkey_len, sizeof(memkey_t));
-		memkey_all=(memkey_t*)calloc_default(memkey_len+1, sizeof(memkey_t));
-		memkey_thres=memkey_len>>1;
+		const unsigned int len=0x1FFFFFF;
+		dbg("initializing memkey_all for %u of %lu bytes\n", len, sizeof(memkey_t));
+		memkey_all=(memkey_t*)calloc_default(len+1, sizeof(memkey_t));
+		if(enabled==1){
+			memtrace_all=(memtrace_t*)calloc_default(len+1, sizeof(memtrace_t));
+		}
+		memkey_thres=len>>1;
+		//publish memkey_len only after the table is ready as it enables memkey_add/del in other threads.
+		__atomic_store_n(&memkey_len, len, __ATOMIC_RELEASE);
 		MEM_DEBUG=enabled;//enable after we setup.
 	}else if(!enabled && memkey_len){
 		MEM_DEBUG=enabled;//disable before we clean up.
@@ -124,13 +137,17 @@ static void memkey_init(int enabled){
 		memkey_thres=0;
 		free(memkey_all);
 		memkey_all=0;
+		free(memtrace_all);
+		memtrace_all=0;
 	}
 	
 }
 /**
-   convert address to index. Make sure last two bits has at least 1 set
+   convert address to index. The address is shifted right until one of the
+   last two bits is set (dropping the alignment zeros) and then masked by
+   memkey_len.
 
-   @param[in] p Memory address.
+   @param[in] p Memory address. Must not be NULL, which would loop forever.
    @return Hash index into memkey_all.
 */
 static unsigned int addr2ind(void*p){
@@ -142,6 +159,14 @@ static unsigned int addr2ind(void*p){
 }
 /**
    add memory pointer to list
+
+   memkey_all is an open addressing hash table with linear probing. Starting
+   from addr2ind(p), the first empty slot is claimed with compare and swap of
+   its p field, so that it is lock free among threads. The size and, with
+   MEM_DEBUG=1, the call location (funtrace if set, otherwise the backtrace)
+   are then recorded.
+   memkey_maxadd tracks the longest probe, which bounds the search in
+   memkey_del().
 
    @param[in] p Allocated memory address.
    @param[in] size Size of the allocation in bytes.
@@ -159,18 +184,30 @@ static void memkey_add(void *p, size_t size){
 			//try to occupy slot using CAS
 			if(atomic_compare_exchange_n(&memkey_all[ind].p, &dummy, p)){//success
 				memkey_all[ind].size=size;
-				if(funtrace[0]){
-					memcpy(memkey_all[ind].funtrace, funtrace, funtrace_len);
-				} else{
+				if(memtrace_all){
+					memtrace_t *trace=&memtrace_all[ind];
+					trace->nfunc=0;//the slot may be reused
+					if(funtrace[0]){
+						memcpy(trace->funtrace, funtrace, funtrace_len);
+					} else{
 #ifndef __CYGWIN__
-					memkey_all[ind].nfunc=backtrace(memkey_all[ind].func, DT);
+						trace->nfunc=backtrace(trace->func, DT);
+#else
+						trace->funtrace[0]=0;
 #endif
-				}
-				if(counter>memkey_maxadd){
-					memkey_maxadd=counter;
-					if(memkey_maxadd>100){
-						dbg("Max try is %u for add\n", memkey_maxadd);
 					}
+				}
+				/*raise memkey_maxadd atomically: a plain update by two threads
+				  can lower it below a probe already used, so that memkey_del
+				  stops early and reports the entry as not found (and leaked).*/
+				unsigned int maxadd=__atomic_load_n(&memkey_maxadd, __ATOMIC_RELAXED);
+				while(counter>maxadd){
+					if(__atomic_compare_exchange_n(&memkey_maxadd, &maxadd, counter, 0, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED)){
+						if(counter>100){
+							dbg("Max try is %u for add\n", counter);
+						}
+						break;
+					}//else: maxadd is updated with the current value.
 				}
 				break;
 			}//else: failed, occupied by another thread. Try next slot
@@ -179,7 +216,9 @@ static void memkey_add(void *p, size_t size){
 }
 /**
    Remove memory pointer from the list. Memory allocated from exterior library
-   will not be found. We limit number of tries to avoid searching too much
+   will not be found. We limit number of tries to avoid searching too much:
+   slots from addr2ind(p) are probed up to memkey_maxadd steps (empty slots do
+   not stop the search as entries may have been removed in between).
 
    @param[in] p Memory address being freed.
    @return Size of the recorded allocation in bytes, or 0 if not found.
@@ -187,12 +226,14 @@ static void memkey_add(void *p, size_t size){
 static size_t memkey_del(void *p){
 	size_t size=0;
 	unsigned int counter=0;
-	for(unsigned int ind=addr2ind(p); counter<=memkey_maxadd ; ind=(ind+1)&memkey_len, counter++){
+	int found=0;
+	for(unsigned int ind=addr2ind(p); counter<=__atomic_load_n(&memkey_maxadd, __ATOMIC_SEQ_CST); ind=(ind+1)&memkey_len, counter++){
 		if(memkey_all[ind].p==p){//found. no race condition can occure
 			__atomic_add_fetch(&memfree, memkey_all[ind].size, MEM_ORDER);
 			atomic_sub_fetch(&memcnt, 1);
-			memkey_all[ind].p=0;
 			size=memkey_all[ind].size;
+			__atomic_store_n(&memkey_all[ind].p, (void*)0, __ATOMIC_RELEASE);//release the slot after reading size
+			found=1;
 			break;
 		}
 	}
@@ -202,8 +243,8 @@ static size_t memkey_del(void *p){
 			dbg("Max try is %u for del\n", memkey_maxdel);
 		}
 	}
-	if(counter>memkey_maxadd){
-		memkey_notfound++;
+	if(!found){
+		__atomic_add_fetch(&memkey_notfound, 1, __ATOMIC_RELAXED);
 		//dbg("%16p: unable to find after %u tries\n", p, memkey_maxadd);
 		//print_backtrace();
 	}
@@ -211,17 +252,17 @@ static size_t memkey_del(void *p){
 }
 /**
    Print memory that has been allocated but not freed (up to 50 records) along
-   with their backtrace. Used when MEM_DEBUG is enabled.
+   with their backtrace (with MEM_DEBUG=1). Used when MEM_DEBUG is enabled.
 */
 static void print_mem_debug(){
 	if(!memkey_len){
 		dbg("MEM_DEBUG was not enabled, canceled.\n");
 		return;
 	}
+	if(memkey_notfound) info3("%u memory is not found to delete.\n", memkey_notfound);
 	if(!memcnt){
 		info3("All allocated memory are freed.\n");
 	} else{
-		if(memkey_notfound) info3("%u memory is not found to delete.\n", memkey_notfound);
 		if(memalloc > memfree){
 			info3("%u (%'lu B) allocated memory not freed. \n", memcnt, (memalloc-memfree));
 		}
@@ -236,13 +277,16 @@ static void print_mem_debug(){
 				if(counter<50){
 					counter++;
 					info3("%p %9zuB", memkey_all[i].p, memkey_all[i].size);
-					if(memkey_all[i].nfunc){
-						int offset=memkey_all[i].nfunc>8?1:0;
-						if(ans||(ans=print_backtrace_symbol(memkey_all[i].func, memkey_all[i].nfunc-offset))){
+					const memtrace_t *trace=memtrace_all?&memtrace_all[i]:NULL;
+					if(trace&&trace->nfunc){
+						int offset=trace->nfunc>8?1:0;
+						if(ans||(ans=print_backtrace_symbol(trace->func, trace->nfunc-offset))){
 							info3(" %p\n", memkey_all[i].p);
 						}
-					}else if(memkey_all[i].funtrace[0]){
-						info3(" %s\n", memkey_all[i].funtrace);
+					}else if(trace&&trace->funtrace[0]){
+						info3(" %s\n", trace->funtrace);
+					}else{
+						info3("\n");
 					}
 				}else{
 					info3("Stop after %u prints\n", counter);
@@ -897,6 +941,7 @@ void *recalloc_maos(void *p0, size_t oldsize, size_t newsize){//zero out newly a
    @param[in] p Memory to free, may be NULL.
 */
 void free_maos(void *p){
+	if(!p) return;
 	size_t size=0;
 	if(memkey_len && p){
 		size=memkey_del(p);//calls free_default when marked success.
@@ -913,7 +958,7 @@ void free_maos(void *p){
    MAOS_MEM_FUNTRACE, and MAOS_LOG_LEVEL.
 */
 void read_sys_env(){
-	READ_ENV_INT(MEM_DEBUG, 0, 1);//enable memory accounting
+	READ_ENV_INT(MEM_DEBUG, 0, 2);//enable memory accounting. 1: with call location; 2: address only
 	READ_ENV_INT(MEM_VERBOSE, 0, 2);//enable verbose memory operation
 	READ_ENV_INT(MEM_FUNTRACE, 0, 1);//enable use funtrace instead of backtrace
 	READ_ENV_INT(LOG_LEVEL, -5, 5);
@@ -930,9 +975,9 @@ static void init_mem(){
 		realloc_default=(void *(*)(void *, size_t))dlsym(RTLD_DEFAULT, "realloc");
 		free_default=(void(*)(void *))dlsym(RTLD_DEFAULT, "free");
 		read_sys_env();
-		void init_process(void);
-		init_process();//call before memkey_init to avoid mem counting
 		memkey_init(MEM_DEBUG);
+		void init_process(void);
+		init_process();//after memkey_init, so that free_process() frees recorded memory
 		init_hosts();
 		//fpconsole=fdopen(dup(fileno(stdout)), "a");
 	}
@@ -1021,13 +1066,18 @@ void register_deinit(void (*fun)(void), void *data){
 }
 
 static int (*signal_handler)(int)=0;//If set will be called by default_signal_handler to avoid exit.
+static int error_cancelable=0;//1: signal_handler may cancel error() (register_error_handler()), e.g., in Python or MATLAB.
 static volatile sig_atomic_t fatal_error_in_progress=0;
+static void signal_quit_do(int sig, int pid, void *addr, int handler_called);
 /**
-   Signal handler installed by register_signal_handler(). SIGUSR1 enables memory
-   debugging. Otherwise prints a backtrace (except SIGINT), calls the
-   registered handler, and then propagates the signal to the default handler
-   unless it is SIGUSR2 (raised by error()) and the registered handler returns
-   nonzero to cancel it.
+   Signal handler installed by register_signal_handler() and
+   register_error_handler(). SIGUSR1 enables memory debugging. SIGUSR2, raised
+   by error(), is canceled if the handler registered by register_error_handler()
+   returns nonzero (in Python or MATLAB). Otherwise the program quits: prints a
+   backtrace (except SIGINT), calls the registered handler (which cleans up),
+   and propagates the signal to the default handler. A second signal during the
+   cleanup, or an alarm 10 seconds later (the cleanup may deadlock as it is not
+   async-signal-safe), quits at once.
 
    @param[in] sig Signal number.
    @param[in] siginfo Signal information. May be NULL.
@@ -1041,54 +1091,78 @@ void default_signal_handler(int sig, siginfo_t *siginfo, void *unused){
 	}else if(sig==SIGUSR1){//Use SIGUSR1 to enable MEM_DEBUG and print memory infromation
 		memkey_init(1);
 		return;
-	}else if(sig==SIGTERM && siginfo){
-		char sender[PATH_MAX]={0};
-		get_job_progname(sender, PATH_MAX, siginfo->si_pid);
-		info("Code is %d, send by %d (uid=%d, %s).\n",
-			siginfo->si_code, siginfo->si_pid, siginfo->si_uid, sender);
-	}//SIGUSR2 is raised by error()	
-	signal_caught=sig;
-	info("\nSignal caught: %s (%d)\n", strsignal(sig), sig);
-	//sync();
-	int cancel_action=0;
+	}
+	int handler_called=0;
+	if(sig==SIGUSR2&&error_cancelable&&signal_handler){
+		/*error() that the handler may cancel. Not under fatal_error_in_progress:
+		  the handler may not return (mexErrMsgTxt() jumps to MATLAB), and
+		  several threads may call error() at once.*/
+		info("\nSignal caught: %s (%d)\n", strsignal(sig), sig);
+		print_backtrace();
+		if(signal_handler(sig)){
+			dbg_time("Cancel action\n");
+			fflush(stdout);
+			fflush(stderr);
+			return;
+		}
+		handler_called=1;
+	}
+	signal_quit_do(sig, siginfo?siginfo->si_pid:0, siginfo&&iscrash(sig)?siginfo->si_addr:NULL, handler_called);
+}
+/**
+   Quit by a signal: prints it (and a backtrace except for SIGINT), calls the
+   handler of register_signal_handler() (which cleans up), and propagates the
+   signal to the default handler. See default_signal_handler().
 
-	if(fatal_error_in_progress){
+   @param[in] sig Signal number.
+   @param[in] pid Process that sent the signal (SIGTERM), or 0.
+   @param[in] addr Memory location of a crash, or NULL.
+   @param[in] handler_called Whether the handler was already called.
+*/
+static void signal_quit_do(int sig, int pid, void *addr, int handler_called){
+	if(__atomic_exchange_n(&fatal_error_in_progress, 1, __ATOMIC_SEQ_CST)){
 		info("Signal handler is already in progress. Force quit without cleanup.\n");
 		_exit(143);
-	}else{
-		fatal_error_in_progress++;
 	}
-	if(sig!=SIGINT){
-		if(iscrash(sig)){
-			if(siginfo&&siginfo->si_addr){
-				info("Memory location: %p\n", siginfo->si_addr);
-			}
-			struct itimerval timer={{10,0},{10,0}};
-			if(setitimer(ITIMER_REAL, &timer, NULL)){
-				warning("Setitimer failed\n");
-			}
-			//It is not safe to call backtrace in SIGSEGV, to prevent hang, we set an alarm to force quit
+	signal_caught=sig;
+	//The cleanup by signal_handler is not async-signal-safe and may deadlock (e.g., on a lock held by the interrupted code): quit after 10 seconds.
+	struct itimerval timer={{10,0},{10,0}};
+	if(setitimer(ITIMER_REAL, &timer, NULL)){
+		warning("Setitimer failed\n");
+	}
+	if(!handler_called){
+		info("\nSignal caught: %s (%d)\n", strsignal(sig), sig);
+		if(sig==SIGTERM && pid){
+			char sender[PATH_MAX]={0};
+			get_job_progname(sender, PATH_MAX, pid);
+			info("Sent by %d (%s).\n", pid, sender);
 		}
-		print_backtrace();
-	}
-	if(signal_handler){
-		dbg_time("Call signal_handler %p\n", signal_handler);
-		cancel_action=signal_handler(sig);
-		dbg_time("Signal handler returns %d\n", cancel_action);
-	}
-	if(sig!=SIGUSR2 || !cancel_action){//Propagate signal to default handler.
-		dbg_time("Propagate signal\n");
-		struct sigaction act={0};
-		act.sa_handler=SIG_DFL;
-		sigaction(sig, &act, 0);
-		raise(sig);
-	}else{//cancel signal, keep going
-		dbg_time("Cancel action\n");
-		sync();
-		if(sig==SIGUSR2){//cancel error();
-			fatal_error_in_progress=0;
+		if(addr){
+			info("Memory location: %p\n", addr);
+		}
+		if(sig!=SIGINT){
+			print_backtrace();
+		}
+		if(signal_handler){
+			dbg_time("Call signal_handler %p\n", signal_handler);
+			if(signal_handler(sig)&&sig==SIGUSR2){//cancel error() (e.g., in the unit tests)
+				dbg_time("Cancel action\n");
+				struct itimerval notimer={{0,0},{0,0}};
+				setitimer(ITIMER_REAL, &notimer, NULL);//cancel the alarm
+				fflush(stdout);
+				fflush(stderr);
+				__atomic_store_n(&fatal_error_in_progress, 0, __ATOMIC_SEQ_CST);
+				return;
+			}
 		}
 	}
+	dbg_time("Propagate signal\n");//to the default handler, which quits
+	fflush(stdout);
+	fflush(stderr);
+	struct sigaction act={0};
+	act.sa_handler=SIG_DFL;
+	sigaction(sig, &act, 0);
+	raise(sig);
 }
 /**
    A signal handler for register_signal_handler() that prints the signal and
@@ -1102,9 +1176,30 @@ int dummy_signal_handler(int sig){
 	return 1;
 }
 /**
+   Install default_signal_handler() only for SIGUSR2, which error() raises, for a
+   library loaded into another program (aolib.so in Python). The program keeps
+   its own handling of the crash and termination signals (e.g., Python's
+   KeyboardInterrupt for SIGINT and faulthandler for SIGSEGV), which
+   register_signal_handler() would replace with one that quits.
+
+   @param[in] func Signal handler to call for SIGUSR2. Returning nonzero (or not
+   returning) cancels the exit caused by error(). It also replaces the handler
+   of register_signal_handler() if both are used (mex).
+*/
+void register_error_handler(int (*func)(int)){
+	struct sigaction act={0};
+	act.sa_sigaction=default_signal_handler;
+	act.sa_flags=SA_SIGINFO;
+	sigaction(SIGUSR2, &act, 0);
+	signal_handler=func;
+	error_cancelable=1;
+}
+/**
    Install default_signal_handler() for common fatal and termination signals.
-   func, if not NULL, is called by it with the signal number; returning nonzero
-   for SIGUSR2 cancels the exit caused by error().
+   func, if not NULL, is called by it with the signal number to clean up before
+   quitting; returning nonzero for SIGUSR2 cancels the exit caused by error().
+   Use register_error_handler() instead for a func that may not return (mex),
+   or when error() may be raised by several threads at once.
 
    @param[in] func Signal handler to call. May be NULL.
 */
@@ -1128,4 +1223,125 @@ void register_signal_handler(int (*func)(int)){
 	sigaction(SIGUSR2, &act, 0);
 	sigaction(SIGQUIT, &act, 0);
 	signal_handler=func;
+	error_cancelable=0;
+}
+/*
+  The termination signals (SIGINT, SIGTERM, SIGQUIT) handled in a thread of the
+  program instead of in the thread they interrupt, where the cleanup is not
+  async-signal-safe: the program blocks them with signal_quit_block() before it
+  creates threads, and one thread unblocks them with signal_quit_fd() and waits
+  on the descriptor; signal_quit() then quits as default_signal_handler() does.
+*/
+static const int quit_signals[]={SIGINT, SIGTERM, SIGQUIT};
+static int quit_pipe[2]={-1, -1};
+/**
+   Handler of the termination signals installed by signal_quit_fd(): only
+   writes the signal and its sender to the pipe (async-signal-safe).
+*/
+static void signal_quit_pipe(int sig, siginfo_t *siginfo, void *unused){
+	(void)unused;
+	const int saved=errno;
+	int msg[2]={sig, siginfo?(int)siginfo->si_pid:0};
+	if(write(__atomic_load_n(&quit_pipe[1], __ATOMIC_ACQUIRE), msg, sizeof(msg))!=(ssize_t)sizeof(msg)){}//full: a signal is already pending
+	errno=saved;
+}
+/**
+   Block the termination signals (SIGINT, SIGTERM, SIGQUIT) in the calling
+   thread and the threads it creates afterwards. Call at the start of main().
+*/
+void signal_quit_block(void){
+	sigset_t set;
+	sigemptyset(&set);
+	for(size_t i=0; i<sizeof(quit_signals)/sizeof(quit_signals[0]); i++){
+		sigaddset(&set, quit_signals[i]);
+	}
+	pthread_sigmask(SIG_BLOCK, &set, NULL);
+}
+/**
+   Unblock the termination signals blocked by signal_quit_block(). Call in a
+   child process before exec(), which keeps the signal mask: otherwise a
+   program launched by maos (e.g., the scheduler or drawdaemon) cannot be
+   stopped by SIGINT, SIGTERM, or SIGQUIT.
+*/
+void signal_quit_unblock(void){
+	sigset_t set;
+	sigemptyset(&set);
+	for(size_t i=0; i<sizeof(quit_signals)/sizeof(quit_signals[0]); i++){
+		sigaddset(&set, quit_signals[i]);
+	}
+	pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+}
+/**
+   Receive the termination signals in the calling thread only: they are written
+   to a pipe, whose read end is returned to poll(); read with signal_quit_read().
+   Call once, from the thread that handles them, after signal_quit_block() in
+   main().
+
+   @return The read end of the pipe, or -1 on failure.
+*/
+int signal_quit_fd(void){
+	if(quit_pipe[0]==-1){
+		int fds[2];
+		if(pipe(fds)){
+			warning("pipe failed: %s\n", strerror(errno));
+			return -1;
+		}
+		for(int i=0; i<2; i++){
+			fcntl(fds[i], F_SETFD, FD_CLOEXEC);
+		}
+		fcntl(fds[1], F_SETFL, fcntl(fds[1], F_GETFL)|O_NONBLOCK);
+		quit_pipe[0]=fds[0];
+		__atomic_store_n(&quit_pipe[1], fds[1], __ATOMIC_RELEASE);//signal_quit_wake() may read it in another thread
+		struct sigaction act={0};
+		act.sa_sigaction=signal_quit_pipe;
+		act.sa_flags=SA_SIGINFO|SA_RESTART;
+		for(size_t i=0; i<sizeof(quit_signals)/sizeof(quit_signals[0]); i++){
+			sigaction(quit_signals[i], &act, 0);
+		}
+	}
+	sigset_t set;
+	sigemptyset(&set);
+	for(size_t i=0; i<sizeof(quit_signals)/sizeof(quit_signals[0]); i++){
+		sigaddset(&set, quit_signals[i]);
+	}
+	pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+	return quit_pipe[0];
+}
+/**
+   Read a signal from the descriptor of signal_quit_fd() after poll() reports
+   it readable.
+
+   @param[out] pid The process that sent it, or 0. May be NULL.
+   @return The signal number, 0 for a wake up by signal_quit_wake(), or -1 on failure.
+*/
+int signal_quit_read(int *pid){
+	int msg[2]={0, 0};
+	if(read(quit_pipe[0], msg, sizeof(msg))!=(ssize_t)sizeof(msg)) return -1;
+	if(pid) *pid=msg[1];
+	return msg[0];
+}
+/**
+   Wake the thread waiting on the descriptor of signal_quit_fd() (it reads 0).
+*/
+void signal_quit_wake(void){
+	const int fd=__atomic_load_n(&quit_pipe[1], __ATOMIC_ACQUIRE);
+	if(fd!=-1){
+		int msg[2]={0, 0};
+		if(write(fd, msg, sizeof(msg))!=(ssize_t)sizeof(msg)){}
+	}
+}
+/**
+   Quit by a termination signal from a normal thread (see signal_quit_fd()):
+   cleans up with the handler of register_signal_handler() and propagates the
+   signal to the default handler. Does not return, unless the handler cancels it.
+
+   @param[in] sig Signal number.
+   @param[in] pid The process that sent it, or 0.
+*/
+void signal_quit(int sig, int pid){
+	sigset_t set;
+	sigemptyset(&set);
+	sigaddset(&set, sig);
+	pthread_sigmask(SIG_UNBLOCK, &set, NULL);//so that raise() reaches the default handler
+	signal_quit_do(sig, pid, NULL, 0);
 }

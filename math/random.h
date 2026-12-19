@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef __AOS_RANDOM_H
-#define __AOS_RANDOM_H
+#ifndef AOS_MATH_RANDOM_H
+#define AOS_MATH_RANDOM_H
 #include "../sys/sys.h"
 /*
    Random number generators.

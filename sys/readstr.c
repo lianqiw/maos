@@ -17,6 +17,7 @@
 */
 #include <ctype.h> /*isspace */
 #include <strings.h> //strncasecmp
+#include <limits.h>
 #include "readstr.h"
 #include "misc.h"
 #include "bin.h"
@@ -265,6 +266,18 @@ double readstr_num(const char *key, const char *data, char** endptr0){
    @return -1 if invalid entry, -2 if more numbers are supplied, 0 if success.
 */
 int fill_num(void **ret, int len, int *nmax, int type, int size, int *count, double res, int nfill){
+	if(nfill>INT_MAX-*count){
+		error("Too many numbers (%d+%d).\n", *count, nfill);
+		return -1;
+	}
+	if(type==M_INT&&!(res>=INT_MIN&&res<=INT_MAX)){//also rejects nan
+		error("%g is not a valid integer (int).\n", res);
+		return -1;
+	}
+	if(type==M_LONG&&!(res>=(double)LONG_MIN&&res<(double)LONG_MAX)){
+		error("%g is not a valid integer (long).\n", res);
+		return -1;
+	}
 	if(len>0 && *count+nfill>len){
 		//warning("Needs %d numbers, but more are supplied.\n", len);
 		*count+=nfill;
@@ -272,8 +285,12 @@ int fill_num(void **ret, int len, int *nmax, int type, int size, int *count, dou
 	}
 	for(int i=0; i<nfill; i++){
 		if(*count>=*nmax){
-			*ret=myrealloc(*ret, size*(*nmax)*2, char);
-			memset((char *)*ret+size*(*nmax), 0, size*(*nmax));
+			if(*nmax>INT_MAX/2){
+				error("Too many numbers (%d).\n", *count);
+				return -1;
+			}
+			*ret=myrealloc(*ret, (size_t)size*(*nmax)*2, char);
+			memset((char *)*ret+(size_t)size*(*nmax), 0, (size_t)size*(*nmax));
 			*nmax*=2;
 		}
 		/*assign the value to appropriate array. convert to int if necessary. */
@@ -480,8 +497,10 @@ int readstr_numarr(void **ret, int *nrow0, int *ncol0, int len, int relax, int t
 		/*if the number is followed by @n, it is repeated n times. */
 		if(startptr[0]=='@'){
 			startptr++;
-			int nrep=(int)strtol(startptr, (char **)&endptr, 10);
-			if(startptr==endptr){
+			long nrep=strtol(startptr, (char **)&endptr, 10);
+			if(nrep>INT_MAX){
+				error("%s=%s: @%ld is too large.\n", key, data, nrep); return -1;
+			}else if(startptr==endptr){
 				nrep=0;
 				error("Failed to read an integer after @: %s\n", startptr); return -1;
 			} else{
@@ -586,7 +605,7 @@ int readstr_numarr(void **ret, int *nrow0, int *ncol0, int len, int relax, int t
 			nrow=len;
 			ncol=1;
 			if(count>len){
-				warning("%s=%s: need %d, but got %d values, ignore the rest.\n", key, data, len, count);
+				error("%s=%s: need %d, but got %d values.\n", key, data, len, count);
 				count=len;
 			}
 		}
@@ -669,6 +688,51 @@ const char* search_keyword(const char* keywords, const char* key){
 		}
 	}
 	return ans;
+}
+/**
+   Find an entry of keywords (key=value pairs separated by blanks, semicolons,
+   or comas) whose key is not in a list, or that is not of the form key=value.
+
+   @param[in] keywords String containing key=value pairs.
+   @param[in] allowed Blank separated list of the keys allowed (case is ignored).
+   @return Pointer to the first such entry in keywords, or NULL if there is none.
+*/
+const char* search_keyword_unknown(const char* keywords, const char* allowed){
+	const char* end=NULL;
+	const char* p=trim_string(keywords, &end);
+	if(!p) return NULL;
+#define IS_SEP(c) (isspace((unsigned char)(c))||(c)==';'||(c)==',')
+	while(p<end){
+		while(p<end&&IS_SEP(*p)) p++;
+		if(p>=end) break;
+		const char* key=p;
+		while(p<end&&(isalnum((unsigned char)*p)||*p=='_')) p++;
+		const long nkey=p-key;
+		while(p<end&&isspace((unsigned char)*p)) p++;
+		if(!nkey||p>=end||*p!='='){
+			return key;
+		}
+		p++;
+		while(p<end&&isspace((unsigned char)*p)) p++;
+		if(p<end&&(*p=='\''||*p=='"')){//quoted value
+			const char q=*p++;
+			while(p<end&&*p!=q) p++;
+			if(p<end) p++;
+		}
+		while(p<end&&!IS_SEP(*p)) p++;//skip the value
+		int found=0;
+		for(const char* a=allowed; a&&*a&&!found;){
+			while(isspace((unsigned char)*a)) a++;
+			const char* a0=a;
+			while(*a&&!isspace((unsigned char)*a)) a++;
+			found=(a-a0==nkey&&!strncasecmp(a0, key, nkey));
+		}
+		if(!found){
+			return key;
+		}
+	}
+#undef IS_SEP
+	return NULL;
 }
 /**
    Read a number from the header with key

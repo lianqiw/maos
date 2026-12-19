@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_SYPES_H
-#define SKYC_SYPES_H
+#ifndef AOS_SKYC_TYPES_H
+#define AOS_SKYC_TYPES_H
 #include "parms.h"
 /**
    \file skyc/types.h
@@ -25,17 +25,10 @@
    Renamed _T to _S to prevent from conflict with maos/ folder.
 */
 /**
-   Detector transfer function */
-typedef struct dtf_s{ 
-    cmat *nominal;     /**<The FFT of the pixel functions*/
-    dsp *si;           /**<The pixel selection*/
-    cmat *U;           /**<Special frequency vector along x*/
-}dtf_s;
-/**
    Struct for POWFS*/
 typedef struct powfs_s{
     int     ipowfs;    /**<Which ipowfs this is*/
-    dtf_s  *dtf;       /**<array of dtf for each wvl*/
+    dtf_t  *dtf;       /**<array of dtf for each wvl (mkdtf())*/
     loc_t  *loc;       /**<explicit pts in a regular grid. */
     dmat   *amp;       /**<amplitude map defined on loc*/
 	dmat   *sacent;	   /**<Amplituded weighted average of locx and locy */
@@ -55,8 +48,9 @@ typedef struct pistat_s{
     dcell *gxs;        /**<gradient of i0s*/
     dcell *gys;        /**<gradient of i0s*/
     dcell **mtche;     /**<matched filter estimator*/
-    dcell *sanea;      /**<noise equivalent angle, including all effect*/
-    dcell *sanea0;     /**<noise equivalent angle due to photon noise alone*/
+    dcell *sanea;      /**<noise equivalent angle covariance (rad^2), nsa x 3 (xx, yy, xy) for each dtrat, including all effect*/
+    dcell *saneal;     /**<Cholesky factor of sanea (see nea_chol()), for each dtrat*/
+    dcell *sanea0;     /**<noise equivalent angle covariance due to photon noise alone, as sanea*/
     dmat  *scale;      /**<extra scaling factor for pistat and psf due to bicubic spline on strehl*/
     dmat  *snr;        /**<signal to noise ratio*/
 }pistat_s;

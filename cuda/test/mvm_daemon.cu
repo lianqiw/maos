@@ -20,7 +20,7 @@
 #include <netinet/in.h>
 #include <errno.h>
 #include "../math/cumath.h"
-#include "../sim/cudata.h"
+#include "../../maos/mvm_protocol.h"
 #include "gpu_test.h"
 
 /**
@@ -39,6 +39,15 @@ real tic_save;
 pthread_t* threads=NULL;
 int* cmds=NULL;
 int NGPU_MAX=0;
+int NGPU=0;/*Number of GPUs used*/
+/*The data in each GPU*/
+typedef struct mvm_gpu_t{
+	curmat m;/*the control matrix*/
+	NumArray<AReal, Gpu> a;/*the DM commands, m*g*/
+	NumArray<GReal, Gpu> g;/*the gradients*/
+	stream_t stream;
+}mvm_gpu_t;
+mvm_gpu_t** gpus=NULL;/*of each GPU, made by gpu_mvm_gpu_init()*/
 
 #define READ_CMD(p) stread(sock_mvm, p,N_CMD*sizeof(int))
 #define WRITE_CMD(p) stwrite(sock_mvm, p,N_CMD*sizeof(int))
@@ -113,7 +122,7 @@ static void* mvm_thread(void* ithread0){
 	int iact2=MIN(iact1+nact1, nact);
 	int naeach=(nact+mp_count-1)/mp_count;
 	if(ithread<NGPU){
-		gpu_set(ithread);
+		cudaSetDevice(ithread);
 	}
 	int listen=1;
 	while(listen){
@@ -123,26 +132,26 @@ static void* mvm_thread(void* ithread0){
 			break;
 		case CMD_MCOPY:{
 			if(ithread<NGPU){
-				gpu_set(ithread);
+				cudaSetDevice(ithread);
 			}
 			X(mat)* mvm=mvm_data->mvm;
-			cp2gpu(cudata->mvm_m, mvm, cudata->mvm_stream);
-			cudata->mvm_a.init(mvm->nx, 1);
-			cudata->mvm_g.init(mvm->ny, 1);
+			cp2gpu(gpus[ithread]->m, mvm, gpus[ithread]->stream);
+			gpus[ithread]->a.init(mvm->nx, 1);
+			gpus[ithread]->g.init(mvm->ny, 1);
 
-			cudaMemsetAsync(cudata->mvm_a(), 0, mvm->nx*sizeof(AReal), cudata->mvm_stream);
-			cudaStreamSynchronize(cudata->mvm_stream);
+			cudaMemsetAsync(gpus[ithread]->a(), 0, mvm->nx*sizeof(AReal), gpus[ithread]->stream);
+			cudaStreamSynchronize(gpus[ithread]->stream);
 			cmds[ithread]=0;
 		}
 					  break;
 		case CMD_GMUL:{
 			int icol=mvm_data->icols[ithread];
 			int k=mvm_data->kcols[ithread];
-			cudaMemcpyAsync(cudata->mvm_g()+icol, mvm_data->g()+icol, k*sizeof(GReal),
-				H2D, cudata->mvm_stream);
+			cudaMemcpyAsync(gpus[ithread]->g()+icol, mvm_data->g()+icol, k*sizeof(GReal),
+				H2D, gpus[ithread]->stream);
 
-			mvm_g_mul_do<<<mp_count, naeach, sizeof(Real)* naeach, cudata->mvm_stream>>>
-				(cudata->mvm_m.Col(icol), cudata->mvm_a(), cudata->mvm_g()+icol, nact, k);
+			mvm_g_mul_do<<<mp_count, naeach, sizeof(Real)* naeach, gpus[ithread]->stream>>>
+				(gpus[ithread]->m.Col(icol), gpus[ithread]->a(), gpus[ithread]->g()+icol, nact, k);
 
 			cmds[ithread]=0;
 		}
@@ -152,19 +161,19 @@ static void* mvm_thread(void* ithread0){
 			int icol=mvm_data->icol+ki*ithread;
 			int ki2=mvm_data->k+mvm_data->icol-icol;
 			int k=MIN(ki, ki2);
-			cudaMemcpyAsync(cudata->mvm_g()+icol, mvm_data->g()+icol, k*sizeof(GReal),
-				H2D, cudata->mvm_stream);
-			mvm_g_mul_do<<<mp_count, naeach, sizeof(Real)* naeach, cudata->mvm_stream>>>
-				(cudata->mvm_m.Col(icol), cudata->mvm_a(), cudata->mvm_g()+icol, nact, k);
+			cudaMemcpyAsync(gpus[ithread]->g()+icol, mvm_data->g()+icol, k*sizeof(GReal),
+				H2D, gpus[ithread]->stream);
+			mvm_g_mul_do<<<mp_count, naeach, sizeof(Real)* naeach, gpus[ithread]->stream>>>
+				(gpus[ithread]->m.Col(icol), gpus[ithread]->a(), gpus[ithread]->g()+icol, nact, k);
 
 			cmds[ithread]=0;
 		}
 					  break;
 		case CMD_DMCP:{
-			cudaMemcpyAsync(mvm_data->ac[ithread], cudata->mvm_a, nact*sizeof(AReal),
-				D2H, cudata->mvm_stream);
-			cudaStreamSynchronize(cudata->mvm_stream);
-			cudata->mvm_a.Zero(cudata->mvm_stream);
+			cudaMemcpyAsync(mvm_data->ac[ithread], gpus[ithread]->a, nact*sizeof(AReal),
+				D2H, gpus[ithread]->stream);
+			cudaStreamSynchronize(gpus[ithread]->stream);
+			gpus[ithread]->a.Zero(gpus[ithread]->stream);
 			cmds[ithread]=0;
 		}
 					 break;
@@ -271,12 +280,14 @@ static int respond(struct pollfd *pfd, int flag){
 		tim_cmd+=toc3; tic;
 		int ngtot=mvm_data->ngtot;
 		tim_gfirst=myclockd();
+		int inext=0;//the next GPU, in turn
 		for(int icol=cmd[1]; icol<ngtot; icol+=ngeach){
 			int k=MIN(ngeach, ngtot-icol);
 			stread(sock_mvm, mvm_data->g()+icol, k*sizeof(GReal));
 			tim_gsend+=toc3;tic;
 			if(cmd[2]<1800){//Use next available GPU to handle this task.
-				int igpu=gpu_next();
+				const int igpu=inext;
+				inext=(inext+1)%NGPU;
 				while(cmds[igpu]){//wait until last job is finished.
 					mysleep(1e-5);
 				}
@@ -343,7 +354,7 @@ static int respond(struct pollfd *pfd, int flag){
 */
 static void* gpu_mvm_gpu_init(void* A){
 	(void)A;
-	gpu_init(NULL, 0, 0);
+	if(cudaGetDeviceCount(&NGPU)!=cudaSuccess) NGPU=0;
 	DO(cudaFuncSetCacheConfig(mvm_g_mul_do, cudaFuncCachePreferShared));
 	struct cudaDeviceProp prop;
 	DO(cudaGetDeviceProperties(&prop, 0));
@@ -372,9 +383,10 @@ static void* gpu_mvm_gpu_init(void* A){
 	/*Creating stream for the first time is slow. So do it here to avoid latency
 	  later. Do not init stream_t in multithread. It is slower.*/
 	TIC;tic;
+	gpus=(mvm_gpu_t**)calloc(NGPU, sizeof(mvm_gpu_t*));
 	for(int igpu=0; igpu<NGPU; igpu++){
-		gpu_set(igpu);
-		stream_t temp;
+		DO(cudaSetDevice(igpu));
+		gpus[igpu]=new mvm_gpu_t;//the stream is created in the GPU
 		toc2("init gpu");
 	}
 	NCPU=NGPU;

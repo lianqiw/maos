@@ -90,6 +90,10 @@ public:
 	void operator delete[](void* p){
 		myfree(p);
 	}
+	/**Allocate n zeroed elements (used by RefP; the stream is ignored in host memory).*/
+	static Cpu* alloc(long n, cudaStream_t stream){ (void)stream; return new Cpu[n]; }
+	/**Free the memory of alloc().*/
+	static void release(Cpu* p, cudaStream_t stream){ (void)stream; delete[] p; }
 	/**
 	   Zero host memory after synchronizing stream if it is not 0.
 
@@ -165,6 +169,10 @@ public:
 	void operator delete[](void *p){
 		myfree(p);
 	}
+	/**Allocate n zeroed objects (used by RefP; the stream is ignored in host memory).*/
+	static CpuObj* alloc(long n, cudaStream_t stream){ (void)stream; return new CpuObj[n]; }
+	/**Free the memory of alloc().*/
+	static void release(CpuObj* p, cudaStream_t stream){ (void)stream; delete[] p; }
 	/**
 	   Copy objects by assignment after synchronizing stream if it is not 0.
 
@@ -193,7 +201,7 @@ public:
 	*/
 	void* operator new[](size_t size){
 		void* p=0;
-		cudaMallocHost(&p, size);
+		DO(cu_malloc_host(&p, size));
 		memset(p, 0, size);
 		return p;
 	}
@@ -203,13 +211,16 @@ public:
 	   @param[in] p Memory to free.
 	*/
 	void operator delete[](void* p){
-		cudaFreeHost(p);
+		cu_free_host(p);
 	}
+	/**Allocate n zeroed elements (used by RefP; the stream is ignored in host memory).*/
+	static Pinned* alloc(long n, cudaStream_t stream){ (void)stream; return new Pinned[n]; }
+	/**Free the memory of alloc().*/
+	static void release(Pinned* p, cudaStream_t stream){ (void)stream; delete[] p; }
 	using Cpu<T>::Zero;
 	using Cpu<T>::Copy;
 	using Cpu<T>::Write;
 };
-extern int cuda_dedup;
 //Gpu memory
 template<typename T>
 class Gpu{
@@ -223,8 +234,9 @@ public:
 	*/
 	void* operator new[](size_t size){
 		void* p=0;
-		DO(cudaMalloc(&p, size));
-		DO(cudaMemset(p, 0, size));
+		DO(cu_malloc(&p, size));
+		//in the legacy default stream: the streams (blocking) wait for it, the host does not.
+		DO(cudaMemsetAsync(p, 0, size, 0));
 		return p;
 	}
 	/**
@@ -233,7 +245,23 @@ public:
 	   @param[in] p Memory to free.
 	*/
 	void operator delete[](void* p){
-		DO(cudaFree(p));
+		DO(cu_free(p));
+	}
+	/**
+	   Allocate n zeroed elements (used by RefP): in stream if not 0, so that
+	   its work queued later can use them, otherwise as new[].
+	*/
+	static Gpu* alloc(long n, cudaStream_t stream){
+		if(!stream) return new Gpu[n];
+		void* p=0;
+		DO(cu_malloc(&p, n*sizeof(T), stream));
+		cu_zero((T*)p, n, stream);
+		return (Gpu*)p;
+	}
+	/**Free the memory of alloc() in stream (after its queued work) if not 0, otherwise as delete[].*/
+	static void release(Gpu* p, cudaStream_t stream){
+		if(!stream) delete[] p;
+		else DO(cu_free(p, stream));
 	}
 	/**
 	   Zero device memory asynchronously.
@@ -244,7 +272,7 @@ public:
 	*/
 	static void Zero(T* p, size_t size, cudaStream_t stream=0){
 		if(p){
-			DO(cudaMemsetAsync(p, 0, size*sizeof(T), stream));
+			cu_zero(p, size, stream);
 		}
 	}
 	/**
@@ -257,7 +285,7 @@ public:
 	*/
 	static void Copy(T* pout, const T* pin, long size, cudaStream_t stream=0){
 		ASSERT_NUMERIC;
-		DO(cudaMemcpyAsync(pout, pin, size*sizeof(T), D2D, stream));
+		cu_d2d(pout, pin, size, stream);
 	}
 	/**
 	   Copy device memory with type conversion. See copy_do().
@@ -285,7 +313,7 @@ public:
 	static void Write(T *p, long nx, long ny, const char *keywords, file_t *fp, cudaStream_t stream=0){
 		ASSERT_NUMERIC;
 		T *tmp=mymalloc(nx*ny, T);
-		DO(cudaMemcpyAsync(tmp, p, nx*ny*sizeof(T), D2H, stream));
+		cu_d2h(tmp, p, nx*ny, stream);
 		CUDA_SYNC_STREAM;
 		writearr(fp, 0, sizeof(T), Magic<T>::magic, keywords, tmp, nx, ny);
 		myfree(tmp);
@@ -321,7 +349,12 @@ protected:
 private:
 	Dev<T>* p0=0; //The allocated memory address. p>=p0;
 	long n0=0; //the allocated memory length.
-	unsigned int* nref=0;  //The reference counter. Delete p0 only if nref is valid and has value of 1.
+	/**Shared by the references: their number, and the stream to free the memory in.*/
+	struct refcount_t{
+		unsigned int n;
+		cudaStream_t stream;
+	};
+	refcount_t* nref=0;  //The reference counter. Delete p0 only if nref is valid and has value of 1.
 public:
 	/**
 	   Initialize the pointer. Old data is released unless it already has the
@@ -331,8 +364,12 @@ public:
 	   @param[in] pin Existing memory to use. Allocated (zeroed) if NULL.
 	   @param[in] own Whether to free pin when the last reference is released.
 	   Always owned if allocated here.
+	   @param[in] stream If not 0 (opt in), device memory allocated here is
+	   allocated, zeroed, and freed in this stream instead of in the legacy
+	   stream 0, so that a non-blocking stream can use it. Only for memory
+	   used in this stream, or in streams ordered with it by events.
 	*/
-	void init(long n=0, T* pin=0, int own=1){
+	void init(long n=0, T* pin=0, int own=1, cudaStream_t stream=0){
 		if(p){
 			if(n0==n&&p==(T *)p0&&!pin){//same data size already exists. no action.
 				//dbg("Same size data already exists, no action.\n");
@@ -344,12 +381,15 @@ public:
 		if(n>0){
 			p0=(Dev<T>*)pin;
 			if(!p0){
-				p0=new Dev<T>[n];
+				p0=Dev<T>::alloc(n, stream);
 				own=1;
+			}else{
+				stream=0;//not allocated here
 			}
 			if(own){
-				nref=mymalloc(1, unsigned int);
-				nref[0]=1;
+				nref=mycalloc(1, refcount_t);
+				nref->n=1;
+				nref->stream=stream;
 			}
 			p=(T*)p0;
 			n0=n;
@@ -361,14 +401,29 @@ public:
 	   @return Number of references, or 0 if the memory is not owned.
 	*/
 	int NRef() const{
-		return nref?nref[0]:0;
+		return nref?nref->n:0;
+	}
+	/**
+	   @return The stream the memory is freed in (0: the legacy stream).
+	*/
+	cudaStream_t FreeStream() const{
+		return nref?nref->stream:0;
+	}
+	/**
+	   Set the stream the memory is freed in, for all references (e.g., 0 when
+	   the stream is destroyed while the memory is still referenced).
+
+	   @param[in] stream The stream.
+	*/
+	void FreeStream(cudaStream_t stream){
+		if(nref) nref->stream=stream;
 	}
 	/**
 	   Release the reference and free the memory if this is the last owner.
 	*/
 	void deinit(){
-		if(nref&&!atomic_sub_fetch(nref, 1)){
-			delete[] p0;
+		if(nref&&!atomic_sub_fetch(&nref->n, 1)){
+			Dev<T>::release(p0, nref->stream);
 			myfree(nref);
 		}
 		nref=0;
@@ -389,8 +444,8 @@ public:
 	   @param[in] pin Existing memory to use. Allocated if NULL.
 	   @param[in] own Whether to free pin when the last reference is released.
 	*/
-	explicit RefP(long n, T* pin=0, int own=1){
-		init(n, pin, own);
+	explicit RefP(long n, T* pin=0, int own=1, cudaStream_t stream=0){
+		init(n, pin, own, stream);
 	}
 	/**
 	   Create a new reference to existing data with offset for p.
@@ -398,8 +453,8 @@ public:
 	   @param[in] pin Pointer to reference.
 	   @param[in] offset Offset in number of elements.
 	*/
-	RefP(const RefP& pin, long offset=0):p(pin.p+offset), p0(pin.p0), nref(pin.nref){
-		if(nref) atomic_add_fetch(nref, 1);
+	RefP(const RefP& pin, long offset=0):p(pin.p+offset), p0(pin.p0), n0(pin.n0), nref(pin.nref){
+		if(nref) atomic_add_fetch(&nref->n, 1);
 	}
 	/*
 	  template<template <typename> class Dev2>
@@ -414,12 +469,17 @@ public:
 	*/
 	RefP& operator=(const RefP& in){
 		if(this!=&in){
-			deinit();//20190927: destroy old data (fix)
-			p=in.p;
-			p0=in.p0;
-			nref=in.nref;
-			n0=in.n0;
-			if(nref) atomic_add_fetch(nref, 1);
+			//Reference the new data before releasing the old, which may own in.
+			if(in.nref) atomic_add_fetch(&in.nref->n, 1);
+			T *p1=in.p;
+			Dev<T> *p01=in.p0;
+			refcount_t *nref1=in.nref;
+			long n01=in.n0;
+			deinit();
+			p=p1;
+			p0=p01;
+			nref=nref1;
+			n0=n01;
 		}
 		return *this;
 	}
@@ -463,14 +523,14 @@ public:
 	   @param[in] i Index.
 	   @return Reference to the i-th element.
 	*/
-	T& operator()(int i){
+	T& operator()(long i){
 		return p[i];
 	}
 	/**
 	   @param[in] i Index.
 	   @return Reference to the i-th element.
 	*/
-	const T& operator()(int i)const{
+	const T& operator()(long i)const{
 		return p[i];
 	}
 	/**
@@ -486,6 +546,150 @@ public:
 	const T* operator+(int i)const{
 		return p+i;
 	}*/
+};
+
+class stream_t{
+	cudaStream_t stream;
+	cublasHandle_t handle;
+	cusparseHandle_t sphandle;
+	cusolverDnHandle_t dnhandle; 
+	int nonblocking;//the stream does not synchronize with the legacy stream 0.
+	RefP<char, Gpu> spbuf;//work buffer of the sparse products (cuspmul()) in this stream
+	size_t nspbuf=0;//its size in bytes
+
+public:
+	/**
+	   Create the stream and its cublas, cusparse and cusolver handles.
+
+	   @param[in] _nonblocking Create the stream with cudaStreamNonBlocking, so
+	   that it does not synchronize with the legacy stream 0 (e.g., to capture a
+	   CUDA graph while other threads use the legacy stream).
+	*/
+	explicit stream_t(int _nonblocking=0):nonblocking(_nonblocking){
+		init();
+	}
+	/**
+	   Create the stream and the handles associated with it.
+	*/
+	void init(){
+		if(nonblocking&&!NULL_STREAM){
+			DO(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
+		}else{
+			STREAM_NEW(stream);//this takes a few seconds for each gpu for the first time.
+		}
+		HANDLE_NEW(handle, stream);
+		SPHANDLE_NEW(sphandle, stream);
+		DO(cusolverDnCreate(&dnhandle)); DO(cusolverDnSetStream(dnhandle, stream));
+	}
+	/**
+	   Destroy the handles and the stream.
+	*/
+	~stream_t(){
+		deinit();
+	}
+	/**
+	   Destroy the handles and the stream (synchronizing it first).
+	*/
+	void deinit(){
+		if(spbuf.NRef()>1&&spbuf.FreeStream()==stream){
+			spbuf.FreeStream(0);//still used by another stream: freed later in the legacy stream (this one is synchronized below)
+		}
+		spbuf.deinit();//freed in this stream, after its queued work
+		nspbuf=0;
+		cusolverDnDestroy(dnhandle);
+		SPHANDLE_DONE(sphandle);
+		HANDLE_DONE(handle);
+		STREAM_DONE(stream);
+	}
+	/**
+	   Recreate the stream and handles, e.g., to place them on the current GPU.
+	*/
+	void reset(){
+		deinit();
+		init();
+	}
+	/**
+	   Block until all work in the stream is done.
+	*/
+	void sync(){
+		cu_sync(stream);
+	}
+	/**
+	   Implicit conversion to the underlying stream.
+
+	   @return The cuda stream. Owned by this object.
+	*/
+	operator cudaStream_t(){
+		return stream;
+	}
+	/*
+		the handle_t are pointers. 
+	  	cuda 10.0 complains multiple conversion function to void * when multiple operators are defined.
+	}*/
+	/**
+	   @return The cublas handle bound to this stream. Owned by this object.
+	*/
+	cublasHandle_t blas(){
+		return handle;
+	}
+	/**
+	   @return The cusparse handle bound to this stream. Owned by this object.
+	*/
+	cusparseHandle_t sparse(){
+		return sphandle;
+	}
+	/**
+	   @return The cusolver dense handle bound to this stream. Owned by this object.
+	*/
+	cusolverDnHandle_t dn(){
+		return dnhandle;
+	}
+	/**
+	   Work buffer of the sparse products in this stream, shared by all
+	   matrices: the products in a stream run one after another. It grows to
+	   size if smaller (allocated in this stream), which must not happen while
+	   the stream is captured in a CUDA graph.
+
+	   @param[in] size Number of bytes needed.
+	   @return The buffer. Owned by this object.
+	*/
+	void* sparse_buffer(size_t size){
+		if(size>nspbuf){
+#if CUDART_VERSION >= 10000
+			cudaStreamCaptureStatus status=cudaStreamCaptureStatusNone;
+			DO(cudaStreamIsCapturing(stream, &status));
+			if(status!=cudaStreamCaptureStatusNone){
+				error("The sparse work buffer of a stream being captured needs %zu bytes but has %zu: run the operations once in a stream that shares its buffer (sparse_share()) before capturing.\n", size, nspbuf);
+			}
+#endif
+			spbuf.init(size, NULL, 1, stream);
+			nspbuf=size;
+		}
+		return spbuf();
+	}
+	/**
+	   Use the sparse work buffer of another stream, e.g., in the stream of a
+	   CUDA graph, which runs ordered with that stream by events, never
+	   concurrently with it. The buffer is kept until released here even if
+	   the other stream replaces or frees its own.
+
+	   @param[in] other The stream whose buffer is shared.
+	*/
+	void sparse_share(const stream_t& other){
+		spbuf=other.spbuf;
+		nspbuf=other.nspbuf;
+	}
+private://do not allow copy.
+	stream_t& operator=(const stream_t& in);
+/*
+	deinit();
+	stream=in.stream;
+	handle=in.handle;
+	sphandle=in.sphandle;
+	return *this;
+*/
+	stream_t(const stream_t&);
+
 };
 	
 /**
@@ -521,7 +725,7 @@ public:
 	   @param[in] iy Column index.
 	   @return Reference to element (ix, iy).
 	*/
-	T& operator ()(int ix, int iy){
+	T& operator ()(long ix, long iy){
 		return p[ix+nx*iy];
 	}
 	/**
@@ -529,7 +733,7 @@ public:
 	   @param[in] iy Column index.
 	   @return Reference to element (ix, iy).
 	*/
-	const T& operator ()(int ix, int iy)const{
+	const T& operator ()(long ix, long iy)const{
 		return p[ix+nx*iy];
 	}
 	/**
@@ -539,21 +743,21 @@ public:
 	   @param[in] iy Column index.
 	   @return Reference to the element.
 	*/
-	T& R(int ix, int iy=0){
+	T& R(long ix, long iy=0){
 		return p[(nx==1?0:ix)+nx*(ny==1?0:iy)];
 	}
 	/**
 	   @param[in] icol Column index.
 	   @return Pointer to the start of column icol.
 	*/
-	T* Col(int icol){
+	T* Col(long icol){
 		return p+nx*icol;
 	}
 	/**
 	   @param[in] icol Column index.
 	   @return Pointer to the start of column icol.
 	*/
-	const T* Col(int icol)const{
+	const T* Col(long icol)const{
 		return p+nx*icol;
 	}
 
@@ -587,11 +791,12 @@ public:
 
 	   @param[in] nxi Number of rows.
 	   @param[in] nyi Number of columns.
+	   @param[in] stream Opt in: allocate and free in this stream. See RefP::init().
 	*/
-	void init(long nxi=0, long nyi=1){
+	void init(long nxi=0, long nyi=1, cudaStream_t stream=0){
 		nx=nxi;
 		ny=nyi;
-		Parent::init(nxi*nyi);
+		Parent::init(nxi*nyi, 0, 1, stream);
 	}
 	//Constructors 
 	/**
@@ -605,9 +810,10 @@ public:
 	   @param[in] nyi Number of columns.
 	   @param[in] pi Existing memory to use. Allocated (zeroed) if NULL.
 	   @param[in] own Whether to free pi when the last reference is released.
+	   @param[in] stream Opt in: allocate and free in this stream. See RefP::init().
 	*/
-	Array(long nxi, long nyi=1, T* pi=NULL, int own=1)
-		:Parent(nxi*nyi, pi, own), nx(nxi), ny(nyi){}
+	Array(long nxi, long nyi=1, T* pi=NULL, int own=1, cudaStream_t stream=0)
+		:Parent(nxi*nyi, pi, own, stream), nx(nxi), ny(nyi){}
 
 	/**
 	   Create a reference to part of an existing array with offset.
@@ -617,7 +823,11 @@ public:
 	   @param[in] pi Array to reference.
 	   @param[in] offset Offset in number of elements.
 	*/
-	Array(long nxi, long nyi, const Array& pi, long offset=0):Parent(pi, offset), nx(nxi), ny(nyi){}
+	Array(long nxi, long nyi, const Array& pi, long offset=0):Parent(pi, offset), nx(nxi), ny(nyi){
+		if(offset<0||offset+nxi*nyi>pi.N()){
+			error("The view of %ldx%ld at offset %ld exceeds the array of %ld elements.\n", nxi, nyi, offset, pi.N());
+		}
+	}
 	//Use default destructor
 
 	/**
@@ -700,7 +910,10 @@ public:
 	   @param[in] pi Existing memory to use. Allocated if NULL.
 	   @param[in] own Whether to free pi when the last reference is released.
 	*/
-	CellArray(long nxi, long nyi=1, T *pi=NULL, int own=1):Parent(nxi, nyi, pi, own){};
+	CellArray(long nxi, long nyi=1, T *pi=NULL, int own=1):Parent(nxi, nyi, pi, pi?0:own){
+		//Supplied memory is never owned: delete[] of objects needs the memory of new[].
+		(void)own;
+	};
 	/**
 	   Create a reference to part of an existing cell array with offset.
 
@@ -770,6 +983,7 @@ public:
 	void Write(cudaStream_t stream, const char *format, ...) const{
 		format2fn;
 		file_t *fp=zfopen(fn, "wb");
+		if(!fp) return;//saving is disabled
 		Write(stream, fp);
 		zfclose(fp);
 	}
@@ -805,8 +1019,6 @@ public:
 	   @return CUDA data type of the elements. Specialized in types.cu.
 	*/
 	cudaDataType dtype();
-	mutable cusparseDnVecDescr_t vdesc=0;//for cuspmul
-	mutable cusparseDnMatDescr_t mdesc=0;//for cuspmul
 #endif
 	/**
 	   Transpose the array.
@@ -832,8 +1044,9 @@ public:
 	   @param[in] nyi Number of columns.
 	   @param[in] pi Existing memory to use. Allocated (zeroed) if NULL.
 	   @param[in] own Whether to free pi when the last reference is released.
+	   @param[in] stream Opt in: allocate and free in this stream. See RefP::init().
 	*/
-	NumArray(long nxi, long nyi=1, T *pi=NULL, int own=1):Parent(nxi, nyi, pi, own){};
+	NumArray(long nxi, long nyi=1, T *pi=NULL, int own=1, cudaStream_t stream=0):Parent(nxi, nyi, pi, own, stream){};
 	/**
 	   Create a reference to part of an existing array with offset.
 
@@ -868,36 +1081,6 @@ public:
 	   @param[in] A CPU matrix.
 	*/
 	NumArray(const zmat *A);
-#if CUDA_VERSION>10000
-	/**
-	   Create a reference to an existing array. The cusparse descriptors are not
-	   copied.
-
-	   @param[in] in Array to reference.
-	*/
-	NumArray(const NumArray &in):Parent(in){}
-	/**
-	   Reference in. The cusparse descriptors are not copied.
-
-	   @param[in] in Array to reference.
-	   @return Reference to this.
-	*/
-	NumArray &operator=(const NumArray &in){
-		if(this!=&in){
-			Parent::operator=(in);
-			vdesc=NULL;//don't copy vdesc, mdesc
-			mdesc=NULL;
-		}
-		return *this;
-	}
-	/**
-	   Destroy the cusparse descriptors.
-	*/
-	~NumArray(){
-		if(vdesc) {DO(cusparseDestroyDnVec(vdesc)); vdesc=NULL;}
-		if(mdesc) {DO(cusparseDestroyDnMat(mdesc)); mdesc=NULL;}
-	}
-#endif
 	/**
 	   @return A reference to the same data reshaped as a column vector.
 	*/
@@ -942,13 +1125,15 @@ public:
 			} else{
 				if(this->N()!=in.N()){
 					if(NRef()>1){
-						dbg("Copying into referenced data that has different size.\n");
+						warning("Copying into shared data of a different size: this array gets new memory, the others keep the old data.\n");
 					}
 					if(this->N()!=0){
 						dbg("Reinitiate data during copying, old size is %ldx%ld, new size is %ldx%ld\n", Nx(), Ny(), in.Nx(), in.Ny());
 					}
-					//edinit()
 					init(in.Nx(), in.Ny());
+				}else if(nx!=in.Nx()){//same size, different shape: take that of in.
+					nx=in.Nx();
+					ny=in.Ny();
 				}
 				Dev<T>::Copy((*this)(), in(), in.N(), stream);
 			}
@@ -973,6 +1158,7 @@ public:
 	void Write(cudaStream_t stream, const char *format, ...) const{
 		format2fn;
 		file_t *fp=zfopen(fn, "wb");
+		if(!fp) return;//saving is disabled
 		Write(stream, fp);
 		zfclose(fp);
 	}
@@ -987,50 +1173,114 @@ class NumCell:public CellArray<NumArray<T, Dev> >{
 private:
 	typedef NumArray<T, Dev> TMat;
 	typedef CellArray<NumArray<T, Dev> > Parent;
-	TMat m; /*contains the continuous data*/
-	Array<T *, Pinned>pm_cpu;/*contains the data pointer in each cell in gpu.*/
+	TMat m; /*the continuous data of the blocks, if they were allocated so (see HasM())*/
+	/*The block pointers last copied to pm_gpu, which pm() compares with the blocks. Shared by
+	  references, as pm_gpu is. Pageable: the asynchronous copy from it is staged before
+	  cudaMemcpyAsync() returns, so it can be changed at once (pinned memory is copied later).*/
+	mutable Array<T *, Cpu>pm_cpu;
+	mutable Array<T*, Gpu>pm_gpu;/*the block pointers in the GPU, for kernels that take all blocks*/
+	/**
+	   Whether the blocks are exactly the continuous data m: each non-empty block follows the
+	   previous one, and together they fill m. Not so after a block is replaced by other memory.
+	*/
+	bool m_valid() const{
+		if(!m) return false;
+		long off=0;
+		for(long i=0; i<nx*ny; i++){
+			if(!p[i].N()) continue;
+			if(p[i]()!=m()+off) return false;
+			off+=p[i].N();
+		}
+		return off==m.N();
+	}
+	/**
+	   Copy the block pointers to the GPU array of pm(), which calls it when they changed.
+
+	   @param[in] stream Stream to copy in.
+	*/
+	void p2pm(cudaStream_t stream) const{
+		pm_cpu.init(nx, ny);
+		pm_gpu.init(nx, ny);
+		for(long i=0; i<nx*ny; i++){
+			pm_cpu[i]=(T*)p[i]();
+		}
+		cu_h2d(pm_gpu(), pm_cpu(), nx*ny, stream);
+	}
 protected:
 	using Parent::p;
 	using Parent::nx;
 	using Parent::ny;
 public:
-	Array<T*, Gpu>pm;/*contains the data pointer in each cell in cpu.*/
 	using Parent::operator();
 	using Parent::N;
 	using Parent::Nx;
 	using Parent::Ny;
 	using Parent::NRef;
 	//using Parent::Copy;
-	using Parent::Zero;
 	using Parent::Write;
 	/**
-	   @return Reference to the continuous data array. Empty if blocks are not continuous.
-	*/
-	TMat& M(){
-		return m;
-	}
-	/**
-	   @return Reference to the continuous data array. Empty if blocks are not continuous.
-	*/
-	const TMat& M() const{
-		return m;
-	}
+	   Zero all blocks: with a single memset if they are all within the continuous data (e.g., per
+	   subaperture images: one call instead of one per block).
 
-	/**
-	   Update the device array pm of block data pointers.
-
-	   @param[in] stream Stream to copy in.
+	   @param[in] stream Stream to run in.
 	*/
-	void p2pm(cudaStream_t stream=0){
-		if(nx&&ny){
-			pm_cpu.init(nx, ny);
-			pm.init(nx, ny);
-			for(long i=0; i<nx*ny; i++){
-				pm_cpu[i]=p[i]();
-			}
-			DO(cudaMemcpyAsync(pm(), pm_cpu(), sizeof(T*)*nx*ny, cudaMemcpyHostToDevice, stream));
+	void Zero(cudaStream_t stream=0){
+		if(HasM()){
+			m.Zero(stream);
+		}else{
+			Parent::Zero(stream);
 		}
 	}
+	/**
+	   @return Whether the blocks are the continuous data M(), so that an operation on all
+	   blocks can be one call. Not so if they were not allocated continuously or one was
+	   replaced since: callers then work block by block.
+	*/
+	bool HasM() const{
+		return m_valid();
+	}
+	/**
+	   @return Reference to the continuous data of the blocks: an error if they are not
+	   (test with HasM() first if they may not be).
+	*/
+	const TMat& M() const{
+		if(!m_valid()) error("The blocks are not continuous in memory.\n");
+		return m;
+	}
+	/**
+	   @return Reference to the continuous data of the blocks: an error if they are not
+	   (see M() const).
+	*/
+	TMat& M(){
+		if(!m_valid()) error("The blocks are not continuous in memory.\n");
+		return m;
+	}
+	/**
+	   The array in the GPU of the block pointers, for kernels that take all blocks. Copied
+	   in stream when a block changed since the last call (lazily, so that a block replaced
+	   by assignment is seen), into the same device array as long as the number of blocks
+	   is the same, so that a CUDA graph that captured its address stays valid.
+
+	   @param[in] stream Stream to copy in, the stream of the kernel.
+	   @return Device pointer to the block pointers. NULL if there are no blocks.
+	*/
+	T* const* pm(cudaStream_t stream) const{
+		if(!nx||!ny) return NULL;
+		bool same=pm_gpu.N()==nx*ny&&pm_cpu.N()==nx*ny;
+		for(long i=0; same&&i<nx*ny; i++){
+			same=(pm_cpu[i]==p[i]());
+		}
+		if(!same){
+			cudaStreamCaptureStatus status=cudaStreamCaptureStatusNone;
+			if(stream) DO(cudaStreamIsCapturing(stream, &status));
+			if(status!=cudaStreamCaptureStatusNone){
+				error("The blocks changed while capturing a CUDA graph.\n");
+			}
+			p2pm(stream);
+		}
+		return pm_gpu();
+	}
+
 
 	/**
 	   Create a cell array with empty blocks.
@@ -1039,7 +1289,6 @@ public:
 	   @param[in] nyi Number of columns.
 	*/
 	NumCell(long nxi=0, long nyi=1):Parent(nxi, nyi){
-		p2pm();
 	}
 	/**
 	   Create a cell array with blocks of the same size in continuous memory.
@@ -1056,7 +1305,6 @@ public:
 			for(int i=0; i<nxi*nyi; i++){
 				p[i]=TMat(mx, my, m, i*(mx*my));
 			}
-			p2pm();
 		}
 	}
 	/**
@@ -1082,7 +1330,6 @@ public:
 				tot+=p[i].N();
 			}
 		}
-		p2pm();
 	}
 
 	/**
@@ -1090,7 +1337,7 @@ public:
 
 	   @param[in] in Cell array to reference.
 	*/
-	NumCell(const NumCell& in):Parent(in), m(in.m), pm_cpu(in.pm_cpu), pm(in.pm){}
+	NumCell(const NumCell& in):Parent(in), m(in.m), pm_cpu(in.pm_cpu), pm_gpu(in.pm_gpu){}
 
 	/**
 	   Reference in.
@@ -1103,7 +1350,7 @@ public:
 			Parent::operator=(in);
 			m=in.m;
 			pm_cpu=in.pm_cpu;
-			pm=in.pm;
+			pm_gpu=in.pm_gpu;
 		}
 		return *this;
 	}
@@ -1117,13 +1364,12 @@ public:
 	void init(long nxi=0, long nyi=1){
 		Parent::init(nxi, nyi);
 		m=TMat();//blocks are no longer in continuous memory
-		p2pm();
 	}
 	/**
 	   @return A newly allocated cell array with the same layout (in continuous memory if this one is).
 	*/
 	NumCell New()const{
-		if(!m){
+		if(!HasM()){
 			return NumCell(nx, ny);
 		} else{
 			NumArray<long>mx(nx*ny);
@@ -1137,21 +1383,25 @@ public:
 	}
 
 	/**
-	   Replace the data with a new set. We don't own pnew.
+	   Replace the data with a new set. We don't own pnew. Not for a cell array shared with
+	   others: they would see the new blocks but keep the old continuous data.
 
 	   @param[in] pnew New data with the same total size, laid out block after block.
-	   @param[in] stream Stream to update pm in.
 	*/
-	void replace(T* pnew, cudaStream_t stream){
-		if(m){
+	void replace(T* pnew){
+		if(NRef()>1){
+			error("Cannot replace the data of a shared cell array.\n");
+		}
+		if(HasM()){
 			m=TMat(m.Nx(), m.Ny(), pnew, 0);//replace m
+		}else{
+			m=TMat();
 		}
 
 		for(long i=0; i<nx*ny; i++){
 			p[i]=TMat(p[i].Nx(), p[i].Ny(), pnew, 0);//don't own the data pnew
 			pnew+=p[i].N();
 		}
-		p2pm(stream);
 	}
 	/**
 	   @return A new cell array (column vector) whose blocks are reshaped as column vectors, sharing the data.
@@ -1161,7 +1411,7 @@ public:
 		for(long i=0; i<this->N(); i++){
 			tmp[i]=(*this)[i].Vector();
 		}
-		tmp.pm=this->pm;
+		tmp.pm_gpu=this->pm_gpu;
 		tmp.pm_cpu=this->pm_cpu;
 		tmp.m=this->m;
 		return tmp;
@@ -1182,20 +1432,23 @@ public:
 			} else{
 				if(this->N()!=in.N()){
 					if(NRef()>1){
-						dbg("Copying into referenced data that has different size.\n");
+						warning("Copying into a shared cell array of a different size: this one gets new memory, the others keep the old data.\n");
 					}
 					if(this->N()!=0){
 						dbg("Reinitiate data during copying, old size is %ldx%ld, new size is %ldx%ld\n", Nx(), Ny(), in.Nx(), in.Ny());
 					}
 					*this=in.New();
 				}
-				if(m&&in.m&&m.N()==in.m.N()){
+				int same_layout=HasM()&&in.HasM()&&m.N()==in.m.N();//continuous data with the same blocks
+				for(long i=0; same_layout&&i<N(); i++){
+					same_layout=(p[i].Nx()==in.p[i].Nx()&&p[i].Ny()==in.p[i].Ny());
+				}
+				if(same_layout){
 					m.Copy(in.m, stream);
 				} else{
 					for(long i=0; i<N(); i++){
 						p[i].Copy(in.p[i], stream);
 					}
-					p2pm(stream);
 				}
 				//dbg("NumCell: Copy, m is %ldx%ld\n", m.Nx(), m.Ny());
 			}
@@ -1217,9 +1470,14 @@ class dtype{
 	int operator()();
 };
 
+/**
+   What a cusp stores, as flags. Both may be stored. The products of cuspmul()
+   are always done by cuSPARSE without transpose on a CSR matrix, which is
+   faster and, with the algorithms used, gives the same result in every run.
+*/
 enum TYPE_SP{
-	SP_CSC,//compressed sparse column major. 
-	SP_CSR,//compressed sparse row major. 
+	SP_CSC=1,//A in compressed sparse column (the CSR of A'), for y+=A'*x and Pp(), Pi(), Px().
+	SP_CSR=2,//A in compressed sparse row, for y+=A*x.
 };
 class cusp;
 /**
@@ -1229,38 +1487,39 @@ class cusp;
 struct cusp_ref{
 	friend class cusp;
 	friend void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncolvec, char trans, Real alpha, stream_t &stream);
-	Spint *p=NULL;
+	Spint *p=NULL;//CSC of A (SP_CSC)
 	Spint *i=NULL;
 	Real *x=NULL;
+	Spint *pt=NULL;//CSR of A (SP_CSR)
+	Spint *it=NULL;
+	Real *xt=NULL;
 	long nx=0;
 	long ny=0;
 	long nzmax=0;
-	mutable void *bspmv=NULL; //buffer for spmv cuda-version 12.4 and 12.5 crash if a different buffer is used for spmv with the same matrix.
-	mutable void *bspmm=NULL; //buffer for spmm
-	mutable long nbspmm=0; //number of columns for the bspmm
-	enum TYPE_SP type=SP_CSC;
+	//The following are for y+=A*x ([0], CSR of A) and y+=A'*x ([1], CSC of A as the CSR of A').
+	int type=0;//TYPE_SP flags of what is stored
 	unsigned int count=1;
 #if CUDA_VERSION>=10000
-	cusparseSpMatDescr_t desc=NULL;
-#else
-	void *desc=NULL;
+	cusparseSpMatDescr_t desc[2]={NULL,NULL};
 #endif
 	/**
-	   Free the device data, buffers and descriptor.
+	   Free the device data and descriptors.
 	*/
 	~cusp_ref(){
 		if(count){
 			warning("Deleted while count is %d which should be 0\n", count);
 		}
+		for(int it2=0; it2<2; it2++){
 #if CUDA_VERSION >= 10000
-		if(desc) cusparseDestroySpMat(desc);
-#endif			
-		if(bspmv) cudaFree(bspmv);
-		if(bspmm) cudaFree(bspmm);
-
-		cudaFree(p);
-		cudaFree(i);
-		cudaFree(x);
+			if(desc[it2]) cusparseDestroySpMat(desc[it2]);
+#endif
+		}
+		cu_free(p);
+		cu_free(i);
+		cu_free(x);
+		cu_free(pt);
+		cu_free(it);
+		cu_free(xt);
 	}
 };
 class cusp{
@@ -1269,9 +1528,9 @@ public:
 	friend void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncolvec, char trans, Real alpha, stream_t &stream);
 	//The following operations assume the caller have checked that the cusp is not empty.
 	/**
-	   @return Storage format (SP_CSC or SP_CSR).
+	   @return What is stored: TYPE_SP flags.
 	*/
-	enum TYPE_SP Type()const{
+	int Type()const{
 		return ref->type;
 	}
 	/**
@@ -1293,55 +1552,74 @@ public:
 		return ref->nzmax;
 	}
 	/**
-	   @return Device pointer to the column (CSC) or row (CSR) pointers.
+	   @return Device pointer to the column pointers of the CSC (SP_CSC).
 	*/
 	Spint* Pp(){
 		return ref->p;
 	}
 	/**
-	   @return Device pointer to the column (CSC) or row (CSR) pointers.
+	   @return Device pointer to the column pointers of the CSC (SP_CSC).
 	*/
 	const Spint* Pp() const{
 		return ref->p;
 	}
 	/**
-	   @return Device pointer to the row (CSC) or column (CSR) indices.
+	   @return Device pointer to the row indices of the CSC (SP_CSC).
 	*/
 	Spint* Pi(){
 		return ref->i;
 	}
 	/**
-	   @return Device pointer to the row (CSC) or column (CSR) indices.
+	   @return Device pointer to the row indices of the CSC (SP_CSC).
 	*/
 	const Spint* Pi() const{
 		return ref->i;
 	}
 
 	/**
-	   @return Device pointer to the values.
+	   @return Device pointer to the values of the CSC (SP_CSC). The values
+	   must not be changed, as the CSR (SP_CSR) is a separate copy.
 	*/
 	Real* Px(){
 		return ref->x;
 	}
 	/**
-	   @return Device pointer to the values.
+	   @return Device pointer to the values of the CSC (SP_CSC).
 	*/
 	const Real* Px() const{
 		return ref->x;
 	}
 	/**
+	   @return Device pointer to the row pointers of the CSR (SP_CSR).
+	*/
+	const Spint* Ppt() const{
+		return ref->pt;
+	}
+	/**
+	   @return Device pointer to the column indices of the CSR (SP_CSR).
+	*/
+	const Spint* Pit() const{
+		return ref->it;
+	}
+	/**
+	   @return Device pointer to the values of the CSR (SP_CSR).
+	*/
+	const Real* Pxt() const{
+		return ref->xt;
+	}
+	/**
 	   Create an empty sparse matrix.
 	*/
 	cusp(){}
-	/** Copy a CPU sparse matrix to GPU. See utils.cu. */
-	cusp(const dsp* src_csc, int tocsr=0, int transp=0);
+	/** Copy a CPU sparse matrix to GPU. See types.cu. */
+	cusp(const dsp* src_csc, int type=SP_CSR, int transp=0);
 	/**
 	   Create a reference to an existing sparse matrix.
 
 	   @param[in] in Sparse matrix to reference.
 	*/
 	cusp(const cusp& in):ref(in.ref){
-		if(ref) ref->count++;
+		if(ref) atomic_add_fetch(&ref->count, 1);
 	}
 	/**
 	   Release the current data and reference in.
@@ -1351,9 +1629,9 @@ public:
 	*/
 	cusp& operator=(const cusp& in){
 		if(this!=&in && this->ref!=in.ref){
+			if(in.ref) atomic_add_fetch(&in.ref->count, 1);
 			deinit();
 			ref=in.ref;
-			if(ref) ref->count++;
 		}
 		return *this;
 	}
@@ -1370,12 +1648,8 @@ public:
 		if(ref && !atomic_sub_fetch(&ref->count, 1)){
 			delete ref;
 		}
+		ref=NULL;
 	}
-
-	/**
-	   Convert to CSR mode by transpose.
-	*/
-	void trans();
 
 	/**
 	   @return Whether the sparse matrix is not empty.
@@ -1485,6 +1759,7 @@ public:
 	Real vx, vy;
 	Real dratio;/**<M1 to DM demagnification ratio (>1 for shrinking beam)*/
 	Real aoi;   /**<Angle of incidence in radian for ray tracing input */
+	double iac; /**<Inter-actuator coupling of cubic_cc (double as in map_t to compare)*/
 	curmat cubic_cc; /*coefficients for cubic influence function. */
 	//use default copy assignment operator and copy constructor
 
@@ -1507,7 +1782,10 @@ public:
 			vy=in->vy;
 			dratio=in->dratio;
 			aoi=in->aoi;
-			cubic_cc=iac2cc(in->iac);
+			if(iac!=in->iac||(in->iac!=0)!=(bool)cubic_cc){//only when changed: called for each DM command copied to GPU
+				iac=in->iac;
+				cubic_cc=iac2cc(iac);
+			}
 		}
 		return *this;
 	}
@@ -1516,7 +1794,7 @@ public:
 
 	   @param[in] in CPU map. Default values are used if NULL.
 	*/
-	cugrid_t(const map_t* in=NULL):nx(0), ny(0), ox(0), oy(0), dx(0), dy(0), ht(0), vx(0), vy(0),dratio(1),aoi(0){
+	cugrid_t(const map_t* in=NULL):nx(0), ny(0), ox(0), oy(0), dx(0), dy(0), ht(0), vx(0), vy(0),dratio(1),aoi(0),iac(0){
 		if(in){
 			(*this).operator=(in);
 		}

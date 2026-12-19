@@ -2301,6 +2301,7 @@ static gboolean close_window(GtkObject* window, GdkEvent* event)
 		free(font_name); font_name=NULL;
 		free(client_hostname);client_hostname=NULL;
 		free(client_path_full); client_path_full=NULL;
+		free(client_path); client_path=NULL;
 		free(client_exename); client_exename=NULL;
 	}
 	/*don't call exit here. */

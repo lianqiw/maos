@@ -132,7 +132,7 @@ def _hashlittle(key, initval=0):
 def default_port():
     '''Scheduler port as chosen by init_hosts() in sys/scheduler_client.c: ~/.aos/port, or a hash of the user name.'''
     try:
-        with open(os.path.expanduser('~/.aos/port')) as f:
+        with open(os.path.expanduser('~/.aos/port'), encoding='utf-8') as f:
             p=int(f.read().split()[0])
             if p>=1000:
                 return p
@@ -196,11 +196,8 @@ def pause(pause):
     _request(_pack_int(MAOS_PAUSE)+_pack_int(pause), reply=False)
 
 def _header_lines(ans):
-    '''Non-empty lines of the header of ans. readbin gives the header as a str, or an array of lines if multi-line.'''
-    header=getattr(ans, 'header', '')
-    if isinstance(header, str):
-        header=header.split('\n')
-    return [str(line).strip() for line in header if str(line).strip()]
+    '''Non-empty lines of the header of ans.'''
+    return [line.strip() for line in getattr(ans, 'header', '').split('\n') if line.strip()]
 
 def get_var(name):
     """Get the value of a variable from maos by name, such as 'simu.gradcl' or 'powfs[0].saloc'.

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_BIN_H_
-#define AOS_BIN_H_
+#ifndef AOS_SYS_BIN_H
+#define AOS_SYS_BIN_H
 #include <sys/time.h>
 #include <limits.h>
 #include <stdint.h>
@@ -144,6 +144,7 @@ long zfpos(file_t *fp);
 long zfseek(file_t *fp, long offset, int whence);
 void zfrewind(file_t *fp);
 long zflen(file_t *fp);
+long zfavail(file_t *fp);
 file_t *zfopen(const char *fn, const char *mod);
 file_t *zfdopen(int fd);
 file_t *zfdopen_as(int fd, const char *mod, const char *suffix);

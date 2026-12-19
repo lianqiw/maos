@@ -25,11 +25,7 @@
 #include <sys/socket.h>
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 
 static dmat *randmat(long nx, long ny, rand_t *rstat){
 	dmat *A=dnew(nx, ny);
@@ -143,7 +139,7 @@ static void cell_basic(void **state){
 	dcellfree(R);
 }
 
-/** cellref references every supported type, cellhash, cellconvert and cellfree of nested cells. */
+/** cellref references every supported type, cellhash and cellfree of nested cells (cellconvert is tested with map_convert_cell in cmocka_map). */
 static void cell_ref_hash(void **state){
 	(void)state;
 	rand_t rstat;
@@ -190,12 +186,13 @@ static void cell_ref_hash(void **state){
 	assert_ptr_equal(P(dr), P(d));
 	dfree(dr);
 
-	//cellhash chains the hash of elements in order; unknown types are skipped.
+	//cellhash chains the hash of elements in order; sparse arrays are skipped.
 	uint32_t key=cellhash(A, 5);
 	uint32_t k2=dhash(d, 5);
 	k2=chash(c, k2);
 	k2=shash(s, k2);
 	k2=zhash(z, k2);
+	k2=lhash(l, k2);
 	k2=dhash((dmat *)P(sub, 0), k2);
 	assert_int_equal(key, k2);
 	assert_int_equal(cellhash(B, 5), key);
@@ -204,17 +201,6 @@ static void cell_ref_hash(void **state){
 	assert_int_equal(mem_nref(d->mem), 1);
 	cellfree(A);
 
-	//cellconvert converts nested elements in place
-	cell *C=cellnew(2, 1);
-	P(C, 0)=(cell *)randmat(3, 3, &rstat);
-	P(C, 1)=cellnew(1, 1);
-	P(P(C, 1), 0)=(cell *)dnew(2, 2);
-	mapcell *M=(mapcell *)cellconvert(C, map_convert_cell);
-	assert_ptr_equal(M, C);
-	assert_int_equal(P(M, 0)->id, M_MAP);
-	assert_int_equal(P(P(C, 1), 0)->id, M_MAP);
-	assert_null(cellconvert(NULL, map_convert_cell));
-	cellfree(M);
 }
 
 /** cellresize preserves overlapping blocks and frees the rest. */
@@ -265,7 +251,7 @@ static void cell_constructors(void **state){
 	(void)state;
 	long nnx[4]={2, 3, 2, 3};
 	long nny[4]={1, 1, 2, 2};
-	dcell *A=dcellnew3(2, 2, nnx, nny);
+	dcell *A=dcellnew_dims(2, 2, nnx, nny);
 	assert_non_null(A->m);
 	assert_int_equal(PN(A->m), 2+3+4+6);
 	for(int i=0; i<4; i++){
@@ -273,7 +259,7 @@ static void cell_constructors(void **state){
 		assert_int_equal(NY(A, i), nny[i]);
 	}
 	assert_ptr_equal(P(P(A, 1)), P(A->m)+2);
-	dcell *A2=dcellnew3(2, 1, nnx, NULL);//NULL nny means 1 column
+	dcell *A2=dcellnew_dims(2, 1, nnx, NULL);//NULL nny means 1 column
 	assert_int_equal(NY(A2, 1), 1);
 	dcellfree(A2);
 	dcellset(A, 2);
@@ -306,12 +292,12 @@ static void cell_constructors(void **state){
 	dcellfree(At);
 	//cellnew2 copies the layout; empty blocks become placeholders
 	dfree(P(A, 2));
-	dcell *B=dcellnew2(A);
+	dcell *B=dcellnew_like(A);
 	assert_int_equal(PN(B->m), 2+3+6);
 	assert_non_null(P(B, 2));
 	assert_int_equal(PN(B, 2), 0);
 	assert_float_equal(dsum(B->m), 0, 0);
-	assert_null(dcellnew2(NULL));
+	assert_null(dcellnew_like(NULL));
 	dcellfree(B);
 	//cell_cast
 	assert_ptr_equal(dcell_cast((cell *)A), A);
@@ -334,15 +320,15 @@ static void cell_constructors(void **state){
 	assert_null(F->fp);
 	dcellfree(F);
 	assert_null(dcellnew_file(0, 1, (long *)-3, (long *)-2, NULL, NULL));
-	ccell *Fc=ccellnewsame_file(1, 3, 2, 2, "y=2", NULL);
+	ccell *Fc=ccellnew_same_file(1, 3, 2, 2, "y=2", NULL);
 	assert_non_null(Fc);
 	assert_string_equal(Fc->keywords, "y=2");
 	assert_int_equal(PN(Fc->m), 12);
 	ccellfree(Fc);
-	Fc=ccellnewsame_file(1, 1, 2, 2, NULL, "-%d", 1);
+	Fc=ccellnew_same_file(1, 1, 2, 2, NULL, "-%d", 1);
 	assert_null(Fc->keywords);
 	ccellfree(Fc);
-	assert_null(ccellnewsame_file(1, 0, 2, 2, NULL, NULL));
+	assert_null(ccellnew_same_file(1, 0, 2, 2, NULL, NULL));
 	//other types
 	scell *S=scellnew_same(2, 2, 2, 1);
 	scellset(S, 1.5f);
@@ -404,11 +390,11 @@ static void cell_reshape(void **state){
 	//2cell splits a dense matrix with the layout of A
 	dcell *B=NULL;
 	d2cell(&B, Am, A);
-	assert_true(dcelldiff(A, B)<TOL);
-	assert_float_equal(dcelldiff(A, B), 0, 0);
+	assert_true(dcellreldiff(A, B)<TOL);
+	assert_float_equal(dcellreldiff(A, B), 0, 0);
 	dzero(P(B, 0));
 	d2cell(&B, Am, NULL);//B is used as reference
-	assert_float_equal(dcelldiff(A, B), 0, 0);
+	assert_float_equal(dcellreldiff(A, B), 0, 0);
 	dcellfree(B);
 	//2cell with an empty block in the reference allocates it
 	dcell *C=NULL;
@@ -510,20 +496,20 @@ static void cell_cat(void **state){
 	assert_cell_dense(C, ABy, 0);
 	dcellfree(C);
 	C=dcellcat(NULL, B, 1);
-	assert_float_equal(dcelldiff(C, B), 0, 0);
+	assert_float_equal(dcellreldiff(C, B), 0, 0);
 	dcellfree(C);
 	assert_null(dcellcat(NULL, NULL, 1));
 	//cellcat2 appends in place
 	C=NULL;
-	dcellcat2(&C, A, 1);//copies when C is NULL
-	dcellcat2(&C, B, 2);
-	dcellcat2(&C, NULL, 2);//no-op
+	dcellcat_to(&C, A, 1);//copies when C is NULL
+	dcellcat_to(&C, B, 2);
+	dcellcat_to(&C, NULL, 2);//no-op
 	assert_int_equal(NX(C), 2);
 	assert_int_equal(NY(C), 4);
 	assert_cell_dense(C, ABy, 0);
 	dcellfree(C);
 	C=dcellnew_same(2, 1, 2, 1);//m is freed with a warning
-	dcellcat2(&C, B, 2);
+	dcellcat_to(&C, B, 2);
 	assert_null(C->m);
 	assert_int_equal(NY(C), 3);
 	assert_float_equal(P(P(C, 1, 2), 0), P(P(B, 1, 1), 0), 0);
@@ -536,10 +522,10 @@ static void cell_cat(void **state){
 	dfree(e11);
 	dcellfree(E);
 	E=dcellcat_each(NULL, B, 1);
-	assert_float_equal(dcelldiff(E, B), 0, 0);
+	assert_float_equal(dcellreldiff(E, B), 0, 0);
 	dcellfree(E);
 	E=dcellcat_each(A, NULL, 1);
-	assert_float_equal(dcelldiff(E, A), 0, 0);
+	assert_float_equal(dcellreldiff(E, A), 0, 0);
 	dcellfree(E);
 	assert_null(dcellcat_each(NULL, NULL, 2));
 	dfree(Am); dfree(Bm); dfree(ABx); dfree(ABy);
@@ -549,7 +535,7 @@ static void cell_cat(void **state){
 /*D is clipped to [-0.5,0.5].*/
 static int dcellmax_abs_le(const dcell *D){
 	for(long i=0; i<PN(D); i++){
-		if(dmaxabs(P(D, i))>0.5) return 0;
+		if(dabsmax(P(D, i))>0.5) return 0;
 	}
 	return 1;
 }
@@ -582,8 +568,8 @@ static void cell_elementwise(void **state){
 	assert_cell_dense(C, Cm, TOL);
 	dfree(Cm);
 	//celldiff is zero for identical cells and grows with difference
-	assert_float_equal(dcelldiff(A, A), 0, 0);
-	real dd=dcelldiff(A, B);
+	assert_float_equal(dcellreldiff(A, A), 0, 0);
+	real dd=dcellreldiff(A, B);
 	assert_true(dd>0.1);
 	//cellclip
 	dcell *D=dcelldup(A);
@@ -714,7 +700,7 @@ static void cell_addI(void **state){
 	dmat *after=dcell2m(A);
 	for(long i=0; i<5; i++) P(before, i, i)+=2.5;
 	assert_dmat_near(after, before, TOL);
-	assert_int_equal(P(A, 1, 1)->id, M_DSP);
+	assert_int_equal(P(A, 1, 1)->id, M_REALSP);
 	dfree(before); dfree(after);
 	dcelladdI((cell *)NULL, 1);
 	cellfree(A);
@@ -751,10 +737,10 @@ static void cell_mm(void **state){
 	check_cellmm((cell *)A, (cell *)Bt, "nt", -1);
 	check_cellmm((cell *)At, (cell *)Bt, "tt", 0.5);
 	//cell2 returns a new cell
-	dcell *C=dcellmm2(A, B, "nn");
+	dcell *C=dcellmm_new(A, B, "nn");
 	dcell *C2=NULL;
 	dcellmm(&C2, A, B, "nn", 1);
-	assert_float_equal(dcelldiff(C, C2), 0, 0);
+	assert_float_equal(dcellreldiff(C, C2), 0, 0);
 	dcellfree(C); dcellfree(C2);
 
 	//sparse blocks: A is a sparse cell
@@ -773,7 +759,7 @@ static void cell_mm(void **state){
 	//sparse times sparse into sparse result
 	dspcell *Ss=NULL;
 	dcellmm(&Ss, As, As, "nn", 1);
-	assert_int_equal(P(Ss, 0, 0)->id, M_DSP);
+	assert_int_equal(P(Ss, 0, 0)->id, M_REALSP);
 	dmat *Ssm=dcell2m(Ss), *Asm=dcell2m(As), *ref=NULL;
 	dmm(&ref, 0, Asm, Asm, "nn", 1);
 	assert_dmat_near(Ssm, ref, TOL);
@@ -862,7 +848,7 @@ static void cell_mm_types(void **state){
 	scell *Bs=scellnew_same(2, 1, 2, 3);
 	srandn(As->m, 1, &rstat);
 	srandn(Bs->m, 1, &rstat);
-	scell *Cs=scellmm2(As, Bs, "nn");
+	scell *Cs=scellmm_new(As, Bs, "nn");
 	smat *rs=NULL;
 	smm(&rs, 0, P(As, 0), P(Bs, 0), "nn", 1);
 	smm(&rs, 1, P(As, 1), P(Bs, 1), "nn", 1);
@@ -889,16 +875,16 @@ static void cell_inverse(void **state){
 	d2cell(&Sc, S, NULL);
 	dmat *Si=dinv(S);
 	dcell *Ci=dcellinvspd(Sc);
-	assert_cell_dense(Ci, Si, 1e-8);
+	assert_cell_dense(Ci, Si, 100*TEPS);
 	dcellfree(Ci);
 	Ci=dcellinv(Sc);
-	assert_cell_dense(Ci, Si, 1e-8);
+	assert_cell_dense(Ci, Si, 100*TEPS);
 	dcellfree(Ci);
 	assert_null(dcellinvspd(NULL));
 	//cellsvd_pow on a full block matrix
 	dcell *Sp=dcelldup(Sc);
 	dcellsvd_pow(Sp, -1);
-	assert_cell_dense(Sp, Si, 1e-8);
+	assert_cell_dense(Sp, Si, 100*TEPS);
 	dcellfree(Sp);
 	//block diagonal: each block is processed independently
 	dcell *Sd=dcelldup(Sc);
@@ -907,7 +893,7 @@ static void cell_inverse(void **state){
 	dcellsvd_pow(Sdp, -1);
 	for(int i=0; i<2; i++){
 		dmat *inv=dinv(P(Sd, i, i));
-		assert_dmat_near(P(Sdp, i, i), inv, 1e-8);
+		assert_dmat_near(P(Sdp, i, i), inv, 100*TEPS);
 		dfree(inv);
 	}
 	assert_int_equal(PN(Sdp, 1, 0), 0);
@@ -919,7 +905,7 @@ static void cell_inverse(void **state){
 	dcell *Sde=dcellinvspd_each(Se);
 	for(int i=0; i<2; i++){
 		dmat *inv=dinv(P(Se, i));
-		assert_dmat_near(P(Sde, i), inv, 1e-8);
+		assert_dmat_near(P(Sde, i), inv, 100*TEPS);
 		dfree(inv);
 	}
 	assert_int_equal(PN(Sde, 2), 0);
@@ -934,7 +920,7 @@ static void cell_inverse(void **state){
 	dcell *Tp=dcellpinv(Tc, NULL);
 	dmat *Tpm=dcell2m(Tp);
 	dmat *Tpref=dpinv(T, NULL);
-	assert_dmat_near(Tpm, Tpref, 1e-8);
+	assert_dmat_near(Tpm, Tpref, 100*TEPS);
 	dfree(Tpm); dfree(Tpref); dcellfree(Tp);
 	//with diagonal weighting given per block
 	dcell *W=dcellnew(2, 1);
@@ -944,7 +930,7 @@ static void cell_inverse(void **state){
 	Tp=dcellpinv(Tc, W);
 	Tpm=dcell2m(Tp);
 	Tpref=dpinv(T, Wm);
-	assert_dmat_near(Tpm, Tpref, 1e-8);
+	assert_dmat_near(Tpm, Tpref, 100*TEPS);
 	dfree(Tpm); dfree(Tpref); dcellfree(Tp);
 	//with a full weighting matrix as a 2x2 cell
 	dmat *Wf=dnew(8, 8);
@@ -957,7 +943,7 @@ static void cell_inverse(void **state){
 	Tp=dcellpinv(Tc, Wc);
 	Tpm=dcell2m(Tp);
 	Tpref=dpinv(T, Wf);
-	assert_dmat_near(Tpm, Tpref, 1e-8);
+	assert_dmat_near(Tpm, Tpref, 100*TEPS);
 	dfree(Tpm); dfree(Tpref); dcellfree(Tp);
 	assert_null(dcellpinv(NULL, NULL));
 	dcellfree(Wc); dfree(Wf);
@@ -1096,6 +1082,56 @@ static cell *pipe_roundtrip(const cell **A, int n, M_ID id, int level){
 	zfclose(fr);
 	return B;
 }
+/** imat: operations, cell arrays, and file I/O with conversion between integer types. */
+static void cell_imat(void **state){
+	(void)state;
+	imat *a=inew(3, 2);
+	for(int i=0; i<6; i++) P(a, i)=i-4;
+	assert_int_equal(isum(a), -9);
+	assert_int_equal(iabsmax(a), 4);
+	int mx, mn;
+	imaxmin(a, &mx, &mn);
+	assert_int_equal(mx, 1);
+	assert_int_equal(mn, -4);
+	imat *b=idup(a);
+	isort(b, 0);//each column is sorted
+	assert_int_equal(P(b, 0), -2);
+	assert_int_equal(P(b, 0, 1), 1);
+	icell *c=icellnew(2, 1);
+	P(c, 0)=b; P(c, 1)=iref(a);
+	assert_int_equal(icellsum(c), -18);
+	icell *c2=icelldup(c);
+	assert_int_equal(icellsum(c2), -18);
+	assert_ptr_not_equal(P(P(c2, 0)), P(b));
+	icellfree(c2);
+	//imat is written as 32 bit integers and read back as imat
+	const cell *arr[1]={(cell *)a};
+	cell *B=pipe_roundtrip(arr, 1, M_0, 0);
+	assert_int_equal(B->id, M_INT32);
+	for(int i=0; i<6; i++) assert_int_equal(P((imat *)B, i), P(a, i));
+	cellfree(B);
+	//converted when another type is requested
+	B=pipe_roundtrip(arr, 1, M_LONG, 0);
+	assert_int_equal(B->id, M_LONG);
+	for(int i=0; i<6; i++) assert_int_equal(P((lmat *)B, i), P(a, i));
+	lmat *l=lmat_cast(B);
+	const cell *arrl[1]={(cell *)l};
+	cell *B2=pipe_roundtrip(arrl, 1, M_INT, 0);//lmat read as imat
+	assert_int_equal(B2->id, M_INT32);
+	for(int i=0; i<6; i++) assert_int_equal(P((imat *)B2, i), P(a, i));
+	cellfree(B2);
+	cellfree(B);
+	//cell of imat
+	const cell *arrc[1]={(cell *)c};
+	B=pipe_roundtrip(arrc, 1, M_0, -1);
+	assert_true(iscell(B));
+	assert_int_equal(P(B, 1)->id, M_INT32);
+	assert_int_equal(icellsum((icell *)B), -18);
+	assert_int_equal(cellhash(B, 1), cellhash(c, 1));
+	cellfree(B);
+	icellfree(c);
+	ifree(a);
+}
 /** writesock/readsock and readbin_fp with scanning, single element and type conversion. */
 static void cell_io(void **state){
 	(void)state;
@@ -1180,7 +1216,7 @@ static void cell_io(void **state){
 	assert_float_equal(P((smat *)P(B, 1), 0), 4, 0);
 	cellfree(B);
 	//unsupported requested type
-	B=pipe_roundtrip(arr, 1, M_INT32, 0);
+	B=pipe_roundtrip(arr, 1, M_INT16, 0);
 	assert_null(B);
 	//empty cell read as matrix is NULL
 	dcell *E=dcellnew(0, 0);
@@ -1245,7 +1281,7 @@ static void cell_io_convert(void **state){
 			csp *A=cspreaddata(fr, NULL);
 			cmat *cf=NULL;
 			cspfull(&cf, A, 'n', 1);
-			creal2d(&full, 0, cf, 1);
+			creal_to(&full, 0, cf, 1);
 			cfree(cf);
 			cspfree(A);
 		}
@@ -1264,8 +1300,8 @@ static void cell_io_convert(void **state){
 	zsp *zs=zspnewrandu(3, 3, FCOMPLEX(1.f, 1.f), 0.5, &rstat);
 	csp *cs=cspnewrandu(3, 3, COMPLEX(1., 1.), 0.5, &rstat);
 	const cell *arr[1]={(cell *)ss};
-	cell *B=pipe_roundtrip(arr, 1, M_DSP, 0);
-	assert_int_equal(B->id, M_DSP);
+	cell *B=pipe_roundtrip(arr, 1, M_REALSP, 0);
+	assert_int_equal(B->id, M_REALSP);
 	dmat *bf=NULL;
 	dspfull(&bf, (dsp *)B, 'n', 1);
 	smat *sf=NULL;
@@ -1273,8 +1309,8 @@ static void cell_io_convert(void **state){
 	for(long i=0; i<PN(sf); i++) assert_float_equal(P(bf, i), P(sf, i), 0);
 	dfree(bf); sfree(sf); cellfree(B);
 	arr[0]=(cell *)zs;
-	B=pipe_roundtrip(arr, 1, M_CSP, 0);
-	assert_int_equal(B->id, M_CSP);
+	B=pipe_roundtrip(arr, 1, M_COMPSP, 0);
+	assert_int_equal(B->id, M_COMPSP);
 	cmat *cf=NULL;
 	cspfull(&cf, (csp *)B, 'n', 1);
 	zmat *zf=NULL;
@@ -1320,5 +1356,6 @@ UNITTEST_MAIN(
 	cmocka_unit_test(cell_spcell),
 	cmocka_unit_test(cell_maprot),
 	cmocka_unit_test(cell_io),
+	cmocka_unit_test(cell_imat),
 	cmocka_unit_test(cell_io_convert),
 )

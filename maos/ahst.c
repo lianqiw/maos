@@ -25,251 +25,25 @@
 */
 
 /*
-  The 5 NGS mode for split tomography with 2DM
-  I work in not normalized zernike space. So the result is in radians,
-  multiply to 2R to get zernike mode.
+  The NGS modes themselves (geometry, cross coupling, modes on the DM grids and
+  the science OPD, and their reconstructor) are in aos/ngsmod.c.
   2010-07-23: Added tikholnov regularization to Wa.
 */
 #include "ahst.h"
 #include "utils.h"
-/*
-   2017-09-11: When there is misregistration/distortion between the DM and
-   science pupil, the assumed NGS mode on DM remain intact, but the influence on
-   Science OPD needs to use ray tracing.
-*/
-static TIC;
-
-/**
-   computes the cross-coupling of NGS modes in science field.
-   MCC=(M'*Ha'*W*Ha*M) where M is ngsmod on DM, Ha is propagator from DM to
-   science. W is weighting in science.
-
-   @param[in] parms Simulation parameters.
-   @param[in] recon Reconstructor. recon->ngsmod must be partially set up.
-   @param[in] aper Aperture of science evaluation.
-   @param[in] wt Weight of each evaluation direction. Directions with zero weight only have the tip/tilt part computed.
-   @return Newly allocated cross-coupling matrix for each evaluation direction. The caller frees it.
-*/
-static dcell* ngsmod_mcc(const parms_t* parms, recon_t* recon, const aper_t* aper, const real* wt){
-	ngsmod_t* ngsmod=recon->ngsmod;
-	const loc_t* plocs=aper->locs;
-	real* x=plocs->locx;
-	real* y=plocs->locy;
-	long nloc=plocs->nloc;
-	real* amp=P(aper->amp);
-	const int nmod=ngsmod->nmod;
-	dcell* mcc=dcellnew(parms->evl.nevl, 1);
-	dmat* aMCC=aper->mcc;
-	for(int ievl=0; ievl<parms->evl.nevl; ievl++){
-		dmat* MCC=P(mcc,ievl)=dnew(nmod, nmod);
-		P(MCC, 0, 0)=P(aMCC, 1, 1);
-		P(MCC, 1, 1)=P(aMCC, 2, 2);
-		P(MCC, 0, 1)=P(MCC, 1, 0)=P(aMCC, 2, 1);
-	}
-
-	if(ngsmod->nmod>2){
-		tic;
-		real* mod[nmod];
-		mod[0]=x;
-		mod[1]=y;
-		for(int imod=2; imod<nmod; imod++){
-			mod[imod]=mymalloc(nloc, real);
-		}
-		/*dc component of the focus mod. subtract during evaluation. */
-		/*this is not precisely R^2/2 due to obscuration */
-
-		const real MCC_fcp=aper->fcp;
-		const real ht=ngsmod->hdm;
-		const real scale=ngsmod->scale;
-		const real scale1=1.-scale;
-		//dmat *modvec=dnew(nmod, 1);
-		for(int ievl=0; ievl<parms->evl.nevl; ievl++){
-			dmat* MCC=P(mcc,ievl);
-			if(fabs(wt[ievl])<1.e-12) continue;
-			real thetax=P(parms->evl.thetax,ievl);
-			real thetay=P(parms->evl.thetay,ievl);
-
-			for(long iloc=0; iloc<nloc; iloc++){
-				real xx=x[iloc]*x[iloc];
-				real xy=x[iloc]*y[iloc];
-				real yy=y[iloc]*y[iloc];
-				//remove piston in focus
-				if(ngsmod->indps){
-					if(ngsmod->ahst_focus){
-						mod[ngsmod->indps][iloc]=//mod[2] has no focus effect on science
-							-2.*ht*scale*(thetax*x[iloc]+thetay*y[iloc]);
-					} else{
-						mod[ngsmod->indps][iloc]=scale1*(xx+yy-MCC_fcp)
-							-2.*ht*scale*(thetax*x[iloc]+thetay*y[iloc]);
-					}
-					if(ngsmod->ahst_focus==2){//no astigmatism effect on science
-						mod[ngsmod->indps+1][iloc]=
-							-2.*ht*scale*(thetax*x[iloc]-thetay*y[iloc]);
-						mod[ngsmod->indps+2][iloc]=
-							-ht*scale*(thetay*x[iloc]+thetax*y[iloc]);
-					}else{
-						mod[ngsmod->indps+1][iloc]=scale1*(xx-yy)
-							-2.*ht*scale*(thetax*x[iloc]-thetay*y[iloc]);
-						mod[ngsmod->indps+2][iloc]=scale1*(xy)
-							-ht*scale*(thetay*x[iloc]+thetax*y[iloc]);
-					}
-				}
-				if(ngsmod->indastig){
-					mod[ngsmod->indastig][iloc]=(xx-yy);
-					mod[ngsmod->indastig+1][iloc]=(xy);
-				}
-				if(ngsmod->indfocus){
-					mod[ngsmod->indfocus][iloc]=(xx+yy-MCC_fcp);//for focus tracking
-				}
-			}
-
-			for(int jmod=0; jmod<nmod; jmod++){
-				for(int imod=jmod; imod<nmod; imod++){
-					if(imod<2&&jmod<2) continue;
-					real tmp=dvecdot(mod[imod], mod[jmod], amp, nloc);
-					P(MCC, imod, jmod)=P(MCC, jmod, imod)=tmp;
-				}
-			}
-		}//for(ievl)
-		//dfree(modvec);
-		for(int imod=2; imod<nmod; imod++){
-			free(mod[imod]);
-		}
-		toc2("mcc");
-	}
-
-	return mcc;
-}
-
-/**
-   Convert NGS modes to DM actuator commands using analytical expression. For >2
-   DMs, we only put NGS modes on ground and top-most DM.
-
-   Used to create ngsmod->Modes.
-
-   @param[in,out] dmc DM actuator commands to accumulate to. Allocated if NULL.
-   @param[in] recon Reconstructor.
-   @param[in] M NGS mode vector (1x1 cell of nmod elements).
-   @param[in] gain Scaling factor of the modes.
-*/
-
-static void ngsmod_dm(dcell** dmc, const recon_t* recon, const dcell* M, real gain){
-	if(!M||!P(M,0)) return;
-	const ngsmod_t* ngsmod=recon->ngsmod;
-	//const int nmod=ngsmod->nmod;
-	assert(NX(M)==1&&NY(M)==1&&P(M,0)->nx==ngsmod->nmod);
-	real scale=ngsmod->scale;
-	//The MCC_fcp depends weakly on the aperture sampling.
-	real MCC_fcp=ngsmod->aper_fcp;
-	loc_t** aloc=P(recon->aloc);
-	//convert mode vector and add to dm commands
-	const int ndm=(int)NX(recon->aloc);
-	if(!*dmc){
-		*dmc=dcellnew(ndm, 1);
-	}
-	for(int idm=0; idm<ndm; idm++){
-		if(!P(*dmc,idm)){
-			P(*dmc,idm)=dnew(P(recon->aloc,idm)->nloc, 1);
-		}
-	}
-
-	//first dm
-	real* pm=P(P(M,0));
-
-	for(int idm=0; idm<ndm; idm++){
-		real* p=P(P(*dmc,idm));
-		long nloc=aloc[idm]->nloc;
-		real* xloc=aloc[idm]->locx;
-		real* yloc=aloc[idm]->locy;
-		if(idm==0){
-			real focus=0, astigx=0, astigy=0;
-			if(ngsmod->indfocus){//focus is a mode
-				focus=pm[ngsmod->indfocus];
-			}
-			if(ngsmod->indastig){
-				astigx=pm[ngsmod->indastig];
-				astigy=pm[ngsmod->indastig+1];
-			}
-
-			if(ngsmod->indps){//ps mode
-				if(ngsmod->ahst_focus){
-					focus+=pm[ngsmod->indps]*scale;//scaled to avoid focus mode in science.
-				} else{
-					focus+=pm[ngsmod->indps];
-				}
-				if(ngsmod->ahst_focus==2){
-					astigx+=pm[ngsmod->indps+1]*scale;
-					astigy+=pm[ngsmod->indps+2]*scale;
-				}else{
-					astigx+=pm[ngsmod->indps+1];
-					astigy+=pm[ngsmod->indps+2];
-				}
-			}
-			for(long iloc=0; iloc<nloc; iloc++){
-				real xx=xloc[iloc]*xloc[iloc];
-				real xy=xloc[iloc]*yloc[iloc];
-				real yy=yloc[iloc]*yloc[iloc];
-				p[iloc]+=gain*(pm[0]*xloc[iloc]
-					+pm[1]*yloc[iloc]
-					+focus*(xx+yy-MCC_fcp)
-					+astigx*(xx-yy)
-					+astigy*(xy));
-			}
-		} else if(idm+1==ndm&&ngsmod->indps){
-			real scale2=-scale*gain;
-			for(long iloc=0; iloc<nloc; iloc++){
-				real xx=xloc[iloc]*xloc[iloc];
-				real xy=xloc[iloc]*yloc[iloc];
-				real yy=yloc[iloc]*yloc[iloc];
-				p[iloc]+=scale2*(pm[ngsmod->indps]*(xx+yy-MCC_fcp)
-					+pm[ngsmod->indps+1]*(xx-yy)
-					+pm[ngsmod->indps+2]*(xy));
-			}
-		}
-	}
-}
-/**
-   DM modes for all the low order modes, defined on DM grid. It uses ngsmod_dm
-   to define the modes. Piston is removed from each mode.
-
-   @param[in] parms Simulation parameters.
-   @param[in] recon Reconstructor.
-   @return Newly allocated modal matrix on each DM (one column per mode). The caller frees it.
-*/
-
-static dcell* ngsmod_mode(const parms_t* parms, recon_t* recon){
-	ngsmod_t* ngsmod=recon->ngsmod;
-	int ndm=parms->ndm;
-	int nmod=ngsmod->nmod;
-	dcell* M=dcellnew(1, 1);
-	P(M,0)=dnew(nmod, 1);
-	dcell* mod=dcellnew(ndm, 1);
-	dcell* dmt=dcellnew(ndm, 1);
-	loc_t** aloc=P(recon->aloc);
-	for(int idm=0; idm<ndm; idm++){
-		P(dmt,idm)=dnew(aloc[idm]->nloc, 1);
-		P(mod,idm)=dnew(aloc[idm]->nloc, nmod);
-	}
-	for(int imod=0; imod<nmod; imod++){
-		dcellzero(dmt);
-		P(P(M,0),imod)=1;
-		ngsmod_dm(&dmt, recon, M, 1.);
-		P(P(M,0),imod)=0;
-		for(int idm=0; idm<ndm; idm++){
-			real piston=dsum(P(dmt,idm))/aloc[idm]->nloc;
-			for(long iact=0; iact<aloc[idm]->nloc; iact++){
-				P(P(mod,idm), iact, imod)=P(P(dmt,idm), iact)-piston;
-			}
-		}
-	}
-	dcellfree(M);
-	dcellfree(dmt);
-	return mod;
-}
 
 /**
    AHST parameters that are related to the geometry only, and
    will not be updated when estimated WFS measurement noise changes.
+
+   The low order (NGS) modes are tip/tilt, plus, when the high order WFS are
+   LGS (finite range): the three plate scale modes (indps) for multiple DMs and
+   evaluation directions, focus (indfocus) when there is a non-LGS WFS with
+   order>1, and astigmatism (indastig) for LTAO with multiple high order WFS.
+   It computes the modal cross coupling in the science field (MCCP, MCC, IMCC),
+   the modes on the DM grids (Modes), the mode to NGS gradient interaction
+   matrix (GM), and the projectors (Pngs, Pngs2) and biases (Mbias) used to
+   remove the NGS modes from the LGS DM commands according to tomo.ahst_wt.
 
    @param[in] parms Simulation parameters.
    @param[in,out] recon Reconstructor. recon->ngsmod is allocated and set up.
@@ -280,10 +54,7 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 		warning("Should only be called once\n");
 		return;
 	}
-	ngsmod_t* ngsmod=recon->ngsmod=mycalloc(1, ngsmod_t);
-	ngsmod->ahst_focus=parms->tomo.ahst_focus;
 	const int ndm=parms->ndm;
-	ngsmod->aper_fcp=aper->fcp;
 	if(ndm>1&&fabs(parms->dm[0].ht)>1000){
 		error("Unsupported configuration. First DM is not on ground\n");
 	}
@@ -308,33 +79,17 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 	if(isnan(hs)){
 		hs=90e3;
 	}
-	ngsmod->nmod=2; //Basic tip/tilt mode.
+	ngsmod_cfg_t ncfg={.hs=hs, .hdm=ndm>1?parms->dm[ndm-1].ht:0, .fcp=aper->fcp, .ahst_focus=parms->tomo.ahst_focus};
 	if(!isinf(hs)){	//LGS WFS.
-		if(ndm>1&&parms->evl.nevl>1){//Plate scale mode for multi-dm with fov
-			ngsmod->indps=ngsmod->nmod;
-			ngsmod->nmod+=3;
-		}
-		//Enable focus blending between LGS and NGS.
-		if(nffngs){
-			ngsmod->indfocus=ngsmod->nmod;
-			ngsmod->nmod+=1;
-		}
-		if(ngsmod->nmod==3 && parms->nhiwfs>1){//Astigmatism for LTAO
-			ngsmod->indastig=ngsmod->nmod;
-			ngsmod->nmod+=2;
-		}
+		ncfg.ps=(ndm>1&&parms->evl.nevl>1);//Plate scale mode for multi-dm with fov
+		ncfg.focus=(nffngs>0);//Enable focus blending between LGS and NGS.
+		ncfg.astig=(!ncfg.ps&&ncfg.focus&&parms->nhiwfs>1);//Astigmatism for LTAO
 	}
+	ngsmod_t* ngsmod=recon->ngsmod=ngsmod_new(&ncfg);//hdm is the upper DM
 	info("Low order modes: nmod=%d, mffocus=%d, ahst_focus=%d, indps=%d, indfocus=%d, indastig=%d\n",
 		ngsmod->nmod, parms->sim.mffocus, parms->tomo.ahst_focus, ngsmod->indps, ngsmod->indfocus, ngsmod->indastig);
-	ngsmod->hs=hs;
-	if(ndm>1){
-		ngsmod->hdm=parms->dm[ndm-1].ht;//last DM.
-	} else{
-		ngsmod->hdm=0;
-	}
-	ngsmod->scale=pow(1.-ngsmod->hdm/ngsmod->hs, -2);
 	/*modal cross coupling matrix along science for performance evaluation. */
-	ngsmod->MCCP=ngsmod_mcc(parms, recon, aper, P(parms->evl.wt));
+	ngsmod->MCCP=ngsmod_mcc(ngsmod, aper->locs, aper->amp, aper->mcc, parms->evl.thetax, parms->evl.thetay);//for all directions, including zero weight ones (clemp)
 	if(NX(ngsmod->MCCP)==1){
 		ngsmod->MCC=dref(P(ngsmod->MCCP,0));
 	} else{
@@ -362,7 +117,7 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 		P(ngsmod->IMCC_F, indfocus, indfocus)=1./P(ngsmod->MCC, indfocus, indfocus);
 	}
 	/*the ngsmodes defined on the DM.*/
-	ngsmod->Modes=ngsmod_mode(parms, recon);
+	ngsmod->Modes=ngsmod_mode(ngsmod, recon->aloc);
 	if(parms->recon.modal){
 		dcell *tmp=ngsmod->Modes; ngsmod->Modes=NULL;
 		dcellmm(&ngsmod->Modes, recon->amodpinv, tmp, "nn", 1);
@@ -376,7 +131,7 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 	  ngsmod to NGS gradient interaction matrix. In modal control, the Modes are
 	  defined in actuator space, but GA is in modal space for skip==0 WFS.
 	*/
-	if(parms->recon.split==1&&!parms->tomo.ahst_idealngs&&parms->ntipowfs){
+	if(parms->recon.split==SPLIT_AHST&&!parms->tomo.ahst_idealngs&&parms->ntipowfs){
 		ngsmod->GM=dcellnew(parms->nwfsr, 1);
 		for(int iwfs=0; iwfs<parms->nwfsr; iwfs++){
 			int ipowfs=parms->wfsr[iwfs].powfs;
@@ -465,98 +220,6 @@ void ngsmod_prep(const parms_t* parms, recon_t* recon, const aper_t* aper){
 	}
 }
 /**
-   Invert GM while handling rank deficiency.
-
-   It ignores those WFS whoes wfsmask is 0, and assumes the modes are ordered as
-   below: T/T x, T/T y, PS1, PS2, PS3, Focus.
-
-   @param[in] GM NGS mode to gradient interaction matrix for each WFS.
-   @param[in] saneai Inverse of the gradient noise covariance (block diagonal).
-   @param[in] wfsmask Mask of WFS to use. NULL means all WFS with valid GM.
-   @param[in] ngsmod NGS mode configuration.
-   @param[in,out] pMctrl Marks the controllable modes. Allocated if NULL, otherwise reset. May be NULL.
-   @return Newly allocated reconstructor from gradients to NGS modes. The caller frees it.
-*/
-static dcell* inv_gm(const dcell* GM, const dspcell* saneai, const lmat* wfsmask, const ngsmod_t *ngsmod, lmat** pMctrl){
-	if(NY(GM)!=1){
-		error("To be implemented\n");
-	}
-	dbg("Low order reconstruction uses wfs ");
-	dcell* GM2=dcellnew(NX(GM), NY(GM));
-	int nmod=0, ntt=0, nttf=0;
-	for(int iwfs=0; iwfs<NX(GM); iwfs++){
-		if((!wfsmask||P(wfsmask, iwfs))&&P(GM, iwfs)&&P(saneai, iwfs, iwfs)->px[0]>0){
-			dbg(" %d", iwfs);
-			P(GM2, iwfs)=ddup(P(GM, iwfs));
-			nmod=(int)P(GM2, iwfs)->ny;
-			long ng=P(GM2, iwfs)->nx;
-			if(ng>=8){//TTF OIWFS
-				nttf++;
-			} else if(ng==2){
-				ntt++;
-			} else{
-				error("Unknown WFS type: ng=%ld\n", ng);
-			}
-		}
-	}
-	dbg("\n");
-	lmat* Mctrl=0;//indicate valid control modes
-	if(pMctrl){
-		if(!*pMctrl){
-			*pMctrl=lnew(nmod, 1);
-		} else{
-			lset(*pMctrl, 0);
-		}
-		Mctrl=*pMctrl;
-	} else{
-		Mctrl=lnew(nmod, 1);
-	}
-	if(nttf>0||ntt>0){
-		lset(Mctrl, 1);
-	}
-	if(nttf>0){
-		if(nttf==1&&ntt==0&&nmod==6){
-			if(ngsmod->indps){
-				P(Mctrl, ngsmod->indps)=0;//disable PS1 magnification mode
-			}
-		}//else: all mode is valid
-	} else if(ntt>0){//nttf==0;
-		if(ngsmod->indfocus){
-			P(Mctrl,ngsmod->indfocus)=0;//no focus control.
-		}
-		if(ngsmod->indastig){
-			P(Mctrl,ngsmod->indastig)=0;//no astigmatism control.
-			P(Mctrl,ngsmod->indastig+1)=0;//no astigmatism control.
-		}
-		if(ngsmod->indps){
-			if(ntt<3){//1 or 2 TT OIWFS can not control all 3 PS modes, ignore PS1
-				P(Mctrl,ngsmod->indps)=0;
-			}
-			if(ntt==1){//1 TT OIWFS can not control any PS mode.
-				P(Mctrl,ngsmod->indps+1)=0;
-				P(Mctrl,ngsmod->indps+2)=0;
-			}
-		}
-	}
-
-	for(int iwfs=0; iwfs<NX(GM); iwfs++){
-		if(P(GM2, iwfs)){
-			for(int imod=0; imod<nmod; imod++){
-				if(!P(Mctrl, imod)){
-					long ng=P(GM2, iwfs)->nx;
-					memset(PCOL(P(GM2, iwfs), imod), 0, ng*sizeof(real));
-				}
-			}
-		}
-	}
-	dcell* RM=dcellpinv(GM2, saneai);
-	dcellfree(GM2);
-	if(!pMctrl){
-		lfree(Mctrl);
-	}
-	return RM;
-}
-/**
    setup NGS modes reconstructor in ahst mode.
 
     When tomo.ahst_wt=1:
@@ -573,10 +236,10 @@ static dcell* inv_gm(const dcell* GM, const dspcell* saneai, const lmat* wfsmask
 */
 void ngsmod_setup(const parms_t* parms, recon_t* recon){
 	ngsmod_t* ngsmod=recon->ngsmod;
-	if(parms->recon.split==1&&!parms->tomo.ahst_idealngs&&parms->ntipowfs){
+	if(parms->recon.split==SPLIT_AHST&&!parms->tomo.ahst_idealngs&&parms->ntipowfs){
 		cellfree(ngsmod->Rngs);
 		ngsmod->Rngs=dccellnew(2, 1);
-		P(ngsmod->Rngs,0)=inv_gm(ngsmod->GM, recon->saneai, NULL, ngsmod, 0);
+		P(ngsmod->Rngs,0)=ngsmod_inv_gm(ngsmod->GM, recon->saneai, NULL, ngsmod, 0);
 
 		if(parms->sim.dtrat_lo!=parms->sim.dtrat_lofast){
 			//Reconstructor for the faster loop in Multi-rate control
@@ -588,7 +251,7 @@ void ngsmod_setup(const parms_t* parms, recon_t* recon){
 					P(wfsmask, iwfsr)=1;
 				}
 			}
-			P(ngsmod->Rngs,1)=inv_gm(ngsmod->GM, recon->saneai, wfsmask, ngsmod, &ngsmod->modvalid);
+			P(ngsmod->Rngs,1)=ngsmod_inv_gm(ngsmod->GM, recon->saneai, wfsmask, ngsmod, &ngsmod->modvalid);
 			lfree(wfsmask);
 		}
 	}
@@ -600,229 +263,6 @@ void ngsmod_setup(const parms_t* parms, recon_t* recon){
 		writebin(ngsmod->Rngs, "ahst_Rngs");
 		if(ngsmod->Pngs) writebin(ngsmod->Pngs, "ahst_Pngs_wt%d", parms->tomo.ahst_wt);
 	}
-}
-/**
-   used in performance evaluation on science opds. The outputs are overwritten (not accumulated).
-
-   @param[out] pttr_out Variance of piston removed, tip/tilt, and piston/tip/tilt removed OPD. May be NULL.
-   @param[out] pttrcoeff_out Piston, tip, and tilt coefficients. May be NULL.
-   @param[out] ngsmod_out NGS mode coefficients (nmod elements).
-   @param[in] parms Simulation parameters.
-   @param[in] ngsmod NGS mode configuration.
-   @param[in] aper Aperture of science evaluation.
-   @param[in] opd Science OPD defined on aper->locs.
-   @param[in] ievl Index of the evaluation direction.
-*/
-void ngsmod_dot(real* pttr_out, real* pttrcoeff_out,
-	real* ngsmod_out,
-	const parms_t* parms, const ngsmod_t* ngsmod,
-	const aper_t* aper, const real* opd, int ievl){
-	const real* restrict amp=P(aper->amp);
-	const real* restrict locx=aper->locs->locx;
-	const real* restrict locy=aper->locs->locy;
-	double coeff[6]={0,0,0,0,0,0};//always use double to enhance precision of accumulation
-	double tot=0; //use double for accumulation.
-	const int nmod=ngsmod->nmod;
-	if(nmod==2){
-		for(int iloc=0; iloc<aper->locs->nloc; iloc++){
-			const real junk=amp[iloc]*opd[iloc];
-			tot+=junk*opd[iloc];
-			const real junkx=locx[iloc]*junk;
-			const real junky=locy[iloc]*junk;
-			coeff[0]+=junk;
-			coeff[1]+=junkx;
-			coeff[2]+=junky;
-		}
-	} else{
-		for(int iloc=0; iloc<aper->locs->nloc; iloc++){
-			const real junk=amp[iloc]*opd[iloc];
-			tot+=junk*opd[iloc];
-			coeff[0]+=junk;//piston
-			const real junkx=locx[iloc]*junk;
-			const real junky=locy[iloc]*junk;
-			coeff[1]+=junkx;//tip
-			coeff[2]+=junky;//tilt
-			coeff[3]+=locx[iloc]*junkx;//xx
-			coeff[4]+=locy[iloc]*junky;//yy
-			coeff[5]+=locx[iloc]*junky;//xy
-		}
-	}
-	const real thetax=P(parms->evl.thetax,ievl);
-	const real thetay=P(parms->evl.thetay,ievl);
-#if CPU_SINGLE
-	real coeff2[6]={coeff[0],coeff[1],coeff[2],coeff[3],coeff[4],coeff[5]};
-#else
-	#define coeff2 coeff
-#endif
-	ngsmod_dot_post(pttr_out, pttrcoeff_out, ngsmod_out, tot, coeff2, ngsmod, aper, thetax, thetay);
-}
-/**
-   Separate post processing part so that GPU code can call it.
-
-   @param[out] pttr_out Variance of piston removed, tip/tilt, and piston/tip/tilt removed OPD. May be NULL.
-   @param[out] pttrcoeff_out Piston, tip, and tilt coefficients. May be NULL.
-   @param[out] ngsmod_out NGS mode coefficients (nmod elements).
-   @param[in] tot Weighted sum of OPD squared.
-   @param[in] coeff Weighted sum of OPD times 1, x, y, x*x, y*y, x*y.
-   @param[in] ngsmod NGS mode configuration.
-   @param[in] aper Aperture of science evaluation.
-   @param[in] thetax Evaluation direction along x (radian).
-   @param[in] thetay Evaluation direction along y (radian).
-   @return 0 if succeeded, 1 if any computed variance is significantly negative.
-*/
-int ngsmod_dot_post(real* pttr_out, real* pttrcoeff_out, real* ngsmod_out,
-	real tot, const real* coeff, const ngsmod_t* ngsmod,
-	const aper_t* aper, real thetax, real thetay){
-	const real MCC_fcp=ngsmod->aper_fcp;
-	const real hdm=ngsmod->hdm;
-	const real scale=ngsmod->scale;
-	const real scale1=1.-scale;
-	int ans=0;
-	if(pttrcoeff_out){
-		memset(pttrcoeff_out, 0, sizeof(real)*3);
-		dmulvec(pttrcoeff_out, aper->imcc, coeff, 1);
-	}
-	if(pttr_out){
-		/*compute TT removed wavefront variance as a side product */
-		double pis=aper->ipcc*coeff[0]*coeff[0];
-		double ptt=dwdot(coeff, aper->imcc, coeff);
-		pttr_out[0]=tot-pis;/*PR */
-		pttr_out[1]=ptt-pis;/*TT */
-		pttr_out[2]=tot-ptt;/*PTTR */
-		if(pttr_out[0]<0 || pttr_out[1]<0 || pttr_out[2]<0){
-			if(pttr_out[0]<-1e-6 || pttr_out[1]<-1e-6 || pttr_out[2]<-1e-6){
-				//allow round off error
-				warning("tot=%g, pis=%g, ptt=%g\n", tot, pis, ptt);
-				warning("coeff=%g,%g,%g,%g,%g,%g\n",
-				coeff[0], coeff[1], coeff[2], coeff[3], coeff[4], coeff[5]);
-				ans=1;
-			}
-			if(pttr_out[0]<0) pttr_out[0]=0;
-			if(pttr_out[1]<0) pttr_out[1]=0;
-			if(pttr_out[2]<0) pttr_out[2]=0;
-		}
-	}
-	/*don't use +=. need locking */
-	ngsmod_out[0]=coeff[1];
-	ngsmod_out[1]=coeff[2];
-
-	if(ngsmod->indps){
-		if(ngsmod->ahst_focus){
-			ngsmod_out[ngsmod->indps]=
-				-2*scale*hdm*(thetax*coeff[1]+thetay*coeff[2]);
-		} else{
-			ngsmod_out[ngsmod->indps]=(scale1*(coeff[3]+coeff[4]-coeff[0]*MCC_fcp)
-				-2*scale*hdm*(thetax*coeff[1]+thetay*coeff[2]));
-		}
-		if(ngsmod->ahst_focus==2){
-			ngsmod_out[ngsmod->indps+1]=
-				-2*scale*hdm*(thetax*coeff[1]-thetay*coeff[2]);
-			ngsmod_out[ngsmod->indps+2]=
-				-scale*hdm*(thetay*coeff[1]+thetax*coeff[2]);
-		}else{
-			ngsmod_out[ngsmod->indps+1]=scale1*(coeff[3]-coeff[4])
-				-2*scale*hdm*(thetax*coeff[1]-thetay*coeff[2]);
-			ngsmod_out[ngsmod->indps+2]=scale1*(coeff[5])
-				-scale*hdm*(thetay*coeff[1]+thetax*coeff[2]);
-		}
-	}
-	if(ngsmod->indastig){
-		ngsmod_out[ngsmod->indastig]=(coeff[3]-coeff[4]);
-		ngsmod_out[ngsmod->indastig+1]=(coeff[5]);
-	}
-	if(ngsmod->indfocus){
-		ngsmod_out[ngsmod->indfocus]=(coeff[3]+coeff[4]-coeff[0]*MCC_fcp);
-	}
-	return ans;
-}
-/**
-   Obtain OPD on loc for NGS mode vector.
-
-   @param[in,out] iopd OPD to accumulate to.
-   @param[in] loc Grid of iopd.
-   @param[in] ngsmod NGS mode configuration.
-   @param[in] thetax Direction along x (radian).
-   @param[in] thetay Direction along y (radian).
-   @param[in] mode NGS mode vector (nmod elements).
-   @param[in] alpha Scaling factor.
-*/
-
-void ngsmod_opd(dmat* iopd, const loc_t* loc, const ngsmod_t* ngsmod,
-	real thetax, real thetay, const real* mode, real alpha){
-	const real* locx=loc->locx;
-	const real* locy=loc->locy;
-	const int nmod=ngsmod->nmod;
-	if(nmod==2){//tip/tilt only
-		for(int iloc=0; iloc<loc->nloc; iloc++){
-			real tmp=locx[iloc]*mode[0]+locy[iloc]*mode[1];
-			P(iopd,iloc)+=tmp*alpha;
-		}
-	} else{
-		const real hdm=ngsmod->hdm;
-		const real scale=ngsmod->scale;
-		const real scale1=1.-scale;
-		real focus=0, ps1=0, ps2=0, ps3=0, astigx=0, astigy=0;
-		if(ngsmod->indfocus){
-			focus=mode[ngsmod->indfocus];
-		}
-		if(ngsmod->indastig){
-			astigx=mode[ngsmod->indastig];
-			astigy=mode[ngsmod->indastig+1];
-		}
-
-		if(ngsmod->indps){
-			ps1=mode[ngsmod->indps];
-			ps2=mode[ngsmod->indps+1];
-			ps3=mode[ngsmod->indps+2];
-
-			if(!ngsmod->ahst_focus){
-				focus+=ps1*scale1;
-			}
-			if(ngsmod->ahst_focus!=2){
-				astigx+=ps2*scale1;
-				astigy+=ps3*scale1;
-			}
-		}
-		for(int iloc=0; iloc<loc->nloc; iloc++){
-			real x=locx[iloc];
-			real y=locy[iloc];
-			real xy=x*y;
-			real x2=x*x;
-			real y2=y*y;
-			real tmp=locx[iloc]*mode[0]
-				+locy[iloc]*mode[1]
-				+focus*(x2+y2)
-				+ps1*(-2*scale*hdm*(thetax*x+thetay*y))
-				+ps2*(-2*scale*hdm*(thetax*x-thetay*y))
-				+ps3*(  -scale*hdm*(thetay*x+thetax*y))
-				+astigx*(x2-y2)
-				+astigy*(xy);
-			P(iopd,iloc)+=tmp*alpha;
-		}
-	}
-}
-/**
-   frees ngsmod_t
-
-   @param[in] ngsmod The struct to free. May be NULL.
-*/
-void ngsmod_free(ngsmod_t* ngsmod){
-	if(!ngsmod) return;
-	cellfree(ngsmod->GM);
-	cellfree(ngsmod->Rngs);
-	cellfree(ngsmod->Pngs);
-	cellfree(ngsmod->Pngs2);
-	cellfree(ngsmod->Modes);
-	cellfree(ngsmod->Modes2);
-	dfree(ngsmod->MCC);
-	dfree(ngsmod->MCCu);
-	cellfree(ngsmod->MCCP);
-	dfree(ngsmod->IMCC);
-	dfree(ngsmod->IMCC_TT);
-	dfree(ngsmod->IMCC_F);
-	lfree(ngsmod->modvalid);
-	lfree(ngsmod->Mbias);
-	free(ngsmod);
 }
 /**
    Split NGS mode error from dmerr

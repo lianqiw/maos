@@ -898,6 +898,122 @@ void parse_provider(){
 }
 
 /**
+   Report the activity of the user to all schedulers (CMD_ACTIVE), which send
+   drawing requests to the monitor that is in use.
+
+   @param[in] what ACTIVE_HIDDEN, ACTIVE_USED, ACTIVE_PREFER, or ACTIVE_UNPREFER.
+*/
+static void report_activity(int what){
+	for(int ihost=0; ihost<nhost; ihost++){
+		scheduler_cmd_wrap(ihost, what, CMD_ACTIVE);
+	}
+}
+/**time of the last ACTIVE_USED report*/
+static double activity_last=0;
+/**
+   Report ACTIVE_USED, at most every 30 seconds unless forced.
+
+   @param[in] force Report even if reported recently.
+*/
+static void report_used(int force){
+	double now=myclockd();
+	if(force || now>activity_last+30){
+		activity_last=now;
+		report_activity(ACTIVE_USED);
+	}
+}
+/**
+   The window became active (focused) or inactive.
+*/
+static void window_active_cb(GObject *obj, GParamSpec *pspec, gpointer data){
+	(void)pspec; (void)data;
+	if(gtk_window_is_active(GTK_WINDOW(obj))){
+		report_used(1);
+	}
+}
+/**
+   Report ACTIVE_USED periodically while the window is active.
+
+   @return TRUE to keep the timer.
+*/
+static gboolean activity_timer(gpointer data){
+	(void)data;
+	if(window && gtk_window_is_active(GTK_WINDOW(window))){
+		report_used(0);
+	}
+	return TRUE;
+}
+/**
+   The window is hidden.
+*/
+static void window_unmap_cb(GtkWidget *widget, gpointer data){
+	(void)widget; (void)data;
+	activity_last=0;
+	report_activity(ACTIVE_HIDDEN);
+}
+#if GTK_MAJOR_VERSION<4
+/**
+   The window is minimized (iconified) or restored.
+*/
+static gboolean window_state_cb(GtkWidget *widget, GdkEventWindowState *event, gpointer data){
+	(void)widget; (void)data;
+	if(event->changed_mask & GDK_WINDOW_STATE_ICONIFIED){
+		if(event->new_window_state & GDK_WINDOW_STATE_ICONIFIED){
+			report_activity(ACTIVE_HIDDEN);
+		}else{
+			report_used(1);
+		}
+	}
+	return FALSE;
+}
+#elif GTK_CHECK_VERSION(4,12,0)
+/**
+   The window is minimized or otherwise not visible (suspended), or visible again.
+*/
+static void window_suspended_cb(GObject *obj, GParamSpec *pspec, gpointer data){
+	(void)pspec; (void)data;
+	if(gtk_window_is_suspended(GTK_WINDOW(obj))){
+		report_activity(ACTIVE_HIDDEN);
+	}else if(gtk_window_is_active(GTK_WINDOW(obj))){
+		report_used(1);
+	}
+}
+#endif
+/**timer that ends "Send plots here" after one hour*/
+static guint prefer_source=0;
+/**
+   End "Send plots here" after one hour. The scheduler also expires it.
+
+   @param[in] btn The toggle button.
+   @return FALSE to remove the timer.
+*/
+static gboolean prefer_expire(gpointer btn){
+	prefer_source=0;
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(btn), FALSE);//reports ACTIVE_UNPREFER
+	return FALSE;
+}
+/**
+   "Send plots here" is toggled: ask the schedulers to send drawing requests to
+   this monitor for one hour, replacing the choice made in other monitors, or
+   cancel it.
+
+   @param[in] btn The toggle button.
+   @param[in] data Unused.
+*/
+static void prefer_toggled(GtkWidget *btn, gpointer data){
+	(void)data;
+	if(prefer_source){
+		g_source_remove(prefer_source);
+		prefer_source=0;
+	}
+	if(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(btn))){
+		report_activity(ACTIVE_PREFER);
+		prefer_source=g_timeout_add_seconds(3600, prefer_expire, btn);
+	}else{
+		report_activity(ACTIVE_UNPREFER);
+	}
+}
+/**
    Create the main monitor window with the toolbar and one notebook page per host
    plus an "All" page, and ask listen_host() to connect to all hosts.
 
@@ -964,6 +1080,7 @@ void create_window(
 	new_toolbar_item(toolbar, NULL, 0, "process-stop", icon_cancel, "Kill all jobs", kill_all_jobs, GINT_TO_POINTER(-1));
 	new_toolbar_item(toolbar, NULL, 0, NULL, NULL, NULL, NULL, NULL);
 	new_toolbar_item(toolbar, NULL, 0, NULL, icon_draw, "Plot selected job", handle_job_button, GINT_TO_POINTER(0));
+	new_toolbar_item(toolbar, NULL, 1, "video-display", NULL, "Send plots here: plots requested by maos are opened in this monitor for one hour, instead of the monitor used last", prefer_toggled, NULL);
 	new_toolbar_item(toolbar, NULL, 0, NULL, icon_clear, "Clear selected job", handle_job_button, GINT_TO_POINTER(1));
 	new_toolbar_item(toolbar, NULL, 0, "edit-delete", NULL, "Kill selected job", handle_job_button, GINT_TO_POINTER(3));
 	new_toolbar_item(toolbar, NULL, 0, "view-refresh", NULL, "Restart selected job", handle_job_button, GINT_TO_POINTER(4));
@@ -1025,7 +1142,15 @@ void create_window(
 
 	//g_signal_connect(window, "delete_event", G_CALLBACK (delete_window), NULL);
 	g_signal_connect(window, "destroy", G_CALLBACK(quitmonitor), NULL);
-	//g_signal_connect(G_OBJECT (window), "window-state-event", G_CALLBACK (window_state_event), NULL);
+	//the activity of the user decides which monitor opens the plots requested by maos (monitor_request_draw in scheduler)
+	g_signal_connect(window, "notify::is-active", G_CALLBACK(window_active_cb), NULL);
+	g_signal_connect(window, "unmap", G_CALLBACK(window_unmap_cb), NULL);
+#if GTK_MAJOR_VERSION<4
+	g_signal_connect(window, "window-state-event", G_CALLBACK(window_state_cb), NULL);
+#elif GTK_CHECK_VERSION(4,12,0)
+	g_signal_connect(window, "notify::suspended", G_CALLBACK(window_suspended_cb), NULL);
+#endif
+	g_timeout_add_seconds(60, activity_timer, NULL);
 
 	gtk_window_set_default_size(GTK_WINDOW(window), 1200, 800);
 

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_SIM_H
-#define AOS_SIM_H
+#ifndef AOS_MAOS_SIM_H
+#define AOS_MAOS_SIM_H
 /**
    \file sim.h
 
@@ -28,6 +28,8 @@ void *perfevl(sim_t *simu);
 void prep_cachedm(sim_t *simu);
 void calc_cachedm(sim_t *simu);
 void filter_dm(sim_t *simu);
+void sim_update_recon_nea(sim_t *simu, int runtime);
+void sim_update_recon_cn2(sim_t *simu, int runtime);
 void update_dm(sim_t *simu);
 void* wfsgrad(sim_t *simu);
 void* wfsints(thread_t *thread_data);

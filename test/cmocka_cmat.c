@@ -24,11 +24,7 @@
 */
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 /*Assert two complex numbers agree to within tol.*/
 #define assert_cnear(a, b, tol) assert_float_equal(cabs((a)-(b)), 0, tol)
 
@@ -141,10 +137,10 @@ static void cmat_embed_real(void **state){
 		cembed(cout, c, thetas[it]);
 		cembedd(cout2, d, thetas[it]);
 		dmat *re=NULL, *im=NULL;
-		creal2d(&re, 0, cout, 1);
-		cimag2d(&im, 0, cout, 1);
+		creal_to(&re, 0, cout, 1);
+		cimag_to(&im, 0, cout, 1);
 		assert_dmat_near(re, dout, TOL);
-		assert_float_equal(dmaxabs(im), 0, 0);
+		assert_float_equal(dabsmax(im), 0, 0);
 		assert_float_equal(cmaxdiff(cout, cout2), 0, TOL);
 		dfree(re); dfree(im); dfree(dout); cfree(cout); cfree(cout2);
 	}
@@ -186,7 +182,7 @@ static void cmat_embed_wvf(void **state){
 			if(ox>=1&&ox<=nopd-2&&oy>=1&&oy<=nopd-2){
 				real ph=2*M_PI/wvl*P(opd, ox, oy);
 				comp expect=P(amp, ox, oy)*COMPLEX(cos(ph), sin(ph));
-				assert_cnear(P(A, ix, iy), expect, 1e-6);
+				assert_cnear(P(A, ix, iy), expect, 100*TEPS);
 				ncheck++;
 			} else if(ox<-1||ox>nopd||oy<-1||oy>nopd){
 				assert_float_equal(cabs(P(A, ix, iy)), 0, 0);
@@ -232,7 +228,7 @@ static void cmat_psf(void **state){
 	assert_int_equal(px, npsf/2+npsf/8);
 	assert_int_equal(py, npsf/2);
 	//rotate the PSF intensity by pi/2 about the center.
-	cabs2toreal(A, 1);
+	cabs2_inplace(A, 1);
 	cmat *B=cnew(npsf, npsf);
 	cembed(B, A, M_PI/2);
 	cargmax(&px, &py, B);
@@ -259,9 +255,9 @@ static void cmat_abs2(void **state){
 	ccircle(C, N/2, N/2, 1, 1, N/4, 1);
 	cfft2(C, -1);
 	dmat *D=NULL;
-	cabs22d(&D, 0, C, 1);
+	cabs2_to(&D, 0, C, 1);
 	cmat *E=cdup(C);
-	cabs2toreal(E, 1);
+	cabs2_inplace(E, 1);
 	for(long i=0; i<PN(C); i++){
 		const comp tmp=P(C, i);
 		const real v1=creal(tmp*conj(tmp));
@@ -278,9 +274,9 @@ static void cmat_abs2(void **state){
 	}
 	//scaled accumulation: D=2*D+3*|C|^2 = 5*|C|^2
 	dmat *D0=ddup(D);
-	cabs22d(&D, 2, C, 3);
+	cabs2_to(&D, 2, C, 3);
 	dscale(D0, 5);
-	assert_dmat_near(D, D0, 1e-12*dmaxabs(D0));
+	assert_dmat_near(D, D0, 10*TEPS*dabsmax(D0));
 	cfree(C); cfree(E); dfree(D); dfree(D0);
 }
 
@@ -349,9 +345,9 @@ static void cmat_tilt(void **state){
 	ctilt(C2, 0.3, -1.7, 1);
 	cfftshift(C2);
 	assert_float_equal(cmaxdiff(C, C2), 0, TOL*N*N);
-	//ctilt2 with separate output equals in place ctilt
+	//ctilt_to with separate output equals in place ctilt
 	cmat *C3=cnew(N, N);
-	ctilt2(C3, C1, 0.3, -1.7, 0);
+	ctilt_to(C3, C1, 0.3, -1.7, 0);
 	assert_float_equal(cmaxdiff(C, C3), 0, TOL);
 	//fractional shift of a smooth Gaussian moves its centroid and preserves energy.
 	cmat *G=cnew(N, N);
@@ -372,7 +368,7 @@ static void cmat_tilt(void **state){
 		for(long x=0; x<N; x++){
 			real v=creal(P(G, x, y));
 			sum+=v; cx+=v*x; cy+=v*y;
-			assert_float_equal(cimag(P(G, x, y)), 0, 1e-7);//only the tiny Nyquist component is not real
+			assert_float_equal(cimag(P(G, x, y)), 0, 1e-6);//only the tiny Nyquist component is not real (not a rounding error)
 		}
 	}
 	assert_float_equal(cx/sum, N/2+0.3, 1e-6);
@@ -522,9 +518,9 @@ static void cmat_ints(void **state){
 		real cs=cos(junk);
 		comp v3=P(amp, i)*COMPLEX(cs, sqrt(fmax(0., 1-cs*cs)));
 		if(sin(junk)>=0){
-			assert_cnear(v3, v2, 1e-7);
+			assert_cnear(v3, v2, 1000*TEPS);//sqrt amplifies the rounding error when sin is small
 		} else{
-			assert_cnear(v3, conj(v2), 1e-7);
+			assert_cnear(v3, conj(v2), 1000*TEPS);
 		}
 	}
 	cmat *psf=cnew(npsf, npsf);
@@ -534,7 +530,7 @@ static void cmat_ints(void **state){
 	assert_float_equal(e0, nopd*nopd, TOL);
 	cfft2(psf, -1);
 	//The PSF peak with a perfect wavefront is (number of pixels)^2; a random phase reduces it.
-	assert_true(cmaxabs(psf)<nopd*nopd);
+	assert_true(cabsmax(psf)<nopd*nopd);
 	assert_float_equal(csumsq(psf), e0*npsf*npsf, TOL*e0*npsf*npsf);
 	//multiply then fftshift twice is the identity.
 	cmat *psf3=cdup(psf);

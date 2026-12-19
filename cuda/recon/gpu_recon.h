@@ -21,19 +21,20 @@
 #include "config.h"
 #endif
 /**
- * \file gpu_math.h
+ * \file gpu_recon.h
  * Routines that can be used by CPU for simulation.
  * */
 #if defined(__cplusplus) && !USE_CPP
 extern "C"{
 #endif
-#include "../../lib/aos.h"
+#include "../../aos/aos.h"
 #include "../../maos/parms.h"
 #include "../../maos/types.h"
 
 	void gpu_setup_recon(const parms_t* parms, recon_t* recon);
 	void gpu_setup_recon_mvm(const parms_t* parms, recon_t* recon);
 	void gpu_update_recon_control(const parms_t* parms, recon_t* recon);
+	void gpu_update_recon_mvm(const parms_t* parms, recon_t* recon);
 	void gpu_update_recon_cn2(const parms_t* parms, recon_t* recon);
 	void gpu_recon_reset(const parms_t* parms);
 	void gpu_recon_free(void);

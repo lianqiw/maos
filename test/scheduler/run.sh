@@ -11,6 +11,9 @@ if [ ! -x "$bin/scheduler" ];then
 	echo "$bin/scheduler is not built. Skip."
 	exit 0
 fi
+#With AddressSanitizer, keep little freed memory in quarantine, so that the
+#memory use checked by the tests is that of the scheduler (no effect otherwise).
+export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}quarantine_size_mb=16"
 home=$(mktemp -d "${TMPDIR:-/tmp}/maos_scheduler_test.XXXXXX") || exit 1
 #a port that is free together with port+100 used by libwebsockets
 port=$(python3 -c '
@@ -25,8 +28,15 @@ while True:
 		pass')
 mkdir -p "$home/.aos"
 echo "$port" > "$home/.aos/port"
+#a self-signed certificate to test https on the same port (see init_ssl() and start_lws())
+if command -v openssl >/dev/null 2>&1;then
+	host=$(hostname); host=${host%%.*} #HOST of the scheduler
+	openssl req -x509 -newkey rsa:2048 -nodes -keyout "$home/.aos/$host.key" -out "$home/.aos/$host.crt" \
+		-days 1 -subj /CN=localhost >/dev/null 2>&1
+fi
 (cd "$home" && HOME="$home" exec "$bin/scheduler" > "$home/scheduler.log" 2>&1) &
 pid_sch=$!
+export SCHEDULER_PID=$pid_sch #for test_websocket.py to check the memory of the scheduler
 for i in 1 2 3 4 5 6 7 8 9 10;do
 	ls "$home"/.aos/tmp/*/scheduler >/dev/null 2>&1 && break
 	sleep 1

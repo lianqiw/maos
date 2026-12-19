@@ -19,7 +19,6 @@
 
 #include "skyc.h"
 #include "parms.h"
-#include "nafocus.h"
 #define READ_INT(A) parms->A = readcfg_int(#A) /*read a key with int value. */
 #define READ_DBL(A) parms->A = readcfg_dbl(#A) /*read a key with real value */
 #define READ_STR(A) parms->A = readcfg_str(#A) /*read a key with string value. */
@@ -125,7 +124,7 @@ static void setup_parms_maos(parms_s* parms){
 	READ_DBL(maos.zadeg); parms->maos.za=parms->maos.zadeg*M_PI/180.;
 	READ_DBL(maos.hc);
 	READ_DBL(maos.hs);
-	READ_DBL(maos.D);
+	READ_DBL(maos.D);//not used
 	READ_INT(maos.nmod);
 	parms->maos.nseed=readcfg_intarr(&parms->maos.seeds, 0, 0, "maos.seeds");
 
@@ -133,6 +132,11 @@ static void setup_parms_maos(parms_s* parms){
 	READ_INT(maos.npowfs);
 	readcfg_intarr(&parms->maos.msa, parms->maos.npowfs, 0, "maos.msa");
 	readcfg_intarr(&parms->maos.nsa, parms->maos.npowfs, 0, "maos.nsa");
+	if(readcfg_peek("maos.ipowfs")){
+		readcfg_intarr(&parms->maos.ipowfs, parms->maos.npowfs, 0, "maos.ipowfs");
+	}else{
+		warning("maos.ipowfs is not set (maos.conf from an older maos). The saved files are named without the WFS type and are shared by WFS types of the same order.\n");
+	}
 
 	readcfg_intarr(&parms->maos.ncomp, parms->maos.npowfs, 0, "maos.ncomp");
 	readcfg_intarr(&parms->maos.embfac, parms->maos.npowfs, 0, "maos.embfac");
@@ -143,11 +147,19 @@ static void setup_parms_maos(parms_s* parms){
 	readcfg_strarr(&parms->maos.fnsaloc, parms->maos.npowfs, 0, "maos.fnsaloc");
 	char* temp;
 	temp=readcfg_str("maos.fnmcc");
-	parms->maos.mcc=dread("%s", temp); free(temp);
+	parms->maos.mcc=dread("%s", temp);
+	if(!parms->maos.mcc){
+		error("maos.fnmcc=%s cannot be read. Run skyc in the folder where maos saved maos.conf and the files for sky coverage.\n", temp);
+	}
+	free(temp);
 	parms->maos.mcc_tt=dsub(parms->maos.mcc, 0, 2, 0, 2);
 
 	temp=readcfg_str("maos.fnmcc_oa");
-	parms->maos.mcc_oa=dread("%s", temp); free(temp);
+	parms->maos.mcc_oa=dread("%s", temp);
+	if(!parms->maos.mcc_oa){
+		error("maos.fnmcc_oa=%s cannot be read. Run skyc in the folder where maos saved maos.conf and the files for sky coverage.\n", temp);
+	}
+	free(temp);
 	parms->maos.mcc_oa_tt=dsub(parms->maos.mcc_oa, 0, 2, 0, 2);
 	parms->maos.mcc_oa_tt2=dsub(parms->maos.mcc_oa, 0, 2, 0, 0);
 	if(parms->maos.nmod>5&&parms->maos.mcc->nx<=5){
@@ -203,16 +215,25 @@ parms_s* setup_parms(const arg_s* arg){
 	/*Setup PATH and result directory */
 	char* config_path=find_config("skyc");
 	addpath(config_path);
+	addpath_subdirs(0, config_path);
 	FREE(config_path);
-	if(arg->conf){//specified by -c
-		open_config(arg->conf, 0);
+	//baseline config: specified by -c, a complete .conf first on the command line, or maos.conf saved by maos by default
+	const char *confcmd=arg->confcmd;
+	char *cmdmain=arg->conf?NULL:readcfg_cmd_main(confcmd, &confcmd);
+	open_config(arg->conf?arg->conf:(cmdmain?cmdmain:"maos.conf"), 0);
+	if(arg->conf&&!readcfg_peek("skyc.nsky")){
+		//a partial -c file (e.g., skyc_ttf.conf): maos.conf provides the rest, at
+		//the same level, as if read before it. Checked before the command line options.
+		char *fn=search_file("maos.conf", 0);
+		if(fn){
+			open_config_base(fn, 0);
+			free(fn);
+		}
 	}
-	if(arg->confcmd){//other options
-		open_config(arg->confcmd, 1);
+	if(confcmd){//other options
+		open_config(confcmd, 1);
 	}
-	if(!readcfg_peek("skyc.nsky")){
-		open_config("maos.conf", 0);//open default config
-	}
+	free(cmdmain);
 	parms_s* parms=mycalloc(1, parms_s);
 	parms->skyc.nthread=arg->nthread;
 	setup_parms_maos(parms);
@@ -517,6 +538,7 @@ void free_parms(parms_s* parms){
 	FREE(parms->maos.seeds);
 	FREE(parms->maos.wvl);
 	FREE(parms->maos.msa);
+	FREE(parms->maos.ipowfs);
 	FREE(parms->maos.nsa);
 	FREE(parms->maos.ncomp);
 	FREE(parms->maos.embfac);
@@ -537,4 +559,46 @@ void free_parms(parms_s* parms){
 	FREE(parms->fdlock);
 	FREE(parms->fnlock);
 	free(parms);
+}
+/**
+   File name (without suffix) of a file saved by maos for skyc, or derived from
+   it by skyc, of the NGS WFS type ipowfs (index of maos.msa) at (thetax, thetay)
+   in arcsec:
+   dir/kind/kind[_seed<seed>]_powfs<i>_sa<msa>_x<thetax>_y<thetay>, where i is
+   the WFS type index in maos (maos.ipowfs), so that WFS types of the same order
+   (msa) do not share files. seed<0 omits the seed. The old name without
+   _powfs<i> is used instead if maos.ipowfs is not set (maos.conf from an older
+   maos) or if only the file of the old name exists (saved by an older maos or
+   skyc).
+
+   @param[out] fn     The file name, of PATH_MAX characters.
+   @param[in]  parms  Parameters (maos.msa, maos.ipowfs).
+   @param[in]  dir    The skysim folder.
+   @param[in]  kind   Kind of file (wvfout, ztiltout, pistat, ...), which is both the subfolder and the file name prefix.
+   @param[in]  seed   maos seed. <0: not in the name.
+   @param[in]  ipowfs NGS WFS type (index of maos.msa).
+   @param[in]  thetax x location in arcsec.
+   @param[in]  thetay y location in arcsec.
+*/
+void skyc_fn(char *fn, const parms_s *parms, const char *dir, const char *kind, long seed, int ipowfs, real thetax, real thetay){
+	char seedstr[32]="";
+	if(seed>=0){
+		snprintf(seedstr, sizeof(seedstr), "_seed%ld", seed);
+	}
+	const int msa=parms->maos.msa[ipowfs];
+	if(parms->maos.ipowfs){
+		snprintf(fn, PATH_MAX, "%s/%s/%s%s_powfs%d_sa%d_x%g_y%g", dir, kind, kind, seedstr,
+			parms->maos.ipowfs[ipowfs], msa, thetax, thetay);
+		if(zfexist("%s", fn)){
+			return;
+		}
+	}
+	char fnold[PATH_MAX];
+	snprintf(fnold, PATH_MAX, "%s/%s/%s%s_sa%d_x%g_y%g", dir, kind, kind, seedstr, msa, thetax, thetay);
+	if(!parms->maos.ipowfs){
+		memcpy(fn, fnold, PATH_MAX);
+	}else if(zfexist("%s", fnold)){
+		warning_once("%s does not exist, use %s (saved by an older version) instead.\n", fn, fnold);
+		memcpy(fn, fnold, PATH_MAX);
+	}
 }

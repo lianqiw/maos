@@ -115,8 +115,8 @@ static int test_tomo(){
     TomoL(&junk2, recon, rhs, 1);
     toc("");
     writebin(junk2,"TomoL1.bin");
-    dbg("Diff between rhs is %g\n", dcelldiff(rhs, rhs2));
-    dbg("Diff between lhs is %g\n", dcelldiff(junk,junk2));
+    dbg("Diff between rhs is %g\n", dcellreldiff(rhs, rhs2));
+    dbg("Diff between lhs is %g\n", dcellreldiff(junk,junk2));
 
     return 0;
 }
@@ -162,8 +162,8 @@ static int test_fit(){
 	FitL(&FitL_f, recon, rhs2, 1);
     toc("");
     writebin(FitL_f,"FitL_f.bin");
-    dbg("Diff between rhs is %g\n", dcelldiff(rhs, rhs2));
-    dbg("Diff between lhs is %g\n", dcelldiff(MUV_f, FitL_f));
+    dbg("Diff between rhs is %g\n", dcellreldiff(rhs, rhs2));
+    dbg("Diff between lhs is %g\n", dcellreldiff(MUV_f, FitL_f));
     dcellfree(rhs);
     dcellfree(MUV_f);
     dcellfree(rhs2);

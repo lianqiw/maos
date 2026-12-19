@@ -1,4 +1,6 @@
 "use strict"; //every variable need to be defined
+//Get host:port of the page, and set window.pcol and window.hcol to the websocket and http protocols (secure if the
+//page uses https) and window.port to ":port" if the URL has one.
 function get_hostname() {
   /*
   * We open the websocket encrypted if this page came on an
@@ -23,6 +25,17 @@ function get_hostname() {
   }
   return u;
 }
+//Websocket URL of the scheduler at hostname (host:port). For the host that served this page, it is relative to the
+//folder of the page, so that the page can be served in a sub folder (e.g., /monitor/ by a reverse proxy that strips
+//it); other hosts are connected to directly. The "xxx" bit is for IE10 workaround.
+function ws_url(hostname) {
+  if (hostname === window.location.host) {
+    return window.pcol + hostname + window.location.pathname.replace(/[^/]*$/, '') + "xxx";
+  } else {
+    return window.pcol + hostname + "/xxx";
+  }
+}
+//Short name of a host: the IP address, or the host name without the domain, protocol, and port.
 function split_hostname(hostname) {
   let host = hostname.split('://').pop().split(':')[0];
   if (/^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/.test(host)) {
@@ -31,6 +44,8 @@ function split_hostname(hostname) {
     return host.split('.')[0];
   }
 }
+//Split a job command line into arguments at spaces, keeping text within [] together, spaces around '=', and the
+//space after a single letter option (e.g., "-c file"). Spaces around '=' are then removed.
 function splitText(text) {
     const result = [];
     let current = '';
@@ -205,6 +220,7 @@ function FloatInput({
 }
 //Use global function instead of import to avoid error with in-browser babel transformer
 window.get_hostname=get_hostname;
+window.ws_url=ws_url;
 window.split_hostname=split_hostname;
 window.splitText=splitText
 window.Menu=Menu;

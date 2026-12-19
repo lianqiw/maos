@@ -467,7 +467,7 @@ static void sock_readwrite(void **state){
 	assert_int_equal(NX(D), 2);
 	assert_int_equal(NY(D), 2);
 	assert_dmat_near(dmat_cast(P(D, 0)), A, 0);
-	assert_float_equal(creal(cdiff((cmat *)P(C, 1), cmat_cast(P(D, 1)))), 0, 0);
+	assert_float_equal(creal(creldiff((cmat *)P(C, 1), cmat_cast(P(D, 1)))), 0, 0);
 	assert_true(!P(D, 2)||PN(P(D, 2))==0);
 	lmat *L=lmat_cast(P(D, 3));
 	assert_non_null(L);

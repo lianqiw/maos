@@ -86,7 +86,7 @@ blockmv(Real* restrict y, const Real* restrict A, const Real* restrict x, const 
 		for(int i=1; i<BLOCKMV_TNY; i++){
 			sy[0]+=sy[i];
 		}
-		atomicAdd(&y[irow], sy[0]);
+		y[irow]+=sy[0];//each row is handled by one thread
 	}
 }
 

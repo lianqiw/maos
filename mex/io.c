@@ -615,15 +615,16 @@ uint32_t read_bin_magic(file_t* fp, char** pkeywords){
 			zfread(&nlen, sizeof(uint64_t), 1, fp);
 			if(nlen>0){
 				if(pkeywords){
-					char keywords[nlen];
-					zfread(keywords, 1, nlen, fp);
-					keywords[nlen-1]='\0'; /*make sure it is NULL terminated.*/
-					if(*pkeywords){
-						*pkeywords=(char*)realloc(*pkeywords, sizeof(char)*(((*pkeywords)?strlen(*pkeywords):0)+strlen(keywords)+1));
-						strncat(*pkeywords, keywords, nlen);
-					} else{
-						*pkeywords=strdup(keywords);
+					/*read directly into the heap: nlen comes from the file and may be large.*/
+					const size_t nold=(*pkeywords)?strlen(*pkeywords):0;
+					char *tmp=(nlen<SIZE_MAX-nold)?(char*)realloc(*pkeywords, nold+nlen):NULL;
+					if(!tmp){
+						zfclose(fp);
+						error("Unable to allocate %lu bytes for the header\n", (unsigned long)nlen);
 					}
+					*pkeywords=tmp;
+					zfread(*pkeywords+nold, 1, nlen, fp);
+					(*pkeywords)[nold+nlen-1]='\0'; /*make sure it is NULL terminated.*/
 				} else{
 					zfseek(fp, nlen, SEEK_CUR);
 				}

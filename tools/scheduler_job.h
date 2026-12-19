@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_SCHEDULER_JOB_H
-#define AOS_SCHEDULER_JOB_H
+#ifndef AOS_TOOLS_SCHEDULER_JOB_H
+#define AOS_TOOLS_SCHEDULER_JOB_H
 #ifdef HAVE_CONFIG_H
 #include "config.h" 
 #endif

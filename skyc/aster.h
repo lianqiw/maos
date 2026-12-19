@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef SKYC_SETUP_ASTER_H
-#define SKYC_SETUP_ASTER_H
+#ifndef AOS_SKYC_ASTER_H
+#define AOS_SKYC_ASTER_H
 #include "parms.h"
 #include "types.h"
 aster_s *setup_aster_comb(int *naster, const star_s *star, int nstar, const parms_s *parms);

@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_SETUP_APER
-#define AOS_SETUP_APER
+#ifndef AOS_MAOS_APER_H
+#define AOS_MAOS_APER_H
 #include "common.h"
 aper_t* setup_aper (const parms_t *parms);
 void free_aper(aper_t *aper);

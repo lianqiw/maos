@@ -1,3 +1,297 @@
+2026-12-09:
+Fixes that change results:
+- A surface (ncpa.surf) with SURFNAME=M1 or M2 followed by other keywords in its
+  header was not taken as M1 or M2, so it did not rotate with aper.rotdeg.
+- GPU fft2 of arrays with more than 1024 rows, which the CPU math routines use in maos
+  runs with GPUs, had the dimensions and the direction reversed.
+- GPU tomography: with a rotated WFS (misregc), the WFS without rotation were dropped
+  from R and R'; the modes removed only in L (PTTF_LHS without PTTF) were not removed;
+  the piston constraint used a weight 16 times smaller than ZZT.
+- CPU tomography (not assembled): the gradients of a WFS not used in tomography
+  (powfs.skip, e.g., a truth WFS) were included in the right hand side.
+- Ray tracing at the edge of the input, now the same in all CPU and GPU routines as
+  mkh(): with bilinear interpolation, a point within one grid step beyond the edge
+  gets the edge value (renormalized weights); before, the CPU map routines other
+  than map to loc dropped it, and the GPU dropped also the points on the last row
+  and column. With cubic influence functions, the stencil is cut at the edge and
+  the weights renormalized; the CPU map routines required a guard ring. The GPU
+  transpose of matched bilinear ray tracing (e.g., in tomography) dropped the
+  contributions of the points at the edge of the footprint.
+- CPU cubic influence functions dropped the negative weights of iac<0.25 (the
+  default dm.iac=0.223); the GPU kept them.
+- Shack-Hartmann images (physical optics, CPU and GPU, also in skyc) are evaluated
+  exactly at the pixel centers from the OTF (DFT; or, with DTF_FFT=1 at compile time,
+  the inverse FFT to the PSF followed by trigonometric interpolation). The bilinear
+  interpolation of the PSF used before blurred the images, by up to cos(pi*f*dtheta)
+  where the pixels lie half way between the PSF samples, which wiped out the pixel
+  Nyquist frequency with pixels as large as the PSF sampling (e.g., the TT/TTF
+  OIWFS with pixtheta=-0.5). Radial pixels (powfs.radpix) still use bilinear
+  interpolation.
+- GPU direct assembly of the MVM control matrix (recon.mvm=2) gave NaN: the tomography
+  right hand side replaces its input gradients by the weighted ones, and the unit gradient of
+  each column was reused with only two of its entries reset, so the leftovers grew about 1000
+  times per column until they overflowed. The unit gradient is now made again for each column.
+- LGS matched filter update with tip/tilt dithering (powfs.dither=1) with the LGS focus in a
+  high pass filter (finite sim.fcfocus): the change of the focus measured by the update,
+  absorbed in the low pass filter, was taken from the gradients without gradoff, which the
+  update also adjusts, so the focus of gradoff was added as an error (Keck LTAO test: 10.75
+  nm instead of 5.90 nm without update, now 6.66 nm). It is also measured with the algorithm
+  the loop used (CoG before a first update from CoG).
+- dbg.gradoff_reset is 1 by default: gradoff is reset at each matched filter update with
+  dithering, holding the spots at the measured images. Subtracting the gradient of the new
+  i0 by the old algorithm (0) carries the error of the loop in the units of the old matched
+  filter, whose gain differs: it was worse than no update (TMT test: 123 nm, 110 nm without
+  update, 42 nm with the reset; Keck: 6.66, 5.90, and 5.82 nm).
+- Petal control with a low order WFS of powfs.dtrat>1 added its image at every
+  simulation step, partially integrated and without noise. It adds the image of each
+  complete frame that starts after the last correction reaches the WFS.
+- The warning that a key given by its old name (old=>new in changes.conf) has been
+  renamed was never printed.
+New features:
+- Keys whose values are choices take names in place of the numbers, matched ignoring
+  case, e.g., powfs.type=py, powfs.phytype_recon=cog, recon.split=ahst, tomo.alg=cg,
+  tomo.cxxalg=fractal, atm.interp=pchip, powfs.sigmatch=sa (per subaperture),
+  powfs.mtchcr=both, recon.petal=actuator; numbers still work. The names are listed in
+  config/maos/enums.conf, which scripts/enums2conf.py generates from the enums of the
+  code (new: RECON_SPLIT, RECON_MODAL, RECON_PETAL, CXX_ALG, ATM_INTERP, SIGMATCH,
+  MTCHCR; NCPA_METHOD, ALG_TOMO_FIT, and PCG_ALG have auto=-1), and the default .conf
+  files use them.
+- writebin.jl writes .bin files, as writebin.py and writebin.m do. readbin.jl and writebin.jl
+  are pure Julia (readbin.jl needed aolib.so): readbin.jl reads .bin and .fits files (gzip or
+  zstd compressed) with the stored types (aolib.so converted int16 and uint8 to Int32, and the
+  sparse values to the precision of the build), returns the header with header=true, and reads
+  absolute patterns in readmany.
+- recon.segment_phy (0.05 by default): segment control models the gradients of the segment
+  modes of WFS with physical optics with a physical optics interaction matrix (shwfs_mkg_phy():
+  images of the subapertures each mode changes at the operating point, +/- a step of this
+  times the shortest wavelength, with the matched filter or CoG in use), rebuilt when the
+  matched filter is updated, instead of the geometric one. The residual segment piston is
+  smaller (e.g., 8.4 to 3.7 nm in the Keck LTAO test) and the rotated Keck case no longer
+  differs by 7% between CPU and GPU. 0 restores the geometric model.
+- An ncpa.surf file name may be followed by ;key=value entries that add to or
+  override the keywords of the file header, e.g., "surf.fits;SURFNAME=M1".
+- recon.petal=2 corrects the petal modes with a petal actuator in the pupil (the
+  petal modes themselves, as recon.segment does for the segments) instead of the
+  ground DM (recon.petal=1).
+- recon.segment_saat (0.5 by default) leaves the partially illuminated subapertures at the
+  pupil edge out of the segment control estimate. Their physical optics response to a
+  segment step differs from the geometric model.
+- recon.segment_clip (0.25 by default) clips the segment piston command to this fraction
+  of the shortest wavelength of the WFS, which kept segments from drifting to a wrong
+  solution (one wave off) in long simulations without turbulence.
+- recon.petal_gain sets the integrator gain of petal mode control, 1 by default (was
+  fixed at 1, or 0.5 with recon.petaldtrat=1).
+- Petal mode reconstruction (recon.petal) runs its phase retrieval in the GPU of the
+  OIWFS when the WFS run in GPU (gpu_gs_new() of aos/phase_gpu.h, also from Python).
+- Threaded FFTW runs its jobs in an OpenMP team of as many threads as jobs, and the
+  nested parallel loops of a job inline. The full team took about 10 ms per call
+  regardless of the array size, which made medium arrays (e.g., 352x352) many times
+  slower than with one thread (the CPU phase retrieval of petal mode control took 5 s
+  per update), and the nested loops, as OpenMP tasks, made large arrays (e.g.,
+  2048x2048) 4 times slower. FFTW uses one thread per 32768 points of an array (up to
+  the number of threads; measured from 256x256 to 4096x4096) instead of all threads
+  above 256x256.
+- Faster CPU threading, with the same results:
+  - FFTW plans are shared by the arrays of the same size and alignment (new-array
+    execute), so temporary arrays no longer create and destroy plans under the global
+    FFT lock, which serialized the threads: MVM assembly (recon.mvm=1) is 5 times faster.
+  - The Shack-Hartmann WFS images keep the uplink OTF arrays (and their plans) between
+    steps.
+  - Pyramid WFS images: the pyramid plane is filled and accumulated in threads at each
+    modulation position, 2.7 times faster.
+  - Sodium profile fitting during the simulation makes the model images of the sublayers
+    and the ETF in threads (they ran in one thread there), 15 times faster.
+  - The matrix vector multiply of large matrices (dmulvec, e.g., the MVM control matrix)
+    is split by rows among threads.
+  - CALL(), QUEUE(), and CALL_THREAD() outside of a parallel region use a team of as many
+    threads as jobs.
+  - The science PSF in CPU (locfft_psf(), evl.psfmean, evl.psfhist, evl.psfol) does the
+    FFT along x only for the columns of the FFT grid that have points (half for the
+    oversampling of 2) and, for a PSF cropped by evl.psfsize, that along y only for the
+    rows that are kept (cfft2sub(), whose 1-d plans are shared like those of cfft2; also
+    used by cfft2partial(), which made its plans for each array), with the same transforms
+    as the 2-d plan of FFTW, so the results are identical. The full PSF is shifted and
+    scaled in one pass in threads, and the zeroing is threaded; a cropped PSF uses a work
+    array of locfft_t (locked; concurrent callers use temporary ones). At 3840x3840 (TMT,
+    2.2 um, 16 threads), a full PSF takes 45 ms instead of 60 ms, one cropped to 256
+    pixels 12 ms instead of 36 ms, and three full PSFs in parallel 146 ms instead of 168 ms.
+  - The product of a sparse matrix with a dense matrix of many columns (X(spmm), "nn") goes
+    by the columns of the result in threads (was one thread jumping by a column), with the
+    sums in the same order: 2.2 times faster in one thread, 8 times with 8.
+- Faster vectorized code:
+  - Compiled with -fcx-fortran-rules (gcc and clang): complex multiplication and division
+    without the C99 recovery of infinities, which kept loops over complex numbers from
+    vectorizing (e.g., the Shack-Hartmann images, 8% of a TMT LGS MCAO step). The results
+    are the same except for rounding (1e-14) where vectorization changes the use of fused
+    multiply-add.
+  - Ray tracing of a grid to a grid of another sampling (bilinear) is vectorized.
+  - Cubic ray tracing (prop_grid_*_cubic) adds the 4x4 stencil of the points within the grid
+    without the edge checks, in the same order: 22% faster, with the same results.
+  - The ETF (mketf()) computes the radial offset of each sodium height once per subaperture
+    (was a division at each frequency), with the same results.
+  - configure --enable-vector-math (off by default) vectorizes the loops that call sin and
+    cos with the vector math library of glibc (libmvec), e.g., the wavefront of the
+    Shack-Hartmann images (cembed_wvf(), 4.5 times faster) and the ETF (mketf(), 2.7 times
+    faster). The results differ by a few ulp.
+  - The simd directives (OMP_SIMD) are independent of OpenMP threading: builds without
+    OpenMP (--disable-openmp, the thread pool) use them with -fopenmp-simd, which was
+    dropped from the flags, and OMP_SIMD was enabled only with _OPENMP. Their results
+    change by rounding where a simd reduction sums in another order.
+- The thread pool (builds without OpenMP) wakes idle threads with a futex (Linux) instead of
+  a mutex and a condition variable, waking as many as there are jobs; idle threads first look
+  for jobs for 50 us; a thread waiting for a group of jobs helps with them only while some
+  are not yet taken, so that it does not take a long job of another group. A step of TMT
+  LGS MCAO is 9% faster.
+- The thread pool uses work stealing: each thread queues its jobs to its own deque (the
+  threads outside of the pool share one), takes its newest jobs, and when idle steals the
+  oldest jobs of the others, urgent ones first. A thread waiting for a group of jobs runs
+  only the queued jobs of that group, so that it no longer takes a long job of another
+  group while its own jobs are queued. A step of TMT LGS MCAO (24 threads) is 6% faster,
+  within 2% of OpenMP (was 9% slower).
+- Builds without OpenMP link the threaded MKL (with the GNU OpenMP runtime, which maos does not
+  need to use) instead of the sequential one, limited to one thread in the threads of the
+  pool: the BLAS heavy setups are twice as fast (e.g., TMT MCAO with recon.alg=1, 57 s instead
+  of 109 s). The sequential MKL is used if the runtime is missing.
+- Termination signals (SIGINT, e.g., Ctrl-C, SIGTERM, SIGQUIT) are handled by the thread of maos
+  that listens to the scheduler (now always started), instead of in the thread they
+  interrupt, where the cleanup was not async-signal-safe and could deadlock on a lock held by
+  the interrupted code. During the simulation, the first one stops it after the current step,
+  with the results so far saved as usual; the second one quits at once.
+- The FFTW wisdom file name was truncated to 63 characters with a long home folder.
+- configure: runs with bash (it uses bash features, which fail silently in dash, /bin/sh
+  in Debian and Ubuntu); an unknown --enable/--with option is an error at once (was a
+  warning at the end); command -v instead of which; no variables from the environment in
+  the compiler flags; arm64 macOS. The macOS application bundles are made by
+  scripts/mkappbundle.sh with a rule per application (automake portability warnings).
+- aolib.so (Python) handles only SIGUSR2 (error()), leaving the crash and interrupt
+  signals to Python: Ctrl-C raises KeyboardInterrupt and a crash is reported by
+  faulthandler (before, maos's handler quit Python).
+- Signal handling: an error() canceled in MATLAB (mex) or Python no longer makes the next
+  error() or signal quit at once (in MATLAB, mexErrMsgTxt() does not return), and several
+  threads may raise one at once; no sync() of all file systems after each canceled error();
+  the 10 s alarm that ends a cleanup that hangs covers all signals that quit (was only
+  crashes); a backtrace on macOS (backtrace_symbols_fd()).
+- GPU pyramid WFS: the FFT shift of the focal plane ran in a single GPU thread (its grid was
+  sized by the number of wavelengths), 97% of the GPU time: 18 times faster, same results.
+- GPU MVM assembly (recon.mvm) was bound by the launch latency of the many small kernels of
+  the CG solve of each column: up to gpu.mvmstream (8) columns are solved concurrently in
+  each GPU, each in a thread with its own stream and reconstructor (fewer if the GPU memory
+  is short), and repeated CG solves are replayed as a CUDA graph (pcg() with use_graph,
+  CUDA 11.4). The tomography CG of the MVM is 5 times faster for Keck (31 to 6.2 s) and 2.6
+  times for TMT (163 to 62 s), with the same, bit-identical, results.
+- GPU: the deterministic reductions use the stream ordered allocator (cudaMallocAsync) only
+  if the CUDA toolkit (11.2) and the device support it, cudaMalloc otherwise.
+- GPU memory is allocated and freed in the stream order (cudaMallocAsync() and
+  cudaFreeAsync() in the legacy default stream, after the work queued in the other streams)
+  when the device supports it, and zeroed asynchronously: the host no longer waits for the
+  device to allocate, zero, or free an array.
+- GPU deterministic reductions (e.g., the wavefront error of science evaluation, the inner
+  products of CG) use up to 1024 blocks (was 128, fewer than the multiprocessors of current
+  GPUs), a fixed number so that the results do not depend on the GPU; a cell array in
+  continuous memory (e.g., the images of the subapertures) is zeroed with one memset (was
+  one per block, 16000 per step for TMT LGS MCAO). A step of TMT LGS MCAO is 5% faster.
+- GPU science evaluation supports evl.rmax>1 (Zernike modes beyond piston/tip/tilt,
+  cuevl_t::mod_inn()); gpu.evl was disabled with it, which made, e.g., the open loop test of
+  maos_check for TMT run in CPU: 3.2 s instead of 49 s.
+- CPU science evaluation: the open loop PSFs of the directions (evl.psfol=2) are computed in
+  parallel (were one after another), the exp() of the pupil function of locfft_psf() is in
+  threads, and the ray tracing of each direction uses its share of the threads (was 2):
+  1.7 times faster for the open loop test of TMT, with the same results.
+- GPU data classes: the cuSPARSE descriptors of the dense arrays are made for each sparse
+  multiplication (those cached in the array kept pointing to the old memory after it was
+  reallocated or resized, and leaked on assignment); the deduplication of the data copied to GPU (cuda_dedup) uses a 64 bit key
+  checked with the size (a collision of the 32 bit hash would have used wrong data); the
+  reference counts of cusp are atomic; NumCell::Copy() copies the continuous data only with
+  the same blocks; NumArray::Copy() from an array of the same size and another shape takes
+  its shape, and both warn when they reallocate an array shared with others; a view beyond
+  its array is an error; indices are long; a cell array never owns the memory it is given;
+  the CPU array of the GPU pointers of a cell array is in pageable memory (the asynchronous
+  copy from pinned memory could read it after it was changed), and a copy to GPU from
+  pinned memory the caller gave waits for it to finish before return.
+- When a browser plotting connection drops without closing (e.g., on a network change), the
+  scheduler keeps the link to maos for 60 seconds, queuing the plots, and the browser
+  reconnects (after 0.5 s, was 3 s) and takes it over, so that maos keeps drawing and the
+  final plots of a run are not lost.
+Interface changes:
+- recon.modal: Zernike modes are 2 (was -1) and the identity modes emulating zonal control
+  are -1 (was -2), which also ignore dm.nmod; use the names zernike and identity.
+- Parameters counted in frames of a WFS (or of the reconstruction) are named nframe, and
+  dtrat is kept for periods in simulation steps (changes.conf maps the old names):
+  recon.psddtrat_hi/lo => recon.psdnframe_hi/lo, recon.petaldtrat => recon.petal_nframe
+  (frames of the low order WFS), recon.segmentdtrat => recon.segment_nframe (frames of the
+  high order WFS; negative: in seconds), powfs.zoomdtrat => powfs.zoomnframe (frames of
+  the WFS). The values are the same when the WFS has dtrat=1. The keys of petal and
+  segment control have _ after recon.petal and recon.segment (e.g., recon.petal_step,
+  recon.segment_gain). The parameters of dithering keep their input units in parms_t,
+  and dither_cfg_t takes the same units (pllskip, pllrat, npoint in WFS frames; ogskip
+  and ograt in PLL cycles, ogskip after pllskip), as maos_wfs.Dither.
+- Detector images from an OTF are formed by dtf_otf2ints() and, with the derivatives
+  for matched filters, dtf_otf2i0g() (aos/mkdtf.h), used by maos, skyc, and the tools;
+  dtf_t has si only for radial pixels, and ex/ey (DFT) and sx/sy (interpolation of
+  the PSF, dtf_sample()) otherwise. skyc uses dtf_t from mkdtf().
+- The folder lib is renamed aos (and cuda/lib cuda/aos), after the libaos library.
+- The GPU functions callable from C and Python have gpu_ in front of their names
+  (gpu_pywfs_*, gpu_shwfs_*, gpu_evl_*, gpu_atm_*; were cupywfs_*, ...), with the
+  reconstruction in GPU (aos/recon_gpu.h: gpu_tomo_*, gpu_dmfit_*, gpu_moaofit_*,
+  gpu_fdpcg_*, gpu_muv_*), also from Python. gpu_pywfs_mkg() takes locfft as
+  pywfs_mkg() does, and pywfs_t.gpu makes pywfs_mkg() compute in GPU.
+- The dithering loop is an aos object, dither_t (aos/dither.h), made by dither_new()
+  from a dither_cfg_t: dither_cmd() gives the command of a step, dither_acc_ints() and
+  dither_step() take the images and the applied and measured signals of each frame (the
+  phase locked loop, the amplitude estimates from its own histories, the accumulation
+  cycles, and the events of dither_due(), which replace pllout/ogacc/ogout of the WFS
+  flags), dither_est() is the dithering to remove, and dither_i0() and dither_gain()
+  give the model images and the gradient gain at an update. maos fills it from the
+  parameters (dither_new_wrap()) and applies the outputs, with the same, bit-identical,
+  results; maos_wfs.Dither wraps it. In Python, a struct embedded by value in another
+  (e.g., the cfg of an object) is mapped. The CoG gain update with dtrat>1, which is not
+  at an estimate, no longer writes before the start of Resditheramp.
+- Tip/tilt dithering with powfs.dtrat>1: powfs.dither_npoint, pllrat, and ograt were
+  converted to simulation steps, but the dithering loop counts WFS frames, so the phase
+  locked loop and the amplitude estimates used the wrong period (the measured amplitude was
+  about 0). They stay in WFS frames, and pllskip and ogskip, which were in simulation
+  steps, are also in WFS frames (dither_cfg_t), so that the dithering loop is the same in
+  time when sim.dt and powfs.dtrat change together; the command rotates
+  by 2*pi/(npoint*dtrat) every step, and the applied amplitude is that of its average over
+  a frame, as measured (Keck LGS test with dtrat=2: measured to applied ratio 1.001). DM
+  dithering with dtrat>1 now has the period npoint frames. Results with dtrat=1 are unchanged.
+- powfs.gtype_recon=2: GP of a Shack-Hartmann WFS with physical optics is the physical
+  optics interaction matrix of the points of ploc (shwfs_mkg_phy() with the bilinear
+  interpolation from ploc as the modes, a +/- step of powfs.gpstep times the shortest
+  wavelength), the response of the matched filter or CoG at the operating point, made
+  after the images at setup (0.3 s for a 2852 subaperture LGS). Keck LGS SCAO: 193.4 to
+  191.2 nm. The segment control interaction matrix uses the same function (powfs_mkg_phy()).
+- GPU: copies between GPUs of memory allocated in the stream order failed without peer
+  access (e.g., the turbulence of GPU 0 copied to GPU 1, the MVM assembled with several
+  GPUs); they use cudaMemcpyPeerAsync() (mycudaMemcpyD2D()).
+- maos_recent.conf has all the keys, so that it reproduces the simulation by itself: the
+  inclusion of the main config file is commented out instead of the keys that keep its
+  values, and the keys that override it end with the comment ##override. Likewise, the
+  LLT (powfs.fnllt) and pyramid WFS (powfs.pywfs) files are saved by their keys
+  (powfs0.llt.d, etc.), with the line that names them commented out after an empty value:
+  changing the file name in maos_recent.conf had no effect, as the saved keys override it. An LGS or pyramid WFS type
+  without the file is accepted when its keys are given.
+- LLT (llt.*, powfs1.llt.*) and pyramid WFS (pywfs.*, powfs1.pywfs.*) keys set on the command
+  line or in an extra config file are an error, with the reason, if no WFS type (or not the
+  given one) uses them; they were silently ignored when there was no LGS. Keys of the main
+  config file are still ignored. powfs.fnllt set for an NGS type as deliberately as its hs
+  (same or higher priority) and powfs.hs=NaN are errors, as are keys of a WFS type that does
+  not exist (powfs5.llt.d or powfs5.dsa with 3 types). All such keys are listed at once.
+- An unrecognized key suggests the closest key that is used, e.g., "sim.dtt is not
+  recognized, value is 0.001. Did you mean sim.dt?". All unrecognized keys are listed
+  before maos stops, instead of only the first.
+- maos_recent.conf saves the arrays of the WFS types as read (e.g., powfs.dsa=[0.5,-3,-1],
+  wfs.thetax with all WFS) instead of the records of the blocks (powfs1.dsa), so that it
+  reproduces the WFS types also without the main config file it includes. If other input
+  defines WFS types or resets them, powfs.reset comes first and the arrays are not commented
+  out; WFS types added or removed by other input were lost. A value given once for all
+  types (e.g., powfs.telthruput, one per wavelength) is saved as given. Numbers are written
+  with the fewest digits that read back the same, the inverse of an integer as 1/n. Arrays set with = after powfs.reset
+  (without blocks) define the WFS types, as +=, and their number is that of powfs.type,
+  which needs one entry for each type and has no default (each block sets it), as older
+  versions require; the other arrays may have a single entry for all types (nwfs, nwvl,
+  hs, lo, pixtheta, and pixpsa needed one for each). A missing powfs.wvl is an error (was a crash).
+
 2011-01-01:
 Happy New Year!
 Fractal generation of atmospheric turbulence is implemented

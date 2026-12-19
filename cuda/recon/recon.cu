@@ -17,8 +17,8 @@
 */
 #include <signal.h>
 #include "../sim/cudata.h"
-#include "tomo.h"
-#include "fit.h"
+#include "../aos/tomo.h"
+#include "../aos/fit.h"
 #include "recon.h"
 //#include "perf.h"
 #if !USE_CPP
@@ -91,7 +91,7 @@ curecon_t::curecon_t(const parms_t* parms, recon_t* recon)
 	if(parms->recon.alg==RECON_MVR&&!(parms->recon.mvm&&parms->load.mvm)){
 		grid=new curecon_geom(parms, recon);//does not change
 	}
-	if(parms->recon.split==2){//mvst
+	if(parms->recon.split==SPLIT_MVST){//mvst
 		cp2gpu(GXL, recon->GXL);
 	}
 	init_mvm(parms, recon);
@@ -160,18 +160,31 @@ void curecon_t::init_fit(const parms_t* parms, recon_t* recon){
 			FR=new cusolve_sparse(parms->fit.maxit, parms->fit.cgwarm,
 				&recon->fit->FR, &recon->fit->FL);
 			break;
-		case 2:
-			FR=new cufit_grid(parms, recon, grid);
+		case 2:{
+			if(!parms->fit.square){
+				error("gpu.fit=2 requires fit.square=1.\n");
+			}
+			cufit_t* fit=new cufit_t(recon->fit, recon->amap, parms->sim.idealtomo?NULL:recon->xmap, recon->fmap,
+				parms->fit.cachedm?recon->acmap:NULL, parms->fit.cachex?recon->xcmap:NULL,
+				parms->fit.maxit, parms->fit.cgwarm);
+			if(parms->sim.idealtomo){
+				fit->set_atm(&cudata->atm, parms->sim.dt);//the turbulence of this GPU
+			}
+			FR=fit;
+		}
 			break;
 		default:
 			error("Invalid");
 		}
 		switch(parms->fit.alg){
 		case ALG_CBS:
-			FL=new cusolve_cbs(recon->fit->FL.C, recon->fit->FL.Up, recon->fit->FL.Vp);
+			FL=new cusolve_cbs(&recon->fit->FL);
 			break;
 		case ALG_CG:
 			FL=dynamic_cast<cusolve_l*>(FR);
+			if(cusolve_cg* FLcg=dynamic_cast<cusolve_cg*>(FR)){
+				FLcg->set_graph(1);//as for tomography
+			}
 			break;
 		case ALG_SVD:
 			FL=new cusolve_mvm(recon->fit->FL.MI);
@@ -197,20 +210,29 @@ void curecon_t::init_tomo(const parms_t*parms, recon_t*recon){
 		reset_tomo();
 		dbg("initialize tomography in GPU %d.\n", current_gpu());
 		if(parms->tomo.square && !parms->tomo.assemble){
-			RR=new cutomo_grid(parms, recon, grid);
+			tomo_op_t op=recon->tomo;
+			if(!op.xmap) op.xmap=recon->xmap;//dbg.tomo_hxw: the GPU still uses ray tracing
+			loccell* saloc=loccellnew(parms->nwfsr, 1);//of each WFS, sharing the data of its powfs
+			for(int iwfs=0; iwfs<parms->nwfsr; iwfs++){
+				P(saloc, iwfs)=locref(P(recon->saloc, parms->wfsr[iwfs].powfs));
+			}
+			RR=new cutomo_t(&op, saloc, parms->tomo.maxit, parms->tomo.cgwarm);
+			cellfree(saloc);
 		}else{
 			RR=new cusolve_sparse(parms->tomo.maxit, parms->tomo.cgwarm, 
 				&recon->RR, &recon->RL);
 		}
 		switch(parms->tomo.alg){
 		case ALG_CBS:
-			RL=new cusolve_cbs(recon->RL.C, recon->RL.Up, recon->RL.Vp);
+			RL=new cusolve_cbs(&recon->RL);
 			break;
 		case ALG_CG:
 			RL=dynamic_cast<cusolve_cg*>(RR);
-			if(parms->tomo.precond==1){
+			//Replay the CG iterations as a CUDA graph (see pcg()): one launch instead of a few hundred small ones per step.
+			(dynamic_cast<cusolve_cg*>(RR))->set_graph(1);
+			if(parms->tomo.precond==PCG_FD){
 				if(parms->tomo.square){
-					(dynamic_cast<cusolve_cg*>(RR))->precond=new cufdpcg_t(recon->fdpcg, grid);
+					(dynamic_cast<cusolve_cg*>(RR))->precond=new cufdpcg_t(recon->fdpcg, grid->npsr, grid->xnx, grid->xny);
 				}else{
 					error("To implement: FDPCG with tomo.square=0");
 				}
@@ -282,7 +304,8 @@ void curecon_t::init_moao(const parms_t*parms, recon_t*recon){
 				count++;
 			}
 		}
-		moao[imoao]=new cumoao_t(parms, recon->moao+imoao, dir, count, grid);
+		moao[imoao]=new cumoao_t(recon->moao[imoao].fit, P(recon->moao[imoao].amap, 0), dir, count,
+			recon->fmap, recon->xmap, recon->amap, parms->fit.maxit, parms->fit.cgwarm);
 		delete[] dir;
 		for(int iwfs=0; iwfs<nwfs; iwfs++){
 			int ipowfs=parms->wfs[iwfs].powfs;
@@ -313,29 +336,26 @@ void curecon_t::init_moao(const parms_t*parms, recon_t*recon){
 /**
    Update the tomography operators after the turbulence profile (cn2) is
    updated: ray tracing, laplacian regularization, and FDPCG preconditioner.
-   For predictive tomography, layer wind velocities are also updated.
+   For predictive tomography, the wind velocity of the layers (recon->tomo) is
+   also updated.
 
    @param[in] parms Simulation parameters.
    @param[in] recon Reconstruction data with updated operators.
 */
 void curecon_t::update_cn2(const parms_t* parms, recon_t* recon){
 	dbg("update turbulence profile.\n");
-	if(parms->tomo.predict){
-		for(int ips=0; ips<recon->npsr; ips++){
-			int ips0=parms->atmr.indps->p[ips];
-			grid->xmap[ips].vx=cudata->atm[ips0].vx;
-			grid->xmap[ips].vy=cudata->atm[ips0].vy;
-		}
-	}
-	cutomo_grid* _RR=dynamic_cast<cutomo_grid*>(RR);
-	cutomo_grid* _RL=dynamic_cast<cutomo_grid*>(RL);
+	//The wind velocity of the layers for prediction is in recon->tomo (set by genatm()).
+	cutomo_t* _RR=dynamic_cast<cutomo_t*>(RR);
+	cutomo_t* _RL=dynamic_cast<cutomo_t*>(RL);
+	tomo_op_t op=recon->tomo;
+	if(!op.xmap) op.xmap=recon->xmap;
 	if(_RL){
-		_RL->init_hx(parms, recon);
+		_RL->update(&op);
 	}
 	if(_RR&&_RR!=_RL){
-		_RR->init_hx(parms, recon);
+		_RR->update(&op);
 	}
-	if(parms->tomo.precond==1&&_RL){
+	if(parms->tomo.precond==PCG_FD&&_RL){
 		_RL->update_fdpcg(recon->fdpcg);
 	}
 }
@@ -358,12 +378,14 @@ void curecon_t::reset_runtime(){
 
    @param[in,out] _opdr If not NULL, receives a copy of the tomography result.
    Allocated if NULL.
-   @param[in,out] _gngsmvst For MVST, GXL*opdr is accumulated into it.
+   @param[in,out] _gngsmvst For MVST, GXL*opdr*gngsscale is accumulated into it.
    @param[in] _gradin Gradients.
+   @param[in] gngsscale Scaling of GXL*opdr. 1/sim.dtrat_lo to average over the low order WFS integration.
    @return The CG residual.
 */
-Real curecon_t::tomo(dcell** _opdr, dcell** _gngsmvst, const dcell* _gradin){
-	cp2gpu(gradin, _gradin);
+Real curecon_t::tomo(dcell** _opdr, dcell** _gngsmvst, const dcell* _gradin, Real gngsscale){
+	//in cgstream, not the legacy stream 0, which waits for the work queued in all the other streams (e.g., WFS of this step).
+	cp2gpu(gradin, _gradin, cgstream);
 
 	RR->R(tomo_rhs, 0, gradin, 1, cgstream);
 	Real cgres=RL->solve(opdr, tomo_rhs, cgstream);
@@ -373,7 +395,7 @@ Real curecon_t::tomo(dcell** _opdr, dcell** _gngsmvst, const dcell* _gradin){
 	}
 	if(GXL){
 		curcellmm(gngsmvst, 0, GXL, opdr_vec, "nn", 1, cgstream);
-		add2cpu(_gngsmvst, 1, gngsmvst, 1, cgstream);
+		add2cpu(_gngsmvst, 1, gngsmvst, gngsscale, cgstream);
 	}
 	cgstream.sync();
 	return cgres;
@@ -402,7 +424,7 @@ void curecon_t::copy_opdr(){
 */
 Real curecon_t::fit(dcell** _dmrecon, dcell* _opdr){
 	if(_opdr){
-		cp2gpu(opdr_vec, _opdr);
+		cp2gpu(opdr_vec, _opdr, cgstream);
 	}
 
 	FR->R(fit_rhs, 0, opdr, 1, cgstream);
@@ -423,10 +445,10 @@ Real curecon_t::fit(dcell** _dmrecon, dcell* _opdr){
 */
 Real curecon_t::moao_recon(dcell* _dmrecon, dcell* _opdr){
 	if(_dmrecon){
-		cp2gpu(dmrecon_vec, _dmrecon);
+		cp2gpu(dmrecon_vec, _dmrecon, cgstream);
 	}
 	if(_opdr){
-		cp2gpu(opdr_vec, _opdr);
+		cp2gpu(opdr_vec, _opdr, cgstream);
 	}
 	curcell dmin=dmrecon;
 	if(amod){
@@ -503,7 +525,7 @@ void curecon_t::moao_filter(dcell* _dm_wfs, dcell* _dm_evl){
    @param[in] _gradin Gradients.
 */
 void curecon_t::mvm(dcell** _dmerr, dcell* _gradin){
-	cp2gpu(gradin, _gradin);
+	cp2gpu(gradin, _gradin, cgstream);
 	MVM->solve(dmrecon, gradin, cgstream);
 	cp2cpu(_dmerr, dmrecon_vec, cgstream);
 	cgstream.sync();
@@ -536,7 +558,7 @@ void curecon_t::tomo_test(sim_t* simu){
 		writebin(lc, "CPU_TomoL");
 		muv(&lc, &recon->RL, rhsc, -1);
 		writebin(lc, "CPU_TomoL2");
-		if(parms->tomo.precond==1){
+		if(parms->tomo.precond==PCG_FD){
 			dcell* lp=NULL;
 			fdpcg_precond(&lp, recon, rhsc);
 			writebin(lp, "CPU_TomoP");
@@ -565,7 +587,7 @@ void curecon_t::tomo_test(sim_t* simu){
 		CUDA_SYNC_STREAM;//check for errors
 		RL2->L(lg, 1, rhsg, -1, stream);
 		cuwrite(lg, stream, "GPU_TomoL2");
-		if(parms->tomo.precond==1){
+		if(parms->tomo.precond==PCG_FD){
 			RL2=dynamic_cast<cusolve_cg*>(RL);
 			curcell lp;
 			RL2->Pre(lp, rhsg, stream);
@@ -665,6 +687,88 @@ void gpu_setup_recon(const parms_t* parms, recon_t* recon){
 	cudata->recon=new curecon_t(parms, recon);
 }
 /**
+   Reconstructors of the threads of the MVM assembly. The columns are
+   independent CG solves whose many small kernels use a fraction of the GPU,
+   so up to gpu.mvmstream of them run concurrently in each GPU, each in a
+   thread with its own stream and reconstructor (work arrays). Thread i uses
+   GPU i%NGPU and, for i<NGPU, the reconstructor of that GPU, otherwise a new
+   one (freed by gpu_mvm_recon_free()). New ones are made while the free memory
+   of the GPU stays above a quarter of that before the first one.
+
+   @param[in] parms Simulation parameters.
+   @param[in] recon Reconstruction data.
+   @param[out] nthread Number of threads (at least NGPU).
+   @return Array of nthread reconstructors.
+*/
+curecon_t** gpu_mvm_recon_new(const parms_t* parms, recon_t* recon, int* nthread){
+	const int nmax=NGPU*MAX(1, parms->gpu.mvmstream);
+	curecon_t** curecons=new curecon_t*[nmax];
+	long* mem0=new long[NGPU];//free memory before the new reconstructors
+	long* mem1=new long[NGPU];//memory used by one
+	int n=0;
+	for(; n<nmax; n++){
+		const int igpu=n%NGPU;
+		gpu_set(igpu);
+		if(n<NGPU){
+			curecons[n]=cudata->recon;
+			mem0[igpu]=gpu_get_free_mem();
+			mem1[igpu]=0;
+		}else{
+			const long mem=gpu_get_free_mem();
+			if(mem-mem1[igpu]<mem0[igpu]/4) break;
+			cumapcell opdr=cudata->opdr;//the constructor replaces it
+			curecons[n]=new curecon_t(parms, recon);
+			cudata->opdr=opdr;
+			mem1[igpu]=MAX(mem1[igpu], mem-gpu_get_free_mem());
+		}
+	}
+	delete[] mem0;
+	delete[] mem1;
+	*nthread=n;
+	info("MVM assembly uses %d concurrent solves in %d GPU(s).\n", n, NGPU);
+	return curecons;
+}
+/**
+   Thread entry of gpu_mvm_call().
+*/
+static void* gpu_mvm_thread(void* arg){
+	thread_t* thd=(thread_t*)arg;
+	return thd->fun?thd->fun(thd):NULL;
+}
+/**
+   Run the jobs of thread_prep() of the MVM assembly, each in its own thread,
+   as they mostly wait for their GPU (the thread pool and OpenMP limit the
+   number of concurrent threads to that of the CPU threads).
+
+   @param[in] thd Jobs from thread_prep().
+*/
+void gpu_mvm_call(thread_t* thd){
+	const int nthread=thd[0].nthread;
+	pthread_t* tid=new pthread_t[nthread];
+	for(int i=0; i<nthread; i++){
+		if(pthread_create(&tid[i], NULL, gpu_mvm_thread, thd+i)){
+			error("pthread_create failed\n");
+		}
+	}
+	for(int i=0; i<nthread; i++){
+		pthread_join(tid[i], NULL);
+	}
+	delete[] tid;
+}
+/**
+   Free the reconstructors created by gpu_mvm_recon_new().
+
+   @param[in] curecons Array of reconstructors.
+   @param[in] nthread Number of threads.
+*/
+void gpu_mvm_recon_free(curecon_t** curecons, int nthread){
+	for(int i=NGPU; i<nthread; i++){
+		gpu_set(i%NGPU);
+		delete curecons[i];
+	}
+	delete[] curecons;
+}
+/**
    Assembles MVM in gpu and put in recon->MVM if it does not exist yet. A
    temporary GPU reconstructor is created in each GPU and deleted afterwards.
 
@@ -707,47 +811,70 @@ void gpu_setup_recon_mvm(const parms_t* parms, recon_t* recon){
 	}
 }
 /**
-   Update the GPU tomography solver after control parameters change. Not
-   implemented for MVM.
+   Rebuild the MVM in GPU during simulation after the reconstructor is updated
+   (setup_recon_mvm_update()). If recon->MVM is NULL (gpu.tomo and gpu.fit),
+   it is assembled by gpu_setup_recon_mvm() while the GPU reconstructors in
+   use are set aside, as that routine creates and deletes temporary ones (MOAO,
+   whose DM grids they would register again, is not supported with recon.mvm;
+   setup_parms() errors out). The MVM solver of the GPU reconstructor is then
+   replaced by the new MVM.
+
+   @param[in] parms Simulation parameters.
+   @param[in,out] recon Reconstruction data. recon->MVM is set if NULL.
+*/
+void gpu_update_recon_mvm(const parms_t* parms, recon_t* recon){
+	if(!parms->recon.mvm) return;
+	gpu_set(cuglobal->recongpu);
+	if(cudata->recon){
+		cudata->recon->reset_mvm();//release the GPU memory before assembly.
+	}
+	cuglobal->mvm=curmat();
+	if(!recon->MVM){
+		curecon_t** saved=new curecon_t*[NGPU];
+		for(int igpu=0; igpu<NGPU; igpu++){
+			gpu_set(igpu);
+			saved[igpu]=cudata->recon;
+			cudata->recon=NULL;
+		}
+		gpu_setup_recon_mvm(parms, recon);
+		for(int igpu=0; igpu<NGPU; igpu++){
+			gpu_set(igpu);
+			cudata->recon=saved[igpu];
+		}
+		delete[] saved;
+	}
+	gpu_set(cuglobal->recongpu);
+	if(cudata->recon){
+		cudata->recon->init_mvm(parms, recon);
+	}
+}
+/**
+   Update the GPU tomography solver after control parameters change. For MVM,
+   the GPU reconstructor has no tomography solver; the MVM is rebuilt by
+   gpu_update_recon_mvm() instead.
 
    @param[in] parms Simulation parameters.
    @param[in] recon Reconstruction data.
 */
 void gpu_update_recon_control(const parms_t* parms, recon_t* recon){
+	if(parms->recon.mvm) return;
 	gpu_set(cuglobal->recongpu);
-	for(int igpu=0; igpu<NGPU; igpu++){
-		if((parms->recon.mvm&&parms->gpu.tomo&&parms->gpu.fit)||igpu==cuglobal->recongpu){
-			gpu_set(igpu);
-			curecon_t* curecon=cudata->recon;
-			if(parms->recon.mvm){
-				error("Please implement\n");
-			}else{
-				//curecon->init_fit(parms, recon);//temp
-				curecon->init_tomo(parms, recon);
-			}
-		}
-	}
+	curecon_t* curecon=cudata->recon;
+	//curecon->init_fit(parms, recon);//temp
+	curecon->init_tomo(parms, recon);
 }
 /**
-   Update the GPU tomography operators after the turbulence profile is updated.
-   Not implemented for MVM.
+   Update the GPU tomography operators after the turbulence profile, or, for
+   prediction, the wind velocity is updated. With MVM, the GPU reconstructor
+   has no tomography; the MVM is rebuilt instead (setup_recon_mvm_update()).
 
    @param[in] parms Simulation parameters.
    @param[in] recon Reconstruction data with updated turbulence profile.
 */
 void gpu_update_recon_cn2(const parms_t* parms, recon_t* recon){
-	if(!parms->gpu.tomo) return;
-	for(int igpu=0; igpu<NGPU; igpu++){
-		if((parms->recon.mvm&&parms->gpu.tomo&&parms->gpu.fit)||igpu==cuglobal->recongpu){
-			gpu_set(igpu);
-			curecon_t* curecon=cudata->recon;
-			if(parms->recon.mvm){
-				warning("Not yet implemented, skip.\n");
-			} else{
-				curecon->update_cn2(parms, recon);
-			}
-		}
-	}
+	if(!parms->gpu.tomo||parms->recon.mvm) return;
+	gpu_set(cuglobal->recongpu);
+	cudata->recon->update_cn2(parms, recon);
 }
 /**
    Reset GPU reconstruction runtime data and MOAO DM commands in all GPUs, for
@@ -803,7 +930,7 @@ void gpu_tomo(sim_t* simu, dcell* gradin){
 			||(recon->moao&&!parms->gpu.moao)
 			||parms->evl.tomo);
 		simu->cgres->p[0]->p[simu->reconisim]=
-			curecon->tomo(copy2cpu?&simu->opdr:NULL, &simu->gngsmvst, gradin);
+			curecon->tomo(copy2cpu?&simu->opdr:NULL, &simu->gngsmvst, gradin, 1./parms->sim.dtrat_lo);//same as recon_split_lo() in CPU
 		if(parms->evl.tomo){
 			curecon->copy_opdr();//copy to all gpus
 		}
@@ -822,6 +949,9 @@ void gpu_fit(dcell** dmout, sim_t* simu){
 	gpu_set(cuglobal->recongpu);
 	curecon_t* curecon=cudata->recon;
 	curecon->grid->reconisim=simu->reconisim;
+	if(cufit_t* fit=dynamic_cast<cufit_t*>(curecon->FR)){
+		fit->set_isim(simu->reconisim);//for ideal tomography
+	}
 	const parms_t* parms=simu->parms;
 	if(parms->dbg.fit){
 		curecon->fit_test(simu);

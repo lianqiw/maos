@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 test=1 #1: testing. use only 50% profile and za=30 and a single seed
 test_elt=0 #1: ELT. 0: NFIRAOS
 dest=202507 #result folder
@@ -9,7 +9,7 @@ profs="75 50 25"
 
 step0_fitonly="aper.fnamp= sim.closeloop=0 sim.idealfit=1 fit.alg=0 gpu.fit=0 gpu.tomo=0 powfs_none.conf" #MCAO fit only
 step0_fitonly_oa="$step0_fitonly fov_oa.conf" #On axis fit only
-step0_fitonly_oa_singleDM="$step0_fitonly_oa dm_single.conf" #On axis single DM fit only
+step0_fitonly_oa_singleDM="$step0_fitonly_oa dm_single.conf dm.dx=[0.5]" #On axis single DM fit only (dm.dx for systems that set one per DM)
 step3_geom_cl="recon.split=0 powfs.noisy=[0] powfs.phystep=[-1]" #MCAO geomtric noise free WFS
 step2_geom_ol="$step3_geom_cl sim.closeloop=0 " #open loop simulation (with no servo delay)
 step2_geom_ol_annular="$step2_geom_ol aper.fnamp= " #with annular aperture map
@@ -21,7 +21,7 @@ step4_phy_nf_nafull="$step5_phy_ny powfs.noisy=[0]" #noise free but with elongat
 step6_split="$step5_phy_ny recon.split=1"
 step6_mvm="$step6_split recon.mvm=1 tomo.alg=1 tomo.precond=1 fit.alg=0" #MVM
 
-step7_llt="$step6_mvm powfs0_llt.focus=140"  #LLT implementation
+step7_llt="$step6_mvm powfs0.llt.focus=140"  #LLT implementation
 step7_hyst="$step7_llt  dm.hyst=[0.05]" #DM hystersis
 
 steps_oa="step0_fitonly_oa step0_fitonly_oa_singleDM step1_scao_ngs_oa" #on axis only. open loop

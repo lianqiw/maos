@@ -15,7 +15,7 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_SETUP_TSURF
-#define AOS_SETUP_TSURF
+#ifndef AOS_MAOS_SURF_H
+#define AOS_MAOS_SURF_H
 void setup_surf(const parms_t *parms, aper_t *aper, powfs_t *powfs, recon_t *recon);
 #endif

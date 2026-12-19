@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_MATARRH_TYPE_H
-#define AOS_MATARRH_TYPE_H
+#ifndef AOS_MATH_TYPE_H
+#define AOS_MATH_TYPE_H
 #include <stddef.h>
 #include "numtype.h"
 /**
@@ -105,9 +105,9 @@ SPMATDEF(real, dsp);
 SPMATDEF(comp, csp);
 
 /*
-  Types defined in lib (map.h and loc.h) that are derived from dmat. They are
+  Types derived from dmat whose functions are in libaos (map.h and loc.h). They are
   declared here so that the generic routines (anyarray) and cell arrays can
-  take them.
+  take them, and defined below.
 */
 typedef struct map_t map_t;
 typedef struct rmap_t rmap_t;
@@ -118,6 +118,7 @@ CELLDEF(zmat, zcell);
 CELLDEF(dmat, dcell);
 CELLDEF(smat, scell);
 CELLDEF(lmat, lcell);
+CELLDEF(imat, icell);
 
 CELLDEF(dsp, dspcell);
 CELLDEF(ssp, sspcell);
@@ -129,12 +130,14 @@ CELLDEF(zcell, zccell);
 CELLDEF(dcell, dccell);
 CELLDEF(scell, sccell);
 CELLDEF(lcell, lccell);
+CELLDEF(icell, iccell);
 
 CELLDEF(cccell, ccccell);
 CELLDEF(zccell, zcccell);
 CELLDEF(dccell, dcccell);
 CELLDEF(sccell, scccell);
 CELLDEF(lccell, lcccell);
+CELLDEF(iccell, icccell);
 
 CELLDEF(map_t, mapcell);
 CELLDEF(rmap_t, rmapcell);
@@ -165,6 +168,8 @@ TYPE_ASSERT_SAME(dsp, ny, cell, ny);
 TYPE_ASSERT_SAME(dsp, keywords, cell, keywords);
 TYPE_ASSERT_SAME(dsp, fp, cell, fp);
 
+#include "geomtype.h" /*map_t, rmap_t, loc_t, pts_t*/
+
 //CELLDEF(cell, cell);
 /*
     Reshape array without altering the number of elements.
@@ -191,7 +196,7 @@ TYPE_ASSERT_SAME(dsp, fp, cell, fp);
   };ans;\
 })
 #undef CELLARR
-//ARR and MATARR are kept for types derived from dmat (map_t in lib/map.h)
+//ARR and MATARR are kept for types derived from dmat (map_t in aos/map.h)
 /**
    Check whether the object pointed by id is a cell array.
 
@@ -214,16 +219,19 @@ static inline int iscell(const void* id){
 	T cccell S ccc;\
 	T zccell S zcc;\
 	T lccell S lcc;\
+	T iccell S icc;\
 	T dcccell S dccc;\
 	T scccell S sccc;\
 	T ccccell S cccc;\
 	T zcccell S zccc;\
 	T lcccell S lccc;\
+	T icccell S iccc;\
 	T dcell S dc;\
 	T scell S sc;\
 	T ccell S cc;\
 	T zcell S zc;\
 	T lcell S lc;\
+	T icell S ic;\
 	T dspcell S dspc;\
 	T sspcell S sspc;\
 	T cspcell S cspc;\
@@ -239,6 +247,7 @@ static inline int iscell(const void* id){
 	T cmat S cm;\
 	T zmat S zm;\
 	T lmat S lm;\
+	T imat S im;\
 	T dsp S ds;\
 	T ssp S ss;\
 	T csp S cs;\
@@ -256,16 +265,19 @@ static inline int iscell(const void* id){
 	T cccell S ccc;\
 	T zccell S zcc;\
 	T lccell S lcc;\
+	T iccell S icc;\
 	T dcccell S dccc;\
 	T scccell S sccc;\
 	T ccccell S cccc;\
 	T zcccell S zccc;\
 	T lcccell S lccc;\
+	T icccell S iccc;\
 	T dcell S dc;\
 	T scell S sc;\
 	T ccell S cc;\
 	T zcell S zc;\
 	T lcell S lc;\
+	T icell S ic;\
 	T dspcell S dspc;\
 	T sspcell S sspc;\
 	T cspcell S cspc;\

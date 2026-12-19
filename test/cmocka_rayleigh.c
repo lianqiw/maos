@@ -15,6 +15,7 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 
 static real cellsumabs(const dcell *A){
@@ -24,23 +25,23 @@ static real cellsumabs(const dcell *A){
 }
 static real cellmaxabs(const dcell *A){
 	real val=0;
-	for(long i=0; i<PN(A); i++) val=MAX(val, dmaxabs(P(A, i)));
+	for(long i=0; i<PN(A); i++) val=MAX(val, dabsmax(P(A, i)));
 	return val;
 }
 static int setup_rayleigh(void **state){
-	rayleigh_t *cfg=rayleigh_setup(0);
+	rayleigh_cfg_t *cfg=rayleigh_cfg_example(0);
 	cfg->npsf=64;//smaller than default to run fast
 	*state=cfg;
 	return 0;
 }
 static int free_rayleigh(void **state){
-	rayleigh_t *cfg=(rayleigh_t *)*state;
-	rayleigh_free(cfg);
+	rayleigh_cfg_t *cfg=(rayleigh_cfg_t *)*state;
+	rayleigh_cfg_free(cfg);
 	return 0;
 }
 /** Output has one npsf*npsf nonnegative pattern per subaperture and WFS, and is not empty. */
 static void test_rayleigh(void **state){
-	rayleigh_t *cfg=(rayleigh_t *)*state;
+	rayleigh_cfg_t *cfg=(rayleigh_cfg_t *)*state;
 	assert_null(rayleigh(NULL));
 	dcell *res=rayleigh(cfg);
 	assert_non_null(res);
@@ -60,7 +61,7 @@ static void test_rayleigh(void **state){
 }
 /** Backscatter is linear in the scattering fraction and quadratic in the throughput (up and down). */
 static void test_rayleigh_scaling(void **state){
-	rayleigh_t *cfg=(rayleigh_t *)*state;
+	rayleigh_cfg_t *cfg=(rayleigh_cfg_t *)*state;
 	dcell *res0=rayleigh(cfg);
 	dmat *tau0=ddup(cfg->tau);
 	for(long ih=0; ih<NX(cfg->tau); ih++){
@@ -77,7 +78,7 @@ static void test_rayleigh_scaling(void **state){
 	assert_float_equal(dcellsum(res1)/s0, 3, 1e-12);
 	assert_float_equal(dcellsum(res2)/s0, 0.25, 1e-12);
 	dcelladd(&res1, 1, res0, -3);
-	assert_float_equal(cellmaxabs(res1), 0, 1e-12*cellmaxabs(res0));
+	assert_float_equal(cellmaxabs(res1), 0, 10*TEPS*cellmaxabs(res0));
 	dcellfree(res0);
 	dcellfree(res1);
 	dcellfree(res2);
@@ -85,7 +86,7 @@ static void test_rayleigh_scaling(void **state){
 }
 /** No backscatter without scattering, or when the laser beams are far outside the field of view. */
 static void test_rayleigh_zero(void **state){
-	rayleigh_t *cfg=(rayleigh_t *)*state;
+	rayleigh_cfg_t *cfg=(rayleigh_cfg_t *)*state;
 	dmat *tau0=ddup(cfg->tau);
 	for(long ih=0; ih<NX(cfg->tau); ih++){
 		P(cfg->tau, ih, 2)=0;
@@ -96,11 +97,11 @@ static void test_rayleigh_zero(void **state){
 	dcp(&cfg->tau, tau0);
 	dfree(tau0);
 
-	dset(cfg->llt_ox, 1000);//launch the beams far away
+	dset(cfg->beam_ox, 1000);//launch the beams far away
 	res=rayleigh(cfg);
 	assert_float_equal(cellsumabs(res), 0, 0);
 	dcellfree(res);
-	dzero(cfg->llt_ox);
+	dzero(cfg->beam_ox);
 }
 int main(void){
 	register_signal_handler(dummy_signal_handler);//captures error().

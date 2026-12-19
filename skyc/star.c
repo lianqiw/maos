@@ -16,7 +16,7 @@
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
 /**
-   \file skyc/setup_star.c
+   \file skyc/star.c
   setup stars.
 */
 #include <alloca.h>
@@ -24,15 +24,14 @@
 #include "parms.h"
 #include "types.h"
 #include "star.h"
-#include "photon.h"
-#include "mtch.h"
 /**
-   Create "star" data array from star information. Stars outside of minrad or too close to a brighter star are
-   dropped.
+   Create "star" data array from star information. Stars within skyc.minrad of the center or within skyc.keepout of
+   an already kept star are dropped; in the latter case, the kept star takes the position and magnitudes of the
+   brighter of the two. With skyc.ngsalign, positions are snapped to the NGS grid (inside the patrol field).
 
    @param[in] parms Simulation parameters.
    @param[in,out] coord Star coordinates (rad) and magnitudes, one column per star. Its ny is reduced to the number of
-   kept stars.
+   kept stars, but the columns are not compacted, so they no longer correspond to the returned stars.
    @return Array of coord->ny stars, or NULL if there is no star. Newly allocated; free with free_star().
 */
 static star_s* setup_star_create(const parms_s* parms, dmat* coord){
@@ -148,8 +147,7 @@ static void setup_star_read_pistat(sim_s* simu, star_s* star, int nstar, int see
 						continue;
 					}
 					char fn[PATH_MAX];
-					snprintf(fn, PATH_MAX, "%s/pistat/pistat_seed%d_sa%d_x%g_y%g",
-						dirstart, seed, msa, thx, thy);
+					skyc_fn(fn, parms, dirstart, "pistat", seed, ipowfs, thx, thy);
 					if(!zfexist("%s",fn)){
 					/*warning("%s doesn't exist\n",fn); */
 					} else{
@@ -158,8 +156,7 @@ static void setup_star_read_pistat(sim_s* simu, star_s* star, int nstar, int see
 						dcellfree(avgpsfi);
 						wtsum+=wtxi;
 
-						snprintf(fn, PATH_MAX, "%s/neaspec/neaspec_seed%d_sa%d_x%g_y%g",
-							dirstart, seed, msa, thx, thy);
+						skyc_fn(fn, parms, dirstart, "neaspec", seed, ipowfs, thx, thy);
 						dcell* neaspeci=dcellread("%s", fn);
 						dcelladd(&neaspec, 1, neaspeci, wtxi);
 						dcellfree(neaspeci);
@@ -167,7 +164,7 @@ static void setup_star_read_pistat(sim_s* simu, star_s* star, int nstar, int see
 				}
 			}
 			if(wtsum<0.01){
-				warning("PISTAT is not available for (%g,%g) msa=%d\n", thetax, thetay, msa);
+				error("PISTAT is not available for (%g,%g) msa=%d\n", thetax, thetay, msa);//it would divide by zero below
 			}
 			dcellscale(neaspec, 1./wtsum);
 			dcellscale(avgpsf, 1./wtsum);
@@ -241,6 +238,7 @@ static void setup_star_siglev(const parms_s* parms, star_s* star, int nstar){
 	const long nwvl=parms->maos.nwvl;
 	const real r2=pow(parms->skyc.patfov*AS2RAD/2., 2);
 	dmat* rnefs=parms->skyc.rnefs;
+	dmat *wvl=dnew_do(parms->maos.nwvl, 1, parms->maos.wvl, NULL);//references parms->maos.wvl
 	for(int istar=0; istar<nstar; istar++){
 		star[istar].siglev=dcellnew(npowfs, 1);
 		star[istar].bkgrnd=dnew(npowfs, 1);
@@ -252,21 +250,14 @@ static void setup_star_siglev(const parms_s* parms, star_s* star, int nstar){
 		for(long ipowfs=0; ipowfs<npowfs; ipowfs++){
 			P(star[istar].siglev,ipowfs)=dnew(nwvl, 1);
 			int iscircle=parms->maos.nsa[ipowfs]<=4?1:0;
-			photon_flux(&parms->skyc.zb, P(P(star[istar].siglev,ipowfs)),
-				&P(star[istar].siglevtot,ipowfs),
-				&P(star[istar].bkgrnd,ipowfs),
-				NULL, NULL,
-				parms->maos.nwvl,
-				parms->maos.wvl,
-				P(star[istar].mags),
-				parms->maos.dxsa[ipowfs], iscircle,
-				parms->skyc.pixtheta[ipowfs],
-				parms->maos.dt, parms->maos.za,
-				NULL,
-				imperrnm,
-				P(rnefs, parms->skyc.ndtrat-1, ipowfs));
+			const photon_flux_cfg_t pcfg={.zb=&parms->skyc.zb, .wvl=wvl, .mag=star[istar].mags,
+				.dxsa=parms->maos.dxsa[ipowfs], .iscircle=iscircle, .pixtheta=parms->skyc.pixtheta[ipowfs],
+				.dt=parms->maos.dt, .za=parms->maos.za, .imperrnm=imperrnm, .rne=P(rnefs, parms->skyc.ndtrat-1, ipowfs)};
+			photon_flux(&P(star[istar].siglev,ipowfs), &P(star[istar].siglevtot,ipowfs), &P(star[istar].bkgrnd,ipowfs),
+				NULL, NULL, &pcfg);
 		}
 	}
+	dfree(wvl);
 }
 
 /**
@@ -318,12 +309,12 @@ static void setup_star_mtch(const parms_s* parms, powfs_s* powfs, star_s* star, 
 						P(gx, isa, iwvl)=dnew(pixpsa, pixpsa);
 						P(gy, isa, iwvl)=dnew(pixpsa, pixpsa);
 					}
-					psf2i0gxgy(P(i0, isa, iwvl), P(gx, isa, iwvl), P(gy, isa, iwvl),
-						P(psf, isa, iwvl), powfs[ipowfs].dtf+iwvl, !parms->skyc.mtchfft);
+					dtf_psf2i0g(P(i0, isa, iwvl), parms->skyc.mtchfft?NULL:P(gx, isa, iwvl), P(gy, isa, iwvl),
+						powfs[ipowfs].dtf+iwvl, P(psf, isa, iwvl));
 					if(parms->skyc.mtchfft){
 						info_once("Using derivative by FFT\n");
-						P(gx, isa, iwvl)=derive_by_fft(P(i0, isa, iwvl), 0);
-						P(gy, isa, iwvl)=derive_by_fft(P(i0, isa, iwvl), M_PI/2);
+						P(gx, isa, iwvl)=dfft_derivative(P(i0, isa, iwvl), 0);
+						P(gy, isa, iwvl)=dfft_derivative(P(i0, isa, iwvl), M_PI/2);
 						dscale(P(gx, isa, iwvl), 1./pixtheta);
 						dscale(P(gy, isa, iwvl), 1./pixtheta);
 					}
@@ -340,6 +331,7 @@ static void setup_star_mtch(const parms_s* parms, powfs_s* powfs, star_s* star, 
 			int ndtrat=parms->skyc.ndtrat;
 			pistat->mtche=mycalloc(ndtrat, dcell*);
 			pistat->sanea=dcellnew(ndtrat, 1);
+			pistat->saneal=dcellnew(ndtrat, 1);
 			pistat->sanea0=dcellnew(ndtrat, 1);
 			pistat->snr=dnew(ndtrat, 1);
 			dcell* i0s=NULL; dcell* gxs=NULL; dcell* gys=NULL;
@@ -349,41 +341,46 @@ static void setup_star_mtch(const parms_s* parms, powfs_s* powfs, star_s* star, 
 				dcelladd(&i0s, 0, pistat->i0s, dtrat);
 				dcelladd(&gxs, 0, pistat->gxs, dtrat);
 				dcelladd(&gys, 0, pistat->gys, dtrat);
-				genmtch(&pistat->mtche[idtrat], &P(pistat->sanea,idtrat),
-					i0s, gxs, gys, pixtheta, P(rnefs, idtrat, ipowfs),
-					P(star[istar].bkgrnd,ipowfs)*dtrat, parms->skyc.mtchcr);
+				const real bkgrnd=P(star[istar].bkgrnd,ipowfs)*dtrat;
+				const shwfs_det_t det={.pixthetax=pixtheta, .pixthetay=pixtheta, .rne=P(rnefs, idtrat, ipowfs),
+					.bkgrnd=bkgrnd, .bkgrndc=bkgrnd, .excess=parms->skyc.excess};//the noise as addnoise() in physim
+				dcell *sanea=NULL;//NEA covariance (nsa x 3: xx, yy, xy)
+				mtch_cell(&pistat->mtche[idtrat], &sanea, NULL, NULL, i0s, gxs, gys, &det, 0, parms->skyc.mtchcr, 1);
+				dmat *nea=P(pistat->sanea, idtrat)=dref(P(sanea, 0));
+				dcellfree(sanea);
 				if(parms->skyc.dbg>2){
 					writebin(pistat->mtche[idtrat], "%s/star%d_ipowfs%d_mtche_dtrat%d", dirsetup, istar, ipowfs, dtrat);
-					writebin(P(pistat->sanea,idtrat), "%s/star%d_ipowfs%d_sanea0_dtrat%d", dirsetup, istar, ipowfs, dtrat);
+					writebin(nea, "%s/star%d_ipowfs%d_sanea0_dtrat%d", dirsetup, istar, ipowfs, dtrat);
 				}
-				/*Add nolinearity*/
+				/*Add nolinearity to the variance along x and y (the table is in rms)*/
 				if(nonlin){
-					//add linearly not quadratically since the errors are related.
-					dmat* nea_nonlin=dinterp1(P(P(nonlin,ipowfs),igg), NULL, P(pistat->sanea,idtrat), 0);
+					dmat *rms=dnew(nsa*2, 1);
 					for(int i=0; i<nsa*2; i++){
-						//info("%g mas", P(P(pistat->sanea,idtrat),i)*RAD2MAS);
-						P(P(pistat->sanea,idtrat),i)=sqrt(pow(P(P(pistat->sanea,idtrat),i), 2)
-							+pow(P(nea_nonlin,i), 2));
-						//info("-->%g mas\n", P(P(pistat->sanea,idtrat),i)*RAD2MAS);
+						P(rms, i)=sqrt(P(nea, i));//xx then yy
+					}
+					dmat* nea_nonlin=dinterp1(P(P(nonlin,ipowfs),igg), NULL, rms, 0);
+					for(int i=0; i<nsa*2; i++){
+						P(nea, i)+=pow(P(nea_nonlin,i), 2);
 					}
 					dfree(nea_nonlin);
+					dfree(rms);
 				}
-				dcp(&P(pistat->sanea0,idtrat), P(pistat->sanea,idtrat));
+				dcp(&P(pistat->sanea0,idtrat), nea);
 				if(parms->skyc.neaaniso){
 					for(int i=0; i<nsa*2; i++){
-						P(P(pistat->sanea,idtrat),i)=sqrt(pow(P(P(pistat->sanea,idtrat),i), 2)
-							+pow(P(P(star[istar].pistat[ipowfs].neaspec,i),idtrat), 2));
+						P(nea, i)+=pow(P(P(star[istar].pistat[ipowfs].neaspec,i),idtrat), 2);
 					}
 				}
+				nea_chol(&P(pistat->saneal, idtrat), nea, 2);
 				if(parms->skyc.dbg>2){
-					writebin(P(pistat->sanea, idtrat), "%s/star%d_ipowfs%d_sanea_dtrat%d", dirsetup, istar, ipowfs, dtrat);
+					writebin(nea, "%s/star%d_ipowfs%d_sanea_dtrat%d", dirsetup, istar, ipowfs, dtrat);
 				}
-				//real nea=sqrt(dsumsq(P(pistat->sanea, idtrat))/2/nsa);//original version. averaged all subapertures
-				//real nea=sqrt(dsumsq(P(pistat->sanea,idtrat))/2)/(nsa);// /2 to separate x/y. nsa is outside of sqrt(). averging sa to get tip/tilt
-				//real nea=sqrt(dsumsq(P(pistat->sanea, idtrat)))/(nsa*2)*(nsa==1?2:5);// /2 to separate x/y. tt estimate 2 mode, ttf estimate 5 mode.
-				//real nea=sqrt(dsumsq(P(pistat->sanea,idtrat))/(2*(nsa==1?1:2.5)));// /2 to separate x/y. nsa is outside of sqrt(). averging sa to get tip/tilt
-				real nea=sqrt(dsumsq(P(pistat->sanea,idtrat))/(2*(nsa*nsa)));// /2 to separate x/y. nsa is outside of sqrt(). averging sa to get tip/tilt
-				real snr=sigma_theta/nea;
+				real nea2sum=0;//sum of the variance along x and y
+				for(int i=0; i<nsa*2; i++){
+					nea2sum+=P(nea, i);
+				}
+				real nea_tt=sqrt(nea2sum/(2*(nsa*nsa)));// /2 to separate x/y. nsa is outside of sqrt(). averging sa to get tip/tilt
+				real snr=sigma_theta/nea_tt;
 				P(pistat->snr,idtrat)=snr;
 				real snrmin=parms->skyc.multirate?P(parms->skyc.snrmin_fast, idtrat):parms->skyc.snrmin;
 				if(snr>=snrmin){
@@ -456,7 +453,6 @@ long setup_star_read_ztilt(star_s* star, int nstar, const parms_s* parms, int se
 		real wtx=thxnorm-thxl;
 		real wty=thynorm-thyl;
 		for(int ipowfs=0; ipowfs<npowfs; ipowfs++){
-			const int msa=parms->maos.msa[ipowfs];
 			const int nsa=parms->maos.nsa[ipowfs];
 			const int ng=nsa*2;
 			char* fnztilt[2][2]={{NULL,NULL},{NULL,NULL}};
@@ -475,16 +471,13 @@ long setup_star_read_ztilt(star_s* star, int nstar, const parms_s* parms, int se
 					fnztilt[iy][ix]=myalloca(PATH_MAX, char);
 					if(parms->skyc.usephygrad){
 						info_once("Using phygrad\n");
-						snprintf(fnztilt[iy][ix], PATH_MAX, "%s/phygrad/phygrad_seed%d_sa%d_x%g_y%g",
-							dirstart, seed, msa, thx, thy);
+						skyc_fn(fnztilt[iy][ix], parms, dirstart, "phygrad", seed, ipowfs, thx, thy);
 					} else{
 						info_once("Using ztilt out\n");
-						snprintf(fnztilt[iy][ix], PATH_MAX, "%s/ztiltout/ztiltout_seed%d_sa%d_x%g_y%g",
-							dirstart, seed, msa, thx, thy);
+						skyc_fn(fnztilt[iy][ix], parms, dirstart, "ztiltout", seed, ipowfs, thx, thy);
 					}
 					fngoff[iy][ix]=myalloca(PATH_MAX, char);
-					snprintf(fngoff[iy][ix], PATH_MAX, "%s/gradoff/gradoff_sa%d_x%g_y%g",
-						dirstart, msa, thx, thy);
+					skyc_fn(fngoff[iy][ix], parms, dirstart, "gradoff", -1, ipowfs, thx, thy);
 					if(!zfexist("%s",fnztilt[iy][ix])){
 					//warning("%s doesnot exist\n",fnwvf[iy][ix]);
 						fnztilt[iy][ix]=fngoff[iy][ix]=NULL;
@@ -560,7 +553,7 @@ PNEW(mutex_wvf);
    @param[in] nstar Number of stars.
    @param[in] parms Simulation parameters.
    @param[in] seed Seed of the maos simulation.
-   @return Number of time steps of the last file read.
+   @return Number of time steps read from the last file (limited by skyc.limitnstep).
 */
 long setup_star_read_wvf(star_s* star, int nstar, const parms_s* parms, int seed){
 	const real ngsgrid=parms->maos.ngsgrid;
@@ -582,7 +575,6 @@ long setup_star_read_wvf(star_s* star, int nstar, const parms_s* parms, int seed
 		real wtx=thxnorm-thxl;
 		real wty=thynorm-thyl;
 		for(int ipowfs=0; ipowfs<npowfs; ipowfs++){
-			const int msa=parms->maos.msa[ipowfs];
 			const int nsa=parms->maos.nsa[ipowfs];
 			if(stari->use[ipowfs]==0){
 				continue;
@@ -603,8 +595,7 @@ long setup_star_read_wvf(star_s* star, int nstar, const parms_s* parms, int seed
 						continue;
 					}
 					fnwvf[iy][ix]=myalloca(PATH_MAX, char);
-					snprintf(fnwvf[iy][ix], PATH_MAX, "%s/wvfout/wvfout_seed%d_sa%d_x%g_y%g",
-						dirstart, seed, msa, thx, thy);
+					skyc_fn(fnwvf[iy][ix], parms, dirstart, "wvfout", seed, ipowfs, thx, thy);
 
 					if(!zfexist("%s",fnwvf[iy][ix])){
 					//warning("%s doesnot exist\n",fnwvf[iy][ix]);
@@ -631,10 +622,7 @@ long setup_star_read_wvf(star_s* star, int nstar, const parms_s* parms, int seed
 						}
 						nstep=header.nx;
 						free(header.str);
-						if(parms->skyc.limitnstep>0&&nstep>parms->skyc.limitnstep){
-							nstep=parms->skyc.limitnstep;
-							warning("Only read %ld steps\n", nstep);
-						}
+						//stari->nstep is the number of steps in the files (also set by setup_star_read_ztilt)
 						if(stari->nstep==0){
 							stari->nstep=nstep;
 						} else{
@@ -642,9 +630,13 @@ long setup_star_read_wvf(star_s* star, int nstar, const parms_s* parms, int seed
 								error("Different type has different steps\n");
 							}
 						}
+						if(parms->skyc.limitnstep>0&&nstep>parms->skyc.limitnstep){
+							nstep=parms->skyc.limitnstep;
+							warning("Only read %ld steps\n", nstep);
+						}
 
 						if(!stari->wvfout[ipowfs]){
-							stari->wvfout[ipowfs]=mycalloc(nstep, ccell*);
+							stari->wvfout[ipowfs]=mycalloc(stari->nstep, ccell*);//free_istar() frees stari->nstep entries
 						}
 						ccell** pwvfout=stari->wvfout[ipowfs];
 						for(long istep=0; istep<nstep; istep++){
@@ -830,6 +822,7 @@ void free_pistat(pistat_s* pistat, int npistat, const parms_s* parms){
 		dcellfree(pistat[ipistat].gxs);
 		dcellfree(pistat[ipistat].gys);
 		dcellfree(pistat[ipistat].sanea);
+		dcellfree(pistat[ipistat].saneal);
 		dcellfree(pistat[ipistat].sanea0);
 		dfree(pistat[ipistat].scale);
 		dcellfree(pistat[ipistat].neaspec);

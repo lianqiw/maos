@@ -66,7 +66,7 @@ X(sp)* X(spreaddata)(file_t* fp, header_t* header){
 	}
 	long m=header->nx;
 	long n=header->ny;
-	uint64_t nzmax;
+	uint64_t nzmax=0;
 	X(sp)* out=NULL;
 	if(m!=0&&n!=0){
 		uint32_t magic2=0;
@@ -112,6 +112,18 @@ X(sp)* X(spreaddata)(file_t* fp, header_t* header){
 			return NULL;
 		}
 		zfread(&nzmax, sizeof(uint64_t), 1, fp);
+		{//check the sizes against overflow and the data left in the file (see read_header())
+			const uint64_t nidx=magic2==M_INT64?8:4, nval=(magic1==M_CMP?16:(magic1==M_DBL||magic1==M_ZMP?8:4));
+			const uint64_t nmax=(uint64_t)LONG_MAX/32;
+			const long avail=zfavail(fp);
+			if(nzmax>nmax||(uint64_t)n>nmax||(avail>=0&&(n+1)*nidx+nzmax*(nidx+nval)>(uint64_t)avail)){
+				error("Invalid sparse matrix %llux%llu with %llu nonzeros (corrupt or truncated file).\n",
+					(unsigned long long)m, (unsigned long long)n, (unsigned long long)nzmax);
+				free(header->str); header->str=NULL;
+				header->id=0; header->nx=0; header->ny=0;
+				return NULL;
+			}
+		}
 		if(nzmax!=0){
 			out=X(spnew)(m, n, nzmax);
 			out->keywords=header->str; header->str=NULL;

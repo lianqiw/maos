@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_LIB_BLAS_H
-#define AOS_LIB_BLAS_H
+#ifndef AOS_MATH_BLAS_H
+#define AOS_MATH_BLAS_H
 
 #include "../sys/sys.h"
 #include <stddef.h>

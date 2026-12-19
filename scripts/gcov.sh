@@ -4,13 +4,13 @@
 #  BUILDDIR: root of a build configured with --enable-gcov (default: .).
 #  OUTDIR: output folder (default: out). Open OUTDIR/index.html.
 #  SRCDIR: limit the report to these source folders (absolute paths, e.g.
-#          the sys, math, and lib folders of the source tree). Default: all.
+#          the sys, math, and aos folders of the source tree). Default: all.
 #To assess the coverage of a maos run:
 #1. configure maos with --enable-gcov and compile
 #2. run maos
 #3. run this script at the root of the build directory
 #4. view out/index.html
-#make doc uses it to include the coverage of sys, math, and lib by the unit
+#make doc uses it to include the coverage of sys, math, and aos by the unit
 #tests in the manual.
 builddir=${1:-.}
 outdir=${2:-out}

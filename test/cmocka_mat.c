@@ -30,7 +30,7 @@ void mat_basic(void **state){
 	}
     assert_float_equal(dsum(b), 3.748561, 0.000001);
     assert_float_equal(dtrace(b), 0.820539, 0.000001);
-    assert_float_equal(dmaxabs(b), 1.852614, 1e-6);
+    assert_float_equal(dabsmax(b), 1.852614, 1e-6);
     assert_float_equal(dsumabs(b), 6.988739, 1e-6);
     //test dnew(), dset(), dref(), dfree()
     assert_int_equal(mem_nref(b->mem), 1);
@@ -322,7 +322,7 @@ void mat_init_cols(void **state){
 	assert_int_equal(lmx, 12);
 	assert_int_equal(lmn, -7);
 	assert_int_equal(lmean(L), 2);
-	assert_int_equal(lmaxabs(L), 12);
+	assert_int_equal(labsmax(L), 12);
 	lfree(L);
 	cfree(C);
 	dfree(A);
@@ -440,6 +440,12 @@ void mat_fftshift(void **state){
 	assert_float_equal(creal(P(v, 0)), 3, 0);
 	assert_float_equal(creal(P(v, 5)), 2, 0);
 	cfree(v);
+	//row vector is shifted along its length
+	dmat *r=dnew(1, 6);
+	for(long i=0; i<6; i++) P(r, i)=(real)i;
+	dfftshift(r);
+	for(long i=0; i<6; i++) assert_float_equal(P(r, i), (i+3)%6, 0);
+	dfree(r);
 	//odd size vector: the last element is not moved (with a warning)
 	dmat *o=dlinspace(0, 1, 5);
 	dfftshift(o);

@@ -21,6 +21,7 @@
 #include "powfs.h"
 #include "ahst.h"
 #include "twfs.h"
+#include "powfs_utils.h"
 
 /**
    \file recon_geom.c
@@ -57,7 +58,7 @@ setup_recon_ploc(recon_t* recon, const parms_t* parms){
 		real guard=MAX(1, parms->tomo.guard)*dxr;
 		if(rmax) guard=MAX(guard,rmax); 
 		//an additional ring of guard points is needed if square is used.
-		create_metapupil(&pmap, 0, 0, parms->dirs, parms->aper.d, 0, dxr, dxr, 0, guard, 0, 0, 0, square);
+		map_metapupil(&pmap, 0, 0, parms->dirs, parms->aper.d, 0, dxr, dxr, 0, guard, 0, 0, 0, square);
 		info("PLOC is %ldx%ld, with sampling of %.2fm (%ssquare)\n", NX(pmap), NY(pmap), dxr, square?"":"not ");
 		recon->ploc=loc_from_map(pmap, 0);/*convert map_t to loc_t */
 		mapfree(pmap);
@@ -71,16 +72,16 @@ setup_recon_ploc(recon_t* recon, const parms_t* parms){
 	if(parms->recon.distortion_tel2wfs){
 		//determine the misregistration in shift and rotation from distortion_tel2wfs.
 		real ploc_xm=0, ploc_ym=0;
-		locmean(&ploc_xm, &ploc_ym, recon->ploc);
+		loc_mean(&ploc_xm, &ploc_ym, recon->ploc);
 		for(int iwfs=0; iwfs<parms->nwfsr; iwfs++){
 			const int ipowfs=parms->wfsr[iwfs].powfs;
 			//distortion_tel2wfs is indexed by physical WFS. Use the first WFS of the powfs in GLAO mode.
 			const char *tel2wfs=parms->recon.distortion_tel2wfs[parms->recon.glao?P(parms->powfs[ipowfs].wfs, 0):iwfs];
 			if(tel2wfs){
-				loc_t *ploc2=loctransform(recon->ploc, tel2wfs);
+				loc_t *ploc2=loc_transform(recon->ploc, tel2wfs);
 				real xm=0, ym=0;
-				locmean(&xm, &ym, ploc2);
-				locshift(ploc2, -xm, -ym);
+				loc_mean(&xm, &ym, ploc2);
+				loc_shift(ploc2, -xm, -ym);
 				parms->wfsr[iwfs].misregx+=xm-ploc_xm;
 				parms->wfsr[iwfs].misregy+=ym-ploc_ym;
 				parms->wfsr[iwfs].misregc+=loc_angle(recon->ploc, ploc2);
@@ -118,12 +119,12 @@ void shwfs_gloc_gamp(loc_t** pgloc, dmat** gamp, const parms_t* parms, const map
 		const char *tel2wfs=parms->distortion.tel2wfs?parms->distortion.tel2wfs[iwfs]:NULL;
 		if(tel2wfs||parms->wfsr[iwfsr].misregc){
 			if(tel2wfs){
-				gloc=loctransform(gloc, tel2wfs);
+				gloc=loc_transform(gloc, tel2wfs);
 			} else{//misregc is set. need to rotate grid, so duplicate it.
 				gloc=locdup(gloc);
 			}
 			if(parms->wfsr[iwfsr].misregc){
-				locrot(gloc, -parms->wfsr[iwfsr].misregc);
+				loc_rotate(gloc, -parms->wfsr[iwfsr].misregc);
 			}
 		}
 		//now, gloc is transformed to telescoe pupil reference frame.
@@ -135,7 +136,7 @@ void shwfs_gloc_gamp(loc_t** pgloc, dmat** gamp, const parms_t* parms, const map
 			din=0;
 		}
 		if(*gamp) dfree(*gamp);
-		*gamp=mkamp(gloc, ampground, parms->wfsr[iwfsr].misregx-P(parms->aper.misreg,0), 
+		*gamp=loc_amp(gloc, ampground, parms->wfsr[iwfsr].misregx-P(parms->aper.misreg,0), 
 			parms->wfsr[iwfsr].misregy-P(parms->aper.misreg, 1), dout, din);
 	
 		if(gloc!=*pgloc){
@@ -163,7 +164,7 @@ setup_recon_floc(recon_t* recon, const parms_t* parms){
 	} else{
 		real guard=MAX(1,parms->fit.guard)*dxr;
 		map_t* fmap=0;
-		create_metapupil(&fmap, 0, 0, parms->dirs, parms->aper.d, 0, dxr, dxr, 0, guard, 0, 0, 0, parms->fit.square);
+		map_metapupil(&fmap, 0, 0, parms->dirs, parms->aper.d, 0, dxr, dxr, 0, guard, 0, 0, 0, parms->fit.square);
 		info("FLOC is %ldx%ld, with sampling of %.2fm (%ssquare)\n", NX(fmap), NY(fmap), dxr, parms->fit.square?"":"not ");
 		recon->floc=loc_from_map(fmap, 0);/*convert map_t to loc_t */
 		mapfree(fmap);
@@ -243,7 +244,7 @@ setup_recon_xloc(recon_t* recon, const parms_t* parms){
 		/*FFT in FDPCG prefers power of 2 dimensions. for embeding and fast FFT*/
 		if(parms->tomo.nxbase){
 			nin0=parms->tomo.nxbase;
-		} else if(parms->tomo.precond==1||parms->tomo.square==2){
+		} else if(parms->tomo.precond==PCG_FD||parms->tomo.square==2){
 			/*same square grid dimension in meter on all layers.*/
 			long nxmin=LONG_MAX, nymin=LONG_MAX;
 			long nxmax=0, nymax=0;
@@ -252,7 +253,7 @@ setup_recon_xloc(recon_t* recon, const parms_t* parms){
 				const real ht=P(recon->ht, ips);
 				const real dxr=P(recon->dx, ips);
 				const real offset=ips==0?0:1./(ips+1);
-				create_metapupil(0, &nxi, &nyi, parms->dirrecon, parms->aper.d, ht, dxr, dxr, offset, guard, 0, 0, 0, 1);
+				map_metapupil(0, &nxi, &nyi, parms->dirrecon, parms->aper.d, ht, dxr, dxr, offset, guard, 0, 0, 0, 1);
 				nxi/=P(recon->os, ips);
 				nyi/=P(recon->os, ips);
 				if(nxmax<nxi) nxmax=nxi;
@@ -260,7 +261,7 @@ setup_recon_xloc(recon_t* recon, const parms_t* parms){
 				if(nxmin>nxi) nxmin=nxi;
 				if(nymin>nyi) nymin=nyi;
 			}
-			if(parms->tomo.precond==1){
+			if(parms->tomo.precond==PCG_FD){
 				/*FFT grid Must be at least 1.5 times the smallest (on pupil) to avoid
 			 		* severe aliasing penalty*/
 				long nx=MAX(nxmax, nxmin*1.5);
@@ -281,7 +282,7 @@ setup_recon_xloc(recon_t* recon, const parms_t* parms){
 			const long nin=nin0*P(recon->os, ips);
 			map_t* map=0;
 			const real offset=ips==0?0:1./(ips+1);
-			create_metapupil(&map, 0, 0, parms->dirrecon, parms->aper.d, ht, dxr, dxr, offset, guard, nin, nin, 0, parms->tomo.square);
+			map_metapupil(&map, 0, 0, parms->dirrecon, parms->aper.d, ht, dxr, dxr, offset, guard, nin, nin, 0, parms->tomo.square);
 			P(recon->xloc, ips)=loc_from_map(map, 0);
 			loc_create_stat(P(recon->xloc, ips));
 			info("    layer %2d: grid is %4ldx%4ld @ %.3f m, offset is %.2f, %5ld points\n",
@@ -295,7 +296,7 @@ setup_recon_xloc(recon_t* recon, const parms_t* parms){
 			const real ht=P(recon->ht, ips);
 			real dxr=parms->atmr.dx/parms->fit.pos;
 			const real guard=MAX(1, parms->tomo.guard)*dxr;
-			create_metapupil(&P(recon->xcmap, ips), 0, 0, parms->dirrecon, parms->aper.d, ht, dxr, dxr, 0, guard, 0, 0, 0, parms->fit.square);
+			map_metapupil(&P(recon->xcmap, ips), 0, 0, parms->dirrecon, parms->aper.d, ht, dxr, dxr, 0, guard, 0, 0, 0, parms->fit.square);
 			mem_unref(&P(recon->xcmap, ips)->mem);
 			P(recon->xcmap, ips)->mem=0;
 			P(P(recon->xcmap, ips))=NULL;
@@ -392,9 +393,9 @@ setup_recon_aloc(recon_t* recon, const parms_t* parms){
 				map=mapnew(nx, ny, dx, dy);
 				map->ht=ht;
 				map->ox+=offset*dx;
-				mapcircle(map, D*0.5, 1);
+				map_circle_add(map, D*0.5, 1);
 			} else{
-				create_metapupil(&map, 0, 0, parms->dirs, parms->aper.d, ht, dx, dy, offset, guard, 0, 0, 0, parms->fit.square);
+				map_metapupil(&map, 0, 0, parms->dirs, parms->aper.d, ht, dx, dy, offset, guard, 0, 0, 0, parms->fit.square);
 			}
 			P(recon->aloc, idm)=loc_from_map(map, 0);
 			info("    DM %d: grid is %ld x %ld, %ld points\n", idm, NX(map), NY(map), P(recon->aloc, idm)->nloc);
@@ -404,8 +405,6 @@ setup_recon_aloc(recon_t* recon, const parms_t* parms){
 	recon->amap=mapcellnew(parms->ndm, 1);
 	for(int idm=0; idm<parms->ndm; idm++){
 		real ht=parms->dm[idm].ht;
-		real offset=wrap2range(parms->dm[idm].offset,-0.5,0.5)+((int)round(parms->dm[idm].order)%2)*0.5;
-		real dx=parms->dm[idm].dx;
 		P(recon->aloc, idm)->iac=parms->dm[idm].iac;
 		loc_create_map_npad(P(recon->aloc, idm), parms->fit.square?0:1, 0, 0);
 		P(recon->aloc, idm)->dratio=parms->dm[idm].dratio;
@@ -418,8 +417,12 @@ setup_recon_aloc(recon_t* recon, const parms_t* parms){
 		if(parms->fit.cachedm){
 			const real dx2=parms->atmr.dx/parms->fit.pos;
 			const real dy2=dx2;
-			create_metapupil(&P(recon->acmap, idm), 0, 0, parms->dirs, parms->aper.d,
-				ht, dx2, dy2, offset*dx/dx2, dx2, 0, 0, 0, parms->fit.square);
+			//Aligned with floc (offset 0) so that the cache maps to floc without
+			//interpolation for the ground DM and on axis.
+			map_metapupil(&P(recon->acmap, idm), 0, 0, parms->dirs, parms->aper.d,
+				ht, dx2, dy2, 0, dx2, 0, 0, 0, parms->fit.square);
+			P(recon->acmap, idm)->dratio=parms->dm[idm].dratio;//for ray tracing from the cache
+			P(recon->acmap, idm)->aoi=parms->dm[idm].aoi;
 		}
 	}
 
@@ -502,21 +505,21 @@ setup_recon_amod(recon_t* recon, const parms_t* parms){
 	for(int idm=0; idm<ndm; idm++){
 		const long nloc=P(recon->aloc, idm)->nloc;
 		switch(parms->recon.modal){
-		case -2: {//dummy modal control, emulating zonal mode with identity modal matrix
+		case MODAL_IDENTITY: {//dummy modal control, emulating zonal mode with identity modal matrix
 			P(recon->amod, idm, idm)=dnew(nloc, nloc);
 			real val=sqrt(nloc);
 			daddI(P(recon->amod, idm, idm), val);
 			dadds(P(recon->amod, idm, idm), -val/nloc);
 		}
 			   break;
-		case -1://zernike
+		case MODAL_ZERNIKE://zernike
 		{
 			int rmax=floor((sqrt(1+8*nloc)-3)*0.5);
 			P(recon->amod, idm, idm)=zernike(P(recon->aloc, idm), 0, 0, rmax, 0);
 		}
 		break;
-		case 1://Karhunen loeve. Don't limit number of modes here to make caching of G_M right.
-			P(recon->amod, idm, idm)=KL_vonkarman(P(recon->aloc, idm), idm==parms->idmground?0:1, parms->atmr.L0);
+		case MODAL_KL://Karhunen loeve. Don't limit number of modes here to make caching of G_M right.
+			P(recon->amod, idm, idm)=kl_vonkarman(P(recon->aloc, idm), idm==parms->idmground?0:1, parms->atmr.L0);
 			break;
 		default:
 			error("Invalid recon.modal");
@@ -564,7 +567,7 @@ void setup_recon_HXW(recon_t* recon, const parms_t* parms, mapcell *atm){
 		for(int iwfsr=0; iwfsr<nwfsr; iwfsr++){
 			int ipowfs=parms->wfsr[iwfsr].powfs;
 			int shwfs=parms->powfs[ipowfs].type==WFS_SH;
-			if(parms->powfs[ipowfs].skip==2 || (parms->recon.split!=2&&parms->powfs[ipowfs].skip==1)){
+			if(parms->powfs[ipowfs].skip==2 || (parms->recon.split!=SPLIT_MVST&&parms->powfs[ipowfs].skip==1)){
 				//don't need HXW for low order wfs that does not participate in tomography.
 				continue;
 			}
@@ -659,10 +662,11 @@ setup_recon_GP(recon_t* recon, const parms_t* parms, const map_t *aper, const po
 					loc_t *gloc=0;
 					shwfs_gloc_gamp(&gloc, &gamp, parms, aper, iwfs);
 					if(parms->plot.setup>1){
-						drawopd("Aperture", gloc, gamp, 0, "GP amplitude map", "x (m)", "y (m)", "gamp %d", iwfs);
+						draw_opd("Aperture", gloc, gamp,
+							(plot_opts_t){.title="GP amplitude map", .xlabel="x (m)", .ylabel="y (m)"}, "gamp %d", iwfs);
 					}
 					dsp* gp=0;
-					if(parms->powfs[ipowfs].gtype_recon==GTYPE_G){//Average tilt
+					if(parms->powfs[ipowfs].gtype_recon==GTYPE_G||parms->powfs[ipowfs].gtype_recon==GTYPE_P){//Average tilt (GTYPE_P: replaced by setup_recon_GP_phy())
 						gp=mkg(ploc, gloc, gamp, P(recon->saloc, ipowfs), 
 							PR(powfs[ipowfs].saa, jwfs), parms->powfs[ipowfs].saat,
 							1, 0, 0, 1);
@@ -697,6 +701,42 @@ setup_recon_GP(recon_t* recon, const parms_t* parms, const map_t *aper, const po
 	}
 }
 
+/**
+   Replace GP of the Shack-Hartmann WFS with powfs.gtype_recon=2 by the physical
+   optics interaction matrix of the points of ploc (powfs_mkg_phy() with the
+   bilinear interpolation from ploc to powfs[].loc as the modes, step
+   powfs.gpstep), the response of the gradients in use to the OPD at the
+   operating point. Called after setup_powfs_phy(), which makes the images and
+   the gradient algorithm, and before GP is used (setup_recon_GA()).
+
+   @param[in,out] recon The reconstruction struct. recon->GP is updated.
+   @param[in] parms The parameter struct.
+   @param[in] powfs The powfs struct array.
+*/
+void setup_recon_GP_phy(recon_t *recon, const parms_t *parms, const powfs_t *powfs){
+	if(parms->load.GP) return;
+	int any=0;
+	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+		if(parms->powfs[ipowfs].gtype_recon!=GTYPE_P||!parms->powfs[ipowfs].nwfsr) continue;
+		TIC;tic;
+		dsp *H=mkh(ADDR((propdata_t){.locin=recon->ploc, .locout=powfs[ipowfs].loc}));
+		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfsr; jwfs++){
+			const int iwfsr=(int)P(parms->powfs[ipowfs].wfsr, jwfs);
+			dsp *gp=powfs_mkg_phy(parms, powfs, iwfsr, H, parms->powfs[ipowfs].gpstep);
+			if(!gp){
+				error("powfs%d: physical optics GP is not available.\n", ipowfs);
+			}
+			dspfree(P(recon->GP, iwfsr));
+			P(recon->GP, iwfsr)=gp;
+		}
+		dspfree(H);
+		any=1;
+		toc2("powfs%d: physical optics GP", ipowfs);
+	}
+	if(any&&parms->save.recon){
+		writebin(recon->GP, "GP");
+	}
+}
 /**
    Setup gradient operator form aloc for wfs by using GP.
 
@@ -770,7 +810,7 @@ void setup_recon_GA(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 							info("PyWFS mkg from aloc to saloc\n");
 							dmat* tmp=pywfs_mkg(powfs[ipowfs].pywfs, aloc, parms->recon.distortion_dm2wfs[iwfs+idm*parms->nwfs],
 								0, opdadd, dispx, dispy);
-							P(recon->GA, iwfsr, idm)=(cell*)d2sp(tmp, dmaxabs(tmp)*1e-6);
+							P(recon->GA, iwfsr, idm)=(cell*)d2sp(tmp, dabsmax(tmp)*1e-6);
 							dfree(tmp);
 						} else{
 							info("PyWFS mkg from amod to saloc\n");
@@ -789,11 +829,11 @@ void setup_recon_GA(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 
 					if(input&&saloc->nloc>4){//there is distortion input
 						if(calib){//there is magical calibration input
-							loc=loctransform(ploc, calib);
+							loc=loc_transform(ploc, calib);
 						} else{//determine distortion by fitting
 							warning_once("dm2wfs: determine distortion by fitting \n");
 							//First, simulate the poke matrix measurement process.
-							loc_t* loc2=loctransform(ploc, input);
+							loc_t* loc2=loc_transform(ploc, input);
 							propdata.locout=loc2;
 							dsp* H2=mkh(&propdata);
 							locfree(loc2);
@@ -803,7 +843,7 @@ void setup_recon_GA(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 							dmat* calib2=loc_calib(GA2, &propdata, 2);
 							dshow(calib2, "dm2wfs calib fitting");
 							dspfree(GA2);
-							loc=loctransform2(ploc, calib2);
+							loc=loc_transform_poly(ploc, calib2);
 							dfree(calib2);
 						}
 					}
@@ -811,7 +851,7 @@ void setup_recon_GA(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 						if(loc==ploc){
 							loc=locdup(ploc);
 						}
-						locrot(loc, -parms->wfsr[iwfsr].misregc);
+						loc_rotate(loc, -parms->wfsr[iwfsr].misregc);
 					}*/
 					propdata.locout=loc;
 					propdata.rot=-parms->wfsr[iwfsr].misregc;
@@ -834,8 +874,8 @@ void setup_recon_GA(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 		toc2("GA");
 	}
 	if(parms->recon.modal){
-		//limit the number of modes
-		for(int idm=0; idm<ndm; idm++){
+		//limit the number of modes, but not of the identity modes, whose order is that of the actuators
+		for(int idm=0; idm<ndm&&parms->recon.modal!=MODAL_IDENTITY; idm++){
 			real nmod=parms->dm[idm].nmod;
 			if(nmod>0 && nmod<2){
 				nmod=round(nmod*abs2(parms->aper.d/P(recon->aloc, idm)->dx)*0.25*M_PI);
@@ -866,7 +906,7 @@ void setup_recon_GA(recon_t* recon, const parms_t* parms, const powfs_t* powfs){
 
 		}
 		if(parms->recon.alg==RECON_LSR){//LSR.
-			recon->actcpl=genactcpl(recon->GA, 0);
+			recon->actcpl=act_coupling(recon->GA, 0);
 			if(parms->save.setup){
 				writebin(recon->actcpl, "lsr_actcpl");
 			}
@@ -942,7 +982,7 @@ setup_recon_GX(recon_t* recon, const parms_t* parms){
 				}	
 				P(recon->GXtomo, iwfs, ips)=dspref(P(recon->GX, iwfs, ips));
 			}
-			if(parms->recon.split==2 && 
+			if(parms->recon.split==SPLIT_MVST && 
 				(parms->powfs[ipowfs].lo ||(parms->nlopowfs==0&&!parms->powfs[ipowfs].trs))){
 			 	/*for low order wfs or extracted t/t for high order ngs wfs. used by MVST*/
 				P(recon->GXlo, iwfs, ips)=dspref(P(recon->GX, iwfs, ips));
@@ -1094,8 +1134,10 @@ void setup_recon_dither_dm(recon_t* recon, const powfs_t* powfs, const parms_t* 
 	real dither_amp=0;
 	int dither_npoint=0;
 	int dither_dtrat=0;
+	int dither_iwfs=-1;
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 		if(parms->powfs[ipowfs].dither>1){//common path dithering
+			if(dither_iwfs==-1) dither_iwfs=(int)P(parms->powfs[ipowfs].wfs, 0);
 			if(any){//already found, check consistency
 				if(dither_mode!=parms->powfs[ipowfs].dither||
 					fabs(dither_amp-parms->powfs[ipowfs].dither_amp)>dither_amp*1e-5
@@ -1113,8 +1155,7 @@ void setup_recon_dither_dm(recon_t* recon, const powfs_t* powfs, const parms_t* 
 	}
 	if(any){
 		const int idm=parms->idmground;
-		recon->dither_npoint=dither_npoint;
-		recon->dither_dtrat=dither_dtrat;
+		recon->dither_iwfs=dither_iwfs;
 		dcellfree(recon->dither_m);
 		dcellfree(recon->dither_ra);
 		dcellfree(recon->dither_rg);
@@ -1154,7 +1195,7 @@ void setup_recon_dither_dm(recon_t* recon, const powfs_t* powfs, const parms_t* 
 					if (dither_nd==1){//single mode dithering uses zernike mode
 						dither_m=zernike(P(recon->aloc, idm), 0, 0, 0, -dither_mode);
 						dscale(dither_m, dither_amp);
-						if(parms->powfs[ipowfs].type==1){//PWFS
+						if(parms->powfs[ipowfs].type==WFS_PY){
 							dfree(grad);
 							grad=pywfs_mkg(powfs[ipowfs].pywfs, P(recon->aloc, idm),
 								parms->recon.distortion_dm2wfs[iwfs+idm*parms->nwfs],
@@ -1230,6 +1271,31 @@ void setup_recon_dither_dm(recon_t* recon, const powfs_t* powfs, const parms_t* 
 	}
 }
 /**
+   Set the setup-time tomography layer weights recon->wt (before the clipping
+   and normalization in setup_recon_tomo_reg()), r0, and L0 from atmr. With
+   cn2.tomo, the weights are evenly distributed unless cn2.keepht is set; they
+   are updated by the Cn2 estimation during simulation (cn2est_isim()). Also
+   used to restore the setup-time values at the start of a seed
+   (sim_restore_setup()).
+
+   @param[in,out] recon The reconstruction struct. recon->wt (if allocated, only
+   for tomography), r0, and L0 are set. r0 and L0 are also used for the sodium
+   profile fitting (dither_post()).
+   @param[in] parms The parameter struct.
+*/
+void setup_recon_wt(recon_t* recon, const parms_t* parms){
+	recon->r0=parms->atmr.r0;
+	recon->L0=parms->atmr.L0;
+	if(!recon->wt) return;
+	if(parms->cn2.tomo&&recon->cn2est&&!parms->cn2.keepht){
+		dset(recon->wt, 1./NX(recon->wt));/*evenly distributed.  */
+	} else{
+		for(int ips=0; ips<NX(recon->wt); ips++){
+			P(recon->wt, ips)=P(parms->atmr.wt, ips);
+		}
+	}
+}
+/**
    Create reconstruction parameters that are related to the geometry only, and
    will not be updated when estimated WFS measurement noise changes.
 
@@ -1290,27 +1356,17 @@ recon_t* setup_recon_prep(const parms_t* parms, const map_t* aper, const powfs_t
 			cn2est_t* cn2est=recon->cn2est;
 			recon->ht=dref(cn2est->htrecon);
 			recon->os=dref(cn2est->os);
-			recon->wt=dref(P(cn2est->wtrecon, 0));
-			/*the following will be updated later in simulation. */
-			if(parms->cn2.keepht){
-				for(int ips=0; ips<NX(recon->wt); ips++){
-					P(recon->wt, ips)=P(parms->atmr.wt, ips);
-				}
-			} else{
-				dset(recon->wt, 1./NX(recon->wt));/*evenly distributed.  */
-			}
+			recon->wt=dref(P(cn2est->wtrecon, 0));/*updated later in simulation. */
 		} else{/*use input information from atmr */
 			recon->wt=dnew(parms->atmr.nps, 1);
 			recon->ht=dnew(parms->atmr.nps, 1);
 			recon->os=dnew(parms->atmr.nps, 1);
 			for(int ips=0; ips<NX(recon->wt); ips++){
-				P(recon->wt, ips)=P(parms->atmr.wt, ips);
 				P(recon->ht, ips)=P(parms->atmr.ht, ips);
 				P(recon->os, ips)=P(parms->atmr.os, ips);
 			}
 		}
-		recon->r0=parms->atmr.r0;
-		recon->L0=parms->atmr.L0;
+		setup_recon_wt(recon, parms);
 
 		/*sampling of xloc */
 		recon->dx=dnew(NX(recon->ht), 1);
@@ -1326,6 +1382,8 @@ recon_t* setup_recon_prep(const parms_t* parms, const map_t* aper, const powfs_t
 		setup_recon_HXW(recon, parms, NULL);
 		setup_recon_GX(recon, parms);//uses HXW.
 		dspcellfree(recon->HXW);/*only keep HXWtomo for tomography */
+	} else{
+		setup_recon_wt(recon, parms);//r0 and L0 only
 	}
 
 	return recon;

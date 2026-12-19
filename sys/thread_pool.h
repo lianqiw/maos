@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_LIB_THREAD_POOL_H
-#define AOS_LIB_THREAD_POOL_H
+#ifndef AOS_SYS_THREAD_POOL_H
+#define AOS_SYS_THREAD_POOL_H
 /**
    \file thread_pool.h
    Contains implementation of a thread pool. 
@@ -25,7 +25,8 @@
 ///define to 1 to enable report of timing for each thread launch. Reduce number of threads when timing is small.
 #define ENABLE_TP_TIMING 0 
 typedef struct tp_counter_t{
-  unsigned int group;
+  unsigned int group; /**<Number of jobs not finished.*/
+  unsigned int queued;/**<Number of jobs not yet taken by a thread.*/
 #if ENABLE_TP_TIMING
   unsigned int tmin;//in milli-seconds
   unsigned int tmax;

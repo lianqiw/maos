@@ -10,8 +10,8 @@ AC_DEFUN([MY_CHECK_OPENMP],[
 					MY_DOWNLOAD([LIBOMP], [libomp${libsuffix}.tar.bz2], [${prefix}])
 					unset ac_cv_lib_omp_omp_set_num_threads
 					AC_CHECK_LIB([omp],[omp_set_num_threads],[has_omp=yes],[has_omp=no
-						#ompurl="https://github.com/llvm/llvm-project/releases/download/llvmorg-13.0.0/openmp-13.0.0.src.tar.xz"
-						MY_COMPILE([LIBOMP], ["libomp.tar.xz"], [${prefix} -DOPENMP_LIBDIR_SUFFIX=${libsuffix}])
+						#Newer LLVM releases need the LLVM cmake modules to build openmp alone.
+						MY_COMPILE([LIBOMP], [https://github.com/llvm/llvm-project/releases/download/llvmorg-13.0.0/openmp-13.0.0.src.tar.xz libomp.tar.xz], [-DOPENMP_LIBDIR_SUFFIX=${libsuffix}])
 						unset ac_cv_lib_omp_omp_set_num_threads
 						AC_CHECK_LIB([omp],[omp_set_num_threads],[has_omp=yes],[has_omp=no])
 					])
@@ -25,9 +25,17 @@ AC_DEFUN([MY_CHECK_OPENMP],[
 	], [has_omp=no])
 	AS_IF([test "$has_omp" = yes ], [
 			AS_IF([test "$INTEL" = "1" ],[OPENMP_CFLAGS=${OPENMP_CFLAGS//-fopenmp/-qopenmp}])
+			AC_DEFINE([HAS_OPENMP_SIMD], [1], [The simd directives of OpenMP (OMP_SIMD) are enabled])
 			$1
 		],[
-			AS_IF([test "$INTEL" = "1" ],[CFLAGS+=" -pthread -qopenmp-simd"],[CFLAGS+=" -pthread -fopenmp-simd"])
+			#Only the simd directives of OpenMP (OMP_SIMD), which need no OpenMP runtime and do not define _OPENMP.
+			#Not in OPENMP_CFLAGS, whose emptiness selects the sequential BLAS.
+			AS_IF([test "$INTEL" = "1" ],[simd_flag="-qopenmp-simd"],[simd_flag="-fopenmp-simd"])
+			CFLAGS="$save_CFLAGS $simd_flag"
+			AC_COMPILE_IFELSE([AC_LANG_PROGRAM([],[])], [
+				OPENMP_SIMD_CFLAGS="-pthread $simd_flag"
+				AC_DEFINE([HAS_OPENMP_SIMD], [1], [The simd directives of OpenMP (OMP_SIMD) are enabled])
+			], [OPENMP_SIMD_CFLAGS="-pthread"])
 			$2
 		])
 	echo OPENMP_CFLAGS=$OPENMP_CFLAGS

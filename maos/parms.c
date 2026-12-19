@@ -63,7 +63,7 @@ void free_powfs_cfg(powfs_cfg_t *powfscfg){
 		powfscfg->llt=NULL;
 	}
 	if(powfscfg->pywfs){
-		pycfg_free(powfscfg->pycfg);
+		pywfs_cfg_free(powfscfg->pycfg);
 	}
 	lfree(powfscfg->wfs);
 	lfree(powfscfg->wfsr);
@@ -211,7 +211,7 @@ void free_parms(parms_t *parms){
 	dfree(parms->aper.misregu);
 	dfree(parms->aper.segment);
 	dfree(parms->aper.segment_rms);
-	dfree(parms->recon.segmentprior);
+	dfree(parms->recon.segment_prior);
 	dfree(parms->aper.petal);
 	free_strarr(parms->distortion.tel2wfs,parms->nwfs);
 	free_strarr(parms->distortion.dm2wfs,parms->ndm*parms->nwfs);
@@ -221,7 +221,6 @@ void free_parms(parms_t *parms){
 	free_strarr(parms->recon.distortion_tel2wfs,parms->nwfs);
 	dfree(parms->dirs);
 	dfree(parms->dirrecon);
-	lfree(parms->dbg.tomo_maxit);
 	dcellfree(parms->dbg.dmoff);
 	dcellfree(parms->dbg.gradoff);
 	dfree(parms->dbg.atm);
@@ -297,6 +296,92 @@ static void convert_theta(real *theta, const char *name, real wvl, real dsa){
 	dbg2("Assume %s=%g is in %s. \n", name, val, tmp);
 }
 /**
+   Key of a parameter in a file of a WFS type, the laser launch telescope
+   (powfs.fnllt) or pyramid WFS (powfs.pywfs) file, e.g., powfs1.llt.d for
+   llt.d with prefix powfs1. (loaded from the file with the prefix, or set in
+   the block of the type). The key without the
+   prefix (set outside of the blocks of the WFS types) applies to the only WFS
+   type that has it, and is an error if there are several.
+
+   @param[out] buf Buffer for the key.
+   @param[in] nbuf Size of buf.
+   @param[in] prefix The prefix of the WFS type.
+   @param[in] key The key without the prefix.
+   @param[in] ntype Number of WFS types that have the parameter.
+   @return The key to read: buf or key.
+*/
+static const char *powfs_file_key(char *buf, size_t nbuf, const char *prefix, const char *key, int ntype){
+	snprintf(buf, nbuf, "%s%s", prefix, key);
+	if(readcfg_peek("%s", key)){
+		if(ntype>1){
+			error("%s is set outside of the block of a WFS type, but %d WFS types use it. Set it in the block of the type or use %s.\n", key, ntype, buf);
+		}else if(readcfg_peek_override(key, buf)){
+			readcfg_ignore("%s", buf);
+			return key;
+		}else{
+			readcfg_ignore("%s", key);
+		}
+	}
+	return buf;
+}
+/**
+   Error if parameters matching a pattern are set by the user (not in the
+   default or main config files) but not used, e.g., of the LLT when there is no
+   LGS, with the reason.
+
+   @param[in] pattern The pattern of the keys (see readcfg_unused_match()).
+   @param[in] reason Why they are not used.
+*/
+static void powfs_check_unused(const char *pattern, const char *reason){
+	char *keys=readcfg_unused_match("%s", pattern);
+	if(keys){
+		error("Not used, as %s: %s.\n", reason, keys);
+		free(keys);
+	}
+}
+/**
+   powfs_check_unused() for the parameters of a group, e.g., llt, of WFS type ipowfs.
+*/
+static void powfs_check_unused_i(int ipowfs, const char *group, const char *reason){
+	char pattern[80];
+	snprintf(pattern, sizeof(pattern), "powfs%d.%s.*", ipowfs, group);
+	powfs_check_unused(pattern, reason);
+}
+/**
+   Error if parameters matching a pattern are set by the user for WFS types
+   that do not exist, e.g., powfs5.llt.d or powfs5.dsa with 3 types. Others, e.g., a
+   misspelled key of an existing type, are left to close_config().
+
+   @param[in] pattern The pattern of the keys (see readcfg_unused_match()).
+   @param[in] npowfs Number of WFS types.
+*/
+static void powfs_check_index(const char *pattern, int npowfs){
+	char *keys=readcfg_unused_match("%s", pattern);
+	if(!keys) return;
+	char *bad=NULL;
+	for(char *key=strtok(keys, ", "); key; key=strtok(NULL, ", ")){
+		int ipowfs=-1;
+		if(sscanf(key, "powfs%d.", &ipowfs)==1&&ipowfs>=npowfs){
+			char *tmp=bad?stradd(bad, ", ", key, NULL):strdup(key);
+			free(bad);
+			bad=tmp;
+		}
+	}
+	free(keys);
+	if(bad){
+		error("Not used, as there are only powfs0 to powfs%d: %s.\n", npowfs-1, bad);
+		free(bad);
+	}
+}
+/**
+   Priority of the parameter key of WFS type ipowfs (see readcfg_peek_priority()),
+   set for the type or for all of them.
+*/
+static int powfs_key_priority(const char *key, int ipowfs){
+	int priority=readcfg_peek_priority("powfs%d.%s", ipowfs, key);
+	return priority?priority:readcfg_peek_priority("powfs.%s", key);
+}
+/**
    Read wfs geometry. powfs stands for physical optics wfs,
    it is used to represent the types of WFS.
 
@@ -304,15 +389,26 @@ static void convert_theta(real *theta, const char *name, real wvl, real dsa){
 */
 static void readcfg_powfs(parms_t *parms){
 	int   npowfs;
-	parms->npowfs=npowfs=readcfg_peek_n("powfs.type");
+	npowfs=readcfg_peek_nblock("powfs");//number of WFS types defined in blocks (powfs.new ... powfs.end)
+	if(npowfs<0) npowfs=readcfg_peek_n("powfs.type");//WFS types given as arrays, with one entry of powfs.type for each
+	if(npowfs>0&&readcfg_peek_n("powfs.type")!=npowfs){//no default: a single value would be used for all types
+		error("powfs.type needs one value for each WFS type (%d): set it in each block (powfs.new ... powfs.end).\n", npowfs);
+	}
+	parms->npowfs=npowfs;
 	parms->powfs=mycalloc(parms->npowfs,powfs_cfg_t);
 	int *inttmp=NULL;
 	real *dbltmp=NULL;
 	char **strtmp=NULL;
 	READ_POWFS(dbl,dsa);
-	READ_POWFS(int,nwvl);
+	READ_POWFS_RELAX(int,nwvl);
 	dmat *wvllist=readcfg_dmat(0,0,"powfs.wvl");
-
+	int nwvltot=0;
+	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+		nwvltot+=parms->powfs[ipowfs].nwvl;
+	}
+	if(PN(wvllist)!=nwvltot){
+		error("powfs.wvl has %ld entries, but powfs.nwvl needs %d.\n", PN(wvllist), nwvltot);
+	}
 	int count=0;
 	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 		int nwvl=parms->powfs[ipowfs].nwvl;
@@ -328,9 +424,6 @@ static void readcfg_powfs(parms_t *parms){
 		}
 		count+=nwvl;
 		parms->powfs[ipowfs].wvlmean=wvlmean/nwvl;
-	}
-	if(count!=NX(wvllist)){
-		error("powfs.wvl has wrong value\n");
 	}
 	dfree(wvllist);
 
@@ -375,6 +468,7 @@ static void readcfg_powfs(parms_t *parms){
 	READ_POWFS_RELAX(int,pistatstc);
 	READ_POWFS_RELAX(int,gtype_sim);
 	READ_POWFS_RELAX(int,gtype_recon);
+	READ_POWFS_RELAX(dbl,gpstep);
 	READ_POWFS_RELAX(int,phytype_recon);
 	READ_POWFS_RELAX(int,phytype_sim);
 	READ_POWFS_RELAX(int,phytype_sim2);
@@ -408,7 +502,7 @@ static void readcfg_powfs(parms_t *parms){
 	READ_POWFS_RELAX(dbl,dither_gog);
 	READ_POWFS_RELAX(dbl,dither_gdrift);
 	READ_POWFS_RELAX(dbl,dither_glpf);
-	READ_POWFS_RELAX(int,zoomdtrat);
+	READ_POWFS_RELAX(int,zoomnframe);
 	READ_POWFS_RELAX(int,zoomshare);
 	READ_POWFS_RELAX(dbl,zoomgain);
 	READ_POWFS_RELAX(dbl,zoomgain_drift);
@@ -419,17 +513,17 @@ static void readcfg_powfs(parms_t *parms){
 	READ_POWFS_RELAX(dbl,f0fsm);
 	READ_POWFS_RELAX(int,idealfsm);
 	READ_POWFS_RELAX(int,commonfsm);
-	READ_POWFS(dbl,hs);
+	READ_POWFS_RELAX(dbl,hs);
 	READ_POWFS_RELAX(dbl,hc);
 	READ_POWFS_RELAX(dbl,nearecon);
 	READ_POWFS_RELAX(dbl,rne);
 	READ_POWFS_MAT(d,qe);
 	READ_POWFS_RELAX(dbl,dx);
-	READ_POWFS(dbl,pixtheta);
+	READ_POWFS_RELAX(dbl,pixtheta);
 	READ_POWFS_RELAX(int,trs);
 	READ_POWFS_RELAX(int,frs);
-	READ_POWFS(int,lo);
-	READ_POWFS(int,pixpsa);
+	READ_POWFS_RELAX(int,lo);
+	READ_POWFS_RELAX(int,pixpsa);
 	READ_POWFS_RELAX(int,mtchcr);
 	READ_POWFS_RELAX(int,mtchstc);
 	READ_POWFS_RELAX(int,phystep);
@@ -438,12 +532,15 @@ static void readcfg_powfs(parms_t *parms){
 	READ_POWFS_RELAX(int,skip);
 	READ_POWFS(int,type);
 	READ_POWFS_RELAX(int,step);
-	READ_POWFS(int,nwfs);
+	READ_POWFS_RELAX(int,nwfs);
 	int nllt=0;
 	int npywfs=0;
 	for(int ipowfs=0; ipowfs<npowfs; ipowfs++){
 		powfs_cfg_t *powfsi=&parms->powfs[ipowfs];
-		if(!isinf(powfsi->hs)){
+		if(isnan(powfsi->hs)){
+			error("powfs%d.hs is NaN. Use inf for NGS.\n", ipowfs);
+		}
+		if(isfinite(powfsi->hs)){
 			nllt++;
 		}
 		if(powfsi->type==WFS_PY){
@@ -455,11 +552,15 @@ static void readcfg_powfs(parms_t *parms){
 		READ_POWFS_RELAX(str, pywfs);
 	} else{
 		readcfg_ignore("powfs.pywfs");
+		powfs_check_unused("pywfs.*", "no WFS type is a pyramid WFS (powfs.type=1)");
 	}
 	if(nllt){
 		READ_POWFS_RELAX(str, fnllt);
-	} else{
+	} else{//no LGS: the LLT parameters, e.g., of a system conf whose WFS types are replaced by powfs_none.conf, are not used.
 		readcfg_ignore("powfs.fnllt");
+		readcfg_ignore_match("llt.*");
+		readcfg_ignore_match("powfs*.llt.*");
+		powfs_check_unused("*llt.*", "no WFS type is an LGS (finite powfs.hs)");
 	}
 	dbg("There are %d LGS powfs. \n", nllt);
 
@@ -492,18 +593,18 @@ static void readcfg_powfs(parms_t *parms){
 					info("Adjust Sodium LGS range %g by telescope altitude %gm.\n", powfsi->hs, parms->sim.htel);
 					powfsi->hs-=parms->sim.htel;
 				}else{
-					dbg("Telescope altitude is not used.\n");
-					parms->sim.htel=0;
+					dbg("powfs%d: telescope altitude is not used for range %g.\n", ipowfs, powfsi->hs);
 				}
 			}
-			if(!powfsi->fnllt){
+			if(!powfsi->fnllt&&!readcfg_peek("powfs%d.llt.d", ipowfs)&&!(nllt==1&&readcfg_peek("llt.d"))){//the LLT is given by the file or its entries (maos_recent.conf)
 				error("powfs%d is at finity range but LLT is not specified.\n", ipowfs);
 			}
 			char prefix[60]={0};
-			snprintf(prefix, 60, "powfs%d_", ipowfs);
-#define READ_LLT(T,key) llt->key=readcfg_##T("%sllt."#key, prefix)
-#define READ_LLT_ARR(T,key) llt->key=readcfg_##T(0,0,"%sllt."#key, prefix)
-			open_config_prefix(powfsi->fnllt, prefix, "powfs.fnllt");
+			char keybuf[120];
+			snprintf(prefix, 60, "powfs%d.", ipowfs);
+#define READ_LLT(T,key) llt->key=readcfg_##T("%s", powfs_file_key(keybuf, sizeof(keybuf), prefix, "llt."#key, nllt))
+#define READ_LLT_ARR(T,key) llt->key=readcfg_##T(0,0,"%s", powfs_file_key(keybuf, sizeof(keybuf), prefix, "llt."#key, nllt))
+			open_config_prefix(powfsi->fnllt, prefix, "powfs.fnllt", ipowfs);
 			llt_cfg_t *llt=powfsi->llt=mycalloc(1, llt_cfg_t);
 			READ_LLT(dbl, d);
 			READ_LLT(dbl, widthp);
@@ -549,6 +650,9 @@ static void readcfg_powfs(parms_t *parms){
 
 		} else{//NGS
 			if(powfsi->fnllt){
+				if(powfs_key_priority("fnllt", ipowfs)>=powfs_key_priority("hs", ipowfs)){//set as deliberately as hs
+					error("powfs%d is NGS (powfs.hs is inf) but powfs.fnllt is set to %s.\n", ipowfs, powfsi->fnllt);
+				}
 				warning("powfs%d is NGS but LLT is specified which will be ignored.\n", ipowfs);
 				free(powfsi->fnllt);
 				powfsi->fnllt=NULL;
@@ -560,15 +664,16 @@ static void readcfg_powfs(parms_t *parms){
 		}
 		pywfs_cfg_t *pycfg=NULL;
 		if(powfsi->pywfs||powfsi->type==WFS_PY){
-			if(powfsi->type==WFS_SH||!powfsi->pywfs){
+			if(powfsi->type==WFS_SH||(!powfsi->pywfs&&!readcfg_peek("powfs%d.pywfs.modulate", ipowfs)&&!(npywfs==1&&readcfg_peek("pywfs.modulate")))){//the file or its entries (maos_recent.conf)
 				error("powfs%d: pywfs must and must only be supplied (%s) for Pyramid WFS.\n", ipowfs, powfsi->pywfs);
 			}
 			char prefix[60]={0};
-			snprintf(prefix, 60, "powfs%d_", ipowfs);
-			open_config_prefix(powfsi->pywfs, prefix, "powfs.pywfs");
+			char keybuf[120];
+			snprintf(prefix, 60, "powfs%d.", ipowfs);
+			open_config_prefix(powfsi->pywfs, prefix, "powfs.pywfs", ipowfs);
 			pycfg=powfsi->pycfg=mycalloc(1, pywfs_cfg_t);
-#define READ_PYWFS(T,key) pycfg->key=readcfg_##T("%spywfs."#key, prefix)
-#define READ_PYWFS_MAT(T,key) pycfg->key=readcfg_##T##mat(0,0,"%spywfs."#key, prefix)
+#define READ_PYWFS(T,key) pycfg->key=readcfg_##T("%s", powfs_file_key(keybuf, sizeof(keybuf), prefix, "pywfs."#key, npywfs))
+#define READ_PYWFS_MAT(T,key) pycfg->key=readcfg_##T##mat(0,0,"%s", powfs_file_key(keybuf, sizeof(keybuf), prefix, "pywfs."#key, npywfs))
 			READ_PYWFS(dbl, modulate);pycfg->modulate*=wvlmax/parms->aper.d;
 			READ_PYWFS(int, modulpos);
 			READ_PYWFS(int, modulring);
@@ -586,7 +691,7 @@ static void readcfg_powfs(parms_t *parms){
 			pycfg->hs=powfsi->hs;
 			pycfg->hc=powfsi->hc;
 			pycfg->dx=parms->powfs[ipowfs].dx;
-			powfsi->phytype_recon=powfsi->phytype_sim=powfsi->phytype_sim2=2;//like quad cell cog
+			powfsi->phytype_recon=powfsi->phytype_sim=powfsi->phytype_sim2=PTYPE_COG;//like quad cell cog
 			powfsi->pixpsa=2;//always 2x2 pixels by definition.
 			if(powfsi->phyusenea==-1){
 				powfsi->phyusenea=1;
@@ -596,7 +701,7 @@ static void readcfg_powfs(parms_t *parms){
 			powfsi->pixtheta=0;
 			powfsi->ng=pywfs_ng(pycfg); //number of gradients per subaperture
 			if(powfsi->sigmatch==-1){
-				powfsi->sigmatch=2;//global match
+				powfsi->sigmatch=SIGMATCH_GLOBAL;//global match
 			}
 			pycfg->sigmatch=powfsi->sigmatch;
 		}else{//SHWFS
@@ -623,6 +728,12 @@ static void readcfg_powfs(parms_t *parms){
 			if(powfsi->phytype_sim2==-1){
 				powfsi->phytype_sim2=powfsi->phytype_sim;
 			}
+			const int phytypes[3]={powfsi->phytype_recon, powfsi->phytype_sim, powfsi->phytype_sim2};
+			for(int i=0; i<3; i++){
+				if(phytypes[i]<0||phytypes[i]>=PTYPE_TOT){
+					error("powfs%d: phytype=%d is invalid (1: matched filter, 2: CoG, 3: correlation, which was 4).\n", ipowfs, phytypes[i]);
+				}
+			}
 			if(powfsi->phyusenea==-1){
 				if(powfsi->phytype_recon==PTYPE_COG){
 					powfsi->phyusenea=1;//COG use NEA by default
@@ -644,7 +755,7 @@ static void readcfg_powfs(parms_t *parms){
 			if(pixpsay==0){
 				error("powfs%d: pixpsa and radpix cannot both be zero\n", ipowfs);
 			}else if(pixpsax*pixpsay<4){
-				powfsi->mtchcr=0;//cannot do constraint.
+				powfsi->mtchcr=MTCHCR_NONE;//cannot do constraint.
 			}
 
 			if(powfsi->radgx&&!powfsi->radpix){
@@ -657,34 +768,21 @@ static void readcfg_powfs(parms_t *parms){
 				powfsi->cogoff*=-powfsi->rne;
 			}
 			if(powfsi->sigmatch==-1){
-				powfsi->sigmatch=1;
-			}
-			if(powfsi->phytype_sim==2||powfsi->phytype_sim2==2){//COG
-				if((powfsi->cogthres||powfsi->cogoff)&&powfsi->sigmatch!=1){
-					error("When cogthres or cogoff is set, only sigmatch==1 is supported but is %d\n", powfsi->sigmatch);
-				}
+				powfsi->sigmatch=SIGMATCH_SA;
 			}
 		}
-
-
-		/*
-		if(powfsi->fndither){
-			open_config(powfsi->fndither, prefix, 0);
-			powfsi->dither=mycalloc(1, dither_cfg_t);
-#define READ_DITHER(type,key) powfsi->dither->key=readcfg_##type("%sdither."#key, prefix)
-			READ_DITHER(int, mode);
-			READ_DITHER(dbl, amp);
-			READ_DITHER(int, npoint);
-			READ_DITHER(int, pllskip);
-			READ_DITHER(int, pllrat);
-			READ_DITHER(dbl, gpll);
-			READ_DITHER(int, ogskip);
-			READ_DITHER(int, ograt);
-			READ_DITHER(int, ogsingle);
-			READ_DITHER(dbl, gog);
-			READ_DITHER(dbl, gdrift);
-		}*/
+		if(!powfsi->llt){
+			char msg[80];
+			snprintf(msg, sizeof(msg), "powfs%d is not an LGS (powfs.hs is inf)", ipowfs);
+			powfs_check_unused_i(ipowfs, "llt", msg);
+		}
+		if(!powfsi->pycfg){
+			char msg[80];
+			snprintf(msg, sizeof(msg), "powfs%d is not a pyramid WFS (powfs.type=0)", ipowfs);
+			powfs_check_unused_i(ipowfs, "pywfs", msg);
+		}
 	}
+	powfs_check_index("powfs[0-9]*", npowfs);
 
 	free(inttmp);
 	free(dbltmp);
@@ -871,40 +969,6 @@ static void readcfg_wfs(parms_t *parms){
 	}
 }
 /**
-   Compute photon flux for a given magnitude.
-
-   @param[in] bzero 2xn array of zero magnitude flux. Row 0 is wavelength (m or um) and row 1 is the photon flux (per m^2 per second).
-   @param[in] wvl Wavelength (m).
-   @param[in] thruput Throughput.
-   @param[in] dsa Subaperture size (m).
-   @param[in] dtref Integration time (s).
-   @param[in] mag Magnitude of the star.
-   @return Number of photons per subaperture per dtref.
-*/
-static real calc_flux(const dmat *bzero, real wvl, real thruput, real dsa, real dtref, real mag){
-	if(NX(bzero)!=2){
-		error("bzero dimension is %ldx%ld, nx must be 2.\n", NX(bzero), NY(bzero));
-	}
-	int iwvl2=0;
-	real wvldiff2=INFINITY;
-	for(int iwvl=0; iwvl<NY(bzero); iwvl++){
-		real wvli=P(bzero, 0, iwvl);
-		if(wvli>1e-3){
-			wvli*=1e-6;//convert from um to m.
-		}
-		real wvldiff=fabs(wvli-wvl);
-		if(wvldiff<wvldiff2){
-			wvldiff2=wvldiff;
-			iwvl2=iwvl;
-		}
-	}
-	if(wvldiff2>fabs(wvl)*0.5){
-		error("wvl=%g is not found in bzero\n", wvl);
-	}
-
-	return pow(10, -0.4*mag)*P(bzero, 1, iwvl2)*thruput*dsa*dsa*dtref;
-}
-/**
    Read in signal level parameters of wfs.
 
    @param[in,out] parms The parameter struct. Signal levels of powfs[] and wfs[] are filled.
@@ -987,7 +1051,7 @@ static void readcfg_siglev(parms_t *parms){
 					const real dsa=parms->powfs[ipowfs].dsa;
 					const real wvl=P(parms->powfs[ipowfs].wvl, iwvl);
 					if(mag){
-						P(parms->wfs[iwfs].wvlwts, iwvl)=calc_flux(bzero, wvl, thruput, dsa, parms->sim.dtref, mag);
+						P(parms->wfs[iwfs].wvlwts, iwvl)=mag2flux(bzero, wvl, mag)*thruput*dsa*dsa*parms->sim.dtref;
 						siglev_mag+=P(parms->wfs[iwfs].wvlwts, iwvl);
 					}
 					if(magb){
@@ -1005,7 +1069,7 @@ static void readcfg_siglev(parms_t *parms){
 						if(as2>1000){
 							error("incorrect input: Pixel equivalent area is %g arcsec^2 on sky.\n", as2);
 						}
-						bkgrnd_mag+=calc_flux(bzero, wvl, thruput, dsa, parms->sim.dtref, magb)*as2;
+						bkgrnd_mag+=mag2flux(bzero, wvl, magb)*thruput*dsa*dsa*parms->sim.dtref*as2;
 					}
 				}
 			}
@@ -1285,10 +1349,7 @@ static void readcfg_atm(parms_t *parms){
 	READ_DBL(atm.r0z);
 	READ_DBL(atm.dx);
 	READ_INT(atm.wdrand);
-	READ_INT(atm.method);
 	READ_INT(atm.frozenflow);
-	READ_INT(atm.ninit);
-	READ_INT(atm.share);
 	READ_INT(atm.r0evolve);
 	READ_INT(atm.dtrat);
 	READ_INT(atm.interp);
@@ -1307,9 +1368,11 @@ static void readcfg_atm(parms_t *parms){
 	}
 	if(parms->atm.dtrat){
 		int nps=1;
-		if(parms->atm.interp>0 && parms->atm.interp<=2){
+		if(parms->atm.interp==ATM_INTERP_STEP){
+			nps=1;//stepwise: no interpolation
+		}else if(parms->atm.interp==ATM_INTERP_LINEAR||parms->atm.interp==ATM_INTERP_SIN2){
 			nps=2;//1: do not interpolate, 2: interpolate between two frames.
-		}else if(parms->atm.interp==3){
+		}else if(parms->atm.interp==ATM_INTERP_PCHIP){
 			nps=4;//p-chip interpolation with four frames
 		}else{
 			error("atm.interp=%d is not supported.\n", parms->atm.interp);
@@ -1516,32 +1579,31 @@ static real scale_fov(dmat *thetax,dmat *thetay,dmat *wt,real fov){
 	return fov;
 }
 /**
-   Return the name of the photometric band (U, B, ..., L) closest to wvl.
-   wvl may be in m, um, or nm. The returned string is static.
-
-   @param[in] wvl Wavelength in m, um, or nm.
-   @return Static string of the band name. Do not free.
+   Whether a value is a description of field points (starts with type=).
 */
-const char *wvl2name(real wvl){
-	if(wvl<0.01){
-		wvl*=1e6; //m -> um
-	}else if(wvl>100){
-		wvl*=1e-3; //nm->um
-	}
-	real wc[]={0.365,0.445,0.464,0.551,0.658,0.8,0.9,1.0,1.25,1.65,2.15,3.45};
-	const char *n[]={"U","B","G","V","R","I","Z","Y","J","H","K","L"};
-	size_t j=0;
-	real dist=1;
-	for(size_t i=0; i<sizeof(wc)/sizeof(real);i++){
-		if(fabs(wc[i]-wvl)<dist){
-			dist=fabs(wc[i]-wvl);
-			j=i;
-		}
-	}
-	return n[j];
+static int fov_is_description(const char *val){
+	if(!val) return 0;
+	while(isspace((unsigned char)*val)) val++;
+	if(strncasecmp(val, "type", 4)) return 0;
+	val+=4;
+	while(isspace((unsigned char)*val)) val++;
+	return *val=='=';
 }
 /**
-   Read thetax, thetay, and wt definition. Support both a list of points and a string description.
+   Whether a raw value is empty: blank or [].
+*/
+static int raw_is_empty(const char *val){
+	if(!val) return 1;
+	for(; *val; val++){
+		if(!isspace((unsigned char)*val)&&*val!='['&&*val!=']'&&*val!='\''&&*val!='"') return 0;
+	}
+	return 1;
+}
+/**
+   Read thetax, thetay, and wt definition. Support both a list of points and a
+   string description in thetax, e.g., 'type=cir; nring=3', which needs fov>1
+   and ignores thetay and wt set before it (setting them non-empty after it is
+   an error). See docs/30_run.md.
 
    @param[out] thetax Field point x coordinates. Newly allocated.
    @param[out] thetay Field point y coordinates. Newly allocated.
@@ -1551,26 +1613,75 @@ const char *wvl2name(real wvl){
 */
 static real readcfg_fov(dmat **thetax, dmat **thetay, dmat **wt, const char *prefix){
 	const char *thetax_input=readcfg_raw("%s.thetax", prefix);
-	const char *thetay_input=readcfg_raw("%s.thetay", prefix);
-	if(strstr(thetax_input, "type")){//new descriptive type
+	const char *thetay_input=readcfg_peek("%s.thetay", prefix)?readcfg_raw("%s.thetay", prefix):NULL;//optional with a description
+	const char *wt_input=readcfg_peek("%s.wt", prefix)?readcfg_raw("%s.wt", prefix):NULL;//optional: 1 by default
+	const real fov=readcfg_dbl("%s.fov", prefix);
+	const int isdesc=fov_is_description(thetax_input);
+	if(!thetax_input||(!isdesc&&!thetay_input)){
+		error("%s.thetax and %s.thetay must be set (e.g., include %s_oa.conf).\n", prefix, prefix, prefix);
+	}
+	if(!isdesc&&search_keyword(thetax_input, "type")){
+		error("%s.thetax: a description must start with type= (%s).\n", prefix, thetax_input);
+	}
+	if(isdesc){//descriptive input
+		size_t nd=strlen(thetax_input);//readcfg_raw() skips the opening quote, not the closing one
+		while(nd>0&&(isspace((unsigned char)thetax_input[nd-1])||thetax_input[nd-1]=='\''||thetax_input[nd-1]=='"')) nd--;
+		char *desc=mystrndup(thetax_input, nd);
+		thetax_input=desc;
+		if(fov==0||fov==1){
+			error("%s.thetax=%s needs %s.fov>1, the diameter of the field in arcsec (it is %g).\n", prefix, thetax_input, prefix, fov);
+		}
+		const char *bad=search_keyword_unknown(thetax_input, "type nring ratio clip wt");
+		if(bad){
+			error("%s.thetax=%s: unknown entry at '%s'. The entries are type, nring, ratio, clip, and wt.\n", prefix, thetax_input, bad);
+		}
+		const long idx_thetax=readcfg_peek_index("%s.thetax", prefix);
+		const char *other[2]={"thetay", "wt"};
+		const char *other_input[2]={thetay_input, wt_input};
+		for(int io=0; io<2; io++){
+			if(other_input[io]&&readcfg_peek_index("%s.%s", prefix, other[io])>idx_thetax&&!raw_is_empty(other_input[io])){
+				error("%s.%s is set after the description %s.thetax=%s, which does not use it. Set it to empty or remove it.\n",
+					prefix, other[io], prefix, thetax_input);
+			}
+		}
 		const char *type=search_keyword(thetax_input, "type");
 		const int nring=(int)search_keyword_num_valid(thetax_input, "nring");
 		const real ratio=search_keyword_num_default(thetax_input, "ratio", 1);//aspect ratio
-		readcfg_ignore("%s.wt", prefix);
-		if(nring<1){
-			error("nring must be positive.\n");
+		const char *swt=search_keyword(thetax_input, "wt");
+		int wtarea=0;
+		if(swt){
+			if(!strncasecmp(swt, "area", 4)&&(!swt[4]||isspace((unsigned char)swt[4])||swt[4]==';'||swt[4]==','||swt[4]=='\''||swt[4]=='"')){
+				wtarea=1;
+			}else if(strncasecmp(swt, "uniform", 7)){
+				error("%s.thetax=%s: wt must be uniform (default) or area.\n", prefix, thetax_input);
+			}
 		}
-		if(!mystrcmp(type, "cir")){//circular
-			const real npoint=(nring-1)*8+1;
+		if(nring<1){
+			error("%s.thetax=%s: nring must be positive.\n", prefix, thetax_input);
+		}
+		if(!(ratio>0)){
+			error("%s.thetax=%s: ratio must be positive.\n", prefix, thetax_input);
+		}
+		if(!mystrcmp(type, "cir")){//circular: the center and nring-1 rings of 8 points
+			if(search_keyword(thetax_input, "clip")){
+				error("%s.thetax=%s: clip is only for type=rect or square.\n", prefix, thetax_input);
+			}
+			const int npoint=(nring-1)*8+1;
 			*thetax=dnew(npoint, 1);
 			*thetay=dnew(npoint, 1);
+			*wt=dnew(npoint, 1);
 			const real dtheta=M_PI/4;
+			const real dr=nring>1?0.5/(nring-1):0;
+			P(*wt, 0)=wtarea?(M_PI*0.25*dr*dr):1;//disk of radius dr/2
 			for(int iring=1; iring<nring; iring++){
 				int off=(iring-1)*8+1;
-				const real radius=0.5*(iring)/(nring-1);
+				const real radius=iring*dr;
+				const real r1=(iring-0.5)*dr;//annulus represented by the ring
+				const real r2=(iring+1<nring)?(iring+0.5)*dr:radius;
 				for(int iaz=0; iaz<8; iaz++){
 					P(*thetax, off+iaz)=cos(iaz*dtheta)*radius;
 					P(*thetay, off+iaz)=sin(iaz*dtheta)*radius*ratio;
+					P(*wt, off+iaz)=wtarea?(M_PI*(r2*r2-r1*r1)/8):1;
 				}
 			}
 		}else if(!mystrcmp(type, "rect")||!mystrcmp(type, "square")){//rectangular or square
@@ -1591,6 +1702,7 @@ static real readcfg_fov(dmat **thetax, dmat **thetay, dmat **wt, const char *pre
 			const int npoint=(2*nringx-1)*(2*nringy-1);
 			*thetax=dnew(npoint, 1);
 			*thetay=dnew(npoint, 1);
+			*wt=dnew(npoint, 1);
 			int ct=0;
 			for(int iy=1-nringy; iy<nringy; iy++){
 				for(int ix=1-nringx; ix<nringx; ix++){
@@ -1601,25 +1713,79 @@ static real readcfg_fov(dmat **thetax, dmat **thetay, dmat **wt, const char *pre
 					}
 					P(*thetax, ct)=ix*normx;
 					P(*thetay, ct)=iy*normy;
+					//area of the cell represented by the point: half at the edges
+					P(*wt, ct)=wtarea?((nringx>1&&abs(ix)==nringx-1?0.5:1)*(nringy>1&&abs(iy)==nringy-1?0.5:1)):1;
 					ct++;
 				}
 			}
 			if(ct!=npoint){//remove unused (clipped) entries
 				dresize(*thetax, ct, 1);
 				dresize(*thetay, ct, 1);
+				dresize(*wt, ct, 1);
 			}
 		}else{
-			error("unknown type: %s\n", type);
-		} 
+			error("%s.thetax=%s: unknown type %.*s; use cir, rect, or square.\n", prefix, thetax_input, (int)strcspn(type, " \t;,"), type);
+		}
+		free(desc);
 	}else{
 		*thetax=readstr_dmat(0, 0, "thetax", thetax_input);
 		*thetay=readstr_dmat(0, 0, "thetay", thetay_input);
-		*wt=readstr_dmat((int)PN(*thetax), 1, "wt", readcfg_raw("%s.wt", prefix));
+		*wt=readstr_dmat((int)PN(*thetax), 1, "wt", wt_input);
 	}
 	if(!*wt){
 		*wt=dnew(PN(*thetax), 1); dset(*wt, 1);
 	}
-	return scale_fov(*thetax, *thetay, *wt, readcfg_dbl("%s.fov", prefix));
+	return scale_fov(*thetax, *thetay, *wt, fov);
+}
+/**
+   Read a number of steps of duration dt, or a time in seconds with the unit
+   s (e.g., 10s), which is converted to the nearest number of steps.
+
+   @param[in] dt The duration of a step in seconds.
+   @param[in] key The key.
+   @param[out] insec Set to 1 if the value was given in seconds. May be NULL.
+   @return The number of steps.
+*/
+static real readcfg_nstep(real dt, const char *key, int *insec){
+	int has_unit=0;
+	real val=readcfg_dbl_unit("s", &has_unit, "%s", key);
+	if(insec) *insec=has_unit;
+	if(has_unit){
+		if(val<0){
+			error("%s=%gs: a time must not be negative.\n", key, val);
+		}
+		if(!(dt>0)){
+			error("%s=%gs: the step duration must be positive to convert seconds to steps.\n", key, val);
+		}
+		val=round(val/dt);
+	}else if(val!=round(val)){
+		error("%s=%g must be an integer number of steps, or a time with unit s (e.g., %gs).\n", key, val, val);
+	}
+	return val;
+}
+/**
+   Read a key that counts steps after the first simulated step and return the
+   time step: a value below 1 is a fraction of the steps simulated, 0 is the
+   first step. A value not before the last step is replaced by half of the
+   steps with a warning.
+
+   @param[in] start The first time step (sim.start).
+   @param[in] end The last time step, exclusive (sim.end).
+   @param[in] key The key.
+   @return The time step.
+*/
+static int readcfg_step(int start, int end, const char *key){
+	const real val=readcfg_dbl("%s", key);
+	const int nstep=end-start;//number of steps simulated
+	if(val<0){
+		error("%s=%g must not be negative.\n", key, val);
+	}
+	int istep=(val<1)?(int)round(nstep*val):(int)round(val);
+	if(nstep>0&&istep>=nstep){
+		warning("%s=%g is not before the last step. Changed to %d.\n", key, val, nstep/2);
+		istep=nstep/2;
+	}
+	return start+MAX(istep, 0);
 }
 /**
    Read in performance evaluation science point parameters.
@@ -1642,7 +1808,7 @@ static void readcfg_evl(parms_t *parms){
 			//info("Assume evl.wvl[%d]=%g is supplied in micron.\n", iwvl, P(parms->evl.wvl,iwvl));
 			P(parms->evl.wvl,iwvl)*=1e-6;
 		}
-		parms->evl.wvlname[iwvl]=wvl2name(P(parms->evl.wvl, iwvl));
+		parms->evl.wvlname[iwvl]=wvl2band(P(parms->evl.wvl, iwvl));
 	}
 	parms->evl.psfgridsize=readcfg_lmat(parms->evl.nwvl,1,"evl.psfgridsize");
 	parms->evl.psfsize=readcfg_lmat(parms->evl.nwvl,1,"evl.psfsize");
@@ -1675,8 +1841,13 @@ static void readcfg_evl(parms_t *parms){
 	}
 	READ_DBL(evl.dx); if(parms->evl.dx<=0) parms->evl.dx=parms->atm.dx;
 	READ_INT(evl.rmax);
+	if(parms->evl.rmax<1){//piston/tip/tilt are always evaluated.
+		warning("evl.rmax=%d is less than 1. Changed to 1.\n", parms->evl.rmax);
+		parms->evl.rmax=1;
+	}
 	READ_INT(evl.psfol);
-	READ_INT(evl.psfisim);
+	parms->evl.psfisim=readcfg_step(parms->sim.start, parms->sim.end, "evl.psfisim");
+	parms->evl.isim=readcfg_step(parms->sim.start, parms->sim.end, "evl.isim");
 
 	READ_INT(evl.psfmean);
 	READ_INT(evl.psfhist);
@@ -1853,8 +2024,8 @@ static void readcfg_recon(parms_t *parms){
 	readcfg_strarr(&parms->recon.distortion_dm2wfs,parms->ndm*parms->nwfs,1,"recon.distortion_dm2wfs");
 	readcfg_strarr(&parms->recon.distortion_dm2sci,parms->ndm*parms->fit.nfit,1,"recon.distortion_dm2sci");
 	READ_INT(recon.psd);
-	READ_INT(recon.psddtrat_hi);
-	READ_INT(recon.psddtrat_lo);
+	READ_INT(recon.psdnframe_hi);
+	READ_INT(recon.psdnframe_lo);
 	READ_DBL(recon.psdservo_gain);
 	READ_INT(recon.psdnseg);
 	READ_INT(recon.twfs_rmin);
@@ -1863,15 +2034,31 @@ static void readcfg_recon(parms_t *parms){
 	READ_INT(recon.twfs_offsetdm);
 	READ_DBL(recon.twfs_svdthres);
 	READ_INT(recon.petal);
-	READ_INT(recon.petaldtrat);
-	READ_INT(recon.petalstep);
-	READ_INT(recon.petalnpsf);
-	READ_INT(recon.petaltt);
+	READ_INT(recon.petal_nframe);
+	READ_DBL(recon.petal_gain);
+	READ_DBL(recon.petal_clip);
+	READ_DBL(recon.petal_ttgain);
+	READ_INT(recon.petal_step);
+	READ_INT(recon.petal_npsf);
+	READ_INT(recon.petal_nrep);
+	READ_INT(recon.petal_tt);
+	READ_INT(recon.petal_joint);
+	READ_INT(recon.petal_async);
 	READ_INT(recon.segment);
-	READ_INT(recon.segmentdtrat);
-	READ_INT(recon.segmentstep);
-	READ_DBL(recon.segmentgain);
-	READ_DMAT(recon.segmentprior);
+	{//a time with unit s is kept negative here and converted to frames in setup_parms_postproc_recon(), when the frame time is known
+		int insec=0;
+		const real val=readcfg_dbl_unit("s", &insec, "recon.segment_nframe");
+		if(insec?!(val>0):(val<1||val!=round(val))){
+			error("recon.segment_nframe=%g%s must be a number of frames (at least 1) or a positive time with unit s (e.g., 1s).\n", val, insec?"s":"");
+		}
+		parms->recon.segment_nframe=insec?-val:val;
+	}
+	READ_INT(recon.segment_step);
+	READ_DBL(recon.segment_gain);
+	READ_DBL(recon.segment_clip);
+	READ_DMAT(recon.segment_prior);
+	READ_DBL(recon.segment_saat);
+	READ_DBL(recon.segment_phy);
 }
 /**
    Read in simulation parameters
@@ -1892,7 +2079,6 @@ static void readcfg_sim(parms_t *parms){
 	READ_DBL(sim.zetadm);
 	//READ_DBL(sim.f0tt);
 	//READ_DBL(sim.zetatt);
-	READ_DBL(sim.aptwfs);
 	READ_DBL(sim.eptwfs);
 	READ_DBL(sim.eptsph);
 	READ_DBL(sim.alhi);
@@ -1914,9 +2100,8 @@ static void readcfg_sim(parms_t *parms){
 	parms->sim.nseed=(int)NX(parms->sim.seeds);
 	READ_DBL(sim.dt);
 	READ_DBL(sim.dtref);
-	READ_INT(sim.dtrat_skip);
-	READ_INT(sim.start);
-	READ_INT(sim.end);
+	parms->sim.start=(int)readcfg_nstep(parms->sim.dt, "sim.start", NULL);
+	parms->sim.end=(int)readcfg_nstep(parms->sim.dt, "sim.end", NULL);
 	READ_INT(sim.pause);
 	READ_DMAT(sim.wspsd);
 	READ_INT(sim.wsseq);
@@ -1926,7 +2111,7 @@ static void readcfg_sim(parms_t *parms){
 	READ_INT(sim.skysim);
 	READ_DBL_SCALE(sim.fov,sim.fov,AS2RAD);
 	READ_DBL_SCALE(sim.za,sim.zadeg,M_PI/180);
-	READ_INT(sim.htel);
+	READ_DBL(sim.htel);
 	READ_INT(sim.evlol);
 	READ_INT(sim.noatm);
 	READ_INT(sim.idealtomo);
@@ -2026,13 +2211,15 @@ static void readcfg_plot(parms_t *parms){
 static void readcfg_dbg(parms_t *parms){
 	READ_DMAT(dbg.atm); if(dsumabs(parms->dbg.atm)==0){ dfree(parms->dbg.atm); parms->dbg.atm=NULL; }
 	READ_INT(dbg.mvstlimit);
+	READ_INT(dbg.drop_frame);
+	READ_INT(dbg.atm_noshare);
+	READ_INT(dbg.atm_method);
+	READ_INT(dbg.fractal_ninit);
 	READ_INT(dbg.annular_W);
-	READ_LMAT(dbg.tomo_maxit);
 	READ_INT(dbg.tomo_hxw);
 	READ_INT(dbg.ecovxx);
 	READ_INT(dbg.useopdr);
 	READ_INT(dbg.cmpgpu);
-	READ_INT(dbg.wfslinearity);
 	READ_INT(dbg.nocgwarm);
 	if(readcfg_peek("dbg.test")){
 		READ_INT(dbg.test);
@@ -2063,6 +2250,7 @@ static void readcfg_gpu(parms_t *parms){
 	READ_INT(gpu.lsr);
 	READ_INT(gpu.psf);
 	READ_INT(gpu.moao);
+	READ_INT(gpu.mvmstream);
 }
 /**
    Specify which variables to save
@@ -2253,11 +2441,16 @@ static void setup_parms_postproc_za(parms_t *parms){
 	dscale(parms->fit.hs,secz);
 }
 /**
-   Process simulation parameters to find incompatibility.
+   Settle the simulation modes that other parameters depend on. It runs first
+   among the setup_parms_postproc_* functions and finalizes sim.closeloop,
+   atm.frozenflow, sim.dt (0 without frozen flow), recon.split, recon.glao (0
+   in evlol), sim.dmproj, and the modes forced by sim.idealtomo and
+   sim.skysim. Later functions may rely on these and must not change them
+   (setup_parms_check() verifies some).
 
-   @param[in,out] parms The parameter struct. Simulation flags are checked and adjusted.
+   @param[in,out] parms The parameter struct.
 */
-static void setup_parms_postproc_sim(parms_t *parms){
+static void setup_parms_postproc_modes(parms_t *parms){
 	if(parms->sim.skysim){
 		if(disable_save){
 			error("sim.skysim requires saving. Please specify output folder\n");
@@ -2268,9 +2461,9 @@ static void setup_parms_postproc_sim(parms_t *parms){
 		if(!parms->tomo.ahst_idealngs){
 			parms->tomo.ahst_idealngs=1;
 		}
-		if(parms->ndm>0&&parms->recon.split!=1){
+		if(parms->ndm>0&&parms->recon.split!=SPLIT_AHST){
 			info("Can only do skysim in split tomography mode 1. Changed\n");
-			parms->recon.split=1;
+			parms->recon.split=SPLIT_AHST;
 		}
 		for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
 			if(parms->powfs[ipowfs].lo){
@@ -2278,22 +2471,6 @@ static void setup_parms_postproc_sim(parms_t *parms){
 			}
 		}
 		parms->save.extra=1;
-	}
-	if(parms->tomo.ahst_idealngs){
-		if(parms->sim.fuseint){
-			info("Disabling sim.fuseint\n");
-			parms->sim.fuseint=0;
-		}
-	}
-	if(NX(parms->dbg.tomo_maxit)){
-		warning("dbg.tomo_maxit is set. Will run in open loop mode\n to repeat the simulations"
-			" with different values of tomo.maxit.\n");
-		parms->sim.closeloop=0;
-		parms->atm.frozenflow=1;
-		for(int ips=0; ips<parms->atm.nps; ips++){
-			P(parms->atm.ws,ips)=0;/*set windspeed to zero. */
-		}
-		parms->sim.end=(int)NX(parms->dbg.tomo_maxit);
 	}
 	if(parms->sim.idealtomo){
 		if(parms->recon.glao){
@@ -2305,7 +2482,7 @@ static void setup_parms_postproc_sim(parms_t *parms){
 		}
 		if(parms->recon.split){
 			dbg2("idealtomo only works in integrated tomo mode. changed.\n");
-			parms->recon.split=0;
+			parms->recon.split=SPLIT_INTEGRATED;
 		}
 		if(parms->recon.mvm){
 			dbg2("idealtomo cannot be used with recon.mvm. changed.\n");
@@ -2317,7 +2494,7 @@ static void setup_parms_postproc_sim(parms_t *parms){
 		}
 		if(parms->recon.modal){
 			dbg2("idealtomo only works with zonal reconstruction. changed.\n");
-			parms->recon.modal=0;
+			parms->recon.modal=MODAL_ZONAL;
 		}
 		if(parms->sim.wfsalias){
 			error("wfsalias and idealtomo conflicts\n");
@@ -2338,6 +2515,41 @@ static void setup_parms_postproc_sim(parms_t *parms){
 		parms->gpu.tomo=0;
 	}
 
+	if(parms->sim.wfsalias||parms->sim.idealwfs||parms->sim.idealevl){
+		parms->sim.dmproj=1;/*need dmproj */
+	}
+	if(parms->sim.closeloop && !parms->atm.frozenflow){
+		error("sim.closeloop=1 requires atm.frozenflow=1.\n");
+		parms->atm.frozenflow=1;
+	}
+	if(!parms->atm.frozenflow){
+		parms->sim.dt=0;//time step is not meaningful. Before it is used in postproc_wfs and postproc_dtref.
+	}
+	if(parms->sim.evlol&&parms->recon.glao){
+		parms->recon.glao=0;//no reconstruction in evlol. Avoids using dm (freed in postproc_wfs) in postproc_atm.
+	}
+	/*Determine recon.split before it is used (e.g., in postproc_wfs for the
+	  dtrat check and in make_dirs() for dirrecon).*/
+	if(parms->recon.split){
+		if(!parms->nwfs||!parms->sim.closeloop || !parms->ndm || parms->evl.tomo||parms->sim.evlol){
+			parms->recon.split=SPLIT_INTEGRATED;
+			dbg("Split tomography is not support in current configuration. Changed.\n");
+		}
+	}
+}
+/**
+   Process simulation parameters to find incompatibility.
+
+   @param[in,out] parms The parameter struct. Simulation flags are checked and adjusted.
+*/
+static void setup_parms_postproc_sim(parms_t *parms){
+	if(parms->tomo.ahst_idealngs){
+		if(parms->sim.fuseint){
+			info("Disabling sim.fuseint\n");
+			parms->sim.fuseint=0;
+		}
+	}
+
 	if(parms->sim.wfsalias){
 		if(parms->sim.idealwfs){
 			error("sim.wfsalias conflicts with sim.idealwfs. Do not enable both.\n");
@@ -2345,10 +2557,6 @@ static void setup_parms_postproc_sim(parms_t *parms){
 		if(parms->sim.idealevl){
 			error("sim.wfsalias conflicts with sim.idealevl. Do not enable both.\n");
 		}
-	}
-
-	if(parms->sim.wfsalias||parms->sim.idealwfs||parms->sim.idealevl){
-		parms->sim.dmproj=1;/*need dmproj */
 	}
 	/*if(parms->ncpa.calib && !(parms->nsurf || parms->ntsurf || parms->load.ncpa)){
 	info2("No surface found. ncpa.calib is reset to 0.\n");
@@ -2492,14 +2700,19 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 		powfs_cfg_t *powfsi=&parms->powfs[ipowfs];
 		pywfs_cfg_t *pycfg=powfsi->pycfg;
 		llt_cfg_t *lltcfg=powfsi->llt;
+		if(parms->recon.split&&powfsi->lo){//low order WFS are not used in split tomography. Needed by calib_i0 below.
+			powfsi->skip=1;
+		}
 
 		if(powfsi->dtrat<=0){
 			error("powfs[%d].dtrat=%d is invalid.\n", ipowfs, powfsi->dtrat);
-		}else if(powfsi->step<parms->sim.start 
-			|| (parms->sim.end>parms->sim.start && powfsi->step>=parms->sim.end)){//powfs is disabled.
+		}
+		if(powfsi->step<parms->sim.start){//steps before sim.start are not simulated.
+			powfsi->step=parms->sim.start;
+		}
+		if(parms->sim.end>parms->sim.start && powfsi->step>=parms->sim.end){//powfs is disabled.
 			info("powfs %d is not used.\n", ipowfs);
 			powfsi->use=0;
-			if(powfsi->step<parms->sim.start) powfsi->step=parms->sim.end+1;//not used
 		}else{/*round step to be multiple of dtrat. */
 			powfsi->step=((powfsi->step+powfsi->dtrat-1)/powfsi->dtrat)*powfsi->dtrat;
 			powfsi->use=1;
@@ -2514,7 +2727,7 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 		} 
 		/*Do we ever do physical optics.*/
 		if(powfsi->phystep!=-1 && powfsi->use
-			&&(powfsi->phystep<parms->sim.end||parms->sim.end==parms->sim.start)){
+			&&(powfsi->phystep<parms->sim.end||parms->sim.end<=parms->sim.start)){//sim.end<=sim.start: setup only or parameters only
 			powfsi->usephy=1;
 			parms->nphypowfs++;
 			if(!parms->sim.closeloop){
@@ -2529,12 +2742,19 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 			powfsi->usephy=0;
 			powfsi->phystep=parms->sim.end+1;
 		}
+		if(powfsi->gtype_sim<0||powfsi->gtype_sim>GTYPE_Z||powfsi->gtype_recon<0||powfsi->gtype_recon>=GTYPE_TOT){
+			error("powfs%d: gtype_sim=%d should be 0 or 1 and gtype_recon=%d 0, 1, or 2.\n", ipowfs, powfsi->gtype_sim, powfsi->gtype_recon);
+		}
+		if(powfsi->gtype_recon==GTYPE_P&&(powfsi->type!=WFS_SH||!powfsi->usephy||!(powfsi->gpstep>0&&powfsi->gpstep<=0.25))){
+			error("powfs%d: gtype_recon=2 requires a Shack-Hartmann WFS with physical optics and 0<gpstep=%g<=0.25.\n", ipowfs, powfsi->gpstep);
+		}
 		if(powfsi->dither||(parms->recon.petal&&parms->powfs[ipowfs].lo)||powfsi->type==WFS_PY){
 			if(!powfsi->usephy){
 				error("powfs%d: Physical optics mode is required for dithering or petaling control.\n", ipowfs);
 			}
 		}
-		powfsi->needGS0=powfsi->phystep>powfsi->step;
+		//GS0 is used for geometric optics, and for pistatout to center the PSF with the geometric gradients.
+		powfsi->needGS0=powfsi->phystep>powfsi->step||powfsi->pistatout;
 		for(int jwfs=0; jwfs<powfsi->nwfs&&!powfsi->needGS0; jwfs++){
 			if(P(parms->save.gradgeom, P(powfsi->wfs, jwfs))){
 				powfsi->needGS0=1;
@@ -2572,17 +2792,7 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 					error("Cannot build matched filter with dither>1.");
 				}
 			}
-			//Convert all rate in unit of WFS frame rate
-			//pllrat was already in WFS frame rate.
-			powfsi->dither_npoint*=powfsi->dtrat;
-			powfsi->dither_pllrat*=powfsi->dtrat;
-			powfsi->dither_pllskip*=powfsi->dtrat;
-			if(powfsi->dtrat>1){
-				info("dither_npoint, pllrat, pllskip scaled by dtrat=%d",powfsi->dtrat);
-			}
-			powfsi->dither_ograt*=powfsi->dither_pllrat;
-			powfsi->dither_ogskip=powfsi->dither_ogskip*powfsi->dither_pllrat+powfsi->dither_pllskip;
-			//Convert all in simulation rate (sim.dt).
+			//pllskip and pllrat are in WFS frames, ogskip and ograt in PLL cycles (dither_cfg_t).
 			if(powfsi->dither_ograt<=0||powfsi->dither_pllrat<=0){
 				error("dither_ograt or _pllrat must be positive\n");
 			}
@@ -2599,7 +2809,7 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 				dbg_once("There are multiple LGS type. parms->ilgspowfs points to the first one\n");
 			}
 			if(lltcfg->fcfsm){
-				lltcfg->epfsm=fc2lp(lltcfg->fcfsm, parms->sim.dt*powfsi->dtrat);
+				lltcfg->epfsm=lowpass_coeff(lltcfg->fcfsm, parms->sim.dt*powfsi->dtrat);
 				if(lltcfg->fcfsm>0) info("powfs%d.llt.fsm: f0=%g Hz, LPF ep=%g\n", ipowfs, lltcfg->fcfsm, lltcfg->epfsm);
 			}
 		}
@@ -2626,9 +2836,9 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 			warning("powfs%d: there is sky background, but wfs is in geometric mode. The background is ignored.\n",ipowfs);
 		}
 		
-		int calib_i0=(powfsi->type==WFS_SH&&powfsi->phytype_sim==1&&powfsi->usephy)
+		int calib_i0=(powfsi->type==WFS_SH&&powfsi->phytype_sim==PTYPE_MF&&powfsi->usephy)
 			&&!(parms->tomo.ahst_idealngs&&powfsi->skip);
-		if(powfsi->ncpa_method==-1){//auto
+		if(powfsi->ncpa_method==NCPA_AUTO){//auto
 			if(calib_i0){//mtch
 				powfsi->ncpa_method=NCPA_I0;//default to 2
 			} else{
@@ -2644,7 +2854,6 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 			}
 		}
 	
-		powfsi->phytype_sim1=powfsi->phytype_sim;//save value
 
 		if(powfsi->skip!=2){//Only for none Truth WFS
 			if(powfsi->type==WFS_PY&&lltcfg){
@@ -2710,6 +2919,9 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 	lresize(parms->lopowfs, parms->nlopowfs, 1);
 	if(parms->npowfs&&!parms->nhipowfs){
 		warning("There is no high order WFS.\n");
+	}
+	if(parms->sim.dtrat_lo<0){//no WFS measures tip/tilt. Avoid negative rates used in modulo and division.
+		parms->sim.dtrat_lo=parms->sim.dtrat_lofast=(parms->sim.dtrat_hi>0?parms->sim.dtrat_hi:1);
 	}
 	if(parms->sim.dtrat_lo%parms->sim.dtrat_lofast!=0){
 		error("Slower dtrat=%d has to be multiple of %d\n",parms->sim.dtrat_lo,parms->sim.dtrat_lofast);
@@ -2828,8 +3040,8 @@ static void setup_parms_postproc_wfs(parms_t *parms){
 		}
 	}
 	if(!npowfs_focus) warning("There is no WFS providing focus.\n");
-	parms->sim.lpfocus=fc2lp(parms->sim.fcfocus, parms->sim.dthi);//active only when wfs has output.
-	parms->sim.lpbias=fc2lp(0.05, 1);
+	parms->sim.lpfocus=lowpass_coeff(parms->sim.fcfocus, parms->sim.dthi);//active only when wfs has output.
+	parms->sim.lpbias=lowpass_coeff(0.05, 1);
 	dbg("sim.mffocus=%d, sim.fcfocus=%g Hz, sim.lpfocus=%g\n", parms->sim.mffocus, parms->sim.fcfocus, parms->sim.lpfocus);
 }
 
@@ -2848,6 +3060,9 @@ static void setup_parms_postproc_dtref(parms_t *parms){
 			parms->powfs[ipowfs].siglev*=sigscale;
 			dscale(parms->powfs[ipowfs].siglevs,sigscale);
 			parms->powfs[ipowfs].bkgrnd*=sigscale;
+			if(parms->powfs[ipowfs].pycfg){//copied in postproc_wfs
+				parms->powfs[ipowfs].pycfg->siglev=parms->powfs[ipowfs].siglev;
+			}
 		}
 	}
 
@@ -3014,11 +3229,6 @@ static void setup_parms_postproc_atm(parms_t *parms){
 			parms->atmr.hmax=P(parms->atmr.ht,ips);
 		}
 	}
-	if(parms->sim.closeloop && !parms->atm.frozenflow){
-		error("sim.closeloo=1 requires atm.frozenflow=1.\n");
-		parms->atm.frozenflow=1;
-	}
-
 	if(!parms->atm.frozenflow||parms->dbg.atm){
 		parms->atm.r0evolve=0;/*disable r0 evolution*/
 	}
@@ -3026,9 +3236,8 @@ static void setup_parms_postproc_atm(parms_t *parms){
 	if(!parms->atm.frozenflow){
 		if(parms->sim.end>parms->sim.start+10){
 			dbg("Disable turbulence file based sharing in open loop nonfrozenflow simulation\n");
-			parms->atm.share=0;
+			parms->dbg.atm_noshare=1;
 		}
-		parms->sim.dt=0;
 	}
 }
 /**
@@ -3134,7 +3343,7 @@ static void setup_parms_postproc_atm_size(parms_t *parms){
 	for(int ips=0; ips<nps; ips++){
 		/*The GPU hosts a part of the screen centered on the optical axis
 		  (gpu_atm2gpu), so nxn covers the farthest beam edge on either side
-		  of the axis. This is larger than the meta-pupil (create_metapupil)
+		  of the axis. This is larger than the meta-pupil (map_metapupil)
 		  when the beams are not symmetric about the axis, e.g., evaluation
 		  directions only along +x.*/
 		real rmax=R;
@@ -3162,7 +3371,7 @@ static void setup_parms_postproc_atm_size(parms_t *parms){
 				P(parms->atm.size, 0), P(parms->atm.size, 1), Nmax*parms->atm.dx, Nmax*parms->atm.dx);
 		}
 	}
-	if(parms->atm.method==1){/*must be square and 1+power of 2 */
+	if(parms->dbg.atm_method==1){/*fractal: must be square and 1+power of 2 */
 		long nn=parms->atm.nx>parms->atm.ny?parms->atm.nx:parms->atm.ny;
 		parms->atm.nx=1+nextpow2(nn);
 		parms->atm.ny=parms->atm.nx;
@@ -3257,13 +3466,34 @@ static void setup_parms_postproc_dm(parms_t *parms){
    @param[in,out] parms The parameter struct. Reconstruction parameters are adjusted.
 */
 static void setup_parms_postproc_recon(parms_t *parms){
+	if(parms->recon.modal<MODAL_IDENTITY||parms->recon.modal>=MODAL_TOT){
+		error("recon.modal=%d is invalid. Use identity, zonal, kl, or zernike.\n", parms->recon.modal);
+	}
 	if(parms->recon.petal){
+		if(parms->recon.petal<0||parms->recon.petal>=PETAL_TOT){
+			error("recon.petal=%d is invalid. Use none, dm, or actuator.\n", parms->recon.petal);
+		}
 		if(!parms->aper.npetal){
 			parms->aper.npetal=6;
 			info("recon.petal: aper.petal does not define the number of petals; use 6.\n");
 		}
 		if(parms->aper.npetal%2){
 			error("recon.petal requires an even number of petals, got aper.petal=%d.\n", parms->aper.npetal);
+		}
+		if(parms->recon.petal_gain<=0||parms->recon.petal_gain>2){
+			error("recon.petal_gain must be in (0, 2], got %g.\n", parms->recon.petal_gain);
+		}
+		if(parms->recon.petal_joint<0||parms->recon.petal_joint>3){
+			error("recon.petal_joint=%d must be 0 to 3.\n", parms->recon.petal_joint);
+		}
+		if(parms->recon.petal_ttgain<0||parms->recon.petal_ttgain>1){
+			error("recon.petal_ttgain=%g must be in [0, 1].\n", parms->recon.petal_ttgain);
+		}
+		if(parms->recon.petal_clip<0){
+			error("recon.petal_clip=%g must not be negative.\n", parms->recon.petal_clip);
+		}
+		if(parms->recon.petal_nrep<1){
+			error("recon.petal_nrep must be at least 1, got %d.\n", parms->recon.petal_nrep);
 		}
 	}
 	if(parms->aper.segment_rms||parms->recon.segment){
@@ -3278,12 +3508,22 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		if(!parms->sim.closeloop){
 			error("recon.segment requires closed loop simulation.\n");
 		}
-		if(PN(parms->recon.segmentprior)<1||PN(parms->recon.segmentprior)>2||dmin(parms->recon.segmentprior)<=0){
-			error("recon.segmentprior needs 1 or 2 positive numbers.\n");
+		if(PN(parms->recon.segment_prior)<1||PN(parms->recon.segment_prior)>2||dmin(parms->recon.segment_prior)<=0){
+			error("recon.segment_prior needs 1 or 2 positive numbers.\n");
 		}
-		dscale(parms->recon.segmentprior, 1e-9);//nm to m and nrad to rad
-		if(parms->recon.segmentdtrat<1){
-			error("recon.segmentdtrat=%d must be at least 1.\n", parms->recon.segmentdtrat);
+		dscale(parms->recon.segment_prior, 1e-9);//nm to m and nrad to rad
+		if(parms->recon.segment_clip<0){
+			error("recon.segment_clip=%g must not be negative.\n", parms->recon.segment_clip);
+		}
+		if(parms->recon.segment_saat<0||parms->recon.segment_saat>1){
+			error("recon.segment_saat=%g must be between 0 and 1.\n", parms->recon.segment_saat);
+		}
+		if(parms->recon.segment_phy<0||parms->recon.segment_phy>0.25){
+			error("recon.segment_phy=%g must be between 0 and 0.25.\n", parms->recon.segment_phy);
+		}
+		if(parms->recon.segment_nframe<0){//given in seconds (negative only internally): converted to frames of the high order WFS.
+			const real tsec=-parms->recon.segment_nframe;
+			parms->recon.segment_nframe=MAX(1, round(tsec/(parms->sim.dt*parms->sim.dtrat_hi)));
 		}
 		int nuse=0;
 		for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
@@ -3295,11 +3535,11 @@ static void setup_parms_postproc_recon(parms_t *parms){
 	}
 	{
 		//moved from postproc_wfs to ensure initialization
-		parms->sim.lpttm=fc2lp(parms->sim.fcttm, parms->sim.dt);//active at every time step. use dt
+		parms->sim.lpttm=lowpass_coeff(parms->sim.fcttm, parms->sim.dt);//active at every time step. use dt
 
 		if(P(parms->sim.ephi, 0)<=0){
 			real g=0.5;
-			if(parms->npowfs>0){
+			if(parms->npowfs>0&&parms->sim.dtrat_hi>0){
 				g=servo_optim_margin(parms->sim.dt, parms->sim.dtrat_hi, parms->sim.alhi,
 					M_PI/4, parms->sim.f0dm, parms->sim.zetadm);
 			}
@@ -3317,6 +3557,19 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}
 	}
 	if(parms->nmoao>0){//remove unused moao configurations
+		if(parms->recon.alg!=RECON_MVR){//MOAO fits the tomography output, which only exists with MVR.
+			int used=parms->evl.moao>-1;
+			for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+				if(parms->powfs[ipowfs].moao>-1){
+					used=1;
+					parms->powfs[ipowfs].moao=-1;
+				}
+			}
+			parms->evl.moao=-1;
+			if(used){
+				warning("MOAO requires recon.alg=0 (MVR). Disabled.\n");
+			}
+		}
 		int count=0;
 		for(int imoao=0; imoao<parms->nmoao; imoao++){
 			int used=0;
@@ -3344,15 +3597,11 @@ static void setup_parms_postproc_recon(parms_t *parms){
 			parms->nmoao=0;
 			free(parms->moao);
 			parms->moao=NULL;
+		}else if(parms->recon.mvm){//MOAO fits the tomography output (simu->opdr), which the MVM does not compute.
+			error("MOAO is not supported with recon.mvm.\n");
 		}
 	}
-	if(parms->recon.split){
-		if(!parms->nwfs||!parms->sim.closeloop || !parms->ndm || parms->evl.tomo||parms->sim.evlol){
-			parms->recon.split=0;
-			dbg("Split tomography is not support in current configuration. Changed.\n");
-		}
-	}
-	if(parms->recon.split){
+	if(parms->recon.split){//recon.split is determined in postproc_sim
 		parms->evl.split=1;//force 1
 	}else if(parms->sim.evlol){
 		parms->evl.split=0;//force 0
@@ -3362,13 +3611,13 @@ static void setup_parms_postproc_recon(parms_t *parms){
 	}
 	/*if(parms->recon.alg==RECON_MVR&&parms->recon.modal){
 		error("Modal control is not supported yet with MV reconstructor. Consider change to LSR reconstructor or disable modal control.\n");
-		parms->recon.modal=0;
+		parms->recon.modal=MODAL_ZONAL;
 	}*/
 	if(parms->recon.alg==RECON_LSR){
-		if(parms->recon.split==2){
+		if(parms->recon.split==SPLIT_MVST){
 			error("MVST does not work with least square reconstructor.\n");
 		}
-		if(parms->lsr.alg==2){
+		if(parms->lsr.alg==ALG_SVD){
 			parms->recon.mvm=1;
 		}
 		if(parms->lsr.actextrap==-1){
@@ -3411,8 +3660,9 @@ static void setup_parms_postproc_recon(parms_t *parms){
 			error("There is only high or low order WFS. can not do skycoverage presimulation\n");
 		}
 		if(parms->tomo.ahst_wt==1){
-			if(parms->tomo.ahst_idealngs||!parms->ntipowfs||P(parms->sim.eplo,0)<0.01){
-				dbg("Change tomo.ahst_wt from 1 to 3 when there is no NGS WFS control.\n");
+			//ahst_wt=1 uses the NGS mode reconstructor Rngs, which only exists for recon.split=1 (not for MVST).
+			if(parms->recon.split!=SPLIT_AHST||parms->tomo.ahst_idealngs||!parms->ntipowfs||P(parms->sim.eplo,0)<0.01){
+				dbg("Change tomo.ahst_wt from 1 to 3 when there is no AHST NGS WFS control.\n");
 				parms->tomo.ahst_wt=3;
 			}
 		}
@@ -3433,16 +3683,13 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		if(parms->powfs[ipowfs].L0<=0){
 			parms->powfs[ipowfs].L0=dsum(parms->atm.L0)/parms->atm.nps;
 		}
-		if(parms->recon.split&&parms->powfs[ipowfs].lo){
-			parms->powfs[ipowfs].skip=1;
-		}
 
 		if(parms->save.ngcov>0||(parms->cn2.pair&&!parms->powfs[ipowfs].lo&&!parms->powfs[ipowfs].skip)){
 			/*focus tracking or cn2 estimation, or save gradient covariance.  */
 			parms->powfs[ipowfs].psol=1;
 		} else if(parms->recon.psol){//PSOL reconstruction
 			/*low order wfs in ahst mode does not need psol. */
-			if((parms->recon.split==1&&parms->powfs[ipowfs].skip)){
+			if((parms->recon.split==SPLIT_AHST&&parms->powfs[ipowfs].skip)){
 				parms->powfs[ipowfs].psol=0;
 			} else{
 				parms->powfs[ipowfs].psol=1;
@@ -3491,7 +3738,10 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		parms->atmr.dx=dxbase;
 	}
 	if(parms->recon.alg==RECON_MVR){//MVM: tomo+fit
-		if(parms->tomo.alg==-1){//default to CG
+		if(parms->tomo.minwt<0||parms->tomo.minwt*parms->atmr.nps>=1){
+			error("tomo.minwt=%g is invalid: it must be in [0, 1/atmr.nps) with %d reconstruction layers.\n", parms->tomo.minwt, parms->atmr.nps);
+		}
+		if(parms->tomo.alg==ALG_AUTO){//default to CG
 			parms->tomo.alg=ALG_CG;
 		}
 		if(parms->tomo.alg==ALG_CG){
@@ -3499,10 +3749,10 @@ static void setup_parms_postproc_recon(parms_t *parms){
 				if(parms->tomo.precond==PCG_FD){
 					warning("Disable FDPCG when there are multiple high order powfs.\n");
 					parms->tomo.precond=PCG_NONE;
-				}else if(parms->tomo.precond==-1){
+				}else if(parms->tomo.precond==PCG_AUTO){
 					parms->tomo.precond=PCG_NONE;
 				}
-			}else if(parms->tomo.precond==-1){
+			}else if(parms->tomo.precond==PCG_AUTO){
 				if(parms->fit.fovas<=120){
 					parms->tomo.precond=PCG_FD;
 				}else{
@@ -3512,7 +3762,9 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}else{
 			parms->tomo.precond=PCG_NONE;
 		}
-		if(parms->fit.alg==-1){
+	}
+	if(parms->recon.alg==RECON_MVR||parms->sim.dmproj){//DM fitting is also used by dmproj (with LSR)
+		if(parms->fit.alg==ALG_AUTO){
 			if(parms->recon.modal){
 				parms->fit.alg=parms->recon.mvm?ALG_SVD:ALG_CG;
 			}else{
@@ -3554,16 +3806,25 @@ static void setup_parms_postproc_recon(parms_t *parms){
 	if(parms->atm.frozenflow&&!parms->dbg.nocgwarm){
 		parms->fit.cgwarm=1;
 		parms->lsr.cgwarm=1;
-		if(!NX(parms->dbg.tomo_maxit)){
-			parms->tomo.cgwarm=1;
-		}
+		parms->tomo.cgwarm=1;
 	}//else: no warm
-	if(parms->recon.split==1&&!parms->sim.closeloop&&parms->ndm>1){
+	if(parms->recon.split==SPLIT_AHST&&!parms->sim.closeloop&&parms->ndm>1){
 		warning("ahst split tomography does not have good NGS correction in open loop.\n");
 	}
-	if(parms->recon.split==2&&parms->sim.fuseint){
+	if(parms->recon.split==SPLIT_MVST&&parms->sim.fuseint){
 		warning("MVST Mode can only use separate integrator for the moment. Changed.\n");
 		parms->sim.fuseint=0;
+	}
+	if(parms->recon.split==SPLIT_MVST&&parms->sim.mffocus){//report at setup instead of during simulation (recon_split_lo).
+		error("MVST (recon.split=2) does not support sim.mffocus yet. Set sim.mffocus=0.\n");
+	}
+	if(parms->recon.split==SPLIT_MVST&&parms->tomo.splitlrt!=2){
+		/*MVST uses the tomography left hand side as the inverse covariance of
+		  the LGS tomography estimate. It must include the LGS tip/tilt (and
+		  focus) removal of the right hand side, otherwise the NGS mode
+		  estimate is put into high order modes.*/
+		info("MVST requires tomo.splitlrt=2. Changed.\n");
+		parms->tomo.splitlrt=2;
 	}
 	if(!parms->recon.split&&!parms->sim.fuseint){
 		parms->sim.fuseint=1;/*integrated tomo. only 1 integrator. */
@@ -3576,9 +3837,9 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		if(parms->sim.ecnn||parms->load.tomo||parms->tomo.alg!=ALG_CG||parms->tomo.bgs){
 			parms->tomo.assemble=1;
 		}
-		if((parms->tomo.bgs||parms->tomo.alg!=ALG_CG)&&parms->tomo.cxxalg!=0){
+		if((parms->tomo.bgs||parms->tomo.alg!=ALG_CG)&&parms->tomo.cxxalg!=CXX_BIHARMONIC){
 			error("Only CG work with non L2 cxx.\n");
-			parms->tomo.cxxalg=0;
+			parms->tomo.cxxalg=CXX_BIHARMONIC;
 		}
 		if(parms->tomo.predict==1&&parms->tomo.alg!=ALG_CG){
 			error("Predictive tomography only works with CG. need to redo CBS/MVM after wind velocity is know.\n");
@@ -3631,6 +3892,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 				maxit*=ratio;
 			}
 			parms->tomo.maxit=ceil(maxit);
+			parms->tomo.maxit_auto=1;
 		}
 		/*if(parms->recon.mvm==1&&parms->recon.split&&parms->tomo.splitlrt){
 			warning("recon.mvm==1 require tomo.splitlrt=0 due to stability issue. Changed\n");
@@ -3641,8 +3903,8 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}
 	}
 
-	/*DM Fitting related. fit parameters are also used for dmproj.*/
-	if(parms->fit.alg==ALG_CG&&parms->fit.maxit<=0){
+	/*DM Fitting related. fit parameters are also used for dmproj. MOAO always uses CG with fit.maxit.*/
+	if((parms->fit.alg==ALG_CG||parms->nmoao>0)&&parms->fit.maxit<=0){
 		int factor;
 		factor=parms->fit.cgwarm?1:10;
 		parms->fit.maxit=10*factor;
@@ -3660,7 +3922,7 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		info2("lsr.actslave>1 disables lsr.tikcr\n");
 		parms->lsr.tikcr=0;
 		}*/
-		if(parms->lsr.alg==1&&parms->lsr.maxit<=0){
+		if(parms->lsr.alg==ALG_CG&&parms->lsr.maxit<=0){
 			int factor;
 			factor=parms->lsr.cgwarm?1:10;
 			parms->lsr.maxit=30*factor;
@@ -3701,7 +3963,8 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		}
 		/*required memory to hold memory. */
 		long covmem=(long)round(pow(parms->aper.d/parms->evl.dx,4))*8*fnd;
-		if(covmem>MAX(NMEM,LONG_MAX/2)&&parms->evl.dx>parms->atmr.dx*0.25+EPS){/*4G or actual */
+		const long memlim=MIN(NMEM>0?NMEM:LONG_MAX, 4L<<30);/*4G or actual memory*/
+		if(covmem>memlim&&parms->evl.dx>parms->atmr.dx*0.25+EPS){
 			warning("parms->evl.dx=%g is probably too large to save ecxx. Recommend parms->evl.dx=%g\n",parms->evl.dx,parms->atmr.dx*0.25);
 		}
 	}
@@ -3715,6 +3978,20 @@ static void setup_parms_postproc_recon(parms_t *parms){
 		parms->recon.psd=0;
 	}
 
+	if(parms->ilgspowfs!=-1&&parms->powfs[parms->ilgspowfs].dither==-1
+		&&parms->powfs[parms->ilgspowfs].phytype_sim2==PTYPE_COG&&parms->recon.twfs_rmin>2){
+		/*Sodium profile fitting with CoG projects the gradient offset onto the
+		  Zernike modes from recon.twfs_rmin to recon.twfs_rmax (see
+		  twfs_setup_GR()), which must include focus. It does not need a truth
+		  WFS; the default recon.twfs_rmin=3 is meant for the truth WFS.*/
+		if(parms->itpowfs==-1){
+			info("Sodium profile fitting with CoG uses recon.twfs_rmin=2 (was %d) for gradient offset projection.\n", parms->recon.twfs_rmin);
+			parms->recon.twfs_rmin=2;
+		}else{
+			error("Sodium profile fitting with CoG projects the gradient offset onto Zernike modes starting at "
+				"recon.twfs_rmin, which must be 1 or 2, but the truth WFS uses recon.twfs_rmin=%d.\n", parms->recon.twfs_rmin);
+		}
+	}
 	switch(parms->recon.twfs_rmin){
 	case 1:
 		parms->itwfssph=parms->recon.twfs_radonly?1:9; break;
@@ -3815,14 +4092,11 @@ static void setup_parms_postproc_misc(parms_t *parms){
 	if(parms->save.ngcov>0&&parms->save.gcovp<10){
 		warning("parms->save.gcovp=%d is too small. It may fill your disk!\n", parms->save.gcovp);
 	}
-	if(parms->save.gcovp>parms->sim.end){
+	if(parms->sim.end>parms->sim.start&&parms->save.gcovp>parms->sim.end){
 		parms->save.gcovp=parms->sim.end;
 	}
-	if(!parms->atm.frozenflow){
+	if(!parms->atm.frozenflow&&parms->evl.psfisim>parms->sim.start){
 		info("psfisim is set from %d to %d in openloop mode\n",parms->evl.psfisim,parms->sim.start);
-		parms->evl.psfisim=parms->sim.start;
-	}
-	if(parms->evl.psfisim<parms->sim.start){
 		parms->evl.psfisim=parms->sim.start;
 	}
 
@@ -3835,7 +4109,6 @@ static void setup_parms_postproc_misc(parms_t *parms){
 		}
 	}
 	for(int ievl=0; ievl<parms->evl.nevl; ievl++){
-		parms->evl.npsf+=(P(parms->evl.psf,ievl)>0);
 		if((P(parms->evl.psf,ievl)&2)){//request ngs mode removed PSF
 			if(!parms->recon.split||!isinf(P(parms->evl.hs, ievl))){
 				P(parms->evl.psf, ievl)^=2;
@@ -3847,6 +4120,7 @@ static void setup_parms_postproc_misc(parms_t *parms){
 				P(parms->evl.psf,ievl)^=2;
 			}
 		}
+		parms->evl.npsf+=(P(parms->evl.psf,ievl)>0);//after evl.psf is final (used to average evl.psfol==2)
 	}
 	if(parms->dbg.dmoff){
 		if(NX(parms->dbg.dmoff)!=parms->ndm){
@@ -3904,9 +4178,7 @@ static void print_parms(const parms_t *parms){
 	"Skip",
 	"matched filter",
 	"CoG",
-	"Maximum a posteriori tracing (MAP)",
 	"correlation (peak first)",
-	"correlation (sum first)",
 	"Invalid"
 	};
 	const char *const closeloop[]={
@@ -3917,8 +4189,8 @@ static void print_parms(const parms_t *parms){
 	info2("Aperture is %g m with sampling 1/%g m\n",
 		parms->aper.d,1/parms->evl.dx);
 	if(!parms->sim.noatm){
-		real fgreen=calc_greenwood(parms->atm.r0z, parms->atm.nps, P(parms->atm.ws), P(parms->atm.wt));
-		real theta0z=calc_aniso(parms->atm.r0z,parms->atm.nps,P(parms->atm.ht),P(parms->atm.wt));
+		real fgreen=turb_greenwood(parms->atm.r0z, parms->atm.nps, P(parms->atm.ws), P(parms->atm.wt));
+		real theta0z=turb_theta0(parms->atm.r0z,parms->atm.nps,P(parms->atm.ht),P(parms->atm.wt));
 	
 		info2("Turbulence at %g degree zenith angle: r0=%gm, L0=%gm, %d layers.\n",
 			parms->sim.za*180./M_PI,parms->atm.r0,P(parms->atm.L0,0),parms->atm.nps);
@@ -3927,7 +4199,7 @@ static void print_parms(const parms_t *parms){
 		if(parms->ndm>1 && isfinite(theta0z)){
 			real H1=parms->dm[0].ht;
 			real H2=parms->dm[1].ht;
-			real theta2z=calc_aniso2(parms->atm.r0z,parms->atm.nps,P(parms->atm.ht),P(parms->atm.wt),H1,H2);
+			real theta2z=turb_theta2(parms->atm.r0z,parms->atm.nps,P(parms->atm.ht),P(parms->atm.wt),H1,H2);
 			info(", generalized aa is %.2f as\n",theta2z*RAD2AS);
 		} else{
 			info("\n");
@@ -3976,7 +4248,7 @@ static void print_parms(const parms_t *parms){
 			info("]\n");
 		}
 		info("    %s in reconstruction. ",
-			parms->powfs[ipowfs].gtype_recon==GTYPE_G?"Gtilt":"Ztilt");
+			parms->powfs[ipowfs].gtype_recon==GTYPE_G?"Gtilt":(parms->powfs[ipowfs].gtype_recon==GTYPE_Z?"Ztilt":"Physical optics G"));
 
 		if(!parms->powfs[ipowfs].use){
 				info("Not used in simulation\n");
@@ -3997,9 +4269,9 @@ static void print_parms(const parms_t *parms){
 				info("(noise free)\n");
 			}
 			if(parms->powfs[ipowfs].dither){
-				info("    Delay locked loop starts at step %d and outputs every %d WFS frames.\n",
+				info("    Delay locked loop starts after %d WFS frames and outputs every %d WFS frames.\n",
 					parms->powfs[ipowfs].dither_pllskip,parms->powfs[ipowfs].dither_pllrat);
-				info("    Pixel processing update starts at step %d and outputs every %d WFS frames.\n",
+				info("    Pixel processing update starts after %d more PLL cycles and outputs every %d PLL cycles.\n",
 					parms->powfs[ipowfs].dither_ogskip,parms->powfs[ipowfs].dither_ograt);
 			}
 		}
@@ -4037,11 +4309,11 @@ static void print_parms(const parms_t *parms){
 			info2("Tomography is using ");
 			print_alg(parms->tomo.bgs, parms->tomo.alg, parms->tomo.maxit, parms->tomo.precond, parms->tomo.svdthres);
 			switch(parms->recon.split){
-			case 0:
+			case SPLIT_INTEGRATED:
 				info2(", integrated tomo.\n");break;
-			case 1:
+			case SPLIT_AHST:
 				info2(", ad hoc split tomo.\n"); break;
-			case 2:
+			case SPLIT_MVST:
 				info2(", minimum variance split tomo\n"); break;
 			default:
 				error(", invalid\n");
@@ -4111,6 +4383,53 @@ static void print_parms(const parms_t *parms){
 }
 
 /**
+   Check the consistency of parameters that are set in different
+   setup_parms_postproc_* functions (or in setup_parms_gpu()), which their
+   ordering can break. Called at the end of setup_parms() and setup_parms_gpu().
+   A failure is a bug in parms.c.
+
+   @param[in] parms The parameter struct.
+*/
+static void setup_parms_check(const parms_t *parms){
+	//recon.split is final after setup_parms_postproc_modes().
+	if(parms->recon.split&&(!parms->nwfs||!parms->sim.closeloop||!parms->ndm||parms->evl.tomo||parms->sim.evlol)){
+		error("recon.split=%d is not supported in this configuration.\n", parms->recon.split);
+	}
+	if(parms->dirrecon){//made by make_dirs() after recon.split is final.
+		long ndir=parms->fit.nfit;
+		for(int iwfsr=0; iwfsr<parms->nwfsr; iwfsr++){
+			if(!(parms->recon.split&&parms->powfs[parms->wfsr[iwfsr].powfs].lo)) ndir++;
+		}
+		if(NY(parms->dirrecon)!=ndir){
+			error("dirrecon has %ld directions, expect %ld with recon.split=%d.\n", NY(parms->dirrecon), ndir, parms->recon.split);
+		}
+	}
+	if(!parms->atm.frozenflow&&parms->sim.dt!=0){
+		error("sim.dt=%g should be 0 without frozen flow.\n", parms->sim.dt);
+	}
+	if(parms->recon.glao&&parms->ndm!=1){
+		error("GLAO requires 1 DM, there are %d.\n", parms->ndm);
+	}
+	if((parms->recon.alg==RECON_MVR||parms->sim.dmproj)&&parms->fit.alg<0){
+		error("fit.alg=%d is not resolved.\n", parms->fit.alg);
+	}
+	if(parms->recon.alg==RECON_MVR&&parms->tomo.alg<0){
+		error("tomo.alg=%d is not resolved.\n", parms->tomo.alg);
+	}
+	if(parms->fit.square&&parms->load.aloc){
+		error("fit.square contradicts load.aloc.\n");
+	}
+	for(int ipowfs=0; ipowfs<parms->npowfs; ipowfs++){
+		const powfs_cfg_t *powfsi=&parms->powfs[ipowfs];
+		if(powfsi->pycfg&&powfsi->pycfg->siglev!=powfsi->siglev){//siglev is scaled in postproc_dtref
+			error("powfs%d: pycfg->siglev=%g does not match siglev=%g.\n", ipowfs, powfsi->pycfg->siglev, powfsi->siglev);
+		}
+		if(powfsi->use&&powfsi->step<parms->sim.start){
+			error("powfs%d: step=%d is before sim.start=%d.\n", ipowfs, powfsi->step, parms->sim.start);
+		}
+	}
+}
+/**
    This routine calles other routines in this file to setup the parms parameter
    struct parms and check for possible errors. parms is kept constant after
    returned from setup_parms.
@@ -4128,10 +4447,12 @@ parms_t *setup_parms(const char *mainconf, const char* extraconf, int override){
 	}else{
 		/*info2("Using config files found in %s\n", config_path); */
 		addpath(config_path);
-		addpath2(0, "%s/%s", config_path, "bin");
-		addpath2(0, "%s/%s", config_path, "atm");
-		addpath2(0, "%s/%s", config_path, "examples");
+		addpath_subdirs(0, config_path);//e.g., atm, bin, systems
 		free(config_path); config_path=NULL;
+	}
+	char *cmdmain=NULL;//a complete .conf first on the command line replaces default.conf
+	if(!(mainconf && strlen(mainconf)) && (cmdmain=readcfg_cmd_main(extraconf, &extraconf))){
+		mainconf=cmdmain;
 	}
 	if(mainconf && strlen(mainconf)){
 		open_config(mainconf, 0);/*user supplied main .conf file. */
@@ -4146,6 +4467,7 @@ parms_t *setup_parms(const char *mainconf, const char* extraconf, int override){
 	if(extraconf && strlen(extraconf)){
 		open_config(extraconf, 1);/*overriding .conf or lines*/
 	}
+	free(cmdmain);
 	parms_t *parms=mycalloc(1,parms_t);
 	/*
 		Conversion of input (e.g., in units) should be done in readcfg_* not in postproc_* as the values might be used early on.
@@ -4191,6 +4513,7 @@ parms_t *setup_parms(const char *mainconf, const char* extraconf, int override){
 	  Postprocess the parameters for integrity. The ordering of the following
 	  routines are critical.
 	*/
+	setup_parms_postproc_modes(parms);
 	setup_parms_postproc_za(parms);
 	setup_parms_postproc_sim(parms);
 	setup_parms_postproc_wfs(parms);
@@ -4201,12 +4524,32 @@ parms_t *setup_parms(const char *mainconf, const char* extraconf, int override){
 	setup_parms_postproc_dm(parms);
 	setup_parms_postproc_recon(parms);
 	setup_parms_postproc_misc(parms);
-
+	setup_parms_check(parms);
 	if(parms->sim.nseed>0){
 		print_parms(parms);
 		print_mem("After setup_parms");
 	}
 	return parms;
+}
+/**
+   Use the square grid for tomography as the GPU code does.
+
+   @param[in,out] parms The parameter struct.
+   @param[in] maxit Whether to increase tomo.maxit when it is set automatically.
+   @param[in] reason What requires the square grid.
+*/
+static void tomo_square(parms_t *parms, int maxit, const char *reason){
+	if(parms->tomo.square) return;
+	info("%s requires tomo.square=1. Changed\n", reason);
+	parms->tomo.square=1;
+	if(maxit&&parms->tomo.maxit_auto&&parms->tomo.alg==ALG_CG){
+		/*The square grid includes points outside of the meta
+		  pupil that are only constrained by the regularization,
+		  which converge slowly (NGS MCAO at D=30: 149.0 vs 146.2
+		  nm with 6 FDPCG iterations; 146.6 with 9).*/
+		parms->tomo.maxit=(int)ceil(parms->tomo.maxit*1.5);
+		info("tomo.maxit is increased to %d for the square grid.\n", parms->tomo.maxit);
+	}
 }
 /**
    Additional setup_parms code to run when maos is running. It only contains GPU
@@ -4217,6 +4560,15 @@ parms_t *setup_parms(const char *mainconf, const char* extraconf, int override){
    @param[in] ngpu Number of GPUs to use.
 */
 void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
+	/*The GPUs are required if requested by -g n (n>=0, the last negative
+	  entry disables the earlier ones) or -G N (N>0): it is then an error if
+	  they cannot be used, instead of running in CPU.*/
+	int required=0;
+	if(gpus){
+		for(int ig=0; ig<ngpu; ig++) required=gpus[ig]>=0;
+	}else{
+		required=ngpu>0;
+	}
 #if USE_CUDA
 	if(parms->sim.end==0){
 		use_cuda=0;
@@ -4235,25 +4587,21 @@ void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
 			parms->gpu.tomo=0;/*no need tomo.*/
 			parms->fit.cachex=0;
 		}
-		if(parms->evl.rmax>1&&parms->gpu.evl){
-			warning("evl.rmax>1 is not implemented in gpu. disable gpu.evl\n");
-			parms->gpu.evl=0;
-		}
 		if(parms->recon.alg==RECON_MVR){/*MV*/
 			parms->gpu.lsr=0;
 			if(parms->gpu.tomo&&parms->dbg.tomo_hxw){
 				warning("Disable gpu.tomo when dbg.tomo_hxw=1\n");
 				parms->gpu.tomo=0;
 			}
-			if(parms->gpu.tomo&&parms->tomo.cxxalg!=0){
+			if(parms->gpu.tomo&&parms->tomo.cxxalg!=CXX_BIHARMONIC){
 				parms->gpu.tomo=0;
-				warning("GPU reconstruction is only available for tomo.cxxalg==0. Disable GPU Tomography.\n");
+				warning("GPU reconstruction is only available for tomo.cxxalg==CXX_BIHARMONIC. Disable GPU Tomography.\n");
 			}
-			if(parms->gpu.tomo&&parms->tomo.alg>2){
+			if(parms->gpu.tomo&&parms->tomo.alg>ALG_SVD){
 				parms->gpu.tomo=0;
 				warning("GPU reconstruction is only available for CBS/CG. Disable GPU Tomography.\n");
 			}
-			if(parms->gpu.fit&&parms->fit.alg>2){
+			if(parms->gpu.fit&&parms->fit.alg>ALG_SVD){
 				warning("GPU reconstruction is only available for CBS/CG. Disable GPU Fitting.\n");
 				parms->gpu.fit=0;
 			}
@@ -4278,30 +4626,48 @@ void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
 	}
 	/*use a max of one gpu if there is only 1 wfs.*/
 	if(parms->nwfs==1&&ngpu==0) ngpu=1;
-	if(use_cuda) use_cuda=gpu_init(parms,gpus,ngpu);
+	if(use_cuda) use_cuda=gpu_init(parms,gpus,ngpu,required);
 #else
 	use_cuda=0; (void)gpus; (void)ngpu;
+	if(required){
+		error("GPU is requested (-g or -G) but maos is not compiled with CUDA.\n");
+	}
 #endif
+	if(parms->dbg.cmpgpu&&parms->recon.alg==RECON_MVR){
+		tomo_square(parms, 1, "dbg.cmpgpu");
+	}
 	//Other flags that depends on GPU enabling flags
 	if(use_cuda){
 		if(parms->recon.alg==RECON_MVR){/*MV*/
-			if((parms->gpu.tomo&&(!parms->tomo.assemble||parms->tomo.precond==1))||parms->gpu.fit==2||parms->evl.tomo){
-				if(!parms->tomo.square){
-					info("Cuda code requires tomo.square=1. Changed\n");
-					parms->tomo.square=1;
-				}
+			if((parms->gpu.tomo&&(!parms->tomo.assemble||parms->tomo.precond==PCG_FD))||parms->gpu.fit==2||parms->evl.tomo){
+				tomo_square(parms, parms->gpu.tomo, "Cuda code");
 			} 
 			if(parms->evl.tomo && !parms->tomo.square){
 				warning("evl.tomo without tomo.square is not implemented in gpu. disable gpu.evl\n");
 				parms->gpu.evl=0;
 			}
+#if !CUDA_DOUBLE
+			if(parms->gpu.tomo&&parms->tomo.maxit_auto&&parms->tomo.alg==ALG_CG&&!parms->recon.split&&!parms->recon.mvm){
+				/*Integrated tomography is badly conditioned. CG in single
+				  precision needs about 1.5 times as many iterations to give the
+				  same result (LTAO: 115.9 nm with 32 vs 123.6 nm with 16; CPU
+				  gives 117.5 with 16).*/
+				parms->tomo.maxit*=2;
+				info("GPU integrated tomography in single precision: tomo.maxit is doubled to %d.\n", parms->tomo.maxit);
+			}
+#endif
 			if(parms->gpu.fit==1&&!parms->fit.assemble){
 				info("GPU fitting=1 requries fit.assemble. Changed\n");
 				parms->fit.assemble=1;
 			}
 			if(parms->gpu.fit==2&&!parms->fit.square){
-				info("GPU fitting=2 requires fit.square=1. Changed\n");
-				parms->fit.square=1;
+				if(parms->load.aloc){//fit.square is disabled in postproc_recon
+					warning("GPU fitting=2 requires fit.square=1, which load.aloc does not support. Use CPU fitting.\n");
+					parms->gpu.fit=0;
+				}else{
+					info("GPU fitting=2 requires fit.square=1. Changed\n");
+					parms->fit.square=1;
+				}
 			}
 			if(parms->gpu.tomo&&parms->tomo.bgs){
 				error("BGS in GPU is not implemented yet\n");
@@ -4311,6 +4677,11 @@ void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
 				parms->fit.cachex=0;
 			}
 			if(parms->nmoao>0){
+				if((parms->gpu.moao||parms->gpu.fit)&&!parms->fit.square&&parms->load.aloc){
+					warning("GPU MOAO requires fit.square=1, which load.aloc does not support. Use CPU for MOAO and fitting.\n");
+					parms->gpu.moao=0;
+					parms->gpu.fit=0;
+				}
 				if(parms->gpu.moao||parms->gpu.fit){
 					if(!parms->fit.square){
 						info("GPU moao=1 requires fit.square=1. Changed\n");
@@ -4331,4 +4702,5 @@ void setup_parms_gpu(parms_t *parms,int *gpus,int ngpu){
 	} else{
 		memset(&(parms->gpu),0,sizeof(gpu_cfg_t));
 	}
+	setup_parms_check(parms);
 }

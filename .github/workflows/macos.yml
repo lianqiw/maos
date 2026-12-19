@@ -37,6 +37,12 @@ jobs:
         make -j
     - name: make check
       run: cd build && make check
+    - name: single precision #std::complex does not convert between precisions
+      run: |
+        mkdir build_single && cd build_single
+        ../maos/configure CC=clang++ --disable-double --disable-binary --prefix=$(pwd)/../external
+        make -j
+        make check
     - uses: actions/upload-artifact@v7
       if: always()
       with:
@@ -45,4 +51,5 @@ jobs:
         path: |
           */config.*
           build/test/*.log
+          build_single/test/*.log
           build/bin/maos_check_*.*

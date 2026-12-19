@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_HASHLITTLE_H
-#define AOS_HASHLITTLE_H
+#ifndef AOS_SYS_HASHLITTLE_H
+#define AOS_SYS_HASHLITTLE_H
 #include <stdint.h>
 /**
    \file hashlittle.h
@@ -29,4 +29,4 @@ uint32_t hashlittle(const void *key, size_t length, uint32_t initval);
 #ifdef __cplusplus
 }
 #endif
-#endif//AOS_HASHLITTLE_H
+#endif//AOS_SYS_HASHLITTLE_H

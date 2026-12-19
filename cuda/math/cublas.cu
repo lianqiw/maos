@@ -62,12 +62,20 @@ static const char *scsrmv_err[]={
 /**
    Sparse matrix multiplication y+=alpha*op(A)*x where A is sparse. x, y are
    vectors or matrices. (Slow for GS0.) Uses the cuSparse generic API for CUDA
-   version 11 and later which removed the old API.
+   version 10 and later (CUDA 11 removed the old API).
+
+   The product is always done without transpose on a CSR matrix: the CSR of A
+   (SP_CSR) for y+=A*x, or the CSC of A (SP_CSC), which is the CSR of A', for
+   y+=A'*x. With the deterministic algorithms (CSR_ALG2 for vectors, CSR_ALG3
+   for matrices), the result does not change between runs, unlike a transposed
+   product.
 
    @param[in,out] y Output vector or matrix, accumulated into. Its dense
    descriptor is created and cached if not yet existing.
-   @param[in] A Sparse matrix (CSR or CSC). Its SpMV/SpMM work buffer is
-   allocated or enlarged as needed.
+   @param[in] A Sparse matrix. It must store the CSR (SP_CSR) for 'n' or the
+   CSC (SP_CSC) for 't'. The SpMV/SpMM work buffer is the stream's
+   (stream_t::sparse_buffer()), so A can be used in several streams, also
+   concurrently.
    @param[in] x Input vector or matrix. Its dense descriptor is created and
    cached if not yet existing.
    @param[in] ncolvec Number of columns in x and y. 1 for vector.
@@ -76,83 +84,24 @@ static const char *scsrmv_err[]={
    @param[in] stream Stream whose cusparse handle is used.
 */
 void cuspmul(curmat &y, const cusp &A, const curmat &x, long ncolvec, char trans, Real alpha, stream_t &stream){
-	cusparseOperation_t opr;
-	int istrans=(trans=='t'||trans==1);
-	if(A.Type()==SP_CSC){
-		istrans=!istrans;
+	const int istrans=(trans=='t'||trans==1);
+	const cusp_ref* ref=A.ref;
+	if(!(ref->type&(istrans?SP_CSC:SP_CSR))){
+		error("A does not store the %s needed for op=%c. Create it with %s.\n", 
+			istrans?"CSC":"CSR", istrans?'t':'n', istrans?"SP_CSC":"SP_CSR");
 	}
-	if(istrans){
-		opr=CUSPARSE_OPERATION_TRANSPOSE;
-	} else{
-		opr=CUSPARSE_OPERATION_NON_TRANSPOSE;
-	}
-	long ncol=0, nrow=0;
-	switch(A.Type()){
-	case SP_CSR:
-		nrow=A.Nx(); ncol=A.Ny(); break;
-	case SP_CSC:
-		nrow=A.Ny(); ncol=A.Nx(); break;
-	default:
-		error("Invalid type: %d", A.Type());
-	}
+	const int ia=istrans?1:0;//index of the descriptor
+	const long ny=istrans?ref->ny:ref->nx;//rows of op(A)
+	const long nx=istrans?ref->nx:ref->ny;//columns of op(A)
 	int status;
 	Real one=1.f;
-
-#if CUDA_VERSION >= 10000
-	/*
-cusparseStatus_t
-cusparseSpMV(cusparseHandle_t     handle,
-					cusparseOperation_t  opA,
-					const void*          alpha,
-					cusparseSpMatDescr_t matA,
-					cusparseDnVecDescr_t vecX,
-					const void*          beta,
-					cusparseDnVecDescr_t vecY,
-					cudaDataType         computeType,
-					cusparseSpMVAlg_t    alg,
-					void*                externalBuffer)
-
-cusparseStatus_t
-cusparseSpMM(cusparseHandle_t     handle,
-			cusparseOperation_t  opA,
-			cusparseOperation_t  opB,
-			const void*          alpha,
-			cusparseSpMatDescr_t matA,
-			cusparseDnMatDescr_t matB,
-			const void*          beta,
-			cusparseDnMatDescr_t matC,
-			cudaDataType         computeType,
-			cusparseSpMMAlg_t    alg,
-			void*                externalBuffer)
-
-	*/
-	size_t bsize;
-	long ny=istrans?ncol:nrow;
-	long nx=istrans?nrow:ncol;
 	if(ncolvec==1){
 		if(nx>x.N() || ny>y.N()){
-			error("Data overflow: (%ld)=(%ld,%ld)x(%ld)\n",  x.N(), nx, ny, y.N());
+			error("Data overflow: (%ld)=(%ld,%ld)x(%ld)\n",  y.N(), ny, nx, x.N());
 		}else if(nx<x.N() || ny<y.N()){
-			dbg_once("Dimension mismatch: (%ld)=(%ld,%ld)x(%ld)\n",  x.N(), nx, ny, y.N());
+			dbg_once("Dimension mismatch: (%ld)=(%ld,%ld)x(%ld)\n",  y.N(), ny, nx, x.N());
 		}
-		//info("x.p=%p, x.vdesc=%p, y.p=%p, y.vdesc=%p\n", x(), x.vdesc, y(), y.vdesc);
-		if(!x.vdesc) DO(cusparseCreateDnVec(&x.vdesc, nx, (void*)x(), CUDA_R));
-		if(!y.vdesc) DO(cusparseCreateDnVec(&y.vdesc, ny, (void*)y(), CUDA_R));
-		//info("A=%p, x=%p, size=%zd; y=%p, size=%zd\n", &A, x, nx, y, ny);
-#if CUDA_VERSION > 11010 
-		cusparseSpMVAlg_t alg=CUSPARSE_SPMV_ALG_DEFAULT;
-#else
-		cusparseSpMVAlg_t alg=CUSPARSE_MV_ALG_DEFAULT;
-#endif
-		if(!A.ref->bspmv){
-			DO(status=cusparseSpMV_bufferSize(stream.sparse(), opr, &alpha, A.ref->desc, x.vdesc, &one, y.vdesc, CUDA_R, alg, &bsize));
-			DO(cudaMalloc(&A.ref->bspmv, bsize));
-		}
-#if CUDA_VERSION >= 12040
-		//DO(status=cusparseSpMV_preprocess(stream.sparse(), opr, &alpha, A.desc, x.vdesc, &one, y.vdesc, CUDA_R, alg, A.ref->bspmv));
-#endif
-		DO(status=cusparseSpMV(stream.sparse(), opr, &alpha, A.ref->desc, x.vdesc, &one, y.vdesc, CUDA_R, alg, A.ref->bspmv));
-	} else{
+	}else{
 		if(x.N()<ncolvec*nx){
 			error("x[%ldx%ld] is smaller than %ldx%ld\n", x.Nx(), x.Ny(), nx, ncolvec);
 		}else if(x.N()>ncolvec*nx){
@@ -163,38 +112,51 @@ cusparseSpMM(cusparseHandle_t     handle,
 		}else if(y.N()>ncolvec*ny){
 			warning_once("y[%ldx%ld] is larger than %ldx%ld\n", y.Nx(), y.Ny(), ny, ncolvec);
 		}
-		if(!x.mdesc) DO(cusparseCreateDnMat(&x.mdesc, nx, ncolvec, nx,(void *)x(), CUDA_R, CUSPARSE_ORDER_COL));
-		if(!y.mdesc) DO(cusparseCreateDnMat(&y.mdesc, ny, ncolvec, ny,(void *)y(), CUDA_R, CUSPARSE_ORDER_COL));
+	}
+#if CUDA_VERSION >= 10000
+	const cusparseOperation_t opr=CUSPARSE_OPERATION_NON_TRANSPOSE;
+	size_t bsize;
+	if(ncolvec==1){
+		//Descriptors of the vectors are made for each product: cheap, and not shared between threads.
+		cusparseDnVecDescr_t xdesc=NULL, ydesc=NULL;
+		DO(cusparseCreateDnVec(&xdesc, nx, (void*)x(), CUDA_R));
+		DO(cusparseCreateDnVec(&ydesc, ny, (void*)y(), CUDA_R));
+#if CUDA_VERSION > 11010 
+		cusparseSpMVAlg_t alg=CUSPARSE_SPMV_CSR_ALG2;//deterministic
+#else
+		cusparseSpMVAlg_t alg=CUSPARSE_CSRMV_ALG2;
+#endif
+		//The work buffer is the stream's (stream_t::sparse_buffer()), shared by the matrices multiplied in it.
+		DO(status=cusparseSpMV_bufferSize(stream.sparse(), opr, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, &bsize));
+		DO(status=cusparseSpMV(stream.sparse(), opr, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, stream.sparse_buffer(bsize)));
+		DO(cusparseDestroyDnVec(xdesc));
+		DO(cusparseDestroyDnVec(ydesc));
+	} else{
+		cusparseDnMatDescr_t xdesc=NULL, ydesc=NULL;
+		DO(cusparseCreateDnMat(&xdesc, nx, ncolvec, nx, (void*)x(), CUDA_R, CUSPARSE_ORDER_COL));
+		DO(cusparseCreateDnMat(&ydesc, ny, ncolvec, ny, (void*)y(), CUDA_R, CUSPARSE_ORDER_COL));
 		cusparseOperation_t opB=CUSPARSE_OPERATION_NON_TRANSPOSE;
 #if CUDA_VERSION > 11010
-		cusparseSpMMAlg_t alg=CUSPARSE_SPMM_ALG_DEFAULT;
+		cusparseSpMMAlg_t alg=CUSPARSE_SPMM_CSR_ALG3;//deterministic
 #else
 		cusparseSpMMAlg_t alg=CUSPARSE_MM_ALG_DEFAULT;
 #endif
-		if(x.Ny()>A.ref->nbspmm){
-			DO(status=cusparseSpMM_bufferSize(stream.sparse(), opr, opB, &alpha,  A.ref->desc, x.mdesc, &one, y.mdesc, CUDA_R, alg, &bsize));
-			if(A.ref->nbspmm) DO(cudaFree(A.ref->bspmm));
-			DO(cudaMalloc(&A.ref->bspmm, bsize));
-			info("A(%p).nbspmm was increased from %ld to %ld\n", &A, A.ref->nbspmm, x.Ny());
-			A.ref->nbspmm=x.Ny();
-		}
-#if CUDA_VERSION >= 12040
-		//DO(status=cusparseSpMM_preprocess(stream.sparse(), opr, opB, &alpha, A.ref->desc, x.mdesc, &one, y.mdesc, CUDA_R, alg, A.bspmm));
-#endif
-		DO(status=cusparseSpMM(stream.sparse(), opr, opB, &alpha, A.ref->desc, x.mdesc, &one, y.mdesc, CUDA_R, alg, A.ref->bspmm));
+		DO(status=cusparseSpMM_bufferSize(stream.sparse(), opr, opB, &alpha,  ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, &bsize));
+		DO(status=cusparseSpMM(stream.sparse(), opr, opB, &alpha, ref->desc[ia], xdesc, &one, ydesc, CUDA_R, alg, stream.sparse_buffer(bsize)));
+		DO(cusparseDestroyDnMat(xdesc));
+		DO(cusparseDestroyDnMat(ydesc));
 	}
-#else		
+#else
+	//CSR of op(A) without transpose
+	const Real* px=istrans?ref->x:ref->xt;
+	const Spint* pp=istrans?ref->p:ref->pt;
+	const Spint* pi=istrans?ref->i:ref->it;
 	if(ncolvec==1){
-		DO(status=CUSP(csrmv)(stream.sparse(), opr,
-			nrow, ncol, A.Nzmax(), &alpha, spdesc,
-			A.Px(), A.Pp(), A.Pi(), x, &one, y));
-
+		DO(status=CUSP(csrmv)(stream.sparse(), CUSPARSE_OPERATION_NON_TRANSPOSE,
+			ny, nx, ref->nzmax, &alpha, spdesc, px, pp, pi, x, &one, y));
 	} else{
-		int nleadx=istrans?nrow:ncol;
-		int nleady=istrans?ncol:nrow;
-		DO(status=CUSP(csrmm)(stream.sparse(), opr,
-			nrow, ncolvec, ncol, A.Nzmax(), &alpha, spdesc,
-			A.Px(), A.Pp(), A.Pi(), x, nleadx, &one, y, nleady));
+		DO(status=CUSP(csrmm)(stream.sparse(), CUSPARSE_OPERATION_NON_TRANSPOSE,
+			ny, ncolvec, nx, ref->nzmax, &alpha, spdesc, px, pp, pi, x, nx, &one, y, ny));
 	}
 #endif
 	if(status!=0){
@@ -202,6 +164,39 @@ cusparseSpMM(cusparseHandle_t     handle,
 	}
 }
 
+/**
+   y+=alpha*A*x for a vector x, with the CSR of A (SP_CSR), one thread per row.
+*/
+__global__ static void cuspmv_csr_do(Real* restrict y, const Spint* restrict pt, const Spint* restrict it,
+	const Real* restrict xt, const Real* restrict x, Real alpha, long nrow){
+	for(long i=tid_x()+bid_x()*bdim_x(); i<nrow; i+=bdim_x()*gdim_x()){
+		Real sum=0;
+		for(Spint k=pt[i]; k<pt[i+1]; k++){
+			sum+=xt[k]*x[it[k]];
+		}
+		y[i]+=alpha*sum;
+	}
+}
+/**
+   Sparse matrix vector multiplication y+=alpha*A*x with a simple kernel, one
+   thread per row of the CSR of A (SP_CSR), without cusparse. Deterministic.
+   Faster than cuspmul() for matrices with few nonzeros per row.
+
+   @param[in,out] y Output vector, accumulated into.
+   @param[in] A Sparse matrix. It must store the CSR (SP_CSR).
+   @param[in] x Input vector.
+   @param[in] alpha Scaling factor of the product.
+   @param[in] stream CUDA stream.
+*/
+void cuspmv_csr(curmat &y, const cusp &A, const curmat &x, Real alpha, cudaStream_t stream){
+	if(!(A.Type()&SP_CSR)){
+		error("A does not store the CSR. Create it with SP_CSR.\n");
+	}
+	if(y.N()<A.Nx()||x.N()<A.Ny()){
+		error("Data overflow: (%ld)=(%ld,%ld)x(%ld)\n", y.N(), A.Nx(), A.Ny(), x.N());
+	}
+	cuspmv_csr_do<<<DIM(A.Nx(), 256), 0, stream>>>(y(), A.Ppt(), A.Pit(), A.Pxt(), x(), alpha, A.Nx());
+}
 /**
    Template specialization of cublas dgmm for float: C=A*diag(x) (mode is
    CUBLAS_SIDE_RIGHT) or C=diag(x)*A (mode is CUBLAS_SIDE_LEFT).

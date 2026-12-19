@@ -47,7 +47,7 @@ static void rand_reproducible(void **state){
 	}
 	//Reseeding restarts the sequence (test_number in the old test).
 	seed_rand(&a, 1);
-	real first=randn(&a);
+	double first=randn(&a);
 	seed_rand(&a, 1);
 	assert_true(first==randn(&a));
 	//Seed a new stream with an integer drawn from another one.

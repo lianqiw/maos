@@ -17,17 +17,14 @@
 */
 /*
   Unit tests for assorted matrix operations and the control related routines in
-  lib/. Ported from test_mat.c, where main() exited in the first call
+  aos/. Ported from test_mat.c, where main() exited in the first call
   (test_servo) so that none of the other tests ever ran, and most of them read
   or wrote files. All inputs are now synthesized in memory.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 
-#if CPU_SINGLE
-#define TOL 1e-4
-#else
-#define TOL 1e-10
-#endif
+#define TOL (1000*TEPS)
 /*Assert that A is (close to) the identity matrix.*/
 static void assert_identity(const dmat *A, real tol){
 	assert_non_null(A);
@@ -134,7 +131,7 @@ static void matops_cellpinv(void **state){
 	for(int iy=0; iy<nwfs; iy++){
 		for(int ix=0; ix<nwfs; ix++){
 			if(ix!=iy){
-				assert_true(!P(PTT, ix, iy)||dmaxabs(P(PTT, ix, iy))==0);
+				assert_true(!P(PTT, ix, iy)||dabsmax(P(PTT, ix, iy))==0);
 				continue;
 			}
 			dmat *ptt=dpinv(P(TT, ix, ix), P(saneai, ix, ix));
@@ -216,14 +213,14 @@ static void matops_cellreduce(void **state){
 	dcellfree(A); dcellfree(B); dcellfree(C); dcellfree(D); dfree(full);
 }
 
-/** dcellnew3/dcellnew_file/dnew_file allocate zeroed, contiguous blocks of the requested shapes without files when the name starts with '-' (test_save, test_async). */
+/** dcellnew_dims/dcellnew_file/dnew_file allocate zeroed, contiguous blocks of the requested shapes without files when the name starts with '-' (test_save, test_async). */
 static void matops_cellnew(void **state){
 	(void)state;
 	rand_t rstat;
 	seed_rand(&rstat, 1);
 	long nnx[6]={2, 3, 4, 5, 6, 0};
 	long nny[6]={3, 4, 2, 5, 6, 3};
-	dcell *b=dcellnew3(2, 3, nnx, nny);
+	dcell *b=dcellnew_dims(2, 3, nnx, nny);
 	assert_int_equal(NX(b), 2);
 	assert_int_equal(NY(b), 3);
 	assert_non_null(b->m);
@@ -334,9 +331,9 @@ static void matops_spline(void **state){
 	dmat *zq=dspline(x, yq, xe);
 	for(long i=0; i<PN(xe); i++){
 		real xv=P(xe, i);
-		assert_float_equal(P(zl, i), 3*xv-2, 1e-10);
+		assert_float_equal(P(zl, i), 3*xv-2, 100*TEPS);
 		if(xv>=1.5&&xv<=10.0){
-			assert_float_equal(P(zq, i), xv*xv-xv, 1e-10);
+			assert_float_equal(P(zq, i), xv*xv-xv, 100*TEPS);
 		}
 	}
 	dfree(x); dfree(y); dfree(x2); dfree(coeff); dfree(y2); dfree(y3); dfree(yn); dfree(xy); dfree(y4);
@@ -372,7 +369,7 @@ static void matops_bspline(void **state){
 		}
 	}
 	dmat *zg=dbspline_eval(coeff, x, y, xg, yg);
-	assert_dmat_near(zg, z, 1e-10);
+	assert_dmat_near(zg, z, 100*TEPS);
 	//Fine grid within the domain (old test used 11x oversampling with extrapolation).
 	const long nxnew=nx*5, nynew=ny*5;
 	dmat *xnew=dnew(nxnew, nynew);
@@ -389,7 +386,7 @@ static void matops_bspline(void **state){
 		real xv=P(xnew, i), yv=P(ynew, i);
 		real fx=(xv-10)/2, fy=(yv-10)/1.2;//grid index units
 		assert_float_equal(P(z22, i), sin(fx*M_PI/14.2)*sin(fy*M_PI/12.3), 1e-2);
-		assert_float_equal(P(zbb, i), 1+0.5*xv-0.3*yv+0.01*xv*yv, 1e-9);
+		assert_float_equal(P(zbb, i), 1+0.5*xv-0.3*yv+0.01*xv*yv, 100*TEPS);
 	}
 	dfree(x); dfree(y); dfree(z); dfree(zb); dfree(xg); dfree(yg); dfree(zg);
 	dfree(xnew); dfree(ynew); dfree(z22); dfree(zbb);
@@ -424,10 +421,10 @@ static void matops_svd(void **state){
 	dsvd_pow(Ai, -1);
 	dmat *I1=NULL;
 	dmm(&I1, 0, A, Ai, "nn", 1);
-	assert_identity(I1, 1e-8);
+	assert_identity(I1, 1000*TEPS);
 	//inverting twice (the old test called dsvd_pow twice on a matrix read from "SVD")
 	dsvd_pow(Ai, -1);
-	assert_dmat_near(Ai, A, 1e-8);
+	assert_dmat_near(Ai, A, P(S, 0)/P(S, n-1)*TEPS*dabsmax(A));//the error grows with the condition number
 	//sparse input converted to dense, as in the old test.
 	dsp *As=d2sp(A, 0);
 	dmat *Af=NULL;
@@ -441,7 +438,7 @@ static void matops_svd(void **state){
 	dsvd_pow(R, 0.5);
 	dmat *R2=NULL;
 	dmm(&R2, 0, R, R, "nn", 1);
-	assert_dmat_near(R2, SPD, 1e-8);
+	assert_dmat_near(R2, SPD, 1000*TEPS);
 	//pseudo inverse of a rank deficient symmetric matrix: truncated eigenvalues
 	dmat *V=dnew(n, 2);
 	drandn(V, 1, &rstat);
@@ -452,8 +449,8 @@ static void matops_svd(void **state){
 	dmat *T1=NULL, *T2=NULL;
 	dmm3(&T1, 0, L, Li, L, "nnn", 1);
 	dmm3(&T2, 0, Li, L, Li, "nnn", 1);
-	assert_dmat_near(T1, L, 1e-8);
-	assert_dmat_near(T2, Li, 1e-8);
+	assert_dmat_near(T1, L, 1000*TEPS);
+	assert_dmat_near(T2, Li, 1000*TEPS);
 	//empty input is a no-op
 	dmat *E=dnew(0, 0);
 	dsvd_pow(E, -1);
@@ -476,7 +473,7 @@ static void matops_csvd(void **state){
 	cmm(&I1, 0, A, Ai, "nn", 1);
 	for(long iy=0; iy<n; iy++){
 		for(long ix=0; ix<n; ix++){
-			assert_float_equal(cabs(P(I1, ix, iy)-(ix==iy?1.:0.)), 0, 1e-8);
+			assert_float_equal(cabs(P(I1, ix, iy)-(ix==iy?1.:0.)), 0, 100*TEPS);
 		}
 	}
 	cmat *U=NULL, *VT=NULL;
@@ -507,7 +504,7 @@ static void matops_psd1d(void **state){
 	dmat *psd=psd1d(tmp, 1);
 	assert_int_equal(NX(psd), n/2+1);
 	assert_int_equal(NY(psd), 1);
-	assert_float_equal(dsum(psd), dsumsq(tmp)/n, 1e-12);
+	assert_float_equal(dsum(psd), dsumsq(tmp)/n, 100*TEPS);
 	//pure tone at bin 5
 	for(int i=0; i<n; i++){
 		P(tmp, i)=sin(2*M_PI*5*i/n);
@@ -515,7 +512,7 @@ static void matops_psd1d(void **state){
 	dfree(psd);
 	psd=psd1d(tmp, 1);
 	for(long i=0; i<NX(psd); i++){
-		assert_float_equal(P(psd, i), i==5?0.5:0, 1e-12);
+		assert_float_equal(P(psd, i), i==5?0.5:0, 100*TEPS);
 	}
 	//overlapping segments: average of the mean squares of each segment
 	dfree(psd);
@@ -528,7 +525,7 @@ static void matops_psd1d(void **state){
 	}
 	ms/=2*lseg2*nseg;
 	assert_int_equal(NX(psd), lseg2+1);
-	assert_float_equal(dsum(psd), ms, 1e-12);
+	assert_float_equal(dsum(psd), ms, 100*TEPS);
 	//row vector input is the same as column vector
 	dmat *row=dtrans(tmp);
 	dmat *psd2=psd1d(row, nseg);
@@ -538,8 +535,8 @@ static void matops_psd1d(void **state){
 	dmat *psdt=psd1dt(tmp, 1, dt);
 	assert_int_equal(NY(psdt), 2);
 	const real df=1./(n*dt);
-	assert_float_equal(P(psdt, 5, 0), 5*df, 1e-12);
-	assert_float_equal(P(psdt, 5, 1), 0.5/df, 1e-10);
+	assert_float_equal(P(psdt, 5, 0), 5*df, 100*TEPS);
+	assert_float_equal(P(psdt, 5, 1), 0.5/df, 100*TEPS);
 	dfree(tmp); dfree(psd); dfree(row); dfree(psd2); dfree(psdt);
 }
 
@@ -561,7 +558,7 @@ static void matops_sho(void **state){
 	assert_true(P(y, 0, 0)<0.01);
 	assert_float_equal(P(y, n-1, 0), 1, 1e-4);
 	assert_true(dmax(y)<=2*1.01);//overshoot is ~0.15% for zeta=0.9
-	for(long i=0; i<n; i++) assert_float_equal(P(y, i, 1), 2*P(y, i, 0), 1e-12);
+	for(long i=0; i<n; i++) assert_float_equal(P(y, i, 1), 2*P(y, i, 0), 100*TEPS);
 	real amp=0;
 	for(long i=n/2; i<n; i++) amp=fmax(amp, fabs(P(y, i, 2)));
 	assert_true(amp<0.02);//|H|~1/r^2=0.01
@@ -585,7 +582,7 @@ static void matops_sho(void **state){
 	//zero input gives zero output
 	dmat *x0=dnew(10, 1);
 	dmat *y0=sho_filter(x0, dt, f0, zeta, 0);
-	assert_float_equal(dmaxabs(y0), 0, 0);
+	assert_float_equal(dabsmax(y0), 0, 0);
 	dfree(x); dfree(y); dfree(x2); dfree(y2); dfree(x3); dfree(y3); dfree(x0); dfree(y0);
 }
 
@@ -671,10 +668,10 @@ static void matops_expm(void **state){
 	P(G, 0, 1)=-1; P(G, 1, 0)=1;
 	const real t=2.3;
 	dexpm(&B, 0, G, t);
-	assert_float_equal(P(B, 0, 0), cos(t), 1e-9);
-	assert_float_equal(P(B, 0, 1), -sin(t), 1e-9);
-	assert_float_equal(P(B, 1, 0), sin(t), 1e-9);
-	assert_float_equal(P(B, 1, 1), cos(t), 1e-9);
+	assert_float_equal(P(B, 0, 0), cos(t), 100*TEPS);
+	assert_float_equal(P(B, 0, 1), -sin(t), 100*TEPS);
+	assert_float_equal(P(B, 1, 0), sin(t), 100*TEPS);
+	assert_float_equal(P(B, 1, 1), cos(t), 100*TEPS);
 	//random: exp(A)*exp(-A)=I
 	rand_t rstat;
 	seed_rand(&rstat, 1);
@@ -684,27 +681,99 @@ static void matops_expm(void **state){
 	dexpm(&E1, 0, A, 1);
 	dexpm(&E2, 0, A, -1);
 	dmm(&EE, 0, E1, E2, "nn", 1);
-	assert_identity(EE, 1e-9);
+	assert_identity(EE, 1000*TEPS);
 	//accumulation out=2*out+exp(A)
 	dmat *E3=ddup(E1);
 	dexpm(&E3, 2, A, 1);
 	dscale(E1, 3);
-	assert_dmat_near(E3, E1, 1e-9*dmaxabs(E1));
+	assert_dmat_near(E3, E1, 1e-9*dabsmax(E1));
+	//large matrix with small elements: exp(c*J)=I+(exp(c*n)-1)/n*J for J=ones(n,n). Needs scaling by the
+	//full (Frobenius) norm, not by absmax.
+	{
+		const int n=100;
+		const real c=0.2;
+		dmat *J=dnew(n, n);
+		dset(J, c);
+		dmat *EJ=NULL;
+		dexpm(&EJ, 0, J, 1);
+		const real off=(exp(c*n)-1)/n;
+		const real rtol=(sizeof(real)==sizeof(float)?1e-3:1e-9)*off;//the rounding of the 100x100 products grows with the squarings
+		assert_float_equal(P(EJ, 0, 1), off, rtol);
+		assert_float_equal(P(EJ, 3, 3), 1+off, rtol);
+		dfree(J); dfree(EJ);
+	}
 	dfree(B); dfree(Z); dfree(D); dfree(N); dfree(G); dfree(A); dfree(E1); dfree(E2); dfree(EE); dfree(E3);
 }
 
-/** reccati converges to the solution of the discrete algebraic Riccati equation (the disabled test_reccati with synthesized input). */
-static void matops_reccati(void **state){
+/** spnew zeros the column pointers, cmulsp and cspmm with conjugation ('N') match dense products,
+    spinvbdiag inverts a block diagonal matrix, and blend with overlap 1 has no NaN. */
+static void matops_spfix(void **state){
+	(void)state;
+	dsp *S=dspnew(3, 4, 5);
+	for(long i=0; i<=4; i++) assert_int_equal(S->pp[i], 0);
+	dspfree(S);
+	//dense reference
+	cmat *Ad=cnew(4, 3);
+	cmat *x=cnew(2, 3);
+	for(long i=0; i<PN(Ad); i++){
+		if(i%3) P(Ad, i)=COMPLEX(i+1, 0.5*i-1);
+	}
+	for(long i=0; i<PN(x); i++) P(x, i)=COMPLEX(0.3*i, 1-i);
+	csp *A=c2sp(Ad, 0);
+	//y=x*A^H
+	cmat *y=NULL, *yr=NULL;
+	cmulsp(&y, x, A, "nc", 1);
+	cmm(&yr, 0, x, Ad, "nc", 1);
+	assert_int_equal(NX(y), 2);
+	assert_int_equal(NY(y), 4);
+	for(long i=0; i<PN(y); i++){
+		assert_float_equal(creal(P(y, i)), creal(P(yr, i)), TOL);
+		assert_float_equal(cimag(P(y, i)), cimag(P(yr, i)), TOL);
+	}
+	//y=conj(A)*v with a vector v
+	cmat *v=cnew(3, 1);
+	for(long i=0; i<3; i++) P(v, i)=COMPLEX(i+1, -0.5*i);
+	cmat *yv=NULL;
+	cspmm(&yv, A, v, "Nn", 1);
+	for(long ix=0; ix<4; ix++){
+		dcomplex ref=0;
+		for(long iy=0; iy<3; iy++) ref+=conj(P(Ad, ix, iy))*P(v, iy);
+		assert_float_equal(creal(P(yv, ix)), creal(ref), TOL);
+		assert_float_equal(cimag(P(yv, ix)), cimag(ref), TOL);
+	}
+	cfree(Ad); cfree(x); cspfree(A); cfree(y); cfree(yr); cfree(v); cfree(yv);
+	//block diagonal inverse
+	dmat *Bd=dnew(4, 4);
+	P(Bd, 0, 0)=2; P(Bd, 1, 1)=3; P(Bd, 0, 1)=P(Bd, 1, 0)=1;
+	P(Bd, 2, 2)=4; P(Bd, 3, 3)=5; P(Bd, 2, 3)=P(Bd, 3, 2)=2;
+	dsp *Bs=d2sp(Bd, 0);
+	dsp *Bi=dspinvbdiag(Bs, 2);
+	dmat *Bid=NULL, *BI=NULL;
+	dspfull(&Bid, Bi, 'n', 1);
+	dmm(&BI, 0, Bd, Bid, "nn", 1);
+	assert_identity(BI, TOL);
+	dfree(Bd); dspfree(Bs); dspfree(Bi); dfree(Bid); dfree(BI);
+	//blend with overlap of 1 replaces the center
+	dmat *O=dnew(6, 6), *Bb=dnew(4, 4);
+	dset(Bb, 2);
+	dblend(O, Bb, 1);
+	assert_false(dhasnan(O));
+	assert_float_equal(P(O, 1, 1), 2, 0);
+	assert_float_equal(P(O, 0, 0), 0, 0);
+	dfree(O); dfree(Bb);
+}
+/** riccati converges to the solution of the discrete algebraic Riccati equation (the disabled test_reccati with synthesized input). */
+static void matops_riccati(void **state){
 	(void)state;
 	//scalar case a=0.9, q=r=c=1: P=a^2*P*r/(P+r)+q reduces to P^2-0.81P-1=0
 	dmat *A=dnew(1, 1), *Q=dnew(1, 1), *C=dnew(1, 1), *Rn=dnew(1, 1);
 	P(A, 0)=0.9; P(Q, 0)=1; P(C, 0)=1; P(Rn, 0)=1;
 	dmat *K=NULL, *Pi=NULL;
-	real diff=reccati(&K, &Pi, A, Q, C, Rn);
+	real diff=riccati(&K, &Pi, A, Q, C, Rn);
 	assert_true(diff<1e-10);
 	const real Pexp=(0.81+sqrt(0.81*0.81+4))/2;
-	assert_float_equal(P(Pi, 0), Pexp, 1e-9);
-	assert_float_equal(P(K, 0), Pexp/(Pexp+1), 1e-9);
+	assert_float_equal(P(Pi, 0), Pexp, 100*TEPS);
+	assert_float_equal(P(K, 0), Pexp/(Pexp+1), 100*TEPS);
 	dfree(A); dfree(Q); dfree(C); dfree(Rn); dfree(K); dfree(Pi);
 	//matrix case: check the DARE residual P=APA'-APC'(CPC'+R)^-1CPA'+Q
 	A=dnew(2, 2);
@@ -712,7 +781,7 @@ static void matops_reccati(void **state){
 	Q=dnew(2, 2); P(Q, 0, 0)=1; P(Q, 1, 1)=0.5; P(Q, 0, 1)=P(Q, 1, 0)=0.1;
 	C=dnew(1, 2); P(C, 0, 0)=1; P(C, 0, 1)=0.5;
 	Rn=dnew(1, 1); P(Rn, 0)=0.3;
-	diff=reccati(&K, &Pi, A, Q, C, Rn);
+	diff=riccati(&K, &Pi, A, Q, C, Rn);
 	assert_true(diff<1e-10);
 	dmat *APAt=NULL, *APCt=NULL, *S=NULL, *res=NULL, *tmp=NULL;
 	dmm3(&APAt, 0, A, Pi, A, "nnt", 1);
@@ -724,14 +793,14 @@ static void matops_reccati(void **state){
 	dmm(&tmp, 0, APCt, S, "nn", 1);
 	dmm(&res, 1, tmp, APCt, "nt", -1);
 	dadd(&res, 1, Q, 1);
-	assert_dmat_near(res, Pi, 1e-9);
+	assert_dmat_near(res, Pi, 100*TEPS);
 	//Pi is symmetric positive definite
-	assert_float_equal(P(Pi, 0, 1), P(Pi, 1, 0), 1e-9);
+	assert_float_equal(P(Pi, 0, 1), P(Pi, 1, 0), 100*TEPS);
 	assert_true(P(Pi, 0, 0)>0&&P(Pi, 0, 0)*P(Pi, 1, 1)-P(Pi, 0, 1)*P(Pi, 1, 0)>0);
 	//Kinf=P*C'*(CPC'+R)^-1
 	dmat *Kref=NULL;
 	dmm3(&Kref, 0, Pi, C, S, "ntn", 1);
-	assert_dmat_near(K, Kref, 1e-9);
+	assert_dmat_near(K, Kref, 100*TEPS);
 	dfree(A); dfree(Q); dfree(C); dfree(Rn); dfree(K); dfree(Pi);
 	dfree(APAt); dfree(APCt); dfree(S); dfree(res); dfree(tmp); dfree(Kref);
 }
@@ -749,7 +818,7 @@ static dmat *sde_coeff(real f0, real zeta, real sigma){
 static dmat *sde_psd_table(const dmat *coeff, real df, real fmax){
 	long nf=(long)round(fmax/df);
 	dmat *f=dlinspace(df, df, nf);
-	dmat *psd=sde_psd2(f, coeff);
+	dmat *psd=sde_psd_mat(f, coeff);
 	dmat *out=dnew(nf, 2);
 	for(long i=0; i<nf; i++){
 		P(out, i, 0)=P(f, i);
@@ -759,7 +828,7 @@ static dmat *sde_psd_table(const dmat *coeff, real df, real fmax){
 	return out;
 }
 
-/** sde_fit recovers the coefficients of a PSD generated by sde_psd2 from a perturbed initial guess (test_sde with synthesized PSD). */
+/** sde_fit recovers the coefficients of a PSD generated by sde_psd_mat from a perturbed initial guess (test_sde with synthesized PSD). */
 static void matops_sde_fit(void **state){
 	(void)state;
 	dmat *coeff0=sde_coeff(10, 0.3, 1);
@@ -776,7 +845,7 @@ static void matops_sde_fit(void **state){
 	dfree(coeff0); dfree(psd); dfree(coeff);
 }
 
-/** sde_kalman builds a consistent filter (state propagation is expm(Ac*dt), covariance is SPD) and kalman_test reduces the residual of a synthesized time series (test_kalman). */
+/** kalman_new builds a consistent filter (state propagation is expm(Ac*dt), covariance is SPD) and kalman_test reduces the residual of a synthesized time series (test_kalman). */
 static void matops_kalman(void **state){
 	(void)state;
 	const real dthi=1./800;
@@ -789,7 +858,7 @@ static void matops_kalman(void **state){
 	dcell *Cnn=dcellnew(1, 1);
 	P(Cnn, 0)=dnew(2, 2);
 	daddI(P(Cnn, 0), 1e-9);//measurement noise well below the signal
-	kalman_t *k=sde_kalman(coeff, dthi, dtrat_wfs, NULL, Gwfs, Cnn, NULL);
+	kalman_t *k=kalman_new(coeff, dthi, dtrat_wfs, NULL, Gwfs, Cnn, NULL);
 	assert_non_null(k);
 	assert_int_equal(PN(k->dtrats), 1);
 	assert_int_equal(P(k->dtrats, 0), 1);
@@ -798,8 +867,8 @@ static void matops_kalman(void **state){
 	P(Ac, 0, 0)=-P(coeff, 0); P(Ac, 0, 1)=-P(coeff, 1); P(Ac, 1, 0)=1;
 	dmat *AdM=NULL;
 	dexpm(&AdM, 0, Ac, dthi);
-	assert_dmat_near(k->AdM, AdM, 1e-10);
-	assert_dmat_near(P(k->Ad, 0), AdM, 1e-10);
+	assert_dmat_near(k->AdM, AdM, 100*TEPS);
+	assert_dmat_near(P(k->Ad, 0), AdM, 100*TEPS);
 	assert_int_equal(NX(P(k->P, 0)), 1);
 	assert_true(P(P(k->P, 0), 0)>0);
 	assert_int_equal(NX(P(k->M, 0)), 2);//nstate
@@ -807,8 +876,8 @@ static void matops_kalman(void **state){
 	assert_int_equal(NX(P(k->Cd, 0)), 2);
 	//least squares reconstructor of [1;1] with equal noise is [0.5 0.5]
 	dmat *Rlsq=dcell2m(P(k->Rlsq, 0));
-	assert_float_equal(P(Rlsq, 0), 0.5, 1e-10);
-	assert_float_equal(P(Rlsq, 1), 0.5, 1e-10);
+	assert_float_equal(P(Rlsq, 0), 0.5, 100*TEPS);
+	assert_float_equal(P(Rlsq, 1), 0.5, 100*TEPS);
 	//time series following the SDE PSD
 	dmat *psd=sde_psd_table(coeff, 0.05, 400);
 	rand_t rstat;
@@ -846,7 +915,7 @@ static void matops_kalman(void **state){
 		P(Cnn2, i)=dnew(1, 1);
 		daddI(P(Cnn2, i), 1e-9);
 	}
-	k=sde_kalman(coeff2, dthi, dtrat2, mdirect, Gwfs2, Cnn2, NULL);
+	k=kalman_new(coeff2, dthi, dtrat2, mdirect, Gwfs2, Cnn2, NULL);
 	assert_non_null(k);
 	assert_int_equal(PN(k->dtrats), 2);
 	assert_int_equal(P(k->dtrats, 1), 4);
@@ -916,7 +985,8 @@ UNITTEST_MAIN(
 	cmocka_unit_test(matops_sho),
 	cmocka_unit_test(matops_cellmm),
 	cmocka_unit_test(matops_expm),
-	cmocka_unit_test(matops_reccati),
+	cmocka_unit_test(matops_spfix),
+	cmocka_unit_test(matops_riccati),
 	cmocka_unit_test(matops_sde_fit),
 	cmocka_unit_test(matops_kalman),
 	cmocka_unit_test(matops_servo)

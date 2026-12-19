@@ -1,11 +1,74 @@
-When multiply sparse with many columns of vectors, it is good to transpose the vector before multiply to have better memory performance. Same applies to CBS solve.
+A list of TODOs (reviewed 2026-12-11)
 
-A list of TODOs
-*) Do a zernike decomposition of atmosphere, corrected atmosphere, DM commands, etc Test the generated atmosphere
-*) Look into sub harmornic method to create enough tip/tilt. (Generate tip/tilt and low order screens with coarse sampling but large scale. Then add the correction to the generated atmosphere.)
-*) Write a Fresnel propagator to study near field effects.
-*) Instead of using independent routine drawdaemon, consider using plugin like library like matlab. dynamically load the library if need to draw plots.
-*) Implement split tomography for single conjugate mode?
+Features
+*) Save plots to files (e.g., PNG, PDF, SVG) without a monitor or drawdaemon connected: render with
+   the cairo drawing code of drawdaemon as a library, loaded (dlopen) only when plots are requested,
+   instead of only sending them to a drawdaemon (aos/draw.c). Also save the plots of a figure over
+   the simulation steps as an animation (e.g., GIF, or MP4 with ffmpeg), e.g., of the residual OPD
+   or the PSF.
+*) Optical differentiation WFS (ODWFS), like the one of SIGHT at the Palomar 200-inch (P-200).
+*) Zernike WFS.
+*) NCPA calibration by phase diversity.
+*) NCPA calibration by image sharpening.
+*) NCPA calibration by Fast & Furious (focal plane wavefront sensing from the science images
+   and the DM commands).
+*) Subharmonics for the FFT turbulence screens: add tip/tilt and low order modes from a coarse,
+   large screen, as a periodic screen smaller than the outer scale lacks low order power
+   (test/cmocka_fractal.c notes it).
+*) Test the Zernike variance of the generated turbulence (test/cmocka_atm.c tests the per-pixel
+   variance and the PSD; evaluation already decomposes into Zernike modes with evl.rmax).
+*) Segment control: the physical optics interaction matrix (recon.segment_phy) is linearized at
+   the operating point; recon.segment_clip is still needed in the rotated Keck case (without it,
+   21 -> 31 nm), as the response far from the operating point (large steps) is nonlinear and
+   ambiguous modulo the wavelength. The matrix does not include the turbulence blur nor the
+   CoG gain scaling (gradscale), and is not rebuilt as the sodium profile (ETF) evolves.
+*) Rayleigh LGS, and mixed sodium and Rayleigh LGS (aos/rayleigh.c only computes the Rayleigh
+   backscatter as background). Plan considered (2026-12-13), not done because of its downsides:
+   - powfs.gstype: 0 NGS, 1 sodium LGS, 2 Rayleigh LGS (default -1: 1 if hs is finite, else 0),
+     to replace the isfinite(hs) tests that mean "has a laser" and the htel rule for sodium.
+   - llt.*, a new rllt.* (Rayleigh: hardware keys as llt plus gate depth dhs, nhs, scale height),
+     and pywfs.* become global groups, always read, with defaults in llt_CL.conf, rllt_CL.conf,
+     pywfs.conf included by default.conf; powfs.fnllt, powfs.pywfs, and the per type loading
+     with prefix (open_config_prefix() with an index, powfs_file_key()) are removed. ox/oy stay
+     in llt (1 or the number of WFS of that kind). Keys of other groups in a powfs.new block are
+     an error. The Rayleigh ETF comes from a generated gated profile through mketf().
+   - Old keys renamed by wildcards in changes.conf (powfs*.llt.* => llt.*, powfs*.pywfs.* =>
+     pywfs.*; * only as an optional index after the first name and as a final .*), one warning
+     per pattern; the same key from two indices with different values is an error. Old
+     powfs.fnllt/pywfs: a warning if empty or the old default, else an error (use include=).
+   Downsides: all WFS types of a kind share one llt/rllt/pywfs (no system can have, e.g., side
+   and center launch or two modulations); a user key of a group that no WFS uses only warns
+   (was an error); inferring gstype from hs makes a natural source at finite distance sodium
+   unless gstype=0 is set; old configs with fnllt of another file or per type values that
+   differ fail; the wildcard grammar and collision tracking add to readcfg; renamed keys drift
+   to the new names in maos_recent.conf; the unused groups clutter maos_done.yaml and
+   maos_recent.conf; rllt repeats about 12 hardware keys of llt.
 
-Not do do:
-*) Migrate to openmp instead of using hand tuned pthreads in a branch. Test performance. Not good to do pooling.
+Portability
+*) Port the CUDA code to SYCL (AdaptiveCpp) for Apple GPUs (its Metal backend) and other vendors,
+   keeping one source. Proof of concept (2026-12-16, scratch): the fused ray tracing body compiled
+   by nvcc and AdaptiveCpp (generic target) is bit-identical on the RTX 5090 and 92 vs 85 us; a
+   fixed-order reduction gives identical sums on the GPU and the OpenMP host. Plan: macros in
+   cuda/math/common.h so that kernels stay CUDA-like (KERNEL, KARGS/KPASS hidden item parameter,
+   tid_x() etc., SYNC_THREADS(), SHARED_DYN(), LAUNCH(k,grid,block,shm,stream)(args) instead of
+   <<<>>>, 145 launches), the kernel called in a lambda (SYCL kernels cannot call function
+   pointers); kernel parameter tables indexed dynamically must be in device memory (30 times
+   slower captured by value); wrappers for static __shared__ (9), __shfl_down_sync (2), atomics
+   (~35), float2/complex types; FFT by VkFFT behind cuplan_t (cuFFT kept on NVIDIA). Metal has no
+   double: Acc would need float with compensated sums. Start with cuda/math, CUDA results
+   unchanged.
+
+Performance
+*) FFTW_ESTIMATE plans of power of two sizes from 256x256 are 8-15 times slower than measured
+   plans (FFTW_MEASURE), but measured plans make the results depend on the timing of the
+   planning. Maybe measure once into a wisdom file shipped or kept per machine. The wisdom file
+   already kept (~/.aos/cache/fftw_wisdom*) changes the plans chosen with FFTW_ESTIMATE: with an
+   old one, the cropped PSF FFT was 3 times slower than with an empty one.
+*) The cubic ray tracing (prop_grid_*_cubic in aos/accphi.c) does not vectorize across points: the
+   gathers of the 4x4 stencil made it slower than the scalar loop.
+
+Robustness
+*) The signal handler (sys/mem.c) is not async-signal-safe: it runs the cleanup of maos in the
+   thread that receives the signal while the others keep running (an alarm quits after 10 s if
+   it hangs). Block the asynchronous signals (SIGINT, SIGTERM) in the worker threads and let the
+   main loop handle a flag.

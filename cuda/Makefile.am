@@ -1,4 +1,4 @@
-SUBDIRS=math sim recon test
+SUBDIRS=math aos sim recon test
 
 HEADER_LIB=gpu.h
 

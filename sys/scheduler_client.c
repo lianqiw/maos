@@ -83,6 +83,7 @@ char** hosts=0;
 char** hostshort=0;
 static char** hostsaddr=0;
 int nhost=0;
+static int memhost=0;//capacity of hosts, hostshort, hostsaddr
 PNEW(mutex_hosts);
 /**
    Parse and add host info to hosts[] and hostaddr[].
@@ -92,10 +93,9 @@ PNEW(mutex_hosts);
    @param[in] line Contains hostname[=hostaddr:port]. Empty lines and lines starting with # are ignored.
 */
 void parse_host(const char* line){
-	static size_t memhost=0;
 	if(strlen(line)>0 && line[0]!='\n' && line[0]!='#'){
 		LOCK(mutex_hosts);
-		if(memhost<(size_t)(nhost+1)){
+		if(memhost<nhost+1){
 			memhost+=10;
 			hosts=(char**)realloc(hosts, memhost*sizeof(char*));
 			hostshort=(char**)realloc(hostshort, memhost*sizeof(char *));
@@ -126,10 +126,11 @@ void free_hosts(){
 		free(hostsaddr[ihost]);
 		free(hostshort[ihost]);
 	}
-	free(hosts);
-	free(hostsaddr);
-	free(hostshort);
+	free(hosts); hosts=NULL;
+	free(hostsaddr); hostsaddr=NULL;
+	free(hostshort); hostshort=NULL;
 	nhost=0;
+	memhost=0;
 	UNLOCK(mutex_hosts);
 }
 /**
@@ -147,6 +148,10 @@ void init_hosts(){
 	}
 	if(PORT<1000){ //user dependent PORT to avoid conflict
 		PORT=(uint16_t)((uint16_t)(hashlittle(USER, strlen(USER), 0)&0x2FFF)|10000);
+	}
+	const char *envport=getenv("MAOS_SCHEDULER_PORT");
+	if(envport&&envport[0]){//overrides the port, e.g., for a separate scheduler instance (MAOS_SCHEDULER_SOCKET)
+		PORT=(uint16_t)strtol(envport, NULL, 10);
 	}
 
 	snprintf(fn, PATH_MAX, "%s/.aos/hosts", HOME);
@@ -199,6 +204,30 @@ const char *lookup_hostname(const char *hostaddr){
 
    @param[in] junk Unused.
 */
+/**
+   The unix socket of the scheduler on this host: MAOS_SCHEDULER_SOCKET (an
+   absolute path) if set, for a separate scheduler instance (e.g., of a test
+   build), otherwise TEMP/scheduler. The scheduler launched by maos inherits the
+   environment, so it serves the same socket. Its lock file is the same path
+   with .pid appended.
+
+   @param[out] fn The path.
+   @param[in] n Size of fn.
+   @return 1 if MAOS_SCHEDULER_SOCKET sets the path, 0 otherwise.
+*/
+int scheduler_socket_path(char *fn, size_t n){
+	const char *env=getenv("MAOS_SCHEDULER_SOCKET");
+	if(env&&env[0]){
+		if(env[0]!='/'){
+			error("MAOS_SCHEDULER_SOCKET=%s must be an absolute path.\n", env);
+		}
+		snprintf(fn, n, "%s", env);
+		return 1;
+	}else{
+		snprintf(fn, n, "%s/scheduler", TEMP);
+		return 0;
+	}
+}
 static void launch_scheduler_do(void* junk){
 	(void)junk;
 #if defined(__CYGWIN__)
@@ -224,8 +253,12 @@ static void launch_scheduler_do(void* junk){
 */
 static void launch_scheduler(int retry){
 	dbg_time("launch_scheduler\n");
-	/*launch scheduler if it is not already running. */
-	while(single_instance_daemonize(TEMP, "scheduler", scheduler_version,
+	/*launch scheduler if it is not already running. The lock is the socket path with .pid.*/
+	char dir[PATH_MAX];
+	scheduler_socket_path(dir, sizeof(dir));
+	char *base=strrchr(dir, '/');
+	*base='\0';
+	while(single_instance_daemonize(dir[0]?dir:"/", base+1, scheduler_version,
 		launch_scheduler_do, NULL)&&retry>-1){
 		retry--;
 		sleep(1);
@@ -337,9 +370,7 @@ int scheduler_connect_self(int block){
 	char fn[PATH_MAX];
 	int retry=block?100:2;
 	do{
-		if(TEMP[0]=='/'){//Use local connection .
-			snprintf(fn, PATH_MAX, "%s/scheduler", TEMP);
-		}else{//use socket connection
+		if(!scheduler_socket_path(fn, PATH_MAX)&&TEMP[0]!='/'){//no local socket: use the TCP connection
 			snprintf(fn, PATH_MAX, "localhost");
 		}
 		sock=connect_port(fn, PORT, 0, 0);
@@ -359,8 +390,10 @@ int scheduler_connect_self(int block){
 #if! MAOS_DISABLE_SCHEDULER
 /**persistent socket for maos to scheduler connection*/
 static int psock=-1;
+/**serializes the use of psock between the background connection thread and the callers*/
+PNEW(mutex_psock);
 #endif
-#define CATCH_ERR(A) if(psock>=0 && (A)){close(psock); psock=-1;}
+#define CATCH_ERR(A) do{if(psock>=0 && (A)){close(psock); psock=-1;}}while(0)
 /**
    Report the job path (command line) to the scheduler via a persistent
    connection. The path is saved so that it can be resent with path=NULL after
@@ -378,19 +411,18 @@ void scheduler_report_path(const char* path){
 	} else if(!path_save[0]){
 		return;//do nothing
 	}
-
+	LOCK(mutex_psock);
 	if(psock<0){
 		psock=scheduler_connect_self(0);//non-blocking connection
 	}
-	if(psock<0){
-		return;
+	if(psock>=0){
+		int cmd[2];
+		cmd[0]=CMD_PATH;
+		cmd[1]=getpid();
+		CATCH_ERR(stwriteintarr(psock, cmd, 2));
+		CATCH_ERR(stwritestr(psock, path_save));
 	}
-
-	int cmd[2];
-	cmd[0]=CMD_PATH;
-	cmd[1]=getpid();
-	CATCH_ERR(stwriteintarr(psock, cmd, 2));
-	CATCH_ERR(stwritestr(psock, path_save));
+	UNLOCK(mutex_psock);
 #endif	
 }
 
@@ -407,6 +439,7 @@ void scheduler_start(int nthread, int ngpu, int waiting){
 	(void)ngpu;
 	if(waiting) wait_cpu(nthread);
 #else
+	LOCK(mutex_psock);
 	if(psock<0){
 		psock=scheduler_connect_self(waiting?1:0);
 	}
@@ -428,12 +461,34 @@ void scheduler_start(int nthread, int ngpu, int waiting){
 	}else{
 		warning_time("Failed to connect to scheduler\n");
 	}
+	UNLOCK(mutex_psock);
 	if(waiting){
 		wait_cpu(nthread);
 	}
 #endif
 }
 
+/**
+   Called by maos after scheduler_start() when it knows the resources it
+   uses, e.g., the GPUs after their initialization, to correct the count of
+   the scheduler, which frees the rest for other jobs. Sent only if connected
+   (the scheduler counts a repeated CMD_START of a job once).
+
+   @param[in] nthread Number of threads the job uses.
+   @param[in] ngpu Number of GPUs the job uses.
+*/
+void scheduler_update_resource(int nthread, int ngpu){
+#if MAOS_DISABLE_SCHEDULER
+	(void)nthread; (void)ngpu;
+#else
+	LOCK(mutex_psock);
+	if(psock>=0){
+		int cmd[4]={CMD_START, getpid(), nthread, ngpu<<1};
+		CATCH_ERR(stwriteintarr(psock, cmd, 4));
+	}
+	UNLOCK(mutex_psock);
+#endif
+}
 /**
    Called by maos to notify scheduler the completion of a job
 
@@ -443,10 +498,13 @@ void scheduler_finish(int status){
 #if MAOS_DISABLE_SCHEDULER
 	(void)status;
 #else
+	//may be called from the signal handler: do not wait for the lock.
+	const int locked=!TRYLOCK(mutex_psock);
 	if(psock<0){
 		psock=scheduler_connect_self(0);//non-blocking connection
 	}
 	if(psock<0){
+		if(locked) UNLOCK(mutex_psock);
 		return;
 	}
 	socket_send_timeout(psock, 2);
@@ -462,6 +520,7 @@ void scheduler_finish(int status){
 	CATCH_ERR(stwriteintarr(psock, cmd, 2));
 	if(psock>=0) close(psock);
 	psock=-1;
+	if(locked) UNLOCK(mutex_psock);
 #endif	
 }
 #if !MAOS_DISABLE_SCHEDULER
@@ -475,11 +534,19 @@ pthread_t cthread=0;
 static void* scheduler_connect_thread(void *data){
 	(void) data;
 	dbg_time("started.\n");
-	psock=scheduler_connect_self(1);
-	if(psock!=-1){
+	//connect without holding the lock as it blocks.
+	int sock=scheduler_connect_self(1);
+	LOCK(mutex_psock);
+	if(psock<0){
+		psock=sock;
+	}else if(sock>=0){//connected by another caller in the mean time
+		close(sock);
+	}
+	UNLOCK(mutex_psock);
+	if(sock>=0){
 		scheduler_report_path(NULL);
 	}
-	dbg_time("finished with psock=%d.\n", psock);
+	dbg_time("finished with sock=%d.\n", sock);
 	cthread=0;//allow retry by scheduler_report()
 	return NULL;
 }
@@ -494,13 +561,17 @@ void scheduler_report(status_t* status){
 #if MAOS_DISABLE_SCHEDULER
 	(void)status;
 #else
-	if(psock!=-1){
+	LOCK(mutex_psock);
+	const int connected=psock!=-1;
+	if(connected){
 		int cmd[2];
 		cmd[0]=CMD_STATUS;
 		cmd[1]=getpid();
 		CATCH_ERR(stwriteintarr(psock, cmd, 2));
 		CATCH_ERR(stwrite(psock, status, sizeof(status_t)));
-	}else if(!cthread){//launch a thread to connect
+	}
+	UNLOCK(mutex_psock);
+	if(!connected && !cthread){//launch a thread to connect
 		if(!pthread_create(&cthread, NULL, scheduler_connect_thread, NULL)){
 			pthread_detach(cthread);
 		}
@@ -509,19 +580,16 @@ void scheduler_report(status_t* status){
 }
 
 /**
-   Started by maos to listen to the sock which connects to the
-   scheduler for commands. It reuses existing connection.
+   Used by maos to listen to the scheduler for commands (in the thread that also
+   handles the termination signals). It reuses the existing connection, which
+   then carries the commands from the scheduler.
 
-   @param[in] fun Thread function that is called with the socket as its argument.
-   @return The thread, or 0 on failure.
+   @return The socket to read the commands from, or -1 on failure.
 */
-pthread_t scheduler_listen(thread_fun fun){
-	pthread_t ans=0;
-#if MAOS_DISABLE_SCHEDULER
-	(void) fun;
-#else
-	if(!fun) return 0;
-	//int	sock=scheduler_connect_self(0);//enable if do not want to reuse connection
+int scheduler_listen(void){
+	int ans=-1;
+#if !MAOS_DISABLE_SCHEDULER
+	LOCK(mutex_psock);
 	if(psock<0){
 		psock=scheduler_connect_self(0);
 	}
@@ -529,11 +597,13 @@ pthread_t scheduler_listen(thread_fun fun){
 		int cmd[2];
 		cmd[0]=CMD_MAOSSER;
 		cmd[1]=getpid();
-		stwriteintarr(psock, cmd, 2);
-		ans=thread_new(fun, (void *)(long)psock);
+		if(!stwriteintarr(psock, cmd, 2)){
+			ans=psock;
+		}
 	} else{
 		warning_time("Failed to connect to scheduler\n");
 	}
+	UNLOCK(mutex_psock);
 #endif
 	return ans;
 }
@@ -719,13 +789,13 @@ int print_backtrace_symbol(void* const* buffer, int size){
 	if(MAOS_DISABLE_SCHEDULER||is_scheduler||connect_failed){
 		char line[200];
 		if(!call_addr2line(line, sizeof line, cmdstr)){
-			dbg("%s\n", line);
+			logdbg(-3, YELLOW, "%s\n", line);//same level as info3 used by print_mem_debug and error()
 			if(strlen(line)){
 				ans=0;
 			}
 		} else{
 			char *prog=strrchr(cmdstr, '/');
-			dbg("%s\n", prog?(prog+1):cmdstr);
+			logdbg(-3, YELLOW, "%s\n", prog?(prog+1):cmdstr);
 		}
 	} else{
 #if MAOS_DISABLE_SCHEDULER == 0
@@ -746,7 +816,8 @@ int print_backtrace_symbol(void* const* buffer, int size){
 			} else if(streadint(sock, &len) || len<=0 || len>=PATH_MAX || stread(sock, line, len)){
 				dbg("read cmd failed\n");
 			} else{
-				dbg(" %s\n", line);
+				line[len]='\0';
+				logdbg(-3, YELLOW, " %s\n", line);
 				if(strlen(line)){
 					ans=0;
 				}
@@ -775,7 +846,9 @@ void print_backtrace(){
 	size0=1024;
 	void* buffer[size0];
 	size1=backtrace(buffer, size0);
-	print_backtrace_symbol(buffer, size1);
+	if(print_backtrace_symbol(buffer, size1)){//not available (e.g., macOS without addr2line): the symbols of the dynamic symbol table
+		backtrace_symbols_fd(buffer, size1, STDERR_FILENO);
+	}
 	//sync();
 }
 #else

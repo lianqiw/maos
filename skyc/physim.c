@@ -20,7 +20,7 @@
 #include "types.h"
 #include "physim.h"
 /**
-   \file skyc/skysim_utils.c
+   \file skyc/physim.c
    Utilities for skysim.c
 */
 
@@ -140,9 +140,9 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 	const long nstep=aster->nstep?aster->nstep:parms->maos.nstep;//number of simulation steps
 	dmat* mres=dnew(nmod, nstep);//residual mode history
 	dmat* rnefs=parms->skyc.rnefs;//read out noise at each sampling frequency
-	dcell* zgradc=dcellnew3(aster->nwfs, 1, aster->ngrad, 0);//zernike gradient accumulation
-	dcell* gradout=dcellnew3(aster->nwfs, 1, aster->ngrad, 0);
-	dcell *gradslow=dcellnew3(aster->nwfs, 1, aster->ngrad, 0);//for multirate slow rate
+	dcell* zgradc=dcellnew_dims(aster->nwfs, 1, aster->ngrad, 0);//zernike gradient accumulation
+	dcell* gradout=dcellnew_dims(aster->nwfs, 1, aster->ngrad, 0);
+	dcell *gradslow=dcellnew_dims(aster->nwfs, 1, aster->ngrad, 0);//for multirate slow rate
 	dmat* gradsave=0;
 	if(parms->skyc.dbg>1){
 		gradsave=dnew(aster->tsa*2, nstep);
@@ -191,7 +191,6 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 	const long nwvl=parms->maos.nwvl;
 	dcell** psf=0, ** mtche=0, ** ints=0, ** i0s=0;
 	ccell* wvf=0, * wvfc=0, * otf=0;
-	dmat* corr=0;
 	if(hasphy){
 		psf=mycalloc(aster->nwfs, dcell*);
 		wvf=ccellnew(aster->nwfs, 1);
@@ -233,16 +232,23 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 		if(parms->skyc.servo>0){
 			servo_reset(st_fast);
 		}else{
-			kalman_init(kalman);
+			kalman_reset(kalman);
 		}
 		if(st_slow){
 			servo_reset(st_slow);
 		}
+		//reset all the loop state so that each repetition is independent
+		dzero(mreal);
+		dzero(merrm);
+		dzero(mreal_slow);
+		dcellzero(merr_slow);
 		dcellzero(zgradc);
 		dcellzero(gradout);
+		dcellzero(gradslow);
 		if(ints){
 			for(int iwfs=0; iwfs<aster->nwfs; iwfs++){
 				dcellzero(ints[iwfs]);
+				dcellzero(psf[iwfs]);
 			}
 		}
 		for(long istep=0; istep<nstep; istep++){
@@ -299,17 +305,23 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 						dzero(P(zgradc,iwfs));
 						if(noisy){
 							int idtrati=(int)(multirate?P(aster->idtrats,iwfs):idtratc);
-							dmat* nea=P(aster->wfs[iwfs].pistat->sanea,idtrati);
-							//if((istep+1)==dtrati) dshow(nea, "nea[%d]", iwfs);
-							for(int i=0; i<nea->nx; i++){
-								P(P(gradout,iwfs),i)+=P(nea,i)*randn(&aster->rand);
+							//Cholesky factor of the NEA (nsa x 3: L_xx, L_yy, L_yx) so that x and y are correlated
+							const dmat* neal=P(aster->wfs[iwfs].pistat->saneal,idtrati);
+							const long nsa=NX(neal);
+							dmat *grad=P(gradout,iwfs);
+							for(long isa=0; isa<nsa; isa++){
+								const real rx=randn(&aster->rand);
+								P(grad, isa)+=P(neal, isa, 0)*rx;
+								P(grad, isa+nsa)+=P(neal, isa, 2)*rx;
+							}
+							for(long isa=0; isa<nsa; isa++){
+								P(grad, isa+nsa)+=P(neal, isa, 1)*randn(&aster->rand);
 							}
 						}
 						pmerrm=merrm;//need reconstructor output.
 					}
 				}
 			} else{//Physical Optics WFS. Accumulate PSF intensities
-				real igrad[2];
 				for(long iwfs=0; iwfs<aster->nwfs; iwfs++){
 					if(!aster->wfs[iwfs].use) continue;
 					const real thetax=aster->wfs[iwfs].thetax;
@@ -325,7 +337,7 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 							ngsmod2wvf(P(wvfc,iwfs), wvl, merr, powfs+ipowfs, isa, thetax, thetay, parms);
 							cembed(P(wvf,iwfs), P(wvfc,iwfs), 0);
 							cfft2(P(wvf,iwfs), -1); /*peak in corner. */
-							cabs22d(&P(psf[iwfs],isa,iwvl), 1., P(wvf,iwfs), 1.);
+							cabs2_to(&P(psf[iwfs],isa,iwvl), 1., P(wvf,iwfs), 1.);
 						}/*isa */
 					}/*iwvl */
 					/*Form detector image from accumulated PSFs*/
@@ -338,12 +350,10 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 							//Compute subaperture image
 							for(long iwvl=0; iwvl<nwvl; iwvl++){
 								real siglev=P(aster->wfs[iwfs].siglev,iwvl);
-								ccpd(&P(otf,iwfs), P(psf[iwfs],isa,iwvl));
-								cfft2i(P(otf,iwfs), 1); /*turn to OTF, peak in corner */
-								ccwm(P(otf,iwfs), powfs[ipowfs].dtf[iwvl].nominal);
-								cfft2(P(otf,iwfs), -1);
-								dspmulcreal(P(P(ints[iwfs],isa)), powfs[ipowfs].dtf[iwvl].si,
-									P(P(otf,iwfs)), siglev);
+								ccp_real(&P(otf,iwfs), P(psf[iwfs],isa,iwvl));
+								cfft2i(P(otf,iwfs), -1); /*turn to OTF, peak in corner */
+								ccwmd(P(otf,iwfs), P(powfs[ipowfs].dtf[iwvl].nominal, 0));
+								dtf_otf2ints(P(ints[iwfs],isa), &powfs[ipowfs].dtf[iwvl], 0, 0, P(otf,iwfs), siglev);
 							}
 
 							//Add noise 
@@ -362,32 +372,19 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 							default:
 								error("Invalid noisy\n");
 							}
-							//Compute gradients
-							igrad[0]=0;
-							igrad[1]=0;
-							const real pixtheta=parms->skyc.pixtheta[ipowfs];
-
-							switch(parms->skyc.phytype){
-							case 1:
-								dmulvec(igrad, P(mtche[iwfs],isa), P(P(ints[iwfs],isa)), 1);
-								break;
-							case 2:
-								dcog(igrad, P(ints[iwfs],isa), 0, 0, 3*P(rnefs, idtrat, ipowfs), 0, 0, NULL);
-								igrad[0]*=pixtheta;
-								igrad[1]*=pixtheta;
-								break;
-							case 3:
-								dcorr(&corr, P(ints[iwfs],isa), P(i0s[iwfs],isa));
-								dpara3(igrad, corr);
-								igrad[0]*=pixtheta;
-								igrad[1]*=pixtheta;
-								break;
-							default:
-								error("Invalid phytype\n");
-							}
-							P(P(gradout,iwfs),isa)=igrad[0];
-							P(P(gradout,iwfs),isa+nsa)=igrad[1];
 						}/*isa */
+						{//Compute gradients
+							const real pixtheta=parms->skyc.pixtheta[ipowfs];
+							const shwfs_det_t det={.pixthetax=pixtheta, .pixthetay=pixtheta};
+							const shwfs_model_t model={.mtche=mtche[iwfs], .i0=i0s[iwfs]};
+							dmat *saa=dnew(nsa, 1); dset(saa, 1);
+							const int type=parms->skyc.phytype;
+							const shwfs_grad_cfg_t gcfg={.type=type, .saa=saa, .det=&det, .model=&model,
+								.sigmatch=type==PTYPE_COG?SIGMATCH_SA:SIGMATCH_NONE,//matched filter: linear, without normalization
+								.cogthres=3*P(rnefs, idtrat, ipowfs)};
+							shwfs_grad(&P(gradout,iwfs), ints[iwfs], &gcfg);
+							dfree(saa);
+						}
 						pmerrm=merrm; //mark need output
 						dcellzero(psf[iwfs]);/*reset accumulation.*/
 					}/*if iwfs has output*/
@@ -469,7 +466,6 @@ dmat* physim(dmat** mresout, const dmat* mideal, const dmat* mideal_oa, real ngs
 	dcellfree(merr_slow);
 	cellfree(mreal_slow);
 	dfree(gradsave);
-	dfree(corr);
 	if(hasphy){
 		dcellfreearr(psf, aster->nwfs);
 		dcellfreearr(ints, aster->nwfs);
@@ -518,7 +514,8 @@ void skysim_save(const sim_s* simu, const aster_s* aster, const real* ipres, int
 		}
 		writebin(sepsf, "%s/pistat_wfs%d", path, iwfs+6);
 		dcellfree(sepsf);
-		writebin(P(aster[selaster].wfs[iwfs].pistat->sanea,seldtrat), "%s/nea_tot_wfs%d", path, iwfs+6);
+		//Cholesky factor of the NEA (nsa x 3), as maos reads powfs.neareconfile
+		writebin(P(aster[selaster].wfs[iwfs].pistat->saneal,seldtrat), "%s/nea_tot_wfs%d", path, iwfs+6);
 		//writebin(P(aster[selaster].wfs[iwfs].pistat->sanea,seldtrat), "%s/nea_wfs%d", path, iwfs+6);
 		//writebin(aster[selaster].wfs[iwfs].pistat->sanea, "%s/neafull_wfs%d", path, iwfs+6);
 	}

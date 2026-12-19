@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef _MEX_IO_H
-#define _MEX_IO_H
+#ifndef AOS_MEX_IO_H
+#define AOS_MEX_IO_H
 #include <zlib.h>
 #include <signal.h>
 #if __GNUC__ && defined(__STDC_UTF_16__) && !defined(__cplusplus)

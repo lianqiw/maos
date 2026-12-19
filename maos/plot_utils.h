@@ -21,8 +21,8 @@
 
    Contains utility routines for plotting
 */
-#ifndef AOS_PLOT_UTILS_H
-#define AOS_PLOT_UTILS_H
+#ifndef AOS_MAOS_PLOT_UTILS_H
+#define AOS_MAOS_PLOT_UTILS_H
 #include "common.h"
 void plot_loc(const char *fig, const parms_t *parms, int show_recon, int show_evl, loc_t *loc, real ht, const char *format,...) CHECK_ARG(7);
 void plot_dir(const char* fig, const parms_t* parms, real totfov, const char* format, ...) CHECK_ARG(4);
@@ -36,5 +36,8 @@ void plot_mode_opd(const parms_t *parms, const aper_t *aper, const dsp *hmode, c
 	const dmat *cmd, real beta, const char *title, const char *fn);
 void plot_history(dcell **hist, int *isim0, const dmat *val, int isim, const parms_t *parms,
 	const char *const *legend, const char *title, const char *ylabel, const char *fn);
+void plot_ts(plot_ts_t *pt, const dcell *ts, int nrow, int nstep, real dt, const char *const *rowname,
+	const char *title, const char *ylabel, const char *fn);
+void plot_ts_free(plot_ts_t *pt);
 void plot_psf(const_anycell psf2s, const char *psfname, int type, int ievl, dmat* wvl, int zlog, real psfmin);
 #endif

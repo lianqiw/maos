@@ -100,7 +100,7 @@ X(mat)* X(readdata)(file_t* fp, header_t* header){
 
 	X(mat)* out=X(new)((long)nx, (long)ny);
 	out->keywords=header->str; header->str=NULL;
-	if(nx&&ny){
+	if(PN(out)){//empty if the allocation failed
 		readvec(P(out), M_T, header->id, sizeof(T), nx*ny, fp);
 	}
 	header->id=0; header->nx=0; header->ny=0;//prevent reuse.

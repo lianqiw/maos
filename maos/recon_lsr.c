@@ -41,6 +41,9 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 	const int ndm=parms->ndm;
 	const int nwfs=parms->nwfsr;
 	cell* GAlsr;
+	/*Free old matrices if any (when the reconstructor is updated). */
+	muv_free(&recon->LR);
+	muv_free(&recon->LL);
 	if(parms->recon.split){ //high order wfs only in split mode. 
 		GAlsr=recon->GAhi;
 	} else{ //all wfs in integrated mode. 
@@ -69,7 +72,7 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 	if(free_GAlsr){
 		cellfree(GAlsr);
 	}
-	if(recon->LR.U&&(parms->recon.split!=1 || parms->lsr.splitlrt)){
+	if(recon->LR.U&&(parms->recon.split!=SPLIT_AHST || parms->lsr.splitlrt)){
 		recon->LL.U=dcelldup(recon->LR.U);
 		dcell* GPTTDF=NULL;
 		dcellmm(&GPTTDF, recon->GA, recon->LR.V, "tn", 1);
@@ -92,7 +95,7 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 	}
 	dcell* NW=NULL;
 	if(!parms->recon.modal){
-		if(parms->lsr.alg!=2){
+		if(parms->lsr.alg!=ALG_SVD){
 			info("Create piston and check board modes that are in NULL space of GA.\n");
 			/* Not SVD, need low rank terms for piston/waffle mode constraint. */
 			NW=dcellnew(ndm, 1);
@@ -128,9 +131,9 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 				writebin(NW, "lsrNW");
 			}
 
-			dcellcat2(&recon->LL.U, NW, 2);
+			dcellcat_to(&recon->LL.U, NW, 2);
 			dcellscale(NW, -1);
-			dcellcat2(&recon->LL.V, NW, 2);
+			dcellcat_to(&recon->LL.V, NW, 2);
 			dcellfree(NW);
 		}
 
@@ -157,7 +160,7 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 			cellfree(actslave);
 		}
 	}
-	if(parms->recon.split==0&&parms->nlowfs){
+	if(parms->recon.split==SPLIT_INTEGRATED&&parms->nlowfs){
 	/*Low rank terms for low order wfs. Only in Integrated tomography with low order WFS. */
 		dcell* ULo=dcellnew(ndm, nwfs);
 		dcell* VLo=dcellnew(ndm, nwfs);
@@ -173,8 +176,8 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 		}
 
 
-		dcellcat2(&recon->LL.U, ULo, 2);
-		dcellcat2(&recon->LL.V, VLo, 2);
+		dcellcat_to(&recon->LL.U, ULo, 2);
+		dcellcat_to(&recon->LL.V, VLo, 2);
 
 		dcellfree(ULo);
 		dcellfree(VLo);
@@ -202,9 +205,9 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 		writebin(recon->LL.U, "LLU");
 		writebin(recon->LL.V, "LLV");
 	}
-	if(parms->lsr.alg==0||parms->lsr.alg==2){
+	if(parms->lsr.alg==ALG_CBS||parms->lsr.alg==ALG_SVD){
 		if(!parms->lsr.bgs){
-			muv_direct_prep(&recon->LL, (parms->lsr.alg==2)*parms->lsr.svdthres);
+			muv_direct_prep(&recon->LL, (parms->lsr.alg==ALG_SVD)*parms->lsr.svdthres);
 			if(parms->save.recon){
 				if(recon->LL.C)
 					chol_save(recon->LL.C, "LLC.bin");
@@ -215,7 +218,7 @@ void setup_recon_lsr(recon_t* recon, const parms_t* parms){
 			dcellfree(recon->LL.U);
 			dcellfree(recon->LL.V);
 		} else{
-			muv_direct_diag_prep(&(recon->LL), (parms->lsr.alg==2)*parms->lsr.svdthres);
+			muv_direct_diag_prep(&(recon->LL), (parms->lsr.alg==ALG_SVD)*parms->lsr.svdthres);
 			if(parms->save.recon){
 				for(int ib=0; ib<recon->LL.nb; ib++){
 					if(recon->LL.CB)

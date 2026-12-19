@@ -15,18 +15,19 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include "../aos/aos.h"
 #include "unittest.h"
 
 void test_psd2d(void **state){
 	(void)state;
 	dmat *screen=(dmat *)genatm_simple(0.186, 0, -11./3., 1./64., 128, 1);
 	dmat *psd=psd2d_aniso(screen, 1./64.);
-	real inte1=sqrt(psd_inte2(psd))*1e9;
+	real inte1=sqrt(psd_inte_mat(psd))*1e9;
 	//writebin(psd, "psd_%ld", nx);
 	dfree(psd);
 	dmat *extra=NULL;
 	psd=psd2d(&extra, screen, 1./64.);
-	real inte2=sqrt(psd_inte2(psd))*1e9;
+	real inte2=sqrt(psd_inte_mat(psd))*1e9;
 	dfree(psd);
 	real rms1=sqrt(dsumsq(screen)/PN(screen))*1e9;
 	info("size is %ld rms is %g, psdint is %g, psdint 2 is %g, recon r0=%g, slope=%g\n",
@@ -234,7 +235,7 @@ static void test_psd_t2s(void **state){
 	real bfun=tgamma(0.5)*tgamma((n-1)*0.5)/tgamma(n*0.5);
 	assert_float_equal(P(psds, 1), 1e-6/bfun*pow(v, 2-n), 1e-12*P(psds, 1));
 	dmat *psdt2=psd_s2t(psds, v);
-	assert_dmat_near(psdt2, psdt, 1e-12*1e-6+1e-12);
+	assert_dmat_near(psdt2, psdt, TEPS);
 	assert_float_equal(P(psdt2, 1), 1e-6, 1e-15);
 	dfree(psdt2);
 	dfree(psds);
@@ -244,20 +245,20 @@ static void test_psd_t2s(void **state){
 	dmat *pt=psd_s2t(ps, 5);
 	assert_int_equal(NY(pt), 2);
 	dmat *ps2=psd_t2s(pt, 5);
-	assert_dmat_near(ps2, ps, 1e-12);
+	assert_dmat_near(ps2, ps, 10*TEPS);
 	dfree(ps2);
 	dfree(pt);
 	dfree(ps);
 	dfree(psdt);
 }
 
-/** psd_inte and psd_inte2 integrate on linear and logarithmic grids. */
+/** psd_inte and psd_inte_mat integrate on linear and logarithmic grids. */
 static void test_psd_inte(void **state){
 	(void)state;
 	dmat *f=dlinspace(1, 0.5, 101);//1 to 51
 	dmat *psd=psd_table(f, fun_one);
 	//rectangle rule on linear grid: n*dnu
-	assert_float_equal(psd_inte2(psd), 101*0.5, 1e-10);
+	assert_float_equal(psd_inte_mat(psd), 101*0.5, 1e-10);
 	assert_float_equal(psd_inte(P(f), PCOL(psd, 1), NX(f)), 101*0.5, 1e-10);
 	dfree(psd);
 	dfree(f);
@@ -265,12 +266,12 @@ static void test_psd_inte(void **state){
 	f=dlogspace(-1, 2, 3001);
 	psd=psd_table(f, fun_pow);
 	real ref=1e-6*(1./0.1-1./100);
-	assert_float_equal(psd_inte2(psd), ref, 2e-3*ref);
+	assert_float_equal(psd_inte_mat(psd), ref, 2e-3*ref);
 	dfree(psd);
 	//irregular grid returns 0
 	P(f, 1)=P(f, 0)*1.5;
 	psd=psd_table(f, fun_one);
-	assert_float_equal(psd_inte2(psd), 0, 0);
+	assert_float_equal(psd_inte_mat(psd), 0, 0);
 	dfree(psd);
 	dfree(f);
 }
@@ -301,7 +302,7 @@ static void test_psd_reverse_cumu(void **state){
 	f=dlogspace(-1, 2, 1001);
 	psd=psd_table(f, fun_pow);
 	cumu=psd_reverse_cumu(psd, 1);
-	real tot=psd_inte2(psd);
+	real tot=psd_inte_mat(psd);
 	assert_float_equal(P(cumu, 0, 1), sqrt(tot), 1e-10*sqrt(tot));
 	for(long i=1; i<NX(cumu); i++){
 		assert_true(P(cumu, i, 1)<P(cumu, i-1, 1));
@@ -312,7 +313,7 @@ static void test_psd_reverse_cumu(void **state){
 }
 
 /** psd2ts produces time series whose variance matches the integral of the PSD
-	for both the power law and the tabulated form. psd2ts2 is psd2ts with a seed. */
+	for both the power law and the tabulated form. psd2ts_seed is psd2ts with a seed. */
 static void test_psd2ts(void **state){
 	(void)state;
 	const real dt=1e-3;
@@ -323,7 +324,7 @@ static void test_psd2ts(void **state){
 	real var=0;
 	const int nseed=4;
 	for(int seed=1; seed<=nseed; seed++){
-		dmat *ts=psd2ts2(psd, seed, dt, nstep);
+		dmat *ts=psd2ts_seed(psd, seed, dt, nstep);
 		assert_int_equal(NX(ts), nstep);
 		assert_int_equal(NY(ts), 1);
 		var+=dsumsq(ts)/nstep;
@@ -335,7 +336,7 @@ static void test_psd2ts(void **state){
 	rand_t rstat;
 	seed_rand(&rstat, 3);
 	dmat *ts1=psd2ts(psd, &rstat, dt, 1000);
-	dmat *ts2=psd2ts2(psd, 3, dt, 1000);
+	dmat *ts2=psd2ts_seed(psd, 3, dt, 1000);
 	assert_dmat_near(ts1, ts2, 0);
 	dfree(ts1);
 	dfree(ts2);
@@ -345,7 +346,7 @@ static void test_psd2ts(void **state){
 	P(pl, 0)=0; P(pl, 1)=2; P(pl, 2)=10; P(pl, 3)=60;
 	var=0;
 	for(int seed=1; seed<=nseed; seed++){
-		dmat *ts=psd2ts2(pl, seed, dt, nstep);
+		dmat *ts=psd2ts_seed(pl, seed, dt, nstep);
 		var+=dsumsq(ts)/nstep;
 		dfree(ts);
 	}
@@ -354,7 +355,7 @@ static void test_psd2ts(void **state){
 	//two element form spans the full frequency range up to 1/dt
 	dresize(pl, 2, 1);
 	P(pl, 1)=1e-4;
-	dmat *ts=psd2ts2(pl, 1, dt, 4096);
+	dmat *ts=psd2ts_seed(pl, 1, dt, 4096);
 	var=dsumsq(ts)/4096;
 	assert_float_equal(var, 1e-4/dt, 0.1*1e-4/dt);
 	dfree(ts);
@@ -362,13 +363,13 @@ static void test_psd2ts(void **state){
 	dfree(f);
 }
 
-/** add_psd adds PSDs on the same grid exactly and interpolates otherwise. */
+/** psd_add adds PSDs on the same grid exactly and interpolates otherwise. */
 static void test_add_psd(void **state){
 	(void)state;
 	dmat *f=dlinspace(1, 1, 50);
 	dmat *p1=psd_table(f, fun_lin);
 	dmat *p2=psd_table(f, fun_one);
-	dmat *sum=add_psd(p1, p2, 3);
+	dmat *sum=psd_add(p1, p2, 3);
 	for(long i=0; i<50; i++){
 		assert_float_equal(P(sum, i, 0), P(f, i), 0);
 		assert_float_equal(P(sum, i, 1), fun_lin(P(f, i))+3, 1e-12);
@@ -377,22 +378,22 @@ static void test_add_psd(void **state){
 	//different grid: linear interpolation of a linear function is exact
 	dmat *f2=dlinspace(0.5, 0.5, 120);
 	dmat *p3=psd_table(f2, fun_lin);
-	sum=add_psd(p2, p3, 1);
+	sum=psd_add(p2, p3, 1);
 	for(long i=0; i<50; i++){
 		assert_float_equal(P(sum, i, 1), 1+fun_lin(P(f, i)), 1e-10);
 	}
 	dfree(sum);
-	//add_psd2 to NULL makes a scaled copy
+	//psd_add_to to NULL makes a scaled copy
 	dmat *out=NULL;
-	add_psd2(&out, p1, 2);
+	psd_add_to(&out, p1, 2);
 	for(long i=0; i<50; i++){
 		assert_float_equal(P(out, i, 0), P(f, i), 0);
 		assert_float_equal(P(out, i, 1), 2*fun_lin(P(f, i)), 1e-12);
 	}
 	dfree(out);
-	add_psd2(&out, p1, 1);
+	psd_add_to(&out, p1, 1);
 	assert_dmat_near(out, p1, 0);
-	add_psd2(&out, p1, -1);
+	psd_add_to(&out, p1, -1);
 	for(long i=0; i<50; i++){
 		assert_float_equal(P(out, i, 1), 0, 1e-12);
 	}
@@ -466,7 +467,7 @@ static void test_psd2d_cell(void **state){
 	//fitted slope is close to -11/3 and r0 close to 0.2
 	assert_float_equal(P(extra, 1), -11./3., 0.5);
 	assert_float_equal(P(extra, 0), 0.2, 0.1);
-	real ratio=psd_inte2(pc)/(0.5*(psd_inte2(pa)+psd_inte2(pb)));
+	real ratio=psd_inte_mat(pc)/(0.5*(psd_inte_mat(pa)+psd_inte_mat(pb)));
 	assert_float_equal(ratio, 1, 0.3);
 	dfree(extra);
 	dfree(pa); dfree(pb); dfree(pc);
@@ -483,6 +484,43 @@ static void test_psd2d_cell(void **state){
 	mapfree(s2);
 }
 
+/** ar1_ts(): RMS, correlation between steps, constant with rho=1, and the average removal. */
+static void test_ar1_ts(void **state){
+	(void)state;
+	rand_t rstat;
+	seed_rand(&rstat, 2);
+	const long nmod=200, nstep=500;
+	dmat *ts=dnew(nmod+2, nstep);
+	ar1_ts(ts, 1, nmod, 2, 0.9, 0, &rstat);
+	real sum2=0, corr=0;
+	for(long it=0; it<nstep; it++){
+		assert_float_equal(P(ts, 0, it), 0, 0);/*rows outside of the block are not touched*/
+		assert_float_equal(P(ts, nmod+1, it), 0, 0);
+		for(long im=1; im<=nmod; im++){
+			sum2+=P(ts, im, it)*P(ts, im, it);
+			if(it>0) corr+=P(ts, im, it)*P(ts, im, it-1);
+		}
+	}
+	assert_float_equal(sqrt(sum2/(nmod*nstep)), 2, 0.1);
+	assert_float_equal(corr/sum2, 0.9, 0.02);
+	/*rho=1: constant; rmmean: zero average with the same RMS*/
+	dzero(ts);
+	ar1_ts(ts, 0, nmod, 2, 1, 1, &rstat);
+	sum2=0;
+	for(long it=0; it<nstep; it++){
+		real avg=0;
+		for(long im=0; im<nmod; im++){
+			assert_float_equal(P(ts, im, it), P(ts, im, 0), 0);
+			avg+=P(ts, im, it);
+		}
+		assert_float_equal(avg, 0, fmax(1e-10, 20*TEPS*nmod));//sum of nmod values of about 2
+	}
+	for(long im=0; im<nmod; im++){
+		sum2+=P(ts, im, 0)*P(ts, im, 0);
+	}
+	assert_float_equal(sqrt(sum2/nmod), 2, 0.3);
+	dfree(ts);
+}
 UNITTEST_MAIN(
 	cmocka_unit_test(test_psd2d),
 	cmocka_unit_test(test_stfun),
@@ -495,5 +533,6 @@ UNITTEST_MAIN(
 	cmocka_unit_test(test_psd2ts),
 	cmocka_unit_test(test_add_psd),
 	cmocka_unit_test(test_psd_select),
-	cmocka_unit_test(test_psd2d_cell)
+	cmocka_unit_test(test_psd2d_cell),
+	cmocka_unit_test(test_ar1_ts)
 )

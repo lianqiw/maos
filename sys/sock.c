@@ -427,9 +427,13 @@ void listen_port_add(int sock, short events, int(*handler)(struct pollfd*, int),
 	if(pfd[jfd].fd!=sock && handler!=pending_handler){
 		dbg_time("fd=%2d %c%c (%s).\n", sock , (events&POLLIN)?'r':' ', (events&POLLOUT)?'w':' ', name);
 	}
+	if(pfd[jfd].fd!=sock){
+		pfd[jfd].revents=0;
+	}else{//only the events change (e.g., POLLOUT is toggled during the current poll round): keep the pending revents that are still requested.
+		pfd[jfd].revents&=(short)(events|POLLHUP|POLLERR|POLLNVAL);
+	}
 	pfd[jfd].fd=sock;
 	pfd[jfd].events=events;
-	pfd[jfd].revents=0;
 	pfd_handler[jfd].handler=handler;
 	pfd_handler[jfd].name=name;
 }

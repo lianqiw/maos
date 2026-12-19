@@ -15,6 +15,7 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
+#include <ctype.h>
 #include "common.h"
 #include "surf.h"
 #include "recon_utils.h"
@@ -89,6 +90,18 @@ setup_surf_tilt(const parms_t* parms, aper_t* aper, powfs_t* powfs, recon_t* rec
 	cellfree(tsurf);
 }
 
+/**
+   Whether the value of the SURFNAME keyword (as returned by search_keyword(),
+   followed by the rest of the keywords) is name.
+
+   @param[in] val The value, or NULL.
+   @param[in] name The name.
+   @return 1 if it matches, 0 otherwise.
+*/
+static int surfname_is(const char *val, const char *name){
+	const size_t n=strlen(name);
+	return val&&!strncmp(val, name, n)&&(!val[n]||isspace((unsigned char)val[n])||val[n]==';'||val[n]==',');
+}
 typedef struct{
 	const parms_t* parms;
 	aper_t* aper;
@@ -214,25 +227,26 @@ setup_surf_perp(const parms_t* parms, aper_t* aper, powfs_t* powfs, recon_t* rec
 		char* fn= parms->ncpa.surf[isurf];
 		if(!fn) continue;
 		info("\nSurface %d:\n", isurf);
-		mapcell* surfs=genscreen_str(fn);
+		mapcell* surfs=genscreen_str(fn, isurf+1);
 		if(!surfs) continue;
 		for(int isurf2=0; isurf2<PN(surfs); isurf2++){
 			map_t* surf=P(surfs, isurf2);
 			if(parms->plot.setup>1){
-				draw("Surf", (plot_opts){.image=surf->dmat}, "Surface", "x", "y", "surf %d %d", isurf, isurf2);
+				draw("Surf", (plot_data){.image=surf->dmat},
+					(plot_opts_t){.title="Surface", .xlabel="x", .ylabel="y"}, "surf %d %d", isurf, isurf2);
 			}
 			const char* strname=search_keyword(surf->keywords, "SURFNAME");
 			const char* strevl=search_keyword(surf->keywords, "SURFEVL");
 			const char* strwfs=search_keyword(surf->keywords, "SURFWFS");
 			const char* stropdx=search_keyword(surf->keywords, "SURFOPDX");
 			//pupil rotation. rotate the surface directly
-			if(strname&&(!strcmp(strname, "M1")||!strcmp(strname, "M2"))){
+			if(surfname_is(strname, "M1")||surfname_is(strname, "M2")){
 				if(parms->aper.rot){
 					dmaprot(surf, parms->aper.rot);
 				}
 			}
 			//pupil misregistration
-			if(strname&&(!strcmp(strname, "M1"))){
+			if(surfname_is(strname, "M1")){
 				surf->ox+=P(parms->aper.misreg,0);
 				surf->oy+=P(parms->aper.misreg,1);
 			}
@@ -366,7 +380,7 @@ static void FitR_NCPA(dcell** xout, recon_t* recon, aper_t* aper){
 		return;
 	}
 	xp=dcelldup(aper->opdbias);
-	applyW(xp, recon->W0, recon->W1, P(parms->ncpa.wt));
+	mkw_apply(xp, recon->W0, recon->W1, parms->ncpa.wt);
 	dcellmm(xout, recon->HA_ncpa, xp, "tn", 1);
 	dcellfree(xp);
 }
@@ -385,7 +399,7 @@ void FitL_NCPA(dcell** xout, const void* A,
 	const parms_t* parms=global->parms;
 	dcell* xp=NULL;
 	dcellmm(&xp, recon->HA_ncpa, xin, "nn", 1.);
-	applyW(xp, recon->W0, recon->W1, P(parms->ncpa.wt));
+	mkw_apply(xp, recon->W0, recon->W1, parms->ncpa.wt);
 	dcellmm(xout, recon->HA_ncpa, xp, "tn", alpha);
 	dcellfree(xp);xp=NULL;
 	/*dcellmm(&xp,recon->fitNW, xin, "tn", 1);
@@ -429,7 +443,7 @@ static void setup_recon_HAncpa(recon_t* recon, const parms_t* parms){
 }
 /**
    Add lenslet spherical aberration (powfs.saspherical, RMS in nm) with focus and piston removed to
-   powfs[ipowfs].opdbias for every subaperture.
+   powfs[ipowfs].opdbias for every subaperture (shwfs_lenslet_spherical()).
 
    @param[in] parms Simulation parameters.
    @param[in,out] powfs WFS configuration; opdbias is accumulated.
@@ -441,76 +455,8 @@ static void lenslet_saspherical(const parms_t* parms, powfs_t* powfs, int ipowfs
 			error("powfs%d: saspherical=%g should be in nm.\n",
 				ipowfs, parms->powfs[ipowfs].saspherical);
 		}
-		real err=parms->powfs[ipowfs].saspherical*1e-9;
-
-		/*
-			The OPD is
-			Phi=f(r)-a*r^2-b;
-			which r^2=x^2+y^2.
-			f(r) is r^4 for spherical aberration, or custom formula based on measurement (2013-05-16)
-
-			To simulate focusing the lenslet, we optimize a and b to minimum
-			\Int phi^2. For circular lenslet, the end result will be the same as Z11.
-
-			let
-			R2=\Int r^2
-			R4=\Int r^4
-			Rf=\Int f(r)
-			Rf2=\Int f(r)*r^2.
-
-			We have
-			#b=(R4Rf-R2R6)/(R4-R2R2);
-			b=(R2*Rf2-R4*Rf)/(R2*R2-R4*N)
-			a=(R4-b*N)/R2;
-
-		*/
-		const long nxsa=powfs[ipowfs].pts->nxsa;
-		//Can be upgraded to actual amplitude for fill factor, but need to use a full subaperture.
-		dmat* ampw=dnew(nxsa, nxsa);
-		for(int ix=0; ix<nxsa*nxsa; ix++){
-			P(ampw, ix)=1;
-		}
-		dnormalize_sumabs(ampw, 1);
-
-		real nx2=(nxsa-1)*0.5;
-		real fill1d=sqrt(parms->powfs[ipowfs].safill2d);
-		//normalize x,y from -1 to 1 in clear aperture
-		real Rx2=pow(fill1d*nxsa/2, -2);
-		dmat* opdi=dnew(nxsa, nxsa);
-		real R2=0, R4=0, RfR2=0, Rf=0, RN=0;
-		for(int iy=0; iy<nxsa; iy++){
-			for(int ix=0; ix<nxsa; ix++){
-#define MEASURED_LENSLET 0
-				real rr=((iy-nx2)*(iy-nx2)+(ix-nx2)*(ix-nx2))*Rx2;
-#if MEASURED_LENSLET
-				real xx=(iy-nx2)*(iy-nx2)*Rx2;
-				real yy=(ix-nx2)*(ix-nx2)*Rx2;
-				P(opdi, ix, iy)=-50.8+49.2*yy+316.6*xx+77.0*yy*yy-309*yy*xx-260.4*xx*xx;
-#else
-				P(opdi, ix, iy)=rr*rr;
-#endif
-				real amp=P(ampw, ix, iy);
-				R2+=rr*amp;
-				R4+=rr*rr*amp;
-				Rf+=P(opdi, ix, iy)*amp;
-				RfR2+=P(opdi, ix, iy)*rr*amp;
-				RN+=amp;
-			}
-		}
-		//real b=(R2*Rf2-R4*R4)/(R2*R2-R4);
-		//real a=(R4-b)/R2;
-		real b=(R2*RfR2-R4*Rf)/(R2*R2-R4*RN);//fixed in 8/27/2019
-		real a=(Rf-b*RN)/R2;
-		real var=0;
-		for(int iy=0; iy<nxsa; iy++){
-			for(int ix=0; ix<nxsa; ix++){
-				real rr=((iy-nx2)*(iy-nx2)+(ix-nx2)*(ix-nx2))*Rx2;
-				P(opdi, ix, iy)-=a*rr+b;
-				var+=P(opdi, ix, iy)*P(opdi, ix, iy)*P(ampw, ix, iy);
-			}
-		}
-		dfree(ampw);
-		dscale(opdi, err/sqrt(var));
+		const long nxsa=powfs[ipowfs].lenslet->pts->nxsa;
+		dmat* opdi=shwfs_lenslet_spherical(powfs[ipowfs].lenslet, parms->powfs[ipowfs].safill2d, parms->powfs[ipowfs].saspherical*1e-9);
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
 			for(int isa=0; isa<powfs[ipowfs].saloc->nloc; isa++){
 				for(int i=0; i<nxsa*nxsa; i++){
@@ -523,7 +469,7 @@ static void lenslet_saspherical(const parms_t* parms, powfs_t* powfs, int ipowfs
 }
 /**
    Add lenslet defocus specified as P/V (powfs.safocuspv in nm) to powfs[ipowfs].opdbias for every
-   subaperture.
+   subaperture (shwfs_lenslet_focus()).
 
    @param[in] parms Simulation parameters.
    @param[in,out] powfs WFS configuration; opdbias is accumulated.
@@ -536,22 +482,17 @@ static void lenslet_safocuspv(const parms_t* parms, powfs_t* powfs, int ipowfs){
 		}
 		real pv=parms->powfs[ipowfs].safocuspv*1e-9;
 		info2("powfs %d: Put in focus p/v value of %g to subaperture\n", ipowfs, pv*1e9);
-		const long nxsa=powfs[ipowfs].pts->nxsa;
+		const long nxsa=powfs[ipowfs].lenslet->pts->nxsa;
 		const long npsa=nxsa*nxsa;
+		dmat* opdi=shwfs_lenslet_focus(powfs[ipowfs].lenslet, pv);
 		for(int jwfs=0; jwfs<parms->powfs[ipowfs].nwfs; jwfs++){
-			real nx2=(nxsa-1)*0.5;
-			real Rx2=pow(nx2, -2);//do not use fill2d here as defocus is caused by misregistration.
-			real rmax2=2*nx2*nx2*Rx2;
-			real scale=pv/rmax2;
 			for(int isa=0; isa<powfs[ipowfs].saloc->nloc; isa++){
-				for(int iy=0; iy<nxsa; iy++){
-					for(int ix=0; ix<nxsa; ix++){
-						real rr=((iy-nx2)*(iy-nx2)+(ix-nx2)*(ix-nx2))*Rx2;
-						P(P(powfs[ipowfs].opdbias, jwfs), isa*npsa+ix+iy*nxsa)+=rr*scale;
-					}
+				for(long i=0; i<npsa; i++){
+					P(P(powfs[ipowfs].opdbias, jwfs), isa*npsa+i)+=P(opdi, i);
 				}
 			}
 		}
+		dfree(opdi);
 	}
 }
 /**
@@ -567,7 +508,7 @@ static void powfs_ncpa(const parms_t *parms, powfs_t *powfs, int ipowfs){
 		dmat *ncpa=parms->powfs[ipowfs].ncpa;
 		dbg("ncpa shape is %ldx%ld\n", NX(ncpa), NY(ncpa));
 		if(NX(ncpa)%2==0&&NX(ncpa)>2&&NY(ncpa)==1){//reform nx1 factor to 2x(n/2)
-			reshape(ncpa, NX(ncpa)/2, 2);
+			reshape(ncpa, 2, NX(ncpa)/2);
 		}
 		if(NX(ncpa)!=2){
 			error("NCPA is in wrong format: %ldx%ld\n", NX(ncpa), NY(ncpa));
@@ -692,7 +633,7 @@ void setup_surf(const parms_t* parms, aper_t* aper, powfs_t* powfs, recon_t* rec
 		int any_ncpa=0;
 		if(aper->opdbias){
 			for(int i=0; i<parms->ncpa.ndir; i++){
-				if(dmaxabs(P(aper->opdbias, i))>1e-15){
+				if(dabsmax(P(aper->opdbias, i))>1e-15){
 					any_ncpa=1;
 					break;
 				}

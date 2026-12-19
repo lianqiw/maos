@@ -32,7 +32,7 @@ import numpy as np
 import glob
 
 
-from warnings import warn
+from aoarray import parse_header
 import libaos as aos #this uses maos libaos.so
 from maos_psfmean import average_psf, auto_crop_roi
 from moffat_utils import moffat_fit, moffat_fwhm, moffat_square_width
@@ -84,9 +84,9 @@ def strip_common(strings):
         """Return the longest substring common to all strings."""
         if not strings:
             return ""
-    
+
         shortest = min(strings, key=len)
-    
+
         for length in range(len(shortest), 0, -1):
             for start in range(len(shortest) - length + 1):
                 sub = shortest[start:start + length]
@@ -125,7 +125,7 @@ def strip_common(strings):
     if len(middle)>5:
         names = [s.replace(middle, "...", 1) for s in names]
 
-    return names    
+    return names
 # import maos_client
 def rms(*args, **kargs):
     """
@@ -154,11 +154,10 @@ def parse_header_float(headers, key):
     Parameters
     ----------
     headers : list
-        One header per PSF. Each is either a FITS header string made of
-        80-character cards "KEY     = value / comment", or a dict mapping the
-        key to a "value / comment" string.
+        One header per PSF (the header string of the array as read by
+        readbin() or libaos read(), e.g., FITS cards "KEY     = value / comment").
     key : str
-        The upper case keyword, e.g., 'DP', 'WVL' or 'SUM'.
+        The keyword (regardless of case), e.g., 'DP', 'WVL' or 'SUM'.
 
     Returns
     -------
@@ -167,25 +166,10 @@ def parse_header_float(headers, key):
 
     Raises
     ------
-    Exception
-        If the value cannot be parsed (no '/' after the value).
+    KeyError
+        If a header does not have the key.
     """
-    res=[]
-    for hh in headers:
-        dp=''
-        if isinstance(hh, str):
-            s1=hh.find(f'{key} ')
-            if s1!=-1:
-                dp=hh[s1+10:]
-            
-        elif isinstance(hh, dict):
-            dp=hh[key]
-        if dp.find('/')==-1:
-            warn(f'dp: {dp}')
-            raise(Exception('Unable to parse header'))
-        dp=float(dp[:dp.find('/')])
-        res.append(dp)
-    return np.stack(res)
+    return np.array([float(parse_header(hh)[key]) for hh in headers])
 def proc_psf_fit(fn, fn_cache=None, EEs=(0.5, 0.8), **kargs):
     """
     Read PSFs and compute their size by fitting a model with moffat_fit().
@@ -249,7 +233,7 @@ def proc_psf_fit(fn, fn_cache=None, EEs=(0.5, 0.8), **kargs):
         sums=parse_header_float(headers, 'SUM') #total intensity
         nwvl=datas.shape[0]
         model=np.empty((nwvl), dtype=object)
-        
+
         for iwvl in range(nwvl):
             #res=calc_fwhm_gaussian(datas[iwvl], dx=dps[iwvl])
             #res=maos_utils.print_psf_metrics(directory=f"{fd}/", x=-90, y=0, ee=50, seed=1)
@@ -266,7 +250,7 @@ def proc_psf_fit(fn, fn_cache=None, EEs=(0.5, 0.8), **kargs):
         for iEE in range(len(EEs)):
             ress[iwvl, 1+iEE]=moffat_square_width(model[iwvl], EEs[iEE])*dps[iwvl] #EE- en-squared width
             #ress[iwvl, 2+iEE*2]=moffat_slit_width(model[iwvl], EEs[iEE])*dps[iwvl] #EE- slit width
-        
+
     return ress,dps,sums,wvls,model
 def proc_psf(fn, fn_cache=None, EEs=(0.5, 0.8), **kargs):
     """
@@ -324,7 +308,7 @@ def proc_psf(fn, fn_cache=None, EEs=(0.5, 0.8), **kargs):
             data=np.load(fn_cache, allow_pickle=True)
             dps=data["dps"] #pixel scale
             sums=data["sums"] #total intensity
-            wvls=data["wvls"] #wavelength 
+            wvls=data["wvls"] #wavelength
             enc=data["enc"] #processed data
             r=enc[0]['r'] #check
             skip=1
@@ -339,21 +323,22 @@ def proc_psf(fn, fn_cache=None, EEs=(0.5, 0.8), **kargs):
         sums=parse_header_float(headers, 'SUM') #total intensity
         nwvl=datas.shape[0]
         enc=np.empty((nwvl), dtype=object)
-        
+
         for iwvl in range(nwvl):
             img, _=auto_crop_roi(datas[iwvl], total=sums[iwvl]) #enclose 90% of the total energy
             nx, ny=img.shape
-            if nx!=datas[iwvl].shape[0]:
-                print(f'size reduced from {datas[iwvl].shape[0]} to {nx}')
-            aos.dshift2center(img, 0.5, 0.5) #make CoG at FFT zero frequency
+            #if nx!=datas[iwvl].shape[0]:
+                #print(f'size reduced from {datas[iwvl].shape[0]} to {nx}')
+            aos.shift2center(img, 0.5, 0.5) #make CoG at FFT zero frequency
             r=np.arange(0, nx/2, 1)
-            azavg=aos.denc(img, r, -1, 0)
+            azavg=aos.enc(img, r, -1, 0)
             azavg/=azavg[0]
-            
-            #enslit=(aos.denc(img, r*2, 2, 0)+aos.denc(img.T, r*2, 2, 0))/(2*sums[iwvl])
+
+            #enslit=(aos.enc(img, r*2, 2, 0)+aos.enc(img.T, r*2, 2, 0))/(2*sums[iwvl])
             enslit=None
-            ensquare=aos.denc(img, r*2, 0, 0)/sums[iwvl];
-            enc[iwvl]={'r':r, 'azavg':azavg, 'ensquare':ensquare, 'enslit':enslit}
+            ensquare=aos.enc(img, r*2, 0, 0)/sums[iwvl];
+            #plain arrays: the cache does not depend on the array classes of the scripts
+            enc[iwvl]={'r':np.asarray(r), 'azavg':np.asarray(azavg), 'ensquare':np.asarray(ensquare), 'enslit':enslit}
         if fn_cache is not None:
             np.savez(fn_cache, dps=dps, sums=sums, wvls=wvls, enc=enc)
     #no longer caching ress
@@ -451,7 +436,7 @@ def proc_psfs(fd, seeds=[1], use_fit=0, fdol=None,**kargs):
     ress=ress[ind]
     avg=np.mean(ress,axis=0) #field averaged result
     err=np.std(ress,axis=0) #variation over the field
-    
+
     #open loop
     if fdol is None:
         fdol=fd
@@ -466,7 +451,7 @@ def proc_psfs(fd, seeds=[1], use_fit=0, fdol=None,**kargs):
     else:
         ressol, dps, _, wvls, _=proc_psf(fns2, fn_cache, **kargs)
     return {'avg':avg, 'std':err, 'cl':ress, 'ol':ressol,'fr':fr, 'fx':fx, 'fy':fy, 'dps':dps, 'wvls':wvls}
-    
+
 def concat_dict(ress):
     """
     Stack a list of dicts with the same keys (e.g., from proc_psfs() for

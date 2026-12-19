@@ -15,8 +15,8 @@
   You should have received a copy of the GNU General Public License along with
   MAOS.  If not, see <http://www.gnu.org/licenses/>.
 */
-#ifndef AOS_LIB_PATH_H
-#define AOS_LIB_PATH_H
+#ifndef AOS_SYS_PATH_H
+#define AOS_SYS_PATH_H
 /**
    \file path.h
    
@@ -25,6 +25,7 @@
 */
 void addpath2(int priority, const char *format, ...) CHECK_ARG(2);
 void addpath(const char *path);
+void addpath_subdirs(int priority, const char *dir);
 void rmpath(const char *path);
 void printpath(void);
 char *search_file(const char *fn, int current);

@@ -34,7 +34,6 @@ typedef struct GENPISTAT_S{
 	const parms_s* parms;
 	powfs_s* powfs;
 	real ngsgrid;
-	dcell* unwrap;/*matrix that does unwraping. */
 }GENPISTAT_S;
 
 /**
@@ -69,14 +68,10 @@ static void* calc_pistat(void *pdata){
 		long msa=parms->maos.msa[ipowfs];/*in 1-d */
 		const long avgstart=100;
 		char fnwvf[PATH_MAX], fnpistat[PATH_MAX], fnphygrad[PATH_MAX], fnneaspec[PATH_MAX];
-		snprintf(fnwvf, PATH_MAX, "%s/wvfout/wvfout_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
-		snprintf(fnpistat, PATH_MAX, "%s/pistat/pistat_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
-		snprintf(fnphygrad, PATH_MAX, "%s/phygrad/phygrad_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
-		snprintf(fnneaspec, PATH_MAX, "%s/neaspec/neaspec_seed%ld_sa%ld_x%g_y%g",
-			dirstart, seed, msa, thetax, thetay);
+		skyc_fn(fnwvf, parms, dirstart, "wvfout", seed, ipowfs, thetax, thetay);
+		skyc_fn(fnpistat, parms, dirstart, "pistat", seed, ipowfs, thetax, thetay);
+		skyc_fn(fnphygrad, parms, dirstart, "phygrad", seed, ipowfs, thetax, thetay);
+		skyc_fn(fnneaspec, parms, dirstart, "neaspec", seed, ipowfs, thetax, thetay);
 
 		if(zfexist("%s",fnwvf)&&(!zfexist("%s",fnpistat)||!zfexist("%s",fnphygrad)||!zfexist("%s",fnneaspec))){
 			dmat* mapply=dnew(2, 1);
@@ -108,8 +103,6 @@ static void* calc_pistat(void *pdata){
 			cmat* wvf=cnew(ncomp, ncomp);
 			cmat* wvfc=NULL;
 			//cfft2plan(wvf,-1);
-			dcell* ppistat=pistat;
-			dmat* pphygrad=phygrad;
 			cmat* otf=cnew(ncomp, ncomp);
 			//cfft2plan(otf,1);
 			//cfft2plan(otf,-1);
@@ -123,7 +116,6 @@ static void* calc_pistat(void *pdata){
 				dtheta[iwvl]=wvl/(dxsa*embfac);
 			}
 			dmat* gmean=dnew(2, nsa);
-			dmat* pgmean=gmean;
 			for(long istep=0; istep<nstep; istep++){
 				LOCK(data->mutex_read);
 				ccell* wvfi=ccellreaddata(fp_wvf, 0);
@@ -139,7 +131,7 @@ static void* calc_pistat(void *pdata){
 						ccp(&wvfc, P(wvfi, isa, iwvl));
 						cembed(wvf, wvfc, 0);
 						cfft2(wvf, -1);
-						cabs22d(&psf, 0, wvf, 1);//peak in corner.
+						cabs2_to(&psf, 0, wvf, 1);//peak in corner.
 						dfftshift(psf);//peak in center
 
 						real grad[2]={0,0};
@@ -147,12 +139,12 @@ static void* calc_pistat(void *pdata){
 						dcog(grad, psf, 0.5, 0.5, 0.*pmax, 0.2*pmax, 0, NULL);
 						grad[0]*=dtheta[iwvl];//convert to Radian
 						grad[1]*=dtheta[iwvl];
-						P(pphygrad, isa, istep)+=grad[0]*nwvli;//record the value
-						P(pphygrad, isa+nsa, istep)+=grad[1]*nwvli;
+						P(phygrad, isa, istep)+=grad[0]*nwvli;//record the value
+						P(phygrad, isa+nsa, istep)+=grad[1]*nwvli;
 
 						if(istep>=avgstart){
-							P(pgmean, 0, isa)+=grad[0];//record the average
-							P(pgmean, 1, isa)+=grad[1];
+							P(gmean, 0, isa)+=grad[0];//record the average
+							P(gmean, 1, isa)+=grad[1];
 							//Then remove the CoG from the WVF and accumulate PSF.
 							P(mapply,0)=-grad[0];
 							P(mapply,1)=-grad[1];
@@ -173,7 +165,7 @@ static void* calc_pistat(void *pdata){
 							ngsmod2wvf(wvfc, wvl, mapply, powfs+ipowfs, isa, thetax, thetay, parms);
 							cembed(wvf, wvfc, 0);
 							cfft2(wvf, -1);
-							cabs22d(&P(ppistat, isa, iwvl), 1, wvf, 1);
+							cabs2_to(&P(pistat, isa, iwvl), 1, wvf, 1);
 						}
 					}
 
@@ -200,11 +192,11 @@ static void* calc_pistat(void *pdata){
 				for(int iwvl=0; iwvl<nwvl; iwvl++){
 					long i=isa+nsa*iwvl;
 					psf=P(pistat,i);//peak in corner
-					ccpd(&otf, psf);
+					ccp_real(&otf, psf);
 					cfft2(otf, -1);//turn to otf. peak in corner
-					ctilt(otf, P(pgmean, 0, isa)/dtheta[iwvl], P(pgmean, 1, isa)/dtheta[iwvl], 0);
+					ctilt(otf, P(gmean, 0, isa)/dtheta[iwvl], P(gmean, 1, isa)/dtheta[iwvl], 0);
 					cfft2i(otf, 1);//turn to psf, peak in corner
-					creal2d(&psf, 0, otf, 1);
+					creal_to(&psf, 0, otf, 1);
 				}
 			}
 			dfree(gmean);
@@ -271,7 +263,6 @@ void genpistat(const parms_s* parms, powfs_s* powfs){
 	data->cases=myrealloc(data->cases, data->ncase, long4);
 	CALL(calc_pistat, data, parms->skyc.nthread, 0);
 	toc2("done");
-	dcellfree(data->unwrap);
 	free(data->cases);
 	free(data);
 }
@@ -306,7 +297,6 @@ void prep_bspstrehl(sim_s* simu){
 		}
 	}
 	for(int ipowfs=0; ipowfs<parms->maos.npowfs; ipowfs++){
-		long msa=parms->maos.msa[ipowfs];
 		long nsa=parms->maos.nsa[ipowfs];
 		long nwvl=parms->maos.nwvl;
 		dcell* strehlgrid=dcellnew(nsa, nwvl);
@@ -318,9 +308,7 @@ void prep_bspstrehl(sim_s* simu){
 			for(long gx=-ng; gx<=ng; gx++){
 				real thetax=gx*ngsgrid;
 				char fnpistat[PATH_MAX];
-				snprintf(fnpistat, PATH_MAX,
-					"%s/pistat/pistat_seed%ld_sa%ld_x%g_y%g",
-					dirstart, seed, msa, thetax, thetay);
+				skyc_fn(fnpistat, parms, dirstart, "pistat", seed, ipowfs, thetax, thetay);
 
 				if(zfexist("%s",fnpistat)){
 					dcell* tmp=dcellread("%s", fnpistat);
@@ -347,7 +335,6 @@ void prep_bspstrehl(sim_s* simu){
 	dfree(ynew);
 	dfree(gg);
 }
-#include "mtch.h"
 /**
    Determine WFS nonlinearity for each powfs and NGS grid point. For each signal
    level, build the matched filter from the averaged pistat and compute the mean NEA
@@ -377,7 +364,6 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 			P(nonlin, ipowfs)=dcellread("%s", fnnonlin);
 		} else{
 			dcell* avgpi=0;
-			const long msa=parms->maos.msa[ipowfs];
 			const long nsa=parms->maos.nsa[ipowfs];
 			const long pixpsa=parms->skyc.pixpsa[ipowfs];
 			const real pixtheta=parms->skyc.pixtheta[ipowfs];
@@ -385,15 +371,17 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 			for(int isa=0; isa<nsa; isa++){
 				pixpsas[isa]=pixpsa;
 			}
-			dcell* i0=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gx=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gy=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* i0s=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gxs=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* gys=dcellnew3(nsa, 1, pixpsas, pixpsas);
-			dcell* is=dcellnew3(nsa, 1, pixpsas, pixpsas);
+			dcell* i0=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gx=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gy=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* i0s=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gxs=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* gys=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
+			dcell* is=dcellnew_dims(nsa, 1, pixpsas, pixpsas);
 			dcell* mtche=0;
-			dmat* sanea=0;
+			dcell* sanea=0;//NEA covariance (nsa x 3)
+			dmat* neal=0;//its Cholesky factor
+			const shwfs_det_t det={.pixthetax=pixtheta, .pixthetay=pixtheta, .rne=3};
 			ccell* otf1=ccellnew(nsa, nwvl);
 			ccell* otf2=ccellnew(nsa, nwvl);
 			long ncomp=parms->maos.ncomp[ipowfs];
@@ -419,8 +407,7 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 				for(int rx=-1; rx<=1; rx++){
 					for(int ry=-1; ry<=1; ry++){
 						if(ig==0?(abs(rx)+abs(ry))!=0:(abs(rx)+abs(ry))!=1) continue;
-						snprintf(fnpistat, PATH_MAX, "%s/pistat/pistat_seed%ld_sa%ld_x%g_y%g",
-							dirstart, seed, msa, ig*ngsgrid*rx, ig*ngsgrid*ry);
+						skyc_fn(fnpistat, parms, dirstart, "pistat", seed, ipowfs, ig*ngsgrid*rx, ig*ngsgrid*ry);
 						if(!zfexist("%s",fnpistat)){
 							error("%s doesn't exist\n", fnpistat);
 						} else{
@@ -433,14 +420,13 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 					}
 				}
 				if(count>0){
-					dcell* pavgpi=avgpi;
 					dcellscale(avgpi, 1./count);
 					dcellzero(i0); dcellzero(gx); dcellzero(gy);
 					for(int isa=0; isa<nsa; isa++){
 					/*Assume each WVL has same weighting*/
 						for(long iwvl=0; iwvl<nwvl; iwvl++){
-							psf2i0gxgy(P(i0,isa), P(gx,isa), P(gy,isa), P(pavgpi, isa, iwvl), powfs[ipowfs].dtf+iwvl, 1);
-							ccpd(&P(otf1,isa,iwvl), P(pavgpi, isa, iwvl));
+							dtf_psf2i0g(P(i0,isa), P(gx,isa), P(gy,isa), powfs[ipowfs].dtf+iwvl, P(avgpi, isa, iwvl));
+							ccp_real(&P(otf1,isa,iwvl), P(avgpi, isa, iwvl));
 							cfft2(P(otf1,isa,iwvl), -1);//turn to otf, peak in corner
 						}
 					}
@@ -450,7 +436,8 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 						dcelladd(&i0s, 0, i0, sig);
 						dcelladd(&gxs, 0, gx, sig);
 						dcelladd(&gys, 0, gy, sig);
-						genmtch(&mtche, &sanea, i0s, gxs, gys, pixtheta, 3, 0, 0);
+						mtch_cell(&mtche, &sanea, NULL, NULL, i0s, gxs, gys, &det, 0, 0, 1);
+						nea_chol(&neal, P(sanea, 0), 2);
 						/*writebin(mtche, "mtche_%.0f", sig);
 						  writebin(sanea, "sanea_%.0f", sig);
 						  writebin(i0s, "i0s_%.0f", sig);
@@ -459,7 +446,7 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 #define SCAN 0
 						real sxe=0, sye=0, neam=0;
 						for(int isa=0; isa<nsa; isa++){
-							neam+=P(sanea,isa)+P(sanea,isa+nsa);
+							neam+=P(neal, isa, 0)+sqrt(P(P(sanea, 0), isa, 1));//rms along x and y
 #if SCAN
 							dmat* resp=dnew(nstep, 4);
 #endif
@@ -469,17 +456,17 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 								real sx=pixtheta*istep/nstep;
 								real sy=0;
 #else
-								real sx=randn(&rstat)*P(sanea,isa);
-								real sy=randn(&rstat)*P(sanea,isa+nsa);
+								const real rx=randn(&rstat);
+								real sx=rx*P(neal, isa, 0);
+								real sy=rx*P(neal, isa, 2)+randn(&rstat)*P(neal, isa, 1);
 #endif
-								real sout[2]={0,0};
+								real sout[3]={0,0,0};//the third row of mtche is the relative intensity (not used)
 								for(long iwvl=0; iwvl<nwvl; iwvl++){
 									ccp(&P(otf2,isa,iwvl), P(otf1,isa,iwvl));
 									ctilt(P(otf2,isa,iwvl), sx/dtheta[iwvl], sy/dtheta[iwvl], 0);
-									ccwm(P(otf2,isa,iwvl), powfs[ipowfs].dtf[iwvl].nominal);
-									cfft2i(P(otf2,isa,iwvl), 1);//turn to psd space
-									dspmulcreal(P(P(is,isa)), powfs[ipowfs].dtf[iwvl].si,
-										P(P(otf2,isa,iwvl)), sig);
+									ccwmd(P(otf2,isa,iwvl), P(powfs[ipowfs].dtf[iwvl].nominal, 0));
+									//cfft2i(): scaled by 1/(ncomp*ncomp)
+									dtf_otf2ints(P(is,isa), &powfs[ipowfs].dtf[iwvl], 0, 0, P(otf2,isa,iwvl), sig/(real)(ncomp*ncomp));
 								}
 								dmulvec(sout, P(mtche,isa), P(P(is,isa)), 1);
 #if SCAN
@@ -512,7 +499,8 @@ dccell* wfs_nonlinearity(const parms_s* parms, powfs_s* powfs, long seed){
 
 			dcellfree(is);
 			dcellfree(mtche);
-			dfree(sanea);
+			dcellfree(sanea);
+			dfree(neal);
 			ccellfree(otf1);
 			ccellfree(otf2);
 			P(nonlin, ipowfs)=nonxy;

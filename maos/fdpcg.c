@@ -18,13 +18,22 @@
 /**
    \file maos/fdpcg.c
    Fourier Domain Preconditioner for the tomography. The implementation is in
-   lib/fdpcg.c. This file collects its inputs from the parameters and the
+   aos/fdpcg.c. This file collects its inputs from the parameters and the
    reconstructor.
 */
 #include "common.h"
 #include "fdpcg.h"
 /**
    Prepare data for Tomography Fourier Domain Preconditioner.
+
+   Requires a single high order powfs that participates in tomography. The
+   inverse turbulence PSD of each reconstruction layer is formed in Fourier
+   space (from the biharmonic regularization L2'*L2 with tomo.cxxalg=0, or
+   from recon->invpsd otherwise). The shift of each layer for each WFS
+   (ht*theta, plus wind times the loop delay when atm is given) and the WFS
+   noise (recon->neam) are passed with them to fdpcg_mhat() to build the
+   Fourier domain approximation of the tomography left hand side, which
+   fdpcg_new() inverts block by block.
 
    @param[in] parms Simulation parameters.
    @param[in] recon Reconstructor.
@@ -43,6 +52,9 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 				error("Multiple High order powfs found\n");
 			}
 		}
+	}
+	if(hipowfs==-1){
+		error("No high order powfs participates in tomography. FDPCG cannot be used.\n");
 	}
 	loc_t* saloc=powfs[hipowfs].saloc;
 	const long nps=recon->npsr;
@@ -68,7 +80,7 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 	cmat* invpsd=cnew(nxtot, 1);
 	long offset=0;
 	switch(parms->tomo.cxxalg){
-	case 0:/*forward matrix uses biharmonic approx. We use here also. */
+	case CXX_BIHARMONIC:/*forward matrix uses biharmonic approx. We use here also. */
 		for(long ips=0; ips<nps; ips++){
 			cmat* psd=cnew(nx[ips], ny[ips]);
 			//cfft2plan(psd,-1);
@@ -76,7 +88,7 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 			if(parms->tomo.square){
 				L2=dspref(P(recon->L2,ips,ips));
 			} else{/*L2 is for non square xloc. need to build L2 for square xloc. */
-				L2=mklaplacian_map(nx[ips], ny[ips],
+				L2=laplacian_map(nx[ips], ny[ips],
 					P(recon->xloc,ips)->dx, recon->r0,
 					P(recon->wt,ips));
 				dspscale(L2, sqrt(parms->tomo.cxxscale*TOMOSCALE));
@@ -99,8 +111,8 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 			cfree(psd);
 		}
 		break;
-	case 1:
-	case 2:
+	case CXX_INVPSD:
+	case CXX_FRACTAL:
 	/*forward matrix uses inverse PSD or fractal. we use PSD here. */
 		for(long ips=0; ips<nps; ips++){
 			dmat* tmp=ddup(P(recon->invpsd->invpsd,ips));
@@ -148,6 +160,7 @@ fdpcg_t* fdpcg_prepare(const parms_t* parms, const recon_t* recon, const powfs_t
 	dfree(dispx);
 	dfree(dispy);
 	fdpcg_t* fdpcg=fdpcg_new(Mhat, nps, nx, ny, os, parms->gpu.tomo, recon->xloc, parms->tomo.square, parms->save.fdpcg);
+	cspfree(Mhat);
 	toc2("fdpcg_prepare");
 	return fdpcg;
 }

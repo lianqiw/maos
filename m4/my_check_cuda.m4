@@ -8,7 +8,7 @@ AC_DEFUN([MY_CHECK_CUDA],[
 	#AUTO detect libraries in the system
 	#Try to discover CUDA install in the system
 
-	NVCC="$(which nvcc 2>/dev/null)"
+	NVCC="$(command -v nvcc 2>/dev/null)"
 	if test -z "$NVCC" ;then
 		NVCC="/usr/local/cuda/bin/nvcc"
 	fi
@@ -28,6 +28,9 @@ AC_DEFUN([MY_CHECK_CUDA],[
 	elif test -n "$CUDADIR" ;then #user supplied options
 		if test "$CUDADIR" != "no" ;then #user specified
 			user_enabled_cuda=yes
+			if test "$CUDADIR" = "yes" ;then #--with-cuda without a directory: find nvcc as by default
+				CUDADIR=$CUDADIR_AUTO
+			fi
 		else
 			user_enabled_cuda=no
 		fi
@@ -109,7 +112,15 @@ AC_DEFUN([MY_CHECK_CUDA],[
 			else #CUDA 12.9 and 13.x support up to 12.1 (DGX Spark)
 				cuarchmax=121
 			fi
-			devarch=`nvidia-smi  --query-gpu=compute_cap --format=csv,noheader,nounits`
+			nvsmi=`command -v nvidia-smi`
+			if test -z "$nvsmi" && test -x /usr/lib/wsl/lib/nvidia-smi ;then
+				nvsmi=/usr/lib/wsl/lib/nvidia-smi #WSL: not in the PATH of non-interactive shells
+			fi
+			if test -n "$nvsmi" ;then
+				devarch=`$nvsmi  --query-gpu=compute_cap --format=csv,noheader,nounits 2>/dev/null`
+			else
+				false
+			fi
 			if test "$?" -ne 0 ;then
 				AC_MSG_NOTICE([Unable to detect GPU architecture. Assume $cuarchmin])
 				devarch=$cuarchmin
@@ -117,16 +128,17 @@ AC_DEFUN([MY_CHECK_CUDA],[
 				devarch=`echo $devarch |tr ' ' '\n' |sed 's/\.//g' |sort -n |head -1`
 			fi
 			
-			if test -n "$devarch" ; then
-				if test $devarch -lt $cuarchmin ;then
-					AC_MSG_ERROR([CUDA version supports compute capability $cuarchmin - $cuarchmax, but device is at $devarch])
-				else
-					if test $devarch -gt $cuarchmax ;then
-						cuarch=$cuarchmax
-					else
-						cuarch=$devarch
-					fi
-				fi
+			if test -z "$devarch" ; then
+				devarch=$cuarchmin
+			fi
+			if test $devarch -lt $cuarchmin ;then
+				#e.g., configure on a machine with an older GPU for another machine
+				AC_MSG_WARN([CUDA $cudaver supports compute capability $cuarchmin - $cuarchmax, but the GPU is at $devarch. The GPU code is compiled for $cuarchmin, which this GPU cannot run.])
+				cuarch=$cuarchmin
+			elif test $devarch -gt $cuarchmax ;then
+				cuarch=$cuarchmax
+			else
+				cuarch=$devarch
 			fi
 		fi
 	fi
@@ -153,6 +165,7 @@ AC_DEFUN([MY_CHECK_CUDA],[
 			AC_CHECK_LIB([cudart], [cudaSetDevice], [], [AC_MSG_NOTICE([libcudart not found]); with_cuda="no"], [$CUDA_LDFLAGS])
 		])
 		CUDA_CFLAGS=
+		CUDA_LIBS=
 		AC_CHECK_HEADERS([cuda.h], [] ,[
 			#Check for cuda header
 			if test -f "${CUDADIR}/include/cuda.h" ;then
@@ -191,7 +204,7 @@ AC_DEFUN([MY_CHECK_CUDA],[
 		if test $CN = CLANG -a x${enable_nvcc} != xyes ;then #use clang to compile GPU code. Which is as fast as nvcc but more tolerant.
 			NVCC=$CC
 			AC_MSG_NOTICE([Use $CC with cuda in directory $CUDADIR])
-			if test $CC_VERSION -ge 50 ;then
+			if test "${CC_VERSION%%.*}" -ge 5 ;then #CC_VERSION is like 21.1.8
 				CUDA_CFLAGS+=" --std=c++17" #fix __float128 error. see https://discourse.llvm.org/t/error-float128-is-not-supported-on-this-target/72397
 			fi
 			CUDA_CFLAGS+=" --cuda-gpu-arch=sm_${cuarch} $CCBIN_CFLAGS --cuda-path=$CUDADIR"
@@ -227,8 +240,8 @@ AC_DEFUN([MY_CHECK_CUDA],[
 		AC_SUBST(NVCC)
 	else
 		cuda_double=0
-		if test "$user_enabled_cuda" = "yes" ;then
-			AC_MSG_NOTICE([Specified directory $CUDADIR does not contain CUDA toolkit.])
+		if test "$user_enabled_cuda" = "yes" ;then #requested: do not build without it silently
+			AC_MSG_ERROR([CUDA is requested by --with-cuda but the CUDA toolkit is not found${CUDADIR:+ in $CUDADIR} (or is not usable, see config.log). Give its directory with --with-cuda=DIR or use --without-cuda.])
 		elif test "$user_enabled_cuda" = "no" ;then
 			AC_MSG_NOTICE([User disabled CUDA.])
 		else

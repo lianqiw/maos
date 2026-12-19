@@ -19,7 +19,7 @@
 
 //#include "wfs.h"
 #include "recon.h"
-#include "pcg.h"
+#include "../aos/pcg.h"
 #include "../sim/accphi.h"
 #include "../sim/cudata.h"
 /**
@@ -40,20 +40,23 @@ typedef struct{
 	long ntotxloc;
 	X(mat)* mvmc;
 	X(mat)* mvmi;
+	curecon_t** curecons;/*reconstructor of each thread if not using gpu_avail*/
 }mvm_igpu_t;
 
 /**
    Thread worker that computes the columns info->start to info->end of the MVM
    control matrix in one GPU by applying tomography and DM fitting to unit
-   gradient vectors. When gpu_avail is set, a GPU is taken from that stack and
-   returned when done.
+   gradient vectors, with the reconstructor curecons[info->ithread] in GPU
+   info->ithread%NGPU (see gpu_mvm_recon_new()). Otherwise (when mvmi is
+   loaded or saved), with the reconstructor of the GPU, which, when gpu_avail
+   is set, is taken from that stack and returned when done.
 
    @param[in] info Thread data. info->data points to mvm_igpu_t whose mvmc,
    mvmi, residual, and residualfit arrays are filled for the assigned columns.
    @return Always NULL.
 */
 static void* mvm_direct_igpu(thread_t* info){
-	int igpu=info->ithread;
+	int igpu=info->ithread%NGPU;
 	if(gpu_avail){
 		LOCK(gpu_mutex);
 		if(gpu_pos>0){
@@ -78,65 +81,65 @@ static void* mvm_direct_igpu(thread_t* info){
 	curcell opdx=new_opdr(parms, recon, NULL);
 	curcell opdr;//initialized later
 	//curcell *fitx=curcellnew(parms->ndm, 1, P(recon->anloc), (long*)NULL);
-	curcell fitr=curcell(parms->ndm, 1, P(recon->anloc), (long*)NULL, (Real*)1);//skip data allocation.
+	/*Fixed buffer, so that the solvers are called with the same arguments and
+	  replayed as CUDA graphs. The result is copied to mvm and mvmi.*/
+	curcell fitr=curcell(parms->ndm, 1, P(recon->anloc), (long*)NULL);
 	curmat mvm=curmat(ntotact, info->end-info->start);
 	curmat eye2(2, 1);
 	dmat* residual=data->residual;
 	dmat* residualfit=data->residualfit;
 	{
 		Real eye2c[2]={0,1.};
-		cudaMemcpy(eye2(), eye2c, sizeof(Real)*2, H2D);
+		cu_h2d(eye2(), eye2c, 2);
 	}
-	curecon_t* curecon=cudata->recon;
+	curecon_t* curecon=data->curecons?data->curecons[info->ithread]:cudata->recon;
 	stream_t stream;
 	if(parms->load.mvmf){
-		cudaMemcpyAsync(mvm(), data->mvmc->p+info->start*ntotact,
-			ntotact*(info->end-info->start)*sizeof(Real),
-			H2D, stream);
+		cu_h2d(mvm(), data->mvmc->p+info->start*ntotact, ntotact*(info->end-info->start), stream);
 	}
 	curmat mvmi;
-	Real *opdr_p=NULL;
 	if(parms->load.mvmi||parms->save.mvmi){
 		dbg("Creating mvmi of size %ldx %ld\n", ntotxloc, info->end-info->start);
 		mvmi=curmat(ntotxloc, info->end-info->start);
 		if(parms->load.mvmi){
-			cudaMemcpyAsync(mvmi(), data->mvmi->p+info->start*ntotxloc,
-				ntotxloc*(info->end-info->start)*sizeof(Real),
-				H2D, stream);
+			cu_h2d(mvmi(), data->mvmi->p+info->start*ntotxloc, ntotxloc*(info->end-info->start), stream);
 		}
-		opdr_p=(Real*)1;
 	}
-	opdr=new_opdr(parms, recon, opdr_p);
+	opdr=new_opdr(parms, recon, NULL);
+	{
+		cusolve_cg* RL=dynamic_cast<cusolve_cg*>(curecon->RL);
+		cusolve_cg* FL=dynamic_cast<cusolve_cg*>(curecon->FL);
+		if(RL) RL->set_graph(1);
+		if(FL) FL->set_graph(1);
+	}
 	TIC;tic;
 	curcell tomo_rhs, fit_rhs;
 	for(int ig=info->start; ig<info->end; ig++){
 		ctoc_init(10);
 		info_progress(ig, ntotgrad);
-		if(ig){
-			cudaMemcpyAsync(grad.M()()+ig-1, eye2(), 2*sizeof(Real), D2D, stream);
-		} else{
-			cudaMemcpyAsync(grad.M()()+ig, eye2()+1, sizeof(Real), D2D, stream);
-		}
+		//The unit gradient: zeroed each time as R() replaces grad by the weighted gradients.
+		grad.M().Zero(stream);
+		cu_d2d(grad.M()()+ig, eye2()+1, 1, stream);
 		ctoc("copy");
 		if(mvmi){
-			opdr.replace(mvmi()+(ig-info->start)*ntotxloc, stream);
+			cu_d2d(opdr.M()(), mvmi()+(ig-info->start)*ntotxloc, ntotxloc, stream);
 		}
 		curecon->RR->R(tomo_rhs, 0, grad, 1, stream);
 		residual->p[ig]=curecon->RL->solve(opdr, tomo_rhs, stream);
+		if(mvmi){
+			cu_d2d(mvmi()+(ig-info->start)*ntotxloc, opdr.M()(), ntotxloc, stream);
+		}
 		ctoc("Tomo");
-		fitr.replace(mvm()+(ig-info->start)*ntotact, stream);
+		cu_d2d(fitr.M()(), mvm()+(ig-info->start)*ntotact, ntotact, stream);
 		curecon->FR->R(fit_rhs, 0, opdr, 1, stream);
 		residualfit->p[ig]=curecon->FL->solve(fitr, fit_rhs, stream);
+		cu_d2d(mvm()+(ig-info->start)*ntotact, fitr.M()(), ntotact, stream);
 		ctoc("Fit");
 		ctoc_final("mvm_direct");
 	}
-	DO(cudaMemcpyAsync(data->mvmc->p+info->start*ntotact,
-		mvm(), ntotact*(info->end-info->start)*sizeof(Real),
-		D2H, stream));
+	cu_d2h(data->mvmc->p+info->start*ntotact, mvm(), ntotact*(info->end-info->start), stream);
 	if(parms->save.mvmi){
-		DO(cudaMemcpyAsync(data->mvmi->p+info->start*ntotxloc,
-			mvmi(), ntotxloc*(info->end-info->start)*sizeof(Real),
-			D2H, stream));
+		cu_d2h(data->mvmi->p+info->start*ntotxloc, mvmi(), ntotxloc*(info->end-info->start), stream);
 	}
 	stream.sync();
 	toc2("Thread %ld mvm", info->ithread);
@@ -157,7 +160,7 @@ static void* mvm_direct_igpu(thread_t* info){
 */
 void gpu_setup_recon_mvm_direct(const parms_t* parms, recon_t* recon){
 	TIC;tic;
-	if(parms->recon.alg!=0){
+	if(parms->recon.alg!=RECON_MVR){
 		error("Please adapt to LSR\n");
 	}
 	if(!parms->load.mvm){
@@ -192,7 +195,7 @@ void gpu_setup_recon_mvm_direct(const parms_t* parms, recon_t* recon){
 		}
 		dmat* residual=dnew(ntotgrad, 1);
 		dmat* residualfit=dnew(ntotgrad, 1);
-		mvm_igpu_t data={parms, recon, residual, residualfit, ntotact, ntotgrad, ntotxloc, mvmc, mvmi};
+		mvm_igpu_t data={parms, recon, residual, residualfit, ntotact, ntotgrad, ntotxloc, mvmc, mvmi, NULL};
 		int nthread=NGPU;
 		if(parms->load.mvmi||parms->save.mvmi){
 			/*Each GPU cannot handle all the mvmi if just divide to NGPU
@@ -203,9 +206,11 @@ void gpu_setup_recon_mvm_direct(const parms_t* parms, recon_t* recon){
 			dbg("NGPU=%d\n", NGPU);
 			dbg("npass=%d\n", npass);
 			nthread=NGPU*npass;
+		}else{
+			data.curecons=gpu_mvm_recon_new(parms, recon, &nthread);
 		}
 		thread_t *tdata=thread_prep(0, ntotgrad, nthread, mvm_direct_igpu, &data);
-		if(nthread>NGPU){
+		if(!data.curecons&&nthread>NGPU){
 			THREAD_POOL_INIT(NGPU);//limit to only NGPU threads to avoid fighting
 			mysleep(1);
 			gpu_avail=(int*)calloc(NGPU, sizeof(int));
@@ -213,13 +218,20 @@ void gpu_setup_recon_mvm_direct(const parms_t* parms, recon_t* recon){
 				gpu_avail[gpu_pos++]=igpu;
 			}
 		}
-		CALL_THREAD(tdata, 1);
-		if(nthread>NGPU){
+		if(data.curecons){
+			gpu_mvm_call(tdata);
+		}else{
+			CALL_THREAD(tdata, 1);
+		}
+		if(!data.curecons&&nthread>NGPU){
 			THREAD_POOL_INIT(NTHREAD);
 			free(gpu_avail); gpu_avail=NULL;
 		}
 		toc2("Assembly");tic;
 		free(tdata);
+		if(data.curecons){
+			gpu_mvm_recon_free(data.curecons, nthread);
+		}
 		dfree(residual);
 		dfree(residualfit);
 		if(parms->save.mvmf){

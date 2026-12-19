@@ -28,6 +28,7 @@
 #include "plot_utils.h"
 #include "fdpcg.h"
 #include "save.h"
+#include "segment_utils.h"
 #if USE_CUDA
 #include "../cuda/gpu.h"
 #endif
@@ -38,7 +39,7 @@ extern int KEEP_MEM;
 
 int sim_pipe[2]={0,0};
 /**
-   \file sim.h
+   \file sim.c
 
    Contains main simulation blocks.
 */
@@ -72,7 +73,7 @@ sim_t* maos_iseed(int iseed){
 			if(recon->HXWtomo){
 				setup_recon_HXW(simu->recon, simu->parms, simu->atm);
 			}
-			if(parms->tomo.precond==1){
+			if(parms->tomo.precond==PCG_FD){
 				fdpcg_free(recon->fdpcg);
 				recon->fdpcg=fdpcg_prepare(parms, recon, powfs, parms->tomo.predict?simu->atm:NULL);
 			}
@@ -82,11 +83,15 @@ sim_t* maos_iseed(int iseed){
 	if(parms->gpu.evl||parms->gpu.wfs){
 		/*Put here for the initial transfer to avoid messing up timing due to transfering. */
 		gpu_atm2gpu(simu->atm, simu->atmscale, parms, iseed, parms->sim.start);/*takes 0.4s for NFIRAOS. */
-		if(parms->tomo.predict){
-			gpu_update_recon_cn2(parms, recon);
-		}
+	}
+	if(parms->tomo.predict&&parms->gpu.tomo&&!parms->recon.mvm){
+		gpu_update_recon_cn2(parms, recon);//the wind velocity of the seed for prediction
 	}
 #endif
+	if(parms->tomo.predict&&parms->recon.mvm&&parms->atm.frozenflow){
+		//The MVM, assembled with the tomography, predicts with the wind velocity of the seed (genatm()).
+		setup_recon_mvm_update(parms, recon, powfs);
+	}
 	return simu;
 }
 /**
@@ -117,7 +122,11 @@ void prepare_isim(sim_t *simu){
 	if(parms->sim.dmproj){
 		/* temporarily disable FR.M so that Mfun is used.*/
 		cell *FRM=recon->fit->FR.M; recon->fit->FR.M=NULL;
+		/* Mfun traces the atmosphere at reconisim, which lags by one step in
+		 closed loop. dmproj is used at wfsisim and perfisim. No other task runs now.*/
+		const int reconisim=simu->reconisim; simu->reconisim=simu->wfsisim;
 		muv_solve(&simu->dmproj, &recon->fit->FL, &recon->fit->FR, NULL);
+		simu->reconisim=reconisim;
 		recon->fit->FR.M=FRM;/*set FR.M back*/
 		if(parms->save.dm){
 			zfarr_push(simu->save->dmproj, simu->wfsisim, simu->dmproj);
@@ -144,25 +153,80 @@ void prepare_isim(sim_t *simu){
 	}
 }
 /**
-   Post process each isim: update the reconstructor if requested by simu->tomo_update.
+   Rebuild the NEA dependent part of the reconstructor (saneai, the dithering
+   DM mode reconstructor, and the control matrices of setup_recon_control()) on
+   CPU and GPU.
+
+   @param[in,out] simu Simulation data.
+   @param[in] runtime 1: use the NEA updated during simulation (powfs.rt, see
+   dither_post()). 0: restore the setup-time reconstructor at the start of a seed
+   (the caller resets recon->wt, r0, and L0 with setup_recon_wt()).
+
+   The MVM, if used, is rebuilt (setup_recon_mvm_update()), followed by the
+   other parts that depend on saneai or the reconstructor: the noise
+   propagation estimate recon->sigmanhi (recon.psd=2) and the segment
+   reconstructor (recon.segment, CPU only). The noise covariance recon->ecnn
+   (sim.ecnn) is a setup-time diagnostic and is not updated.
+*/
+void sim_update_recon_nea(sim_t *simu, int runtime){
+	const parms_t *parms=simu->parms;
+	recon_t *recon=simu->recon;
+	setup_recon_saneai(recon, parms, simu->powfs, runtime);
+	setup_recon_dither_dm(recon, simu->powfs, parms);//depends on saneai
+	setup_recon_control(recon, parms, simu->powfs);
+	recon->nea_update=runtime;
+	if(parms->gpu.tomo&&simu->opdr){
+		dcellzero(simu->opdr);//zero out warm restart data. [essential in GPU.]
+	}//In CPU, keep it as the initial guess of CG. Zeroing it makes evl.tomo evaluate a zero tomography result for one step.
+#if USE_CUDA
+	if(parms->gpu.tomo){
+		gpu_update_recon_control(parms, recon);
+	}
+#endif
+	setup_recon_mvm_update(parms, recon, simu->powfs);
+	setup_recon_sigmanhi(recon, parms, 0);//needs the MVM
+	if(parms->recon.segment){
+		segment_update(simu);//uses saneai
+	}
+}
+/**
+   Update the tomography regularization (and the MVM) with the turbulence
+   profile in recon->wt, r0, and L0 on CPU and GPU.
+
+   @param[in,out] simu Simulation data.
+   @param[in] runtime 1: use the profile estimated during simulation (cn2est_isim()).
+   0: restore the setup-time reconstructor at the start of a seed (the caller,
+   sim_restore_setup(), resets recon->wt, r0, and L0 with setup_recon_wt()).
+*/
+void sim_update_recon_cn2(sim_t *simu, int runtime){
+	const parms_t *parms=simu->parms;
+	recon_t *recon=simu->recon;
+	setup_recon_update_cn2(recon, parms);//also updates GPU (at a seed restore, sim_restore_setup() has reset recon->wt, r0, and L0)
+	setup_recon_mvm_update(parms, recon, simu->powfs);
+	recon->cn2_update=runtime;
+}
+/**
+   Post process each isim: update the reconstructor if requested by simu->tomo_update,
+   and the segment control estimator if requested by simu->segment_rebuild.
 
    @param[in,out] simu Simulation data.
 */
 void postproc_isim(sim_t *simu){
+	int segment_done=0;
 	if(simu->tomo_update){//This part causes random CUDA error in Geforce.
 		if(simu->tomo_update==1){//Only update cn2 regularization term
-			setup_recon_update_cn2(simu->recon, simu->parms);
-			//Already updates GPU in this routine
-		} else{//Also update noise in reconstructor.
-			setup_recon_control(simu->recon, simu->parms, simu->powfs);
-			dcellzero(simu->opdr);//zero out warm restart data. [optional in CPU, essential in GPU.]
-#if USE_CUDA
-			if(simu->parms->gpu.tomo){
-				gpu_update_recon_control(simu->parms, simu->recon);
-			}
-#endif
+			sim_update_recon_cn2(simu, 1);
+		} else{//Also update noise in reconstructor, with the NEA updated by dither_post(). Includes the cn2 regularization.
+			sim_update_recon_nea(simu, 1);
+			segment_done=1;
 		}
 		simu->tomo_update=0;
+	}
+	if(simu->segment_rebuild){//the model of the images changed (recon.segment_phy)
+		if(!segment_done){
+			segment_update(simu);
+		}
+		simu->segment_rebuild=0;
 	}
 }
 
@@ -206,27 +270,45 @@ void maos_isim(int isim){
 		  Launch perfevl_pre and wfsgrad_pre to allow gpu code to execute in advance.
 		*/
 
-		if(parms->gpu.evl&&!NO_EVL){
-			//Queue tasks on GPU, no stream sync is done
-			QUEUE_THREAD(&group, simu->perfevl_pre, 0);
-		}
-		if(parms->tomo.ahst_idealngs!=1&&parms->gpu.wfs&&!NO_WFS){
-			//task for each wfs
-			QUEUE_THREAD(&group, simu->wfsgrad_pre, 0);
-		}
-		if(!NO_RECON){
-			//don't put this first. It has cpu overhead in computing gradol
+		//With tomo.ahst_idealngs=2, perfevl sets simu->Merr_lo used by reconstruct, so it runs first (as with PARALLEL=0).
+		const int evl_first=parms->tomo.ahst_idealngs==2;
+		if(!NO_RECON&&!evl_first){
+			/*It uses the gradients of the last step, so it runs concurrently
+			  with the WFS and evaluation of this step. Queued before them,
+			  as the wait for their GPU queueing below waits for all the
+			  tasks queued before (OpenMP taskwait).*/
 			QUEUE(&group, reconstruct_job, simu, 1, 0);
 		}
-		if(!NO_EVL){
-			if(parms->gpu.evl){
-				//wait for GPU tasks to be queued before calling sync
-				WAIT(&group, 0);
+		{//Queue the GPU work of perfevl and wfsgrad (no stream sync). Wait for these tasks only before calling sync.
+			tp_counter_t group_pre={0};
+#if _OPENMP >= 201511
+#pragma omp taskgroup
+#endif
+			{
+				if(parms->gpu.evl&&!NO_EVL){
+					QUEUE_THREAD(&group_pre, simu->perfevl_pre, 0);
+				}
+				if(parms->tomo.ahst_idealngs!=1&&parms->gpu.wfs&&!NO_WFS){
+					QUEUE_THREAD(&group_pre, simu->wfsgrad_pre, 0);//task for each wfs
+				}
 			}
+#if !(_OPENMP >= 201511)
+			WAIT(&group_pre, 0);
+#endif
+			(void)group_pre;
+		}
+		if(!NO_EVL&&evl_first){
+			QUEUE(&group, perfevl_job, simu, 1, 0);
+			WAIT(&group, 0);
+		}
+		if(!NO_RECON&&evl_first){
+			QUEUE(&group, reconstruct_job, simu, 1, 0);
+		}
+		if(!NO_EVL&&!evl_first){
 			QUEUE(&group, perfevl_job, simu, 1, 0);
 		}
 		if(!NO_WFS){
-			if(parms->tomo.ahst_idealngs==1||(parms->gpu.wfs&&!parms->gpu.evl)){
+			if(parms->tomo.ahst_idealngs==1){
 				/*when we want to apply idealngs correction, wfsgrad need to wait for perfevl. */
 				WAIT(&group, 0);
 			}
@@ -263,71 +345,6 @@ void maos_isim(int isim){
 	print_progress(simu);
 }
 /**
-   Run perfevl() for all time steps. Used in event driven mode (PARALLEL=2).
-
-   @param[in,out] psimu Simulation data.
-   @return NULL.
-*/
-static void*perfevl_loop(void *psimu){
-	sim_t *simu=(sim_t *)psimu;
-	int simstart=simu->parms->sim.start;
-	int simend=simu->parms->sim.end;
-	for(int isim=simstart; isim<simend&&!signal_caught; isim++){
-		if(isim==simstart+1){//skip slow first step.
-			simu->tk_i1=myclockd();
-		}
-#if USE_CUDA
-		if(simu->parms->gpu.evl||simu->parms->gpu.wfs){
-		/*may need to copy another part */
-			gpu_atm2gpu(simu->atm, simu->atmscale, simu->parms, simu->iseed, isim);
-		}
-#endif
-		simu->tk_istart=myclockd();//step start time
-		simu->perfisim=isim;//info("call perfevl(%d)\n", isim);
-		simu->status->isim=isim;
-		perfevl(simu);
-		simu->tk_iend=myclockd();
-		print_progress(simu);
-	}
-	return NULL;
-}
-/**
-   Run wfsgrad() and shift_grad() for all time steps. Used in event driven mode (PARALLEL=2).
-
-   @param[in,out] psimu Simulation data.
-   @return NULL.
-*/
-static void *wfsgrad_loop(void *psimu){
-	sim_t *simu=(sim_t *)psimu;
-	int simstart=simu->parms->sim.start;
-	int simend=simu->parms->sim.end;
-	for(int isim=simstart; isim<simend&&!signal_caught; isim++){
-		simu->wfsisim=isim;//info("call wfsgrad(%d)\n", isim);
-		prepare_isim(simu);
-		wfsgrad(simu);
-		shift_grad(simu);
-	}
-	return NULL;
-}
-/**
-   Run reconstruct() and filter_dm() for all time steps. Used in event driven mode (PARALLEL=2).
-
-   @param[in,out] psimu Simulation data.
-   @return NULL.
-*/
-static void *reconstruct_loop(void *psimu){
-	sim_t *simu=(sim_t *)psimu;
-	int simstart=simu->parms->sim.start;
-	int simend=simu->parms->sim.end;
-	for(int isim=simstart; isim<simend&&!signal_caught; isim++){
-		simu->reconisim=isim-1;//info("call reconstruct(%d)\n", isim);
-		reconstruct(simu);
-		filter_dm(simu);
-		postproc_isim(simu);
-	}
-	return NULL;
-}
-/**
    Closed loop simulation main loop.
 
    It calls sim_init() to initialize the simulation struct, and then calls
@@ -337,7 +354,6 @@ static void *reconstruct_loop(void *psimu){
 */
 void maos_sim(){
 	const parms_t* parms=global->parms;
-	recon_t* recon=global->recon;
 	int simend=parms->sim.end;
 	int simstart=parms->sim.start;
 	if(sim_pipe[0]==0){
@@ -350,52 +366,34 @@ void maos_sim(){
 	dbg("PARALLEL=%d, NTHREAD=%d\n", PARALLEL, NTHREAD);
 	long rescount=0;
 	dmat* restot=dnew(parms->evl.nmod, 1);
+	dmat* psfstrehl=NULL;//Strehl ratio of the time averaged PSF summed over seeds
+	long nstrehl=0;
 	for(int iseed=0; iseed<parms->sim.nseed&&!signal_caught; iseed++){
 		sim_t* simu=NULL;
-		while(!(simu=maos_iseed(iseed))){
+		while(iseed<parms->sim.nseed&&!(simu=maos_iseed(iseed))){//skip seeds locked by another maos
 			iseed++;
 		}
-		if(recon&&recon->cn2est){//temporary. Should put runtime data in simu.
-			cn2est_reset(recon->cn2est);
-		}
-
+		if(!simu) break;
 #ifdef HAVE_NUMA_H
 		numa_set_localalloc();
 #endif
-		if(PARALLEL==2){//event driven synchronization
-			/*
-				There are two pairs of synchronization.
-				First pair: regarding update and consumption of dmreal, between filter and perfevl/wfsgrad.
-				Second pair: regarding update and consumption of wfsgrad, between shift_grad and reconstruct.
-				simulation index are used to indicate whether correct info is available.
-				counters are used to indicate consumption and reset when there is an update.
-			*/
-			tp_counter_t group={0};
-			QUEUE(&group, perfevl_loop, simu, 1, 0);
-			QUEUE(&group, wfsgrad_loop, simu, 1, 0);
-			QUEUE(&group, reconstruct_loop, simu, 1, 0);
-			WAIT(&group, 0);
-		} else{
-			for(int isim=simstart; isim<simend&&!signal_caught; isim++){
-				maos_isim(isim);
-				if(simu->pause>0&&isim%simu->pause==0){
-					simu->pause=mypause(0, sim_pipe[0]);
-				}
-			}/*isim */
-		}
-		long isim0=simstart;//steps before sim.start are not simulated (NAN)
-		if(!parms->sim.evlol){//determine starting point
-			double sumc=0;
-			for(isim0=simend-1; isim0>MAX(1, simstart); isim0--){
-				sumc+=P(simu->cle, 0, isim0);
-				if((simend-isim0)>25 && P(simu->cle, 0, isim0-1)*(simend-isim0)>sumc*1.2){
-					break;
-				}
+		for(int isim=simstart; isim<simend&&!signal_caught; isim++){
+			maos_isim(isim);
+			if(simu->pause>0&&isim%simu->pause==0){
+				simu->pause=mypause(0, sim_pipe[0]);
 			}
-		}
+		}/*isim */
+		const long nsim=simu->perfisim+1;//number of steps evaluated (less than sim.end if the run stopped early)
+		/*The mean is averaged from evl.isim (after 0.2 of the steps by default), or over
+		  all steps in open loop. A fixed starting point keeps the number of
+		  steps averaged, and therefore the reported mean, independent of
+		  rounding differences (e.g., GPU vs CPU or the number of threads),
+		  which moved a starting point detected from the convergence of the
+		  error.*/
+		long isim0=parms->sim.evlol?simstart:parms->evl.isim;//at least sim.start: steps before it are not simulated (NAN)
+		if(isim0>=nsim) isim0=(simstart+nsim)/2;//the run stopped early
+		if(isim0>nsim) isim0=nsim;//nothing evaluated
 		/*Compute average performance*/
-		const long nsim=simu->perfisim+1;
-		//const long isim0=parms->sim.closeloop?MIN(MAX(20, nsim/5), nsim/2):0;
 		const dmat* cle=parms->sim.evlol?simu->ole:simu->cle;
 		for(long i=isim0; i<nsim; i++){
 			for(long imod=0; imod<parms->evl.nmod; imod++){
@@ -410,6 +408,10 @@ void maos_sim(){
 #if defined(__linux__) || defined(__APPLE__)
 		scheduler_report(simu->status);
 #endif
+		if(simu->psfstrehl){
+			dadd(&psfstrehl, 1, simu->psfstrehl, 1);
+			nstrehl++;
+		}
 		sim_free(simu);
 		remove_lock(parms->fdlock, parms->fnlock, P(parms->sim.seeds), PN(parms->sim.seeds), iseed, signal_caught==0);
 		global->simu=NULL;
@@ -417,8 +419,24 @@ void maos_sim(){
 
 	info3("Mean: ");
 	for(long imod=0; imod<parms->evl.nmod; imod++){
-		info3("%.2f ", sqrt(P(restot, imod)/rescount)*1e9);
+		info3("%.4g ", sqrt(P(restot, imod)/rescount)*1e9);//4 significant digits
 	}
 	info3(" nm (%ld points).\n", rescount);
 	dfree(restot);
+	if(psfstrehl){/*Strehl ratio of the time averaged PSF (center value) averaged over seeds*/
+		info3("%-16s", "Wavelength (um):");
+		for(long iwvl=0; iwvl<NX(psfstrehl); iwvl++){
+			info3(" %6g", P(parms->evl.wvl, iwvl)*1e6);
+		}
+		info3("\n");
+		for(int icol=1; icol>=0; icol--){//open loop, then closed loop
+			if(isnan(P(psfstrehl, 0, icol))) continue;//not computed
+			info3("%-16s", icol?"PSF Strehl OL:":"PSF Strehl CL:");
+			for(long iwvl=0; iwvl<NX(psfstrehl); iwvl++){
+				info3(" %6.3f", P(psfstrehl, iwvl, icol)/nstrehl);
+			}
+			info3("\n");
+		}
+		dfree(psfstrehl);
+	}
 }
