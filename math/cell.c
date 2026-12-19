@@ -34,8 +34,9 @@ cell* cellnew(long nx, long ny){
 	dc->id=MCC_ANY;
 	dc->nx=nx;
 	dc->ny=ny;
-	if(nx*ny>0){
-		P(dc)=mycalloc(nx*ny, cell*);
+	if(nx&&ny&&(ny>LONG_MAX/(long)sizeof(cell*)/nx||!(P(dc)=mycalloc(nx*ny, cell*)))){
+		error("cellnew for %ldx%ld failed.\n", nx, ny);
+		dc->nx=0; dc->ny=0;//empty if error() returns
 	}
 	return dc;
 }

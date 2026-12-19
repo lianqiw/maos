@@ -172,7 +172,7 @@ cell *readdata(file_t *fp, M_ID id, header_t *header){
 		header_t headerc={0,0,0,0};
 		int ans=0;
 		
-		for(long i=0; i<nx*ny; i++){
+		for(long i=0; i<PN(dcout); i++){
 			if((ans=read_header(&headerc, fp))){
 				dbg3("read_header failed:%s, err=%d, i=%ld\n", zfname(fp), ans, i);
 				break;

@@ -17,6 +17,7 @@
 */
 #include <ctype.h> /*isspace */
 #include <strings.h> //strncasecmp
+#include <limits.h>
 #include "readstr.h"
 #include "misc.h"
 #include "bin.h"
@@ -265,6 +266,18 @@ double readstr_num(const char *key, const char *data, char** endptr0){
    @return -1 if invalid entry, -2 if more numbers are supplied, 0 if success.
 */
 int fill_num(void **ret, int len, int *nmax, int type, int size, int *count, double res, int nfill){
+	if(nfill>INT_MAX-*count){
+		error("Too many numbers (%d+%d).\n", *count, nfill);
+		return -1;
+	}
+	if(type==M_INT&&!(res>=INT_MIN&&res<=INT_MAX)){//also rejects nan
+		error("%g is not a valid integer (int).\n", res);
+		return -1;
+	}
+	if(type==M_LONG&&!(res>=(double)LONG_MIN&&res<(double)LONG_MAX)){
+		error("%g is not a valid integer (long).\n", res);
+		return -1;
+	}
 	if(len>0 && *count+nfill>len){
 		//warning("Needs %d numbers, but more are supplied.\n", len);
 		*count+=nfill;
@@ -272,8 +285,12 @@ int fill_num(void **ret, int len, int *nmax, int type, int size, int *count, dou
 	}
 	for(int i=0; i<nfill; i++){
 		if(*count>=*nmax){
-			*ret=myrealloc(*ret, size*(*nmax)*2, char);
-			memset((char *)*ret+size*(*nmax), 0, size*(*nmax));
+			if(*nmax>INT_MAX/2){
+				error("Too many numbers (%d).\n", *count);
+				return -1;
+			}
+			*ret=myrealloc(*ret, (size_t)size*(*nmax)*2, char);
+			memset((char *)*ret+(size_t)size*(*nmax), 0, (size_t)size*(*nmax));
 			*nmax*=2;
 		}
 		/*assign the value to appropriate array. convert to int if necessary. */
@@ -480,8 +497,10 @@ int readstr_numarr(void **ret, int *nrow0, int *ncol0, int len, int relax, int t
 		/*if the number is followed by @n, it is repeated n times. */
 		if(startptr[0]=='@'){
 			startptr++;
-			int nrep=(int)strtol(startptr, (char **)&endptr, 10);
-			if(startptr==endptr){
+			long nrep=strtol(startptr, (char **)&endptr, 10);
+			if(nrep>INT_MAX){
+				error("%s=%s: @%ld is too large.\n", key, data, nrep); return -1;
+			}else if(startptr==endptr){
 				nrep=0;
 				error("Failed to read an integer after @: %s\n", startptr); return -1;
 			} else{

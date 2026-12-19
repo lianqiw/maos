@@ -1242,7 +1242,7 @@ static void signal_quit_pipe(int sig, siginfo_t *siginfo, void *unused){
 	(void)unused;
 	const int saved=errno;
 	int msg[2]={sig, siginfo?(int)siginfo->si_pid:0};
-	if(write(quit_pipe[1], msg, sizeof(msg))!=(ssize_t)sizeof(msg)){}//full: a signal is already pending
+	if(write(__atomic_load_n(&quit_pipe[1], __ATOMIC_ACQUIRE), msg, sizeof(msg))!=(ssize_t)sizeof(msg)){}//full: a signal is already pending
 	errno=saved;
 }
 /**
@@ -1281,14 +1281,17 @@ void signal_quit_unblock(void){
 */
 int signal_quit_fd(void){
 	if(quit_pipe[0]==-1){
-		if(pipe(quit_pipe)){
+		int fds[2];
+		if(pipe(fds)){
 			warning("pipe failed: %s\n", strerror(errno));
 			return -1;
 		}
 		for(int i=0; i<2; i++){
-			fcntl(quit_pipe[i], F_SETFD, FD_CLOEXEC);
+			fcntl(fds[i], F_SETFD, FD_CLOEXEC);
 		}
-		fcntl(quit_pipe[1], F_SETFL, fcntl(quit_pipe[1], F_GETFL)|O_NONBLOCK);
+		fcntl(fds[1], F_SETFL, fcntl(fds[1], F_GETFL)|O_NONBLOCK);
+		quit_pipe[0]=fds[0];
+		__atomic_store_n(&quit_pipe[1], fds[1], __ATOMIC_RELEASE);//signal_quit_wake() may read it in another thread
 		struct sigaction act={0};
 		act.sa_sigaction=signal_quit_pipe;
 		act.sa_flags=SA_SIGINFO|SA_RESTART;
@@ -1321,9 +1324,10 @@ int signal_quit_read(int *pid){
    Wake the thread waiting on the descriptor of signal_quit_fd() (it reads 0).
 */
 void signal_quit_wake(void){
-	if(quit_pipe[1]!=-1){
+	const int fd=__atomic_load_n(&quit_pipe[1], __ATOMIC_ACQUIRE);
+	if(fd!=-1){
 		int msg[2]={0, 0};
-		if(write(quit_pipe[1], msg, sizeof(msg))!=(ssize_t)sizeof(msg)){}
+		if(write(fd, msg, sizeof(msg))!=(ssize_t)sizeof(msg)){}
 	}
 }
 /**

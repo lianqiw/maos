@@ -63,13 +63,15 @@ static int X(init_do)(X(mat) **pout, long nx, long ny, T *p, mem_t *mem){
 		}//else: just return
 	}else{
 		if(!p && nx && ny){//no pointer is supplied
-			if(!(p=mycalloc((nx*ny), T))){
+			if(ny>LONG_MAX/(long)sizeof(T)/nx||!(p=mycalloc((nx*ny), T))){
 				error("malloc for %ldx%ld of size %ld failed.\n", nx, ny, sizeof(T));
+				nx=0; ny=0;//empty if error() returns
+			}else{
+				if(mem){
+					error("mem=%p should be NULL when p is NULL. It will be overriden.\n", mem);
+				}
+				mem=mem_new(p);
 			}
-			if(mem){
-				error("mem=%p should be NULL when p is NULL. It will be overriden.\n", mem);
-			}
-			mem=mem_new(p);
 		}
 		
 		out->id=M_T;

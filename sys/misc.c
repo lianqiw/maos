@@ -271,6 +271,18 @@ char* strtime_pid(void){
 }
 
 /**
+   The time of the first call, set once by the first thread (atomic).
+
+   @param[in,out] t0 The time of the first call, 0 if not set.
+   @param[in] t The current time.
+   @return t0 after it is set.
+*/
+static time_t myclock_t0(time_t *t0, time_t t){
+	time_t old=__atomic_load_n(t0, __ATOMIC_ACQUIRE);
+	if(!old&&!__atomic_compare_exchange_n(t0, &old, t, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return old;
+	return old?old:t;
+}
+/**
    Get current time in nano-second resolution.
 
    @return Monotonic time in seconds, relative to the first call.
@@ -280,13 +292,11 @@ double myclockd(void){
 #if defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0
 	struct timespec tk;
 	clock_gettime(CLOCK_MONOTONIC, &tk);
-	if(!t0) t0=tk.tv_sec;
-	return (double)(tk.tv_sec-t0)+(double)tk.tv_nsec*1e-9;
+	return (double)(tk.tv_sec-myclock_t0(&t0, tk.tv_sec))+(double)tk.tv_nsec*1e-9;
 #else
 	struct timeval tk;
 	gettimeofday(&tk, NULL);
-	if(!t0) t0=tk.tv_sec;
-	return (double)(tk.tv_sec-t0)+(double)tk.tv_usec*1e-6;
+	return (double)(tk.tv_sec-myclock_t0(&t0, tk.tv_sec))+(double)tk.tv_usec*1e-6;
 #endif
 }
 /**

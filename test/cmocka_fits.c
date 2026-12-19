@@ -712,6 +712,51 @@ static void fits_async(void **state){
 	}
 }
 
+/*Write the header of an array followed by ndata bytes of zeros to fd, which is closed.*/
+static void corrupt_write(int fd, uint32_t id, uint64_t nx, uint64_t ny, size_t ndata){
+	file_t *fw=zfdopen_as(fd, "w", ".bin");
+	header_t header={id, nx, ny, NULL};
+	write_header(&header, fw);
+	char zeros[64]={0};
+	zfwrite(zeros, 1, ndata, fw);
+	zfclose(fw);
+}
+/*Read from fd, which is closed, and check that error() is called and nothing is returned.*/
+static void corrupt_read(int fd){
+	file_t *fr=zfdopen_as(fd, "r", ".bin");
+	signal_caught=0;
+	cell *B=readbin_fp(fr, 0, -1);
+	assert_int_equal(signal_caught, SIGUSR2);
+	signal_caught=0;
+	assert_true(!B||!PN(B));
+	cellfree(B);
+	zfclose(fr);
+}
+/** A corrupt or truncated file whose header gives an invalid or too large size. */
+static void fits_corrupt(void **state){
+	(void)state;
+	const uint32_t ids[]={M_DBL, MCC_ANY};
+	for(int i=0; i<2; i++){
+		int fds[2];
+		if(pipe(fds)) fail_msg("pipe failed: %s", strerror(errno));
+		corrupt_write(fds[1], ids[i], 1ULL<<62, 1ULL<<62, 16);//nx*ny overflows
+		corrupt_read(fds[0]);
+	}
+#if defined(__linux__)
+	//A seekable file with less data than the header requires
+	char fn[64];
+	snprintf(fn, sizeof(fn), "/maos_cmocka_corrupt_%d.bin", (int)getpid());
+	for(int i=0; i<2; i++){
+		int fd=shm_open(fn, O_RDWR|O_CREAT|O_TRUNC, 0600);
+		assert_true(fd>=0);
+		corrupt_write(dup(fd), ids[i], 1000, 1000, 16);
+		lseek(fd, 0, SEEK_SET);
+		corrupt_read(fd);
+		shm_unlink(fn);
+	}
+#endif
+}
+
 UNITTEST_MAIN(
 	cmocka_unit_test(fits_zfdopen),
 	cmocka_unit_test(fits_dmat),
@@ -727,4 +772,5 @@ UNITTEST_MAIN(
 	cmocka_unit_test(fits_complex),
 	cmocka_unit_test(fits_int),
 	cmocka_unit_test(fits_async),
+	cmocka_unit_test(fits_corrupt),
 )

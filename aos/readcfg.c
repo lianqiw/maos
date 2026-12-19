@@ -646,7 +646,7 @@ static int enum_isname(const char *s, size_t len){
    @param[in] names The names and their integer values.
 */
 static void enum_add(const char *key, const char *names){
-	char *table=(char *)calloc(strlen(names)+1, 1);
+	char *table=(char *)calloc(strlen(names)+1, 1);//the values written as %d are not longer than in names
 	size_t n=0;
 	const char *p=names;
 	while(1){
@@ -654,15 +654,18 @@ static void enum_add(const char *key, const char *names){
 		if(!p[0]) break;
 		const char *eq=strchr(p, '=');
 		char *end=NULL;
-		if(eq) strtol(eq+1, &end, 10);
-		if(!eq||!enum_isname(p, eq-p)||end==eq+1||!(is_end(end[0])||isspace((unsigned char)end[0])||end[0]==',')){
-			error("%s: %s: entries must be name=integer.\n", key, names);
+		long val=0;
+		if(eq&&!isspace((unsigned char)eq[1])) val=strtol(eq+1, &end, 10);
+		if(!eq||!end||!enum_isname(p, eq-p)||end==eq+1||!(is_end(end[0])||isspace((unsigned char)end[0])||end[0]==',')
+			||val<INT_MIN||val>INT_MAX){
+			error("%s: %s: entries must be name=integer (int).\n", key, names);
 			free(table);
 			return;
 		}
 		if(n) table[n++]=' ';
-		memcpy(table+n, p, end-p);
-		n+=end-p;
+		memcpy(table+n, p, eq+1-p);//name=
+		n+=eq+1-p;
+		n+=snprintf(table+n, end-eq, "%d", (int)val);//enum_apply() assumes at most 11 characters
 		p=end;
 	}
 	STORE_T *store=mycalloc(1, STORE_T);
@@ -928,7 +931,11 @@ static void open_config_full(const char* config_in, const char* prefix, int prio
 			colon[0]='\0';
 			char *key=ssline;
 			strtrim(&key);
-			enum_add(key, colon+1);
+			if(!key||!key[0]){
+				error("Line '%s' is invalid: no key before ':'.\n", line);
+			}else{
+				enum_add(key, colon+1);
+			}
 			ssline[0]='\0';
 			continue;
 		}
@@ -1344,12 +1351,17 @@ static int key_old_prefix(const char *var, char *out, size_t nout){
 
    @param[in,out] key The key. Trimmed in place.
    @param[in] mark See above.
+   @param[in] depth Number of ref: followed to reach key; more than CFG_MAXDEPTH is an error (a circular reference).
    @return Reference to the internal record (following ref: references), or NULL if not found. Do not free.
 */
-static const STORE_T* getrecord(char* key, int mark){
+static const STORE_T* getrecord_ref(char* key, int mark, int depth){
 	STORE_T store;
 	void* found=NULL;
 	strtrim(&key);
+	if(!key||!key[0]){
+		error("A key is empty (e.g., the key of ref:).\n");
+		return NULL;
+	}
 	store.key=key;
 	if((found=tfind(&store, &MROOT, key_cmp))){
 		if(mark>0){
@@ -1365,8 +1377,12 @@ static const STORE_T* getrecord(char* key, int mark){
 		const char* data=(*(STORE_T**)found)->data;
 		if(!mystrcmp(data, "ref:")){
 			//This key references another key's value
+			if(depth>=CFG_MAXDEPTH){
+				error("%s=%s: too many levels of ref: (a circular reference?).\n", key, data);
+				return NULL;
+			}
 			char* key2=mystrdup(data+4);
-			const STORE_T* refed=getrecord(key2, -1);
+			const STORE_T* refed=getrecord_ref(key2, -1, depth+1);
 			free(key2);
 			return refed;
 		}
@@ -1378,6 +1394,12 @@ static const STORE_T* getrecord(char* key, int mark){
 		}
 	}
 	return found?(*(STORE_T**)found):0;
+}
+/**
+   Find a record. See getrecord_ref().
+*/
+static const STORE_T* getrecord(char* key, int mark){
+	return getrecord_ref(key, mark, 0);
 }
 /**
    Get the value of a key. See getrecord().
@@ -1427,6 +1449,7 @@ typedef struct entries_t{
 	char *p;   //the entries
 	size_t n;  //length of p
 	int count; //number of entries
+	size_t nmax;//allocated size of p
 }entries_t;
 /**
    Append an entry.
@@ -1436,7 +1459,10 @@ typedef struct entries_t{
 */
 static void entries_add(entries_t *out, const char *s){
 	const size_t len=strlen(s);
-	out->p=(char *)realloc(out->p, out->n+len+2);
+	if(out->n+len+2>out->nmax){//grow geometrically: an array may have many entries (n@count)
+		out->nmax=(out->n+len+2)*2;
+		out->p=(char *)realloc(out->p, out->nmax);
+	}
 	if(out->count) out->p[out->n++]=' ';
 	memcpy(out->p+out->n, s, len+1);
 	out->n+=len;
@@ -1654,7 +1680,7 @@ static char *getrecord_block(const char *key, int mark, int *found, int isstr){
 		isstr=!value_isnum(data?data:bdata);
 	}
 	const int nbase=base?value_append(NULL, keyb, bdata, isstr, -1):0;
-	entries_t out={NULL, 0, 0};
+	entries_t out={NULL, 0, 0, 0};
 	for(int i=0; i<n; i++){
 		if(elem[i]&&(!base||store_newer(elem[i], base))){
 			if(!value_append(&out, elem[i]->key, elem[i]->data, isstr, -1)&&!member&&isstr){

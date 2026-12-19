@@ -283,6 +283,27 @@ static void readstr_numarr_invalid(void **state){
 		}
 		free(rd);
 	}
+	//integers out of range, not finite, or too many repetitions
+	const char *badint[]={"[1e10]", "[-3e9]", "[nan]", "[inf]", "[1@3000000000]"};
+	for(unsigned int i=0; i<sizeof(badint)/sizeof(badint[0]); i++){
+		for(int it=0; it<2; it++){
+			if(it==1&&i<2) continue;//in the range of long
+			void *rd=NULL;
+			int nrow=0, ncol=0;
+			signal_caught=0;
+			int ans=readstr_numarr(&rd, &nrow, &ncol, 0, 0, it?M_LONG:M_INT, "test", badint[i]);
+			if(ans!=-1||signal_caught!=SIGUSR2){
+				fail_msg("{%s} returns %d (signal %d) instead of -1 with error()", badint[i], ans, signal_caught);
+			}
+			signal_caught=0;
+			free(rd);
+		}
+	}
+	long *rl=NULL;
+	int nrow=0, ncol=0;
+	assert_int_equal(readstr_numarr((void **)&rl, &nrow, &ncol, 0, 0, M_LONG, "test", "[1e10]"), 1);
+	assert_int_equal(rl[0], 10000000000L);
+	free(rl);
 }
 /** readstr_strarr() splits by comma, honors quotes, and fills or grows the array. */
 static void readstr_strarr_test(void **state){

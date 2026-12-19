@@ -456,6 +456,15 @@ static void cfg_robust(void **state){
 	signal_caught=0;
 	free(v); free_strarr(str, 2);
 	close_check();
+	//a circular or empty ref:, an empty key, and invalid names of values are errors, not crashes
+	const char *bad[]={"a=ref:a", "a=ref:b b=ref:a", "a=ref:", ":a=1", "a: x= 1", "a: x=99999999999999"};
+	for(unsigned int i=0; i<sizeof(bad)/sizeof(bad[0]); i++){
+		signal_caught=0;
+		open_config(bad[i], 0);
+		if(readcfg_peek("a")) readcfg_peek_n("a");
+		if(signal_caught!=SIGUSR2) fail_msg("{%s} did not call error()", bad[i]);
+		close_check();
+	}
 }
 
 /** Renamed and equivalent keys, removed keys, and references. */

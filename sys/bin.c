@@ -865,6 +865,21 @@ long zflen(file_t *fp){
 	zfseek(fp, pos, SEEK_SET);
 	return end;
 }
+/**
+   Number of bytes left to read in an uncompressed file that can be seeked,
+   used to check the sizes given by headers before allocating.
+
+   @param[in] fp File handle.
+   @return Bytes after the current position, or -1 if unknown (a compressed
+   file, a pipe, or a socket).
+*/
+long zfavail(file_t *fp){
+	if(fp->iszip) return -1;
+	long pos=zfpos(fp);
+	if(pos<0) return -1;
+	long len=zflen(fp);
+	return len>=pos?len-pos:-1;
+}
 
 /**
    Flush the buffer of compressed files.
@@ -911,6 +926,8 @@ read_bin_header(header_t* header, file_t* fp){
 			continue;
 		} else if(magic==M_COMMENT){//comment
 			CHECK_ERR(zfread(&nlen, sizeof(uint64_t), 1, fp),"Read length of comment failed");
+			const long avail=zfavail(fp);//nlen of a corrupt file may be huge
+			CHECK_ERR(nlen>(uint64_t)LONG_MAX||(avail>=0&&nlen>(uint64_t)avail), "Invalid length of comment");
 			if(nlen>0){
 				/*zfseek failed in cygwin (gzseek). so we always read in the hstr instead.
 				  Read directly into the heap: nlen comes from the file and may be large.*/
@@ -1320,6 +1337,24 @@ int read_header(header_t* header, file_t* fp){
 		ans=read_fits_header(header, fp);
 	} else{
 		ans=read_bin_header(header, fp);
+	}
+	if(!ans){
+		/*Check the dimension against overflow and, for an uncompressed file, the
+		  data left (at least one byte per element, also per cell element), so
+		  that a corrupt or truncated file does not cause a huge allocation. The
+		  dimension of a sparse matrix does not tell its data size.*/
+		const uint32_t m=header->id&0xFFFF;
+		const int sparse=m==M_CSP64||m==M_DSP64||m==M_CSP32||m==M_DSP32||m==M_ZSP64||m==M_SSP64||m==M_ZSP32||m==M_SSP32;
+		const uint64_t nx=header->nx, ny=header->ny, nmax=(uint64_t)LONG_MAX/16;
+		const long avail=(!sparse&&nx&&ny)?zfavail(fp):-1;
+		if(nx>nmax||ny>nmax||(nx&&ny>nmax/nx)||(avail>=0&&nx*ny>(uint64_t)avail)){
+			error("%s: invalid array size %llux%llu (corrupt or truncated file).\n",
+				fp->fn, (unsigned long long)nx, (unsigned long long)ny);
+			free(header->str); header->str=NULL;
+			header->nx=header->ny=0;
+			fp->err=2;
+			ans=-1;
+		}
 	}
 	return ans;
 }
